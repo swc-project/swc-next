@@ -855,6 +855,11 @@ struct AsyncCover {
     escaped: bool,
 }
 
+enum IndexSignatureHead {
+    Named(Token),
+    Empty,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum DeclaratorCtx {
     Normal,
@@ -868,13 +873,6 @@ struct ParseClassOpts {
     is_default_export: bool,
     is_declare: bool,
     is_abstract: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-struct TsDeclarationModifiers {
-    declare: bool,
-    r#abstract: bool,
-    is_const: bool,
 }
 
 bitflags! {
@@ -987,6 +985,7 @@ impl ClassElementModifiers {
 enum ClassModifierStep {
     Consumed,
     Key(PropertyKey),
+    StaticBlock,
     None,
 }
 
@@ -1313,9 +1312,15 @@ impl<'peek, 'a, C: ParserConfig> Peek<'peek, 'a, C> {
         }
     }
 
+    /// Inspects one more token without consuming it in this lookahead.
+    fn peek_next(&mut self) -> Option<Token> {
+        Peek::new(self.lexer, self.token).next()
+    }
+
     /// Keeps the scanned tokens and their lexer side effects.
-    fn commit(mut self) {
+    fn commit(mut self) -> Token {
         self.active = false;
+        self.token
     }
 
     fn end(mut self) {
@@ -1342,6 +1347,8 @@ impl<C: ParserConfig> Iterator for Peek<'_, '_, C> {
 
     fn next(&mut self) -> Option<Self::Item> {
         debug_assert!(self.active);
+        // A committed scan must attach trailing comments to the token it consumes.
+        self.lexer.state.prev_token_end = self.token.end();
         if !self.lexer.try_next_token(&mut self.token) {
             self.lexer.next_token(&mut self.token).ok()?;
         }
@@ -2491,46 +2498,77 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_let(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Let);
-        if !self.is_let_identifier()? {
-            let start = self.current_token.start();
-            self.advance()?;
+        let token = self.current_token;
+        let permits_declaration = self.statement_context.permits_declaration();
+        // In a single statement, ASI can end `let` before a binding name
+        // (`if (false) let\nvalue = 1`). Only `let [` rules out an expression.
+        self.advance_if_next_without_escape_check(|_| true)?;
+        let next = self.current_token.tag();
+        if (permits_declaration || next == TokenTag::LeftBracket) && can_start_binding_pattern(next)
+        {
             return self
-                .parse_variable_declaration(VariableKind::Let, false, start)
+                .parse_variable_declaration(VariableKind::Let, false, token.start())
                 .map(|declaration| Stmt::Declaration(Decl::VariableDeclaration(declaration)));
         }
-        self.parse_expression_or_labeled_statement()
+        self.parse_contextual_identifier_statement(token)
     }
 
     fn parse_using_or_expression(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Using);
-        if !self.is_using_identifier()? {
-            let start = self.current_token.start();
-            self.advance()?;
+        let token = self.current_token;
+        self.advance_if_next_without_escape_check(|_| true)?;
+        if is_using_binding(self.current_token) {
+            self.check_escaped_keyword(token);
             return self
-                .parse_variable_declaration(VariableKind::Using, false, start)
+                .parse_variable_declaration(VariableKind::Using, false, token.start())
                 .map(|declaration| Stmt::Declaration(Decl::VariableDeclaration(declaration)));
         }
-        self.parse_expression_or_labeled_statement()
+        self.parse_contextual_identifier_statement(token)
+    }
+
+    #[cold]
+    fn parse_contextual_identifier_statement(&mut self, token: Token) -> Option<Stmt> {
+        self.validate_identifier(token, IdentifierRole::Reference);
+        let name = self.identifier_name(token);
+        let left = self.ast.expr_identifier_reference(token.span(), name);
+        if self.current_token.tag() == TokenTag::Colon {
+            return self.parse_labeled_statement(left);
+        }
+        let expression = self.parse_expr_from_left(left, Precedence::Lowest)?;
+        self.parse_expression_statement_with_expression(token.start(), expression)
     }
 
     fn parse_await_using_or_expression(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Await);
         let await_span = self.current_token.span();
-        let next = self.peek_ahead()?;
-        if next.tag() == TokenTag::Using && !next.has_line_terminator_before() {
-            let start = await_span.start;
-            self.advance()?;
-            if !self.is_using_identifier()? {
-                self.report_await_using_if_disallowed(await_span);
-                self.advance()?;
+        // Other contexts need the expression parser to resolve an identifier or detect a module.
+        let definite_await = self.context.contains(Context::AWAIT)
+            && !self
+                .boundary_context
+                .contains(BoundaryContext::DETECT_MODULE_AWAIT);
+        let is_using = if definite_await {
+            if !self.try_advance() {
+                return None;
+            }
+            self.current_token.tag() == TokenTag::Using
+                && !self.current_token.has_line_terminator_before()
+        } else if self.advance_if_next_on_same_line(TokenTag::Using)? {
+            true
+        } else {
+            return self.parse_expression_or_labeled_statement();
+        };
+        if is_using {
+            let using = self.current_token;
+            let declaration = self.advance_if_next_without_escape_check(is_using_binding)?;
+            self.report_await_using_if_disallowed(await_span);
+            if declaration {
+                self.report_if_escaped_keyword(using);
                 return self
-                    .parse_variable_declaration(VariableKind::AwaitUsing, false, start)
+                    .parse_variable_declaration(VariableKind::AwaitUsing, false, await_span.start)
                     .map(|declaration| Stmt::Declaration(Decl::VariableDeclaration(declaration)));
             }
-            self.report_await_using_if_disallowed(await_span);
-            return self.parse_await_expression_statement(start);
         }
-        self.parse_expression_or_labeled_statement()
+        self.parse_await_expression_statement(await_span.start)
     }
 
     fn report_await_using_if_disallowed(&mut self, span: Span) {
@@ -2561,10 +2599,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_async_function_or_expression(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Async);
-        let next = self.peek_ahead()?;
-        if next.tag() == TokenTag::Function && !next.has_line_terminator_before() {
-            let start = self.current_token.start();
-            self.advance()?;
+        let start = self.current_token.start();
+        if self.advance_if_next_on_same_line(TokenTag::Function)? {
             return self
                 .parse_function(
                     ParseFunctionOpts {
@@ -2580,61 +2616,53 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_import_declaration_or_expression(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Import);
-        let import = self.current_token;
+        let start = self.current_token.start();
+        if self
+            .advance_if_next(|next| !matches!(next.tag(), TokenTag::LeftParen | TokenTag::Dot))?
+        {
+            return self.parse_import_declaration_from(start);
+        }
+        self.parse_expression_statement()
+    }
+
+    fn eat_for_using(&mut self) -> Option<bool> {
+        let using = self.current_token;
         let mut peek = self.begin_peek();
-        // Keep the previous-token boundary identical to `advance`.
-        peek.lexer.state.prev_token_end = import.end();
-        let next = peek.next()?;
-        if matches!(next.tag(), TokenTag::LeftParen | TokenTag::Dot) {
-            peek.end();
-            return self.parse_expression_statement();
+        let binding = peek.next()?;
+        if !is_using_binding(binding)
+            || binding.is_keyword(TokenTag::Of)
+                && !matches!(
+                    peek.peek_next()?.tag(),
+                    TokenTag::Assign | TokenTag::Semicolon | TokenTag::Colon
+                )
+        {
+            return Some(false);
         }
-        peek.commit();
-        self.check_escaped_keyword();
-        self.current_token = next;
-        self.parse_import_declaration_from(import.start())
+        self.current_token = peek.commit();
+        self.report_if_escaped_keyword(using);
+        Some(true)
     }
 
-    fn is_let_identifier(&mut self) -> Option<bool> {
-        debug_assert_eq!(self.current_token.tag(), TokenTag::Let);
-        let next = self.peek_ahead()?;
-
-        // Lexical declarations cannot be single statements. In this context,
-        // `let` therefore starts an ExpressionStatement unless the
-        // ExpressionStatement lookahead restriction `let [` applies.
-        //
-        // This also lets ASI terminate `let` before a binding-looking token:
-        // `if (false) let\nvalue = 1`.
-        if !self.statement_context.permits_declaration() && next.tag() != TokenTag::LeftBracket {
-            return Some(true);
-        }
-
-        Some(!can_start_binding_pattern(next.tag()))
-    }
-
-    fn is_using_identifier(&mut self) -> Option<bool> {
-        debug_assert_eq!(self.current_token.tag(), TokenTag::Using);
-        let next = self.peek_ahead()?;
-        Some(!can_start_using_binding(next.tag()) || self.can_insert_implicit_semicolon(next))
-    }
-
-    fn is_await_using_declaration_ahead(&mut self) -> Option<bool> {
+    fn eat_for_await_using(&mut self) -> Option<bool> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Await);
         if !self.context.contains(Context::AWAIT) {
             return Some(false);
         }
 
+        let await_token = self.current_token;
         let mut peek = self.begin_peek();
-        let result = (|| {
-            let using = peek.next()?;
-            if using.tag() != TokenTag::Using || using.has_line_terminator_before() {
-                return Some(false);
-            }
-            let binding = peek.next()?;
-            Some(!binding.has_line_terminator_before() && can_start_using_binding(binding.tag()))
-        })();
-        peek.end();
-        result
+        let using = peek.next()?;
+        if using.tag() != TokenTag::Using
+            || using.has_line_terminator_before()
+            || !is_using_binding(peek.next()?)
+        {
+            return Some(false);
+        }
+        self.current_token = peek.commit();
+        self.report_await_using_if_disallowed(await_token.span());
+        self.report_if_escaped_keyword(await_token);
+        self.report_if_escaped_keyword(using);
+        Some(true)
     }
 
     fn parse_block_statement(&mut self) -> Option<BlockStatement> {
@@ -3387,7 +3415,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_class_decorated(
         &mut self,
-        opts: ParseClassOpts,
+        mut opts: ParseClassOpts,
         start_from_param: Option<u32>,
         decorators: SubRange<Decorator>,
     ) -> Option<Class> {
@@ -3400,19 +3428,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             && !opts.is_expression
             && !opts.is_default_export
             && self.lang.is_typescript()
-            && self.is_declare_class_next()?
+            && self.eat_declare_class_modifiers(&mut opts)?
         {
-            self.advance()?;
             let ambient = self.ts_context.ambient();
             self.ts_context.set(TsContext::AMBIENT, true);
-            let class = self.parse_class_decorated(
-                ParseClassOpts {
-                    is_declare: true,
-                    ..opts
-                },
-                Some(start),
-                decorators,
-            );
+            let class = self.parse_class_decorated(opts, Some(start), decorators);
             self.ts_context.set(TsContext::AMBIENT, ambient);
             return class;
         }
@@ -3421,10 +3441,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             && !is_abstract
             && !opts.is_expression
             && self.lang.is_typescript()
-            && self.is_abstract_class_next()?
+            && self.advance_if_next_on_same_line(TokenTag::Class)?
         {
             is_abstract = true;
-            self.advance()?;
         }
 
         if !self.expect(TokenTag::Class, "Expected 'class' keyword", None) {
@@ -3492,14 +3511,15 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             && super_class.is_some()
             && self.current_token.tag() == TokenTag::Comma
         {
-            let next = self.peek_ahead()?;
-            if matches!(next.tag(), TokenTag::Implements | TokenTag::LeftBrace) {
+            let comma = self.current_token;
+            if self.advance_if_next(|next| {
+                matches!(next.tag(), TokenTag::Implements | TokenTag::LeftBrace)
+            })? {
                 self.report(
-                    self.current_token.span(),
+                    comma.span(),
                     "A class extends clause cannot have a trailing comma",
                     ReportOptions::default(),
                 );
-                self.advance()?;
             }
         }
         let implements = if self.lang.is_typescript() {
@@ -3606,23 +3626,22 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let mut key = None;
         let mut has_modifiers = false;
         loop {
-            let modifier_end = self.current_token.start();
-            if self.current_token.tag() == TokenTag::Static
-                && let Some(block) = self.try_static_block(decorators)?
-            {
-                if has_modifiers {
-                    self.report(
-                        Span::new(element_start, modifier_end),
-                        "Static blocks cannot have modifiers",
-                        ReportOptions::default(),
-                    );
-                    let end = block.span(&self.ast).end;
-                    block.set_span(&mut self.ast, Span::new(element_start, end));
-                }
-                return Some(block);
-            }
-            match self.consume_modifier(&mut modifiers)? {
+            let modifier_start = self.current_token.start();
+            match self.consume_modifier(&mut modifiers) {
                 ClassModifierStep::Consumed => has_modifiers = true,
+                ClassModifierStep::StaticBlock => {
+                    let block = self.parse_static_block(modifier_start, decorators)?;
+                    if has_modifiers {
+                        self.report(
+                            Span::new(element_start, modifier_start),
+                            "Static blocks cannot have modifiers",
+                            ReportOptions::default(),
+                        );
+                        let end = block.span(&self.ast).end;
+                        block.set_span(&mut self.ast, Span::new(element_start, end));
+                    }
+                    return Some(block);
+                }
                 ClassModifierStep::Key(property_key) => {
                     key = Some(property_key);
                     break;
@@ -3632,7 +3651,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
 
         if key.is_none() {
-            self.try_accessor_prefix(&mut modifiers)?;
+            self.try_accessor_prefix(&mut modifiers);
         }
 
         if key.is_none()
@@ -3646,9 +3665,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             && modifiers.kind == MethodDefinitionKind::Method
             && self.lang.is_typescript()
             && self.current_token.tag() == TokenTag::LeftBracket
-            && self.is_index_signature_start()?
+            && let Some(head) = self.take_index_signature_head()
         {
-            return self.parse_index_signature_element(element_start, decorators, modifiers);
+            return self.parse_index_signature_element(element_start, decorators, modifiers, head);
         }
 
         if key.is_none() {
@@ -3759,11 +3778,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         start: u32,
         _decorators: SubRange<Decorator>,
         modifiers: ClassElementModifiers,
+        head: IndexSignatureHead,
     ) -> Option<ClassElement> {
         let element = self.parse_index_signature(
             start,
             modifiers.flags.contains(ClassModifierFlags::READONLY),
             modifiers.flags.contains(ClassModifierFlags::STATIC),
+            head,
         )?;
         let TsTypeElementData::TsIndexSignature(signature) = self.ast.ts_type_element_data(element)
         else {
@@ -3779,22 +3800,23 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(ClassElement::TsIndexSignature(signature))
     }
 
-    fn try_accessor_prefix(&mut self, modifiers: &mut ClassElementModifiers) -> Option<()> {
+    fn try_accessor_prefix(&mut self, modifiers: &mut ClassElementModifiers) {
         let token = self.current_token;
         if token.is_escaped() {
-            return Some(());
+            return;
         }
         let kind = match token.tag() {
             TokenTag::Get => MethodDefinitionKind::Get,
             TokenTag::Set => MethodDefinitionKind::Set,
-            _ => return Some(()),
+            _ => return,
         };
-        let Some(next) = self.peek_ahead() else {
-            return Some(());
-        };
-        let next_tag = next.tag();
-        if !can_start_element_key(next_tag) || next_tag == TokenTag::Star {
-            return Some(());
+        if !self
+            .advance_if_next(|next| {
+                can_start_element_key(next.tag()) && next.tag() != TokenTag::Star
+            })
+            .unwrap_or(false)
+        {
+            return;
         }
         if modifiers.flags.contains(ClassModifierFlags::ASYNC) {
             self.report(
@@ -3804,17 +3826,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             );
         }
         modifiers.kind = kind;
-        self.advance_without_escape_check()?;
-        Some(())
     }
 
-    fn consume_modifier(
-        &mut self,
-        modifiers: &mut ClassElementModifiers,
-    ) -> Option<ClassModifierStep> {
+    fn consume_modifier(&mut self, modifiers: &mut ClassElementModifiers) -> ClassModifierStep {
         let token = self.current_token;
         if token.is_escaped() {
-            return Some(ClassModifierStep::None);
+            return ClassModifierStep::None;
         }
 
         let tag = token.tag();
@@ -3823,12 +3840,16 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             && self.lang.is_typescript()
             && matches!(tag, TokenTag::Const | TokenTag::Export);
         if rule.is_none() && !invalid_modifier {
-            return Some(ClassModifierStep::None);
+            return ClassModifierStep::None;
         }
 
-        let Some(next) = self.peek_ahead() else {
-            return Some(ClassModifierStep::None);
-        };
+        if !self.try_advance() {
+            return ClassModifierStep::None;
+        }
+        let next = self.current_token;
+        if tag == TokenTag::Static && next.tag() == TokenTag::LeftBrace {
+            return ClassModifierStep::StaticBlock;
+        }
         let can_start_modifier = can_start_element_key(next.tag())
             && !(tag != TokenTag::Static && next.has_line_terminator_before());
         let conflicting_modifier = can_start_modifier
@@ -3837,11 +3858,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             can_start_modifier && !(conflicting_modifier && next.has_line_terminator_before());
 
         if !consume_as_modifier {
-            self.advance_without_escape_check()?;
             let name = self.identifier_name(token);
-            return Some(ClassModifierStep::Key(
+            return ClassModifierStep::Key(
                 self.ast.property_key_identifier_name(token.span(), name),
-            ));
+            );
         }
 
         if let Some((flag, _)) = rule {
@@ -3860,37 +3880,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 ReportOptions::default(),
             );
         }
-        self.advance_without_escape_check()?;
-        Some(ClassModifierStep::Consumed)
-    }
-
-    fn try_static_block(
-        &mut self,
-        decorators: SubRange<Decorator>,
-    ) -> Option<Option<ClassElement>> {
-        let static_token = self.current_token;
-        if static_token.tag() != TokenTag::Static || static_token.is_escaped() {
-            return Some(None);
-        }
-        let Some(next) = self.peek_ahead() else {
-            // Normal modifier parsing will report the lexical error.
-            return Some(None);
-        };
-        if next.tag() != TokenTag::LeftBrace {
-            return Some(None);
-        }
-        if !decorators.is_empty() {
-            self.report(
-                decorators
-                    .get_node(&self.ast, 0)
-                    .expect("non-empty decorator range contains its first node")
-                    .span(&self.ast),
-                "Decorators cannot be applied to static blocks",
-                ReportOptions::default(),
-            );
-        }
-        self.advance_without_escape_check()?;
-        self.parse_static_block(static_token.start()).map(Some)
+        ClassModifierStep::Consumed
     }
 
     // ClassStaticBlock :
@@ -3901,14 +3891,23 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     //
     // ClassStaticBlockStatementList :
     //   StatementList[~Yield, +Await, ~Return]?
-    fn parse_static_block(&mut self, start: u32) -> Option<ClassElement> {
-        if !self.expect(
-            TokenTag::LeftBrace,
-            "Expected '{' to start static block",
-            None,
-        ) {
-            return None;
+    fn parse_static_block(
+        &mut self,
+        start: u32,
+        decorators: SubRange<Decorator>,
+    ) -> Option<ClassElement> {
+        if !decorators.is_empty() {
+            self.report(
+                decorators
+                    .get_node(&self.ast, 0)
+                    .expect("non-empty decorator range contains its first node")
+                    .span(&self.ast),
+                "Decorators cannot be applied to static blocks",
+                ReportOptions::default(),
+            );
         }
+        debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBrace);
+        self.advance()?;
         let checkpoint = self.scratch_statements.begin();
         let body = self.with_scope(BoundaryContext::local(), |parser| {
             enter_grammar_context![&mut parser.context, +In, ~Yield, +Await, ~Return];
@@ -4635,10 +4634,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_parameter_property_modifiers(&mut self) -> Option<ParameterPropertyModifiers> {
         let mut modifiers = ParameterPropertyModifiers::default();
-        while self.is_parameter_property_modifier_start()? {
+        while is_parameter_property_modifier_tag(self.current_token.tag()) {
             let token = self.current_token;
-            self.advance_without_escape_check()?;
-            self.report_if_escaped_keyword(token);
+            if !self.advance_if_next(|next| {
+                !next.has_line_terminator_before()
+                    && can_follow_parameter_property_modifier(next.tag())
+            })? {
+                break;
+            }
             match token.tag() {
                 TokenTag::Public => modifiers.accessibility = Accessibility::Public,
                 TokenTag::Private => modifiers.accessibility = Accessibility::Private,
@@ -4650,17 +4653,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             modifiers.present = true;
         }
         Some(modifiers)
-    }
-
-    fn is_parameter_property_modifier_start(&mut self) -> Option<bool> {
-        if !is_parameter_property_modifier_tag(self.current_token.tag()) {
-            return Some(false);
-        }
-        let next = self.peek_ahead()?;
-        if next.has_line_terminator_before() {
-            return Some(false);
-        }
-        Some(can_follow_parameter_property_modifier(next.tag()))
     }
 
     // FunctionBody[Yield, Await] :
@@ -4720,35 +4712,35 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         // Ordinary imports do not need another token to classify the clause.
         let tag = self.current_token.tag();
         match tag {
-            TokenTag::Type if self.lang.is_typescript() => {
-                let next = self.peek_ahead()?;
-                if self.is_type_import_modifier(next) {
-                    import_kind = ImportOrExportKind::Type;
-                    self.advance()?;
-                }
+            TokenTag::Type if self.lang.is_typescript() && self.eat_import_modifier()? => {
+                import_kind = ImportOrExportKind::Type;
             }
-            TokenTag::Source => {
-                let next = self.peek_ahead()?;
-                if self.is_source_phase_import(next) {
-                    phase = Some(ImportPhase::Source);
-                    self.advance()?;
-                }
+            TokenTag::Source if self.eat_import_modifier()? => {
+                phase = Some(ImportPhase::Source);
             }
-            TokenTag::Defer if self.peek_ahead()?.tag() == TokenTag::Star => {
+            TokenTag::Defer if self.advance_if_next(|next| next.tag() == TokenTag::Star)? => {
                 phase = Some(ImportPhase::Defer);
-                self.advance()?;
             }
             _ => {}
         }
 
-        if self.lang.is_typescript()
-            && self.current_token.tag().is_identifier_like()
-            && self.peek_ahead()?.tag() == TokenTag::Assign
-        {
-            return self.parse_import_equals_body(start, import_kind);
-        }
-
-        let specifiers = self.parse_import_clause()?;
+        let specifiers = match self.current_token.tag() {
+            TokenTag::Star => {
+                let specifier = self.parse_import_namespace_specifier()?;
+                self.ast
+                    .add_sub_range([ImportDeclarationSpecifier::ImportNamespaceSpecifier(
+                        specifier,
+                    )])
+            }
+            TokenTag::LeftBrace => self.parse_named_imports()?,
+            _ => {
+                let local = self.parse_default_import_binding()?;
+                if self.lang.is_typescript() && self.current_token.tag() == TokenTag::Assign {
+                    return self.parse_import_equals_body(start, local, import_kind);
+                }
+                self.parse_default_import_clause(local)?
+            }
+        };
         if self.current_token.tag() != TokenTag::From {
             self.report_expected(
                 self.current_token.span(),
@@ -4776,43 +4768,23 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ))
     }
 
-    fn is_type_import_modifier(&mut self, after_type: Token) -> bool {
-        if matches!(after_type.tag(), TokenTag::LeftBrace | TokenTag::Star) {
-            return true;
-        }
-        if !after_type.tag().is_identifier_like() {
-            return false;
-        }
-        if after_type.tag() == TokenTag::From {
-            let mut peek = self.begin_peek();
-            let after_from = (|| {
-                peek.next()?;
-                peek.next()
-            })();
-            peek.end();
-            return matches!(
-                after_from.map(|token| token.tag()),
-                Some(TokenTag::From | TokenTag::Assign)
-            );
-        }
-        true
-    }
-
-    fn is_source_phase_import(&mut self, after_source: Token) -> bool {
-        if !after_source.tag().is_identifier_like() {
-            return false;
-        }
-        if after_source.tag() != TokenTag::From {
-            return true;
-        }
-
+    fn eat_import_modifier(&mut self) -> Option<bool> {
+        let modifier = self.current_token;
+        let is_type = modifier.tag() == TokenTag::Type;
         let mut peek = self.begin_peek();
-        let after_from = (|| {
-            peek.next()?;
-            peek.next()
-        })();
-        peek.end();
-        after_from.is_some_and(|token| token.tag() == TokenTag::From)
+        let matched = match peek.next()?.tag() {
+            // `from` can be either the imported binding or the start of the from clause.
+            TokenTag::From => peek.peek_next().is_some_and(|after| {
+                after.tag() == TokenTag::From || is_type && after.tag() == TokenTag::Assign
+            }),
+            TokenTag::LeftBrace | TokenTag::Star => is_type,
+            tag => tag.is_identifier_like(),
+        };
+        if matched {
+            self.current_token = peek.commit();
+            self.report_if_escaped_keyword(modifier);
+        }
+        Some(matched)
     }
 
     fn parse_side_effect_import(&mut self, start: u32, phase: Option<ImportPhase>) -> Option<Stmt> {
@@ -4830,8 +4802,32 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ))
     }
 
-    fn parse_import_clause(&mut self) -> Option<SubRange<ImportDeclarationSpecifier>> {
+    fn parse_default_import_binding(&mut self) -> Option<BindingIdentifier> {
+        let token = self.current_token;
+        if !self.lang.is_typescript() || !token.tag().is_identifier_like() {
+            return self.parse_imported_binding();
+        }
+        // Both TS import forms consume the binding. A lexical error after it
+        // must leave it in place for statement recovery.
+        let mut peek = self.begin_peek();
+        peek.next()?;
+        self.current_token = peek.commit();
+        Some(self.binding_identifier_from_token(token, IdentifierRole::Binding))
+    }
+
+    fn parse_default_import_clause(
+        &mut self,
+        local: BindingIdentifier,
+    ) -> Option<SubRange<ImportDeclarationSpecifier>> {
+        let specifier = self
+            .ast
+            .import_default_specifier(local.span(&self.ast), local);
+        let default = ImportDeclarationSpecifier::ImportDefaultSpecifier(specifier);
+        if !self.eat(TokenTag::Comma)? {
+            return Some(self.ast.add_sub_range([default]));
+        }
         let checkpoint = self.scratch_a.begin();
+        self.scratch_a.append(default);
         let result = (|| {
             if self.current_token.tag() == TokenTag::Star {
                 let specifier = self.parse_import_namespace_specifier()?;
@@ -4839,51 +4835,23 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     .append(ImportDeclarationSpecifier::ImportNamespaceSpecifier(
                         specifier,
                     ));
-                return Some(self.add_extra_from_scratch_a(checkpoint));
-            }
-            if self.current_token.tag() == TokenTag::LeftBrace {
-                return self.parse_named_imports();
-            }
-
-            let specifier = self.parse_import_default_specifier()?;
-            self.scratch_a
-                .append(ImportDeclarationSpecifier::ImportDefaultSpecifier(
-                    specifier,
-                ));
-            if self.eat(TokenTag::Comma)? {
-                if self.current_token.tag() == TokenTag::Star {
-                    let specifier = self.parse_import_namespace_specifier()?;
-                    self.scratch_a
-                        .append(ImportDeclarationSpecifier::ImportNamespaceSpecifier(
-                            specifier,
-                        ));
-                } else if self.current_token.tag() == TokenTag::LeftBrace {
-                    let named = self.parse_named_imports()?;
-                    for id in named.iter() {
-                        self.scratch_a.append(self.ast.get_node_in_sub_range(id));
-                    }
-                } else {
-                    self.report_expected(
-                        self.current_token.span(),
-                        "Expected namespace import (* as name) or named imports ({...}) after ','",
-                        ReportOptions::default(),
-                    );
-                    return None;
+            } else if self.current_token.tag() == TokenTag::LeftBrace {
+                let named = self.parse_named_imports()?;
+                for id in named.iter() {
+                    self.scratch_a.append(self.ast.get_node_in_sub_range(id));
                 }
+            } else {
+                self.report_expected(
+                    self.current_token.span(),
+                    "Expected namespace import (* as name) or named imports ({...}) after ','",
+                    ReportOptions::default(),
+                );
+                return None;
             }
             Some(self.add_extra_from_scratch_a(checkpoint))
         })();
         self.scratch_a.reset(checkpoint);
         result
-    }
-
-    fn parse_import_default_specifier(&mut self) -> Option<ImportDefaultSpecifier> {
-        let start = self.current_token.start();
-        let local = self.parse_imported_binding()?;
-        Some(
-            self.ast
-                .import_default_specifier(Span::new(start, local.span(&self.ast).end), local),
-        )
     }
 
     fn parse_import_namespace_specifier(&mut self) -> Option<ImportNamespaceSpecifier> {
@@ -5079,9 +5047,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_import_equals_body(
         &mut self,
         start: u32,
+        id: BindingIdentifier,
         import_kind: ImportOrExportKind,
     ) -> Option<Stmt> {
-        let id = self.parse_binding_identifier()?;
         if !self.expect(
             TokenTag::Assign,
             "Expected '=' in import equals declaration",
@@ -5102,10 +5070,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn parse_module_reference(&mut self) -> Option<TsModuleReference> {
+        let start = self.current_token.start();
         if self.current_token.tag() == TokenTag::Require
-            && self.peek_ahead()?.tag() == TokenTag::LeftParen
+            && self.advance_if_next(|next| next.tag() == TokenTag::LeftParen)?
         {
-            return self.parse_external_module_reference();
+            return self.parse_external_module_reference(start);
         }
 
         let head_token = self.consume_identifier(IdentifierRole::TypeScript)?;
@@ -5136,16 +5105,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
-    fn parse_external_module_reference(&mut self) -> Option<TsModuleReference> {
-        let start = self.current_token.start();
+    fn parse_external_module_reference(&mut self, start: u32) -> Option<TsModuleReference> {
+        debug_assert_eq!(self.current_token.tag(), TokenTag::LeftParen);
         self.advance()?;
-        if !self.expect(
-            TokenTag::LeftParen,
-            "Expected '(' after 'require'",
-            Some("External module references are written 'require(\"module\")'"),
-        ) {
-            return None;
-        }
         let expression = self.parse_string_literal()?;
         let end = self.current_token.end();
         if !self.expect(
@@ -5178,26 +5140,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             );
             self.advance()?;
         }
-        if self.lang.is_typescript() {
-            match self.current_token.tag() {
-                TokenTag::Assign => return self.parse_ts_export_assignment(start),
-                TokenTag::As => return self.parse_ts_namespace_export_declaration(start),
-                TokenTag::Type => {
-                    let next = self.peek_ahead()?;
-                    if next.tag() == TokenTag::LeftBrace {
-                        self.advance()?;
-                        return self
-                            .parse_export_named_from_clause(start, ImportOrExportKind::Type);
-                    }
-                    if next.tag() == TokenTag::Star {
-                        self.advance()?;
-                        return self.parse_export_all_declaration(start, ImportOrExportKind::Type);
-                    }
-                }
-                _ => {}
-            }
-        }
+        let is_ts = self.lang.is_typescript();
         let statement = match self.current_token.tag() {
+            TokenTag::Assign if is_ts => return self.parse_ts_export_assignment(start),
+            TokenTag::As if is_ts => return self.parse_ts_namespace_export_declaration(start),
+            TokenTag::Type if is_ts => self.parse_export_type(start),
             TokenTag::Default => self.parse_export_default_declaration(start),
             TokenTag::Star => self.parse_export_all_declaration(start, ImportOrExportKind::Value),
             TokenTag::LeftBrace => {
@@ -5224,6 +5171,27 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             }
         }
         Some(statement)
+    }
+
+    fn parse_export_type(&mut self, export_start: u32) -> Option<Stmt> {
+        let type_start = self.current_token.start();
+        if !self.advance_if_next(|next| {
+            matches!(next.tag(), TokenTag::Star | TokenTag::LeftBrace) || is_declaration_name(next)
+        })? {
+            return self.report_missing_export_declaration();
+        }
+        match self.current_token.tag() {
+            TokenTag::Star => {
+                self.parse_export_all_declaration(export_start, ImportOrExportKind::Type)
+            }
+            TokenTag::LeftBrace => {
+                self.parse_export_named_from_clause(export_start, ImportOrExportKind::Type)
+            }
+            _ => {
+                let alias = self.parse_type_alias_declaration(type_start, false)?;
+                self.finish_export_ts_declaration(export_start, alias)
+            }
+        }
     }
 
     fn parse_ts_export_assignment(&mut self, start: u32) -> Option<Stmt> {
@@ -5278,40 +5246,24 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     //   `export` `default` [lookahead ∉ { `function`, `async` [no LineTerminator here] `function`, `class` }] AssignmentExpression[+In, ~Yield, +Await] `;`
     fn parse_export_default_part(&mut self) -> Option<DefaultExportPart> {
         let is_ts = self.lang.is_typescript();
-        let tag = self.current_token.tag();
+        let token = self.current_token;
+        let tag = token.tag();
 
-        if tag == TokenTag::Function {
+        if tag == TokenTag::Function
+            || tag == TokenTag::Async && self.advance_if_next_on_same_line(TokenTag::Function)?
+        {
             let function = self.parse_function(
                 ParseFunctionOpts {
+                    is_async: tag == TokenTag::Async,
                     is_default_export: true,
                     ..ParseFunctionOpts::default()
                 },
-                None,
+                Some(token.start()),
             )?;
             return Some(DefaultExportPart {
                 declaration: function.into_default_export_declaration(),
                 needs_semi: false,
             });
-        }
-
-        if tag == TokenTag::Async {
-            let next = self.peek_ahead()?;
-            if next.tag() == TokenTag::Function && !next.has_line_terminator_before() {
-                let async_start = self.current_token.start();
-                self.advance()?;
-                let function = self.parse_function(
-                    ParseFunctionOpts {
-                        is_async: true,
-                        is_default_export: true,
-                        ..ParseFunctionOpts::default()
-                    },
-                    Some(async_start),
-                )?;
-                return Some(DefaultExportPart {
-                    declaration: function.into_default_export_declaration(),
-                    needs_semi: false,
-                });
-            }
         }
 
         if tag == TokenTag::Class {
@@ -5345,16 +5297,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
 
         if is_ts {
-            if tag == TokenTag::Abstract && self.is_abstract_class_next()? {
-                let abstract_start = self.current_token.start();
-                self.advance()?;
+            if tag == TokenTag::Abstract && self.advance_if_next_on_same_line(TokenTag::Class)? {
                 let class = self.parse_class(
                     ParseClassOpts {
                         is_default_export: true,
                         is_abstract: true,
                         ..ParseClassOpts::default()
                     },
-                    Some(abstract_start),
+                    Some(token.start()),
                 )?;
                 return Some(DefaultExportPart {
                     declaration: ExportDefaultDeclarationKind::Class(class),
@@ -5385,33 +5335,33 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         })
     }
 
-    fn is_abstract_class_next(&mut self) -> Option<bool> {
-        let next = self.peek_ahead()?;
-        Some(next.tag() == TokenTag::Class && !next.has_line_terminator_before())
-    }
-
-    /// Returns whether the current `declare` starts `declare class` or
-    /// `declare abstract class` on the same line.
-    fn is_declare_class_next(&mut self) -> Option<bool> {
+    /// Consumes decorated class modifiers once the same-line class keyword is confirmed.
+    fn eat_declare_class_modifiers(&mut self, opts: &mut ParseClassOpts) -> Option<bool> {
+        let declare = self.current_token;
         let mut peek = self.begin_peek();
         let next = peek.next()?;
-        let result = if next.has_line_terminator_before() {
-            false
-        } else if next.tag() == TokenTag::Class {
-            true
-        } else if next.tag() == TokenTag::Abstract {
-            let class = peek.next()?;
-            class.tag() == TokenTag::Class && !class.has_line_terminator_before()
-        } else {
-            false
+        if next.has_line_terminator_before() {
+            return Some(false);
+        }
+        let is_abstract = match next.tag() {
+            TokenTag::Class => false,
+            TokenTag::Abstract => {
+                let class = peek.next()?;
+                if class.tag() != TokenTag::Class || class.has_line_terminator_before() {
+                    return Some(false);
+                }
+                true
+            }
+            _ => return Some(false),
         };
-        peek.end();
-        Some(result)
-    }
-
-    fn is_legacy_accessibility_import(&mut self) -> Option<bool> {
-        let next = self.peek_ahead()?;
-        Some(next.tag() == TokenTag::Import && !next.has_line_terminator_before())
+        self.current_token = peek.commit();
+        self.check_escaped_keyword(declare);
+        if is_abstract {
+            self.check_escaped_keyword(next);
+            opts.is_abstract = true;
+        }
+        opts.is_declare = true;
+        Some(true)
     }
 
     fn parse_export_all_declaration(
@@ -5480,15 +5430,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 ImportOrExportKind::Value,
             ));
         }
+        let declaration_start = self.current_token.start();
         if self.lang.is_typescript()
             && matches!(
                 self.current_token.tag(),
                 TokenTag::Public | TokenTag::Private | TokenTag::Static
             )
-            && self.is_legacy_accessibility_import()?
+            && self.advance_if_next_on_same_line(TokenTag::Import)?
         {
-            let declaration_start = self.current_token.start();
-            self.advance()?;
             let statement = self.parse_import_declaration_from(declaration_start)?;
             let StmtData::Declaration(declaration) = self.ast.stmt_data(statement) else {
                 unreachable!()
@@ -5509,7 +5458,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             self.current_token.tag(),
             TokenTag::Var | TokenTag::Let | TokenTag::Const
         ) {
-            let declaration_start = self.current_token.start();
             let kind = if self.lang.is_typescript() && self.current_token.tag() == TokenTag::Const {
                 if let Some(statement) = self.parse_const_enum_or_advance(declaration_start)? {
                     return self.finish_export_ts_declaration(start, statement);
@@ -5869,18 +5817,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     #[inline(always)]
     fn parse_const_enum_or_advance(&mut self, start: u32) -> Option<Option<Stmt>> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Const);
-        if self.try_advance_fast() {
-            if self.current_token.tag() != TokenTag::Enum {
-                return Some(None);
-            }
-            // Same as `parse_ts_declaration` without modifiers other than `const`.
+        if !self.try_advance_fast() && !self.try_advance() {
+            return None;
+        }
+        if self.current_token.tag() == TokenTag::Enum {
             return self.parse_enum_declaration(start, true, false).map(Some);
         }
-        // Keep the lookahead on the slow path so lexical errors behave as before.
-        if is_const_enum_head(self.peek_ahead()?) {
-            return self.parse_ts_declaration().map(Some);
-        }
-        self.advance()?;
         Some(None)
     }
 
@@ -5979,40 +5921,37 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_ts_declaration(&mut self) -> Option<Stmt> {
         let start = self.current_token.start();
-        let mut modifiers = TsDeclarationModifiers::default();
-        if self.eat(TokenTag::Declare)? {
-            modifiers.declare = true;
-        }
-        if self.eat(TokenTag::Abstract)? {
-            modifiers.r#abstract = true;
-        }
-        if self.current_token.tag() == TokenTag::Const {
-            let next = self.peek_ahead()?;
-            if is_const_enum_head(next) {
-                modifiers.is_const = true;
-                self.advance()?;
-            }
-        }
-
+        let declare = self.eat(TokenTag::Declare)?;
+        let is_abstract = self.eat(TokenTag::Abstract)?;
         let ambient = self.ts_context.ambient();
-        self.ts_context
-            .set(TsContext::AMBIENT, ambient || modifiers.declare);
+        self.ts_context.set(TsContext::AMBIENT, ambient || declare);
         let result = (|| match self.current_token.tag() {
-            TokenTag::Type => self.parse_type_alias_declaration(start, modifiers.declare),
-            TokenTag::Interface => self.parse_interface_declaration(start, modifiers.declare),
-            TokenTag::Enum => {
-                self.parse_enum_declaration(start, modifiers.is_const, modifiers.declare)
+            TokenTag::Type => {
+                self.advance()?;
+                self.parse_type_alias_declaration(start, declare)
             }
+            TokenTag::Interface => self.parse_interface_declaration(start, declare),
+            TokenTag::Enum => self.parse_enum_declaration(start, false, declare),
             TokenTag::Var | TokenTag::Let | TokenTag::Const => {
-                let kind = self.parse_variable_kind()?;
-                let declaration =
-                    self.parse_variable_declaration(kind, modifiers.declare, start)?;
+                let kind = if self.current_token.tag() == TokenTag::Const {
+                    // Leave a lexical error after `const` to statement recovery.
+                    if !self.try_advance() {
+                        return None;
+                    }
+                    if self.current_token.tag() == TokenTag::Enum {
+                        return self.parse_enum_declaration(start, true, declare);
+                    }
+                    VariableKind::Const
+                } else {
+                    self.parse_variable_kind()?
+                };
+                let declaration = self.parse_variable_declaration(kind, declare, start)?;
                 Some(Stmt::Declaration(Decl::VariableDeclaration(declaration)))
             }
             TokenTag::Function => Some(Stmt::Declaration(
                 self.parse_function(
                     ParseFunctionOpts {
-                        is_declare: modifiers.declare,
+                        is_declare: declare,
                         ..ParseFunctionOpts::default()
                     },
                     Some(start),
@@ -6025,7 +5964,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     self.parse_function(
                         ParseFunctionOpts {
                             is_async: true,
-                            is_declare: modifiers.declare,
+                            is_declare: declare,
                             ..ParseFunctionOpts::default()
                         },
                         Some(start),
@@ -6035,24 +5974,20 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             }
             TokenTag::Class => Some(Stmt::Declaration(Decl::Class(self.parse_class(
                 ParseClassOpts {
-                    is_declare: modifiers.declare,
-                    is_abstract: modifiers.r#abstract,
+                    is_declare: declare,
+                    is_abstract,
                     ..ParseClassOpts::default()
                 },
                 Some(start),
             )?))),
             TokenTag::Import => self.parse_declare_import_equals(start),
-            TokenTag::Namespace => self.parse_module_declaration(
-                start,
-                TsModuleDeclarationKind::Namespace,
-                modifiers.declare,
-            ),
-            TokenTag::Module => self.parse_module_declaration(
-                start,
-                TsModuleDeclarationKind::Module,
-                modifiers.declare,
-            ),
-            TokenTag::Global => self.parse_global_declaration(start, modifiers.declare),
+            TokenTag::Namespace => {
+                self.parse_module_declaration(start, TsModuleDeclarationKind::Namespace, declare)
+            }
+            TokenTag::Module => {
+                self.parse_module_declaration(start, TsModuleDeclarationKind::Module, declare)
+            }
+            TokenTag::Global => self.parse_global_declaration(start, declare),
             _ => None,
         })();
         self.ts_context.set(TsContext::AMBIENT, ambient);
@@ -6061,12 +5996,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_declare_import_equals(&mut self, start: u32) -> Option<Stmt> {
         self.advance()?;
-        self.parse_import_equals_body(start, ImportOrExportKind::Value)
+        let id = self.parse_binding_identifier()?;
+        self.parse_import_equals_body(start, id, ImportOrExportKind::Value)
     }
 
     fn parse_type_alias_declaration(&mut self, start: u32, declare: bool) -> Option<Stmt> {
-        debug_assert_eq!(self.current_token.tag(), TokenTag::Type);
-        self.advance()?;
         let id = self.parse_binding_identifier()?;
         let type_parameters = if is_angle_open(self.current_token.tag()) {
             Some(self.parse_type_parameters(TypeParameterContext::Declaration, AngleClose::Peel)?)
@@ -6526,10 +6460,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_type_alias_body(&mut self) -> Option<TsType> {
         let token = self.current_token;
-        if !token.is_keyword(TokenTag::Intrinsic) || self.peek_ahead()?.tag() == TokenTag::Dot {
+        if !token.is_keyword(TokenTag::Intrinsic)
+            || !self.advance_if_next(|next| next.tag() != TokenTag::Dot)?
+        {
             return self.parse_type();
         }
-        self.advance()?;
         let intrinsic = self.ast.ts_type_ts_intrinsic_keyword(token.span());
         if self.current_token.tag() == TokenTag::Semicolon
             || self.can_insert_implicit_semicolon(self.current_token)
@@ -6591,44 +6526,38 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         // Share the reference/predicate prefix, retaining lookahead recovery
         // when the next token cannot be scanned.
         if token.tag() == TokenTag::Identifier && self.try_advance() {
-            if self.current_token.is_keyword(TokenTag::Is)
-                && !self.current_token.has_line_terminator_before()
-            {
-                let name = self.identifier_name(token);
-                let parameter_name = TsTypePredicateName::IdentifierName(
-                    self.ast.identifier_name(token.span(), name),
-                );
-                return self.finish_type_predicate(token.start(), parameter_name, false);
+            if !is_type_predicate_separator(self.current_token) {
+                return self.parse_type_from_identifier(token);
             }
-            return self.parse_type_from_identifier(token);
+        } else {
+            // `typeof is` queries a value named `is`. `this is` has its own predicate.
+            if matches!(token.tag(), TokenTag::This | TokenTag::Typeof)
+                || !token.tag().is_identifier_like()
+                || !self.next_token_may_start_with(|byte| byte == b'i')
+                || !self.advance_if_next_without_escape_check(is_type_predicate_separator)?
+            {
+                return self.parse_type();
+            }
+            self.validate_identifier(token, IdentifierRole::TypeScript);
         }
-        if !self.is_identifier_predicate_start()? {
-            return self.parse_type();
-        }
-        let parameter_name = TsTypePredicateName::IdentifierName(
-            self.parse_identifier_name_with_role(IdentifierRole::TypeScript)?,
-        );
-        self.finish_type_predicate(parameter_name.span(&self.ast).start, parameter_name, false)
+        let name = self.identifier_name(token);
+        let parameter_name =
+            TsTypePredicateName::IdentifierName(self.ast.identifier_name(token.span(), name));
+        self.finish_type_predicate(token.start(), parameter_name, false)
     }
 
     fn parse_this_type_or_predicate(&mut self) -> Option<TsType> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::This);
         let token = self.current_token;
         self.advance()?;
-        if self.current_token.tag() != TokenTag::Is
-            || self.current_token.is_escaped()
-            || self.current_token.has_line_terminator_before()
-        {
+        if !is_type_predicate_separator(self.current_token) {
             return Some(self.ast.ts_type_ts_this_type(token.span()));
         }
         let parameter_name = self.ast.ts_type_predicate_name_ts_this_type(token.span());
         self.finish_type_predicate(token.start(), parameter_name, false)
     }
 
-    fn parse_asserts_type_predicate(&mut self) -> Option<TsType> {
-        debug_assert_eq!(self.current_token.tag(), TokenTag::Asserts);
-        let start = self.current_token.start();
-        self.advance()?;
+    fn parse_asserts_type_predicate(&mut self, start: u32) -> Option<TsType> {
         let parameter_name = self.parse_predicate_parameter_name()?;
         self.finish_type_predicate(start, parameter_name, true)
     }
@@ -6665,32 +6594,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             type_annotation,
             asserts,
         )))
-    }
-
-    fn is_asserts_predicate_start(&mut self) -> Option<bool> {
-        if !self.current_token.is_keyword(TokenTag::Asserts) {
-            return Some(false);
-        }
-        let next = self.peek_ahead()?;
-        Some(
-            !next.has_line_terminator_before()
-                && (next.tag() == TokenTag::This || next.tag().is_identifier_like()),
-        )
-    }
-
-    fn is_identifier_predicate_start(&mut self) -> Option<bool> {
-        let current = self.current_token;
-        // `typeof` starts a type query, so `typeof is` queries a value named `is`.
-        if matches!(current.tag(), TokenTag::This | TokenTag::Typeof)
-            || !current.tag().is_identifier_like()
-        {
-            return Some(false);
-        }
-        if !self.next_token_may_start_with(|byte| byte == b'i') {
-            return Some(false);
-        }
-        let next = self.peek_ahead()?;
-        Some(next.is_keyword(TokenTag::Is) && !next.has_line_terminator_before())
     }
 
     fn parse_type(&mut self) -> Option<TsType> {
@@ -6764,11 +6667,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(())
     }
 
-    fn parse_type_no_conditional(&mut self) -> Option<TsType> {
+    fn with_conditional_types_disallowed(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> Option<TsType>,
+    ) -> Option<TsType> {
         let saved = self.ts_context.disallow_conditional_types();
         self.ts_context
             .insert(TsContext::DISALLOW_CONDITIONAL_TYPES);
-        let result = self.parse_type_inner();
+        let result = parse(self);
         self.ts_context
             .set(TsContext::DISALLOW_CONDITIONAL_TYPES, saved);
         result
@@ -6789,7 +6695,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_identifier_type(&mut self, token: Token) -> Option<TsType> {
         debug_assert_eq!(token.tag(), TokenTag::Identifier);
         if self.advance_without_escape_check().is_none() {
-            return self.report_expected_identifier_type();
+            return self.report_expected_type();
         }
 
         let tag = self.current_token.tag();
@@ -6804,7 +6710,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             {
                 self.parse_type_reference_with_arguments(span.start, name)
                     .and_then(|primary| self.parse_type_from_primary(primary))
-                    .or_else(|| self.report_expected_identifier_type())
+                    .or_else(|| self.report_expected_type())
             }
             TokenTag::LeftBracket
             | TokenTag::Question
@@ -6814,7 +6720,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             | TokenTag::Extends => {
                 let primary = self.ast.ts_type_ts_type_reference(span, name, None);
                 self.parse_type_continuation(primary)
-                    .or_else(|| self.report_expected_identifier_type())
+                    .or_else(|| self.report_expected_type())
             }
             _ => Some(self.ast.ts_type_ts_type_reference(span, name, None)),
         }
@@ -6829,12 +6735,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.extend_qualified_name(TsQualifiedNameLeft::IdentifierReference(identifier), start)
             .and_then(|name| self.parse_type_reference(start, name))
             .and_then(|primary| self.parse_type_from_primary(primary))
-            .or_else(|| self.report_expected_identifier_type())
+            .or_else(|| self.report_expected_type())
     }
 
     #[cold]
     #[inline(never)]
-    fn report_expected_identifier_type(&mut self) -> Option<TsType> {
+    fn report_expected_type(&mut self) -> Option<TsType> {
         self.report_expected(
             self.current_token.span(),
             "Expected a type",
@@ -6845,11 +6751,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_non_identifier_type(&mut self) -> Option<TsType> {
         let tag = self.current_token.tag();
-        let may_start_function_or_constructor_type = matches!(
-            tag,
-            TokenTag::New | TokenTag::Abstract | TokenTag::LeftParen
-        ) || is_angle_open(tag);
-        if may_start_function_or_constructor_type
+        if may_start_function_or_constructor_type(tag)
             && self.is_start_of_function_or_constructor_type()?
         {
             self.parse_function_or_constructor_type()
@@ -6894,14 +6796,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_conditional_type_tail(&mut self, check_type: TsType) -> Option<TsType> {
         self.advance()?;
-        let extends_type = self.parse_type_no_conditional()?;
-        // `extends` has committed this grammar alternative. Missing separators
-        // must not discard branches that can still be represented in the AST.
-        self.expect_recoverable(
-            TokenTag::Question,
-            "Expected '?' in a conditional type",
-            Some("A conditional type is written 'T extends U ? X : Y'"),
-        )?;
+        let extends_type =
+            self.with_conditional_types_disallowed(Self::parse_conditional_extends_type)?;
         let true_type = self.parse_type_with_start_check()?;
         self.expect_recoverable(
             TokenTag::Colon,
@@ -6919,6 +6815,38 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             true_type,
             false_type,
         )))
+    }
+
+    /// Parses the extends operand and the question mark before the true branch.
+    fn parse_conditional_extends_type(&mut self) -> Option<TsType> {
+        let tag = self.current_token.tag();
+        let ty = if may_start_function_or_constructor_type(tag)
+            || matches!(tag, TokenTag::BitwiseOr | TokenTag::BitwiseAnd)
+        {
+            self.parse_non_identifier_type()?
+        } else {
+            let mut primary = self
+                .parse_primary_type()
+                .or_else(|| self.report_expected_type())?;
+            let question = self.current_token;
+            if question.tag() == TokenTag::Question && !question.has_line_terminator_before() {
+                match self.try_parse_jsdoc_postfix(primary, true) {
+                    Some(None) => return Some(primary),
+                    Some(Some(ty)) => primary = ty,
+                    None => return self.report_expected_type(),
+                }
+            }
+            self.parse_type_from_primary(primary)
+                .or_else(|| self.report_expected_type())?
+        };
+        // `extends` has committed this grammar alternative. Missing separators
+        // must not discard branches that can still be represented in the AST.
+        self.expect_recoverable(
+            TokenTag::Question,
+            "Expected '?' in a conditional type",
+            Some("A conditional type is written 'T extends U ? X : Y'"),
+        )?;
+        Some(ty)
     }
 
     fn parse_union_type(&mut self) -> Option<TsType> {
@@ -7013,16 +6941,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 TokenTag::LeftBracket if !token.has_line_terminator_before() => {
                     type_annotation = self.parse_array_or_indexed_access_type(type_annotation)?;
                 }
-                TokenTag::Question if !token.has_line_terminator_before() => {
-                    if !self.is_postfix_nullable()? {
+                TokenTag::Question | TokenTag::LogicalNot
+                    if !token.has_line_terminator_before() =>
+                {
+                    let Some(postfix) = self.try_parse_jsdoc_postfix(type_annotation, false)?
+                    else {
                         break;
-                    }
-                    type_annotation =
-                        self.parse_jsdoc_postfix(type_annotation, JsDocKind::Nullable)?;
-                }
-                TokenTag::LogicalNot if !token.has_line_terminator_before() => {
-                    type_annotation =
-                        self.parse_jsdoc_postfix(type_annotation, JsDocKind::NonNullable)?;
+                    };
+                    type_annotation = postfix;
                 }
                 _ => break,
             }
@@ -7069,32 +6995,49 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let token = self.current_token;
         match token.tag() {
             TokenTag::True | TokenTag::False => return self.parse_literal_type().map(from_type),
-            tag @ (TokenTag::Any
+            TokenTag::NullLiteral | TokenTag::Void if !token.is_escaped() => {
+                return self.parse_type_keyword().map(from_type);
+            }
+            TokenTag::Any
             | TokenTag::Bigint
             | TokenTag::Boolean
             | TokenTag::Never
-            | TokenTag::NullLiteral
             | TokenTag::Number
             | TokenTag::Object
             | TokenTag::String
             | TokenTag::Symbol
             | TokenTag::Undefined
             | TokenTag::Unknown
-            | TokenTag::Void)
                 if !token.is_escaped() =>
             {
-                if matches!(tag, TokenTag::NullLiteral | TokenTag::Void)
-                    || !self.is_qualified_type_continuation()?
-                {
-                    return self.parse_type_keyword().map(from_type);
+                // Attach trailing comments to the keyword. On failure, start
+                // recovery with the original previous token end.
+                let previous_end = mem::replace(&mut self.lexer.state.prev_token_end, token.end());
+                if !self.lexer.try_next_token(&mut self.current_token) {
+                    self.lexer.state.prev_token_end = previous_end;
+                    if !self.next_token_may_start_with(|byte| byte == b'.') {
+                        return self.parse_type_keyword().map(from_type);
+                    }
+                    if !self.try_advance() {
+                        return None;
+                    }
                 }
+                if self.current_token.tag() == TokenTag::Dot {
+                    let name = self.parse_entity_name_from_token(token)?;
+                    return from_reference(self, token.start(), name);
+                }
+                return Some(from_type(self.type_keyword_from_token(token)));
             }
             TokenTag::This if !token.is_escaped() => {
                 return self.parse_this_type_or_predicate().map(from_type);
             }
             TokenTag::Asserts if !token.is_escaped() => {
-                if self.is_asserts_predicate_start()? {
-                    return self.parse_asserts_type_predicate().map(from_type);
+                if self.advance_if_next(|next| {
+                    !next.has_line_terminator_before() && next.tag().is_identifier_like()
+                })? {
+                    return self
+                        .parse_asserts_type_predicate(token.start())
+                        .map(from_type);
                 }
             }
             TokenTag::Keyof | TokenTag::Unique | TokenTag::Readonly if !token.is_escaped() => {
@@ -7131,15 +7074,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             | TokenTag::Minus => self.parse_literal_type(),
             TokenTag::LeftParen => self.parse_parenthesized_type(),
             TokenTag::LeftBracket => self.parse_tuple_type(),
-            TokenTag::LeftBrace => {
-                self.advance()?;
-                if self.is_start_of_mapped_type() {
-                    self.parse_mapped_type(token.start())
-                } else {
-                    self.parse_type_literal(token.start())
-                        .map(TsType::TsTypeLiteral)
-                }
-            }
+            TokenTag::LeftBrace => self.parse_object_type(),
             TokenTag::TemplateHead => self.parse_template_literal_type(),
             TokenTag::Question if !token.is_escaped() => {
                 self.parse_jsdoc_nullable_or_unknown_type()
@@ -7150,8 +7085,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn parse_type_keyword(&mut self) -> Option<TsType> {
-        let token = self.current_token;
-        let keyword = match token.tag() {
+        let keyword = self.type_keyword_from_token(self.current_token);
+        self.advance()?;
+        Some(keyword)
+    }
+
+    fn type_keyword_from_token(&mut self, token: Token) -> TsType {
+        match token.tag() {
             TokenTag::Any => self.ast.ts_type_ts_any_keyword(token.span()),
             TokenTag::Unknown => self.ast.ts_type_ts_unknown_keyword(token.span()),
             TokenTag::Never => self.ast.ts_type_ts_never_keyword(token.span()),
@@ -7165,20 +7105,34 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             TokenTag::Symbol => self.ast.ts_type_ts_symbol_keyword(token.span()),
             TokenTag::Object => self.ast.ts_type_ts_object_keyword(token.span()),
             _ => unreachable!(),
+        }
+    }
+
+    /// A type start after `?` leaves it to the conditional type. The parser
+    /// for the extends operand can consume that separator in the same scan.
+    #[cold]
+    fn try_parse_jsdoc_postfix(
+        &mut self,
+        inner: TsType,
+        consume_separator: bool,
+    ) -> Option<Option<TsType>> {
+        let token = self.current_token;
+        let kind = if token.tag() == TokenTag::Question {
+            let mut peek = self.begin_peek();
+            let separator = is_start_of_type(peek.next()?.tag());
+            if !separator || consume_separator {
+                self.current_token = peek.commit();
+            }
+            if separator {
+                return Some(None);
+            }
+            JsDocKind::Nullable
+        } else {
+            self.advance()?;
+            JsDocKind::NonNullable
         };
-        self.advance()?;
-        Some(keyword)
-    }
-
-    fn is_postfix_nullable(&mut self) -> Option<bool> {
-        let next = self.peek_ahead()?;
-        Some(!is_start_of_type(next.tag()))
-    }
-
-    fn parse_jsdoc_postfix(&mut self, inner: TsType, kind: JsDocKind) -> Option<TsType> {
-        let span = Span::new(inner.span(&self.ast).start, self.current_token.end());
-        self.advance()?;
-        Some(self.jsdoc_node_data(inner, kind, true, span))
+        let span = Span::new(inner.span(&self.ast).start, token.end());
+        Some(Some(self.jsdoc_node_data(inner, kind, true, span)))
     }
 
     fn parse_parenthesized_type(&mut self) -> Option<TsType> {
@@ -7257,13 +7211,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_tuple_element_body(&mut self, rest: bool) -> Option<TsTupleElement> {
         // Consume the common head before choosing a label or a type reference.
-        if self.current_token.tag() == TokenTag::Identifier
-            && let Some((token, named)) = self.try_consume_tuple_identifier()
+        let token = self.current_token;
+        if token.tag() == TokenTag::Identifier
+            && let Some(optional) = self.try_consume_tuple_identifier()
         {
-            if named {
+            if self.current_token.tag() == TokenTag::Colon {
                 let name = self.identifier_name(token);
                 let label = self.ast.identifier_name(token.span(), name);
-                return self.parse_named_tuple_member_with_label(label);
+                return self.parse_named_tuple_member_with_label(label, optional);
             }
             let type_annotation = self.parse_type_with(|p| {
                 let result = p
@@ -7283,35 +7238,34 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 self.tuple_element_type(type_annotation),
             ));
         }
-        if self.is_named_tuple_element()? {
-            // Rest labels are IdentifierNames; non-rest labels must start a type.
-            return if rest {
-                self.parse_named_tuple_member()
-            } else {
-                self.with_type_start_check(Self::parse_named_tuple_member)
-            };
+        if token.tag().is_identifier_like()
+            && self.next_token_may_start_with(|byte| matches!(byte, b':' | b'?'))
+        {
+            return self.parse_tuple_label_or_type(rest);
         }
         self.parse_tuple_element_type().map(TsTupleElement::TsType)
     }
 
-    fn try_consume_tuple_identifier(&mut self) -> Option<(Token, bool)> {
-        let token = self.current_token;
+    /// Consumes the identifier and, for an optional label, the `?` before its colon.
+    /// A lexical error leaves the whole prefix to the ordinary tuple parser.
+    fn try_consume_tuple_identifier(&mut self) -> Option<bool> {
+        let mut next = self.current_token;
         let peek = self.begin_peek();
-        peek.lexer.state.prev_token_end = token.end();
-        let mut next = token;
+        peek.lexer.state.prev_token_end = next.end();
         if !peek.lexer.try_next_token(&mut next) {
-            // Let the ordinary tuple parser retain lexical-failure recovery.
             peek.lexer.next_token(&mut next).ok()?;
         }
-        let named = if next.tag() == TokenTag::Question {
-            let mut after_question = Peek::new(peek.lexer, next);
-            after_question.next()?.tag() == TokenTag::Colon
-        } else {
-            next.tag() == TokenTag::Colon
-        };
+        let mut optional = false;
+        if next.tag() == TokenTag::Question {
+            let mut suffix = Peek::new(peek.lexer, next);
+            if suffix.next()?.tag() == TokenTag::Colon {
+                next = suffix.commit();
+                optional = true;
+            }
+        }
         peek.commit();
         self.current_token = next;
-        Some((token, named))
+        Some(optional)
     }
 
     fn parse_tuple_element_type(&mut self) -> Option<TsType> {
@@ -7331,40 +7285,39 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         type_annotation
     }
 
-    fn is_named_tuple_element(&mut self) -> Option<bool> {
-        if !self.current_token.tag().is_identifier_like() {
-            return Some(false);
-        }
-        if !self.next_token_may_start_with(|byte| matches!(byte, b':' | b'?')) {
-            return Some(false);
-        }
-        let first = self.peek_ahead()?;
-        if first.tag() == TokenTag::Colon {
-            return Some(true);
-        }
-        if first.tag() != TokenTag::Question {
-            return Some(false);
-        }
+    fn parse_tuple_label_or_type(&mut self, rest: bool) -> Option<TsTupleElement> {
+        let token = self.current_token;
         let mut peek = self.begin_peek();
-        let second = (|| {
-            peek.next()?;
-            peek.next()
-        })();
-        peek.end();
-        Some(second?.tag() == TokenTag::Colon)
-    }
-
-    fn parse_named_tuple_member(&mut self) -> Option<TsTupleElement> {
-        let label = self.parse_identifier_name()?;
-        self.parse_named_tuple_member_with_label(label)
+        let optional = match peek.next()?.tag() {
+            TokenTag::Colon => false,
+            TokenTag::Question if peek.next()?.tag() == TokenTag::Colon => true,
+            _ => {
+                peek.end();
+                return self.parse_tuple_element_type().map(TsTupleElement::TsType);
+            }
+        };
+        if !rest && token.tag().is_unconditionally_reserved() {
+            // Type-start recovery can reject a reserved label before consuming it.
+            peek.end();
+            self.check_type_start()?;
+            self.advance_without_escape_check()?;
+            if optional {
+                self.advance()?;
+            }
+        } else {
+            self.current_token = peek.commit();
+        }
+        let name = self.identifier_name(token);
+        let label = self.ast.identifier_name(token.span(), name);
+        self.parse_named_tuple_member_with_label(label, optional)
     }
 
     fn parse_named_tuple_member_with_label(
         &mut self,
         label: IdentifierName,
+        optional: bool,
     ) -> Option<TsTupleElement> {
         let start = label.span(&self.ast).start;
-        let optional = self.eat(TokenTag::Question)?;
         if !self.expect(
             TokenTag::Colon,
             "Expected ':' after named tuple element label",
@@ -7451,7 +7404,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
         let checkpoint = self.checkpoint();
         self.advance()?;
-        let constraint = match self.parse_type_no_conditional() {
+        let constraint = match self.with_conditional_types_disallowed(Self::parse_type_inner) {
             Some(constraint) => constraint,
             None => {
                 self.rewind(checkpoint);
@@ -7860,14 +7813,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
-    fn is_qualified_type_continuation(&mut self) -> Option<bool> {
-        if !self.next_token_may_start_with(|byte| byte == b'.') {
-            return Some(false);
-        }
-        let next = self.peek_ahead()?;
-        Some(next.tag() == TokenTag::Dot)
-    }
-
     fn parse_literal_type(&mut self) -> Option<TsType> {
         let start = self.current_token.start();
         let literal = match self.current_token.tag() {
@@ -7902,11 +7847,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_signed_numeric_literal_type(&mut self) -> Option<TsLiteral> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Minus);
         let sign_token = self.current_token;
-        let next = self.peek_ahead()?;
-        if !next.tag().is_numeric_literal() {
+        if !self.advance_if_next(|next| next.tag().is_numeric_literal())? {
             return None;
         }
-        self.advance()?;
         let expression = self.parse_numeric_literal()?;
         Some(TsLiteral::UnaryExpression(self.ast.unary_expression(
             Span::new(sign_token.start(), expression.span(&self.ast).end),
@@ -7980,62 +7923,68 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         result
     }
 
-    fn is_start_of_mapped_type(&mut self) -> bool {
-        let mut token = self.current_token;
-        if !matches!(
-            token.tag(),
-            TokenTag::LeftBracket | TokenTag::Readonly | TokenTag::Plus | TokenTag::Minus
-        ) {
-            return false;
-        }
-        let mut peek = self.begin_peek();
-        if matches!(token.tag(), TokenTag::Plus | TokenTag::Minus) {
-            let Some(next) = peek.next() else {
-                return false;
-            };
-            token = next;
-            if token.tag() != TokenTag::Readonly {
-                return false;
-            }
-        }
-        if token.tag() == TokenTag::Readonly {
-            let Some(next) = peek.next() else {
-                return false;
-            };
-            token = next;
-        }
-        if token.tag() != TokenTag::LeftBracket {
-            return false;
-        }
-        let Some(name) = peek.next() else {
-            return false;
+    fn parse_object_type(&mut self) -> Option<TsType> {
+        let start = self.current_token.start();
+        self.advance()?;
+        let readonly = match self.current_token.tag() {
+            TokenTag::LeftBracket => TsMappedTypeModifier::None,
+            TokenTag::Readonly => TsMappedTypeModifier::True,
+            TokenTag::Plus => TsMappedTypeModifier::Plus,
+            TokenTag::Minus => TsMappedTypeModifier::Minus,
+            _ => return self.parse_type_literal(start).map(TsType::TsTypeLiteral),
         };
-        if !name.tag().is_identifier_like() {
-            return false;
-        }
-        let Some(operator) = peek.next() else {
-            return false;
-        };
-        operator.tag() == TokenTag::In
+        self.parse_mapped_or_literal_type(start, readonly)
     }
 
-    fn parse_mapped_type(&mut self, start: u32) -> Option<TsType> {
-        let readonly = self.parse_mapped_modifier(TokenTag::Readonly)?;
-        if !self.expect(
-            TokenTag::LeftBracket,
-            "Expected '[' in a mapped type",
-            Some("A mapped type is written '{ [K in T]: V }'"),
-        ) {
+    fn parse_mapped_or_literal_type(
+        &mut self,
+        start: u32,
+        readonly: TsMappedTypeModifier,
+    ) -> Option<TsType> {
+        if let Some(key) = self.take_mapped_type_head(readonly) {
+            self.parse_mapped_type(start, readonly, key)
+        } else {
+            self.parse_type_literal(start).map(TsType::TsTypeLiteral)
+        }
+    }
+
+    fn take_mapped_type_head(&mut self, readonly: TsMappedTypeModifier) -> Option<Token> {
+        let first = self.current_token;
+        let mut peek = self.begin_peek();
+        let modifier = match readonly {
+            TsMappedTypeModifier::None => None,
+            TsMappedTypeModifier::True => Some(first),
+            _ => {
+                let token = peek.next()?;
+                if token.tag() != TokenTag::Readonly {
+                    return None;
+                }
+                Some(token)
+            }
+        };
+        if modifier.is_some() && peek.next()?.tag() != TokenTag::LeftBracket {
             return None;
         }
-        let key = self.parse_type_binding_identifier()?;
-        if !self.expect(
-            TokenTag::In,
-            "Expected 'in' after the mapped type parameter name",
-            Some("A mapped type iterates its key with '[K in ConstraintType]'"),
-        ) {
+        let key = peek.next()?;
+        if !key.tag().is_identifier_like() || peek.next()?.tag() != TokenTag::In {
             return None;
         }
+        self.current_token = peek.commit();
+        if let Some(modifier) = modifier {
+            self.check_escaped_keyword(modifier);
+        }
+        Some(key)
+    }
+
+    fn parse_mapped_type(
+        &mut self,
+        start: u32,
+        readonly: TsMappedTypeModifier,
+        key: Token,
+    ) -> Option<TsType> {
+        let key = self.binding_identifier_from_token(key, IdentifierRole::TypeBinding);
+        debug_assert_eq!(self.current_token.tag(), TokenTag::In);
+        self.advance()?;
         let constraint = self.parse_type()?;
         let name_type = if self.eat(TokenTag::As)? {
             Some(self.parse_type()?)
@@ -8049,7 +7998,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ) {
             return None;
         }
-        let optional = self.parse_mapped_modifier(TokenTag::Question)?;
+        let optional = self.parse_mapped_optional_modifier()?;
         let type_annotation = if self.eat(TokenTag::Colon)? {
             Some(self.parse_type()?)
         } else {
@@ -8080,9 +8029,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )))
     }
 
-    fn parse_mapped_modifier(&mut self, terminator: TokenTag) -> Option<TsMappedTypeModifier> {
-        if self.current_token.tag() == terminator {
-            self.advance()?;
+    fn parse_mapped_optional_modifier(&mut self) -> Option<TsMappedTypeModifier> {
+        if self.eat(TokenTag::Question)? {
             return Some(TsMappedTypeModifier::True);
         }
         let modifier = match self.current_token.tag() {
@@ -8091,14 +8039,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             _ => return Some(TsMappedTypeModifier::None),
         };
         self.advance()?;
-        let message = if terminator == TokenTag::Readonly {
-            "Expected 'readonly' after '+' or '-' in a mapped type"
-        } else {
-            "Expected '?' after '+' or '-' in a mapped type"
-        };
         if !self.expect(
-            terminator,
-            message,
+            TokenTag::Question,
+            "Expected '?' after '+' or '-' in a mapped type",
             Some("Mapped type '+' and '-' modifiers can only decorate 'readonly' or '?'"),
         ) {
             return None;
@@ -8176,29 +8119,26 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_type_member(&mut self, context: TypeParameterContext) -> Option<TsTypeElement> {
         let tag = self.current_token.tag();
+        let start = self.current_token.start();
         if matches!(tag, TokenTag::LeftParen | TokenTag::LessThan) {
-            return self.parse_call_or_construct_signature(context, false);
+            return self.parse_call_or_construct_signature(context, start, false);
         }
         if tag == TokenTag::New
-            && matches!(
-                self.peek_ahead()?.tag(),
-                TokenTag::LeftParen | TokenTag::LessThan
-            )
+            && self.advance_if_next(|next| {
+                matches!(next.tag(), TokenTag::LeftParen | TokenTag::LessThan)
+            })?
         {
-            return self.parse_call_or_construct_signature(context, true);
+            return self.parse_call_or_construct_signature(context, start, true);
         }
 
-        let mut readonly = false;
-        let start = self.current_token.start();
-        if tag == TokenTag::Readonly {
-            let next = self.peek_ahead()?;
-            if !next.has_line_terminator_before() && can_follow_readonly_modifier(next.tag()) {
-                readonly = true;
-                self.advance()?;
-            }
-        }
-        if self.current_token.tag() == TokenTag::LeftBracket && self.is_index_signature_start()? {
-            return self.parse_index_signature(start, readonly, false);
+        let readonly = tag == TokenTag::Readonly
+            && self.advance_if_next(|next| {
+                !next.has_line_terminator_before() && can_follow_readonly_modifier(next.tag())
+            })?;
+        if self.current_token.tag() == TokenTag::LeftBracket
+            && let Some(head) = self.take_index_signature_head()
+        {
+            return self.parse_index_signature(start, readonly, false, head);
         }
         self.parse_property_or_method_signature(context, start, readonly)
     }
@@ -8206,12 +8146,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_call_or_construct_signature(
         &mut self,
         context: TypeParameterContext,
+        start: u32,
         is_construct: bool,
     ) -> Option<TsTypeElement> {
-        let start = self.current_token.start();
-        if is_construct {
-            self.advance()?;
-        }
         let type_parameters = if is_angle_open(self.current_token.tag()) {
             Some(self.parse_type_parameters(context, AngleClose::Peel)?)
         } else {
@@ -8251,25 +8188,25 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         })
     }
 
-    fn is_index_signature_start(&mut self) -> Option<bool> {
+    fn take_index_signature_head(&mut self) -> Option<IndexSignatureHead> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBracket);
         let mut peek = self.begin_peek();
-        let Some(name) = peek.next() else {
-            return Some(false);
+        let name = peek.next()?;
+        let head = if name.tag() == TokenTag::RightBracket {
+            if peek.peek_next()?.tag() != TokenTag::Colon {
+                return None;
+            }
+            IndexSignatureHead::Empty
+        } else {
+            if !name.tag().is_identifier_like()
+                || !matches!(peek.next()?.tag(), TokenTag::Colon | TokenTag::Comma)
+            {
+                return None;
+            }
+            IndexSignatureHead::Named(name)
         };
-        if name.tag() == TokenTag::RightBracket {
-            return Some(
-                peek.next()
-                    .is_some_and(|token| token.tag() == TokenTag::Colon),
-            );
-        }
-        if !name.tag().is_identifier_like() {
-            return Some(false);
-        }
-        let Some(second) = peek.next() else {
-            return Some(false);
-        };
-        Some(matches!(second.tag(), TokenTag::Colon | TokenTag::Comma))
+        self.current_token = peek.commit();
+        Some(head)
     }
 
     fn parse_index_signature(
@@ -8277,10 +8214,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         start: u32,
         readonly: bool,
         r#static: bool,
+        head: IndexSignatureHead,
     ) -> Option<TsTypeElement> {
-        debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBracket);
-        self.advance()?;
-        let parameters = self.parse_index_signature_parameters()?;
+        let parameters = self.parse_index_signature_parameters(head)?;
         if !self.expect(
             TokenTag::RightBracket,
             "Expected ']' to close an index signature parameter list",
@@ -8312,16 +8248,21 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ))
     }
 
-    fn parse_index_signature_parameters(&mut self) -> Option<SubRange<TsIndexSignatureParameter>> {
-        if self.current_token.tag() == TokenTag::RightBracket {
+    fn parse_index_signature_parameters(
+        &mut self,
+        head: IndexSignatureHead,
+    ) -> Option<SubRange<TsIndexSignatureParameter>> {
+        let IndexSignatureHead::Named(name) = head else {
+            debug_assert_eq!(self.current_token.tag(), TokenTag::RightBracket);
             self.report(
                 self.current_token.span(),
                 "An index signature must have exactly one parameter",
                 ReportOptions::default(),
             );
             return Some(SubRange::empty());
-        }
-        let first = self.parse_index_signature_parameter()?;
+        };
+        let name = self.binding_identifier_from_token(name, IdentifierRole::TypeBinding);
+        let first = self.parse_index_signature_parameter(name)?;
         if self.current_token.tag() != TokenTag::Comma {
             return Some(self.ast.add_sub_range([first]));
         }
@@ -8337,7 +8278,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 if self.current_token.tag() == TokenTag::RightBracket {
                     break;
                 }
-                let parameter = self.parse_index_signature_parameter()?;
+                let name = self.parse_type_binding_identifier()?;
+                let parameter = self.parse_index_signature_parameter(name)?;
                 self.scratch_a.append(parameter);
             }
             Some(self.add_extra_from_scratch_a(checkpoint))
@@ -8346,8 +8288,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         result
     }
 
-    fn parse_index_signature_parameter(&mut self) -> Option<TsIndexSignatureParameter> {
-        let name = self.parse_type_binding_identifier()?;
+    fn parse_index_signature_parameter(
+        &mut self,
+        name: BindingIdentifier,
+    ) -> Option<TsIndexSignatureParameter> {
         if self.current_token.tag() != TokenTag::Colon {
             self.report_expected(
                 self.current_token.span(),
@@ -8378,14 +8322,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let mut kind = TsMethodSignatureKind::Method;
         let head_tag = self.current_token.tag();
         if matches!(head_tag, TokenTag::Get | TokenTag::Set)
-            && can_follow_accessor_keyword(self.peek_ahead()?.tag())
+            && self.advance_if_next(|next| can_follow_accessor_keyword(next.tag()))?
         {
             kind = if head_tag == TokenTag::Get {
                 TsMethodSignatureKind::Get
             } else {
                 TsMethodSignatureKind::Set
             };
-            self.advance()?;
         }
         let computed = self.current_token.tag() == TokenTag::LeftBracket;
         let key = self.parse_property_key(false)?;
@@ -8837,10 +8780,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 TokenTag::Out => &mut is_out,
                 _ => break,
             };
-            let Some(next) = self.peek_ahead() else {
-                break;
-            };
-            if !next.tag().is_identifier_like() || next.has_line_terminator_before() {
+            if !self
+                .advance_if_next_without_escape_check(|next| {
+                    next.tag().is_identifier_like() && !next.has_line_terminator_before()
+                })
+                .unwrap_or(false)
+            {
                 break;
             }
             if *flag {
@@ -8862,7 +8807,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 start = token.start();
                 start_set = true;
             }
-            self.advance()?;
+            self.report_if_escaped_keyword(token);
         }
 
         let name = match context {
@@ -8994,11 +8939,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 self.parse_for_with_declaration(start, is_for_await, kind, declaration_start)
             }
             TokenTag::Let if !self.current_token.is_escaped() => {
-                let next = self.peek_ahead()?;
-                if !can_start_binding_pattern(next.tag()) {
+                if !self.advance_if_next(|next| can_start_binding_pattern(next.tag()))? {
                     return self.parse_for_with_expression(start, is_for_await);
                 }
-                self.advance()?;
                 self.parse_for_with_declaration(
                     start,
                     is_for_await,
@@ -9007,27 +8950,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 )
             }
             TokenTag::Using => {
-                let next = self.peek_ahead()?;
-                if next.has_line_terminator_before() || !can_start_using_binding(next.tag()) {
+                if !self.eat_for_using()? {
                     return self.parse_for_with_expression(start, is_for_await);
                 }
-
-                if next.is_keyword(TokenTag::Of) {
-                    let mut peek = self.begin_peek();
-                    let after_of = (|| {
-                        peek.next()?;
-                        peek.next()
-                    })();
-                    peek.end();
-                    if !matches!(
-                        after_of?.tag(),
-                        TokenTag::Assign | TokenTag::Semicolon | TokenTag::Colon
-                    ) {
-                        return self.parse_for_with_expression(start, is_for_await);
-                    }
-                }
-
-                self.advance()?;
                 self.parse_for_with_declaration(
                     start,
                     is_for_await,
@@ -9036,13 +8961,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 )
             }
             TokenTag::Await => {
-                let await_span = self.current_token.span();
-                if !self.is_await_using_declaration_ahead()? {
+                if !self.eat_for_await_using()? {
                     return self.parse_for_with_expression(start, is_for_await);
                 }
-                self.report_await_using_if_disallowed(await_span);
-                self.advance()?;
-                self.advance()?;
                 self.parse_for_with_declaration(
                     start,
                     is_for_await,
@@ -10643,21 +10564,31 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 Some(async_identifier)
             }
             tag if tag.is_identifier_like() && minimum <= Precedence::Assignment => {
-                let after_identifier = self.peek_ahead()?;
-                if after_identifier.tag() == TokenTag::Arrow {
-                    if token.is_escaped() {
-                        self.report_escaped_keyword(token.span());
-                    }
-                    let context = enter_grammar_context![&mut self.context, ?Yield, +Await];
-                    let parameter = self.parse_identifier();
-                    self.context = context;
-                    let parameter = parameter?;
-                    return self.identifier_to_arrow_function(parameter, true, token.start());
+                let parameter = self.current_token;
+                if self
+                    .advance_if_next_without_escape_check(|next| next.tag() == TokenTag::Arrow)?
+                {
+                    return self.parse_async_arrow_from_parameter(token, parameter);
                 }
                 Some(async_identifier)
             }
             _ => Some(async_identifier),
         }
+    }
+
+    #[inline(never)]
+    fn parse_async_arrow_from_parameter(
+        &mut self,
+        async_token: Token,
+        parameter: Token,
+    ) -> Option<Expr> {
+        self.report_if_escaped_keyword(async_token);
+        let context = enter_grammar_context![&mut self.context, ?Yield, +Await];
+        self.validate_identifier(parameter, IdentifierRole::Reference);
+        self.context = context;
+        let name = self.identifier_name(parameter);
+        let parameter = self.ast.expr_identifier_reference(parameter.span(), name);
+        self.identifier_to_arrow_function(parameter, true, async_token.start())
     }
 
     fn parse_parenthesized_head(
@@ -13030,7 +12961,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn advance_jsx_tag(&mut self) -> Option<()> {
-        self.check_escaped_keyword();
+        self.check_escaped_keyword(self.current_token);
         self.lexer.state.prev_token_end = self.current_token.end();
         match self.lexer.next_jsx_tag_token(&mut self.current_token) {
             Ok(()) => Some(()),
@@ -14390,6 +14321,16 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(self.ast.binding_identifier(token.span(), name))
     }
 
+    fn binding_identifier_from_token(
+        &mut self,
+        token: Token,
+        role: IdentifierRole,
+    ) -> BindingIdentifier {
+        self.validate_identifier(token, role);
+        let name = self.identifier_name(token);
+        self.ast.binding_identifier(token.span(), name)
+    }
+
     fn parse_label_identifier(&mut self) -> Option<LabelIdentifier> {
         let token = self.consume_identifier(IdentifierRole::Label)?;
         let name = self.identifier_name(token);
@@ -14530,7 +14471,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// position.
     #[inline]
     fn advance(&mut self) -> Option<()> {
-        self.check_escaped_keyword();
+        self.check_escaped_keyword(self.current_token);
         self.lexer.state.prev_token_end = self.current_token.end();
         if self.lexer.try_next_token(&mut self.current_token) {
             Some(())
@@ -14546,7 +14487,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         if !self.lexer.try_next_token(&mut next) {
             return false;
         }
-        self.check_escaped_keyword();
+        self.check_escaped_keyword(self.current_token);
         self.lexer.state.prev_token_end = self.current_token.end();
         self.current_token = next;
         true
@@ -14554,17 +14495,34 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     /// Advance without reporting lexical errors, restoring lexer state on failure.
     fn try_advance(&mut self) -> bool {
-        let previous_end = self.current_token.end();
-        let mut next = self.current_token;
-        let peek = self.begin_peek();
-        peek.lexer.state.prev_token_end = previous_end;
-        if !peek.lexer.try_next_token(&mut next) && peek.lexer.next_token(&mut next).is_err() {
-            return false;
+        self.advance_if_next(|_| true).unwrap_or(false)
+    }
+
+    /// Consumes the current token only if its successor matches. Both a mismatch
+    /// (`Some(false)`) and a lexical error (`None`) restore the lexer state.
+    fn advance_if_next(&mut self, matches: impl FnOnce(Token) -> bool) -> Option<bool> {
+        let token = self.current_token;
+        let matched = self.advance_if_next_without_escape_check(matches)?;
+        if matched {
+            self.check_escaped_keyword(token);
         }
-        peek.commit();
-        self.check_escaped_keyword();
-        self.current_token = next;
-        true
+        Some(matched)
+    }
+
+    fn advance_if_next_on_same_line(&mut self, tag: TokenTag) -> Option<bool> {
+        self.advance_if_next(|next| next.tag() == tag && !next.has_line_terminator_before())
+    }
+
+    fn advance_if_next_without_escape_check(
+        &mut self,
+        matches: impl FnOnce(Token) -> bool,
+    ) -> Option<bool> {
+        let mut peek = self.begin_peek();
+        if !matches(peek.next()?) {
+            return Some(false);
+        }
+        self.current_token = peek.commit();
+        Some(true)
     }
 
     #[inline]
@@ -14589,8 +14547,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     #[inline]
-    fn check_escaped_keyword(&mut self) {
-        let current_token = self.current_token;
+    fn check_escaped_keyword(&mut self, current_token: Token) {
         if !current_token.is_escaped() {
             return;
         }
@@ -14842,6 +14799,14 @@ fn is_angle_close(tag: TokenTag) -> bool {
 }
 
 #[inline]
+fn may_start_function_or_constructor_type(tag: TokenTag) -> bool {
+    matches!(
+        tag,
+        TokenTag::New | TokenTag::Abstract | TokenTag::LeftParen
+    ) || is_angle_open(tag)
+}
+
+#[inline]
 fn is_start_of_type(tag: TokenTag) -> bool {
     matches!(
         tag,
@@ -14924,10 +14889,11 @@ fn can_start_binding_pattern(tag: TokenTag) -> bool {
 }
 
 #[inline]
-fn can_start_using_binding(tag: TokenTag) -> bool {
+fn is_using_binding(next: Token) -> bool {
     // Object patterns can be recovered as declarations. '[' must still allow
     // a member expression with the identifier 'using' as its object.
-    tag == TokenTag::LeftBrace || can_start_binding_identifier(tag)
+    !next.has_line_terminator_before()
+        && (next.tag() == TokenTag::LeftBrace || can_start_binding_identifier(next.tag()))
 }
 
 #[inline]
@@ -14956,8 +14922,8 @@ fn can_start_element_key(tag: TokenTag) -> bool {
 }
 
 #[inline]
-fn is_const_enum_head(after_const: Token) -> bool {
-    after_const.tag() == TokenTag::Enum
+fn is_type_predicate_separator(next: Token) -> bool {
+    next.is_keyword(TokenTag::Is) && !next.has_line_terminator_before()
 }
 
 #[inline]
@@ -15350,7 +15316,16 @@ mod tests {
         };
 
         let mut parsed = parser("head /* note */ next");
-        assert!(parsed.try_advance());
+        assert_eq!(
+            parsed.advance_if_next_on_same_line(TokenTag::Function),
+            Some(false)
+        );
+        assert_eq!(token_texts(parsed.source, &parsed.lexer.tokens), ["head"]);
+        assert!(parsed.lexer.comments.is_empty());
+        assert_eq!(
+            parsed.advance_if_next_on_same_line(TokenTag::Identifier),
+            Some(true)
+        );
         assert_eq!(
             token_texts(parsed.source, &parsed.lexer.tokens),
             ["head", "next"]
@@ -15359,8 +15334,23 @@ mod tests {
         assert_eq!(parsed.lexer.comments[0].position, CommentPosition::Trailing);
         assert_eq!(parsed.lexer.comments[0].attached_to, 4);
 
+        let mut parsed = parser(r"as\u0079nc /* note */ function");
+        assert_eq!(
+            parsed.advance_if_next_on_same_line(TokenTag::Class),
+            Some(false)
+        );
+        assert!(parsed.diagnostics.entries.is_empty());
+        assert_eq!(
+            parsed.advance_if_next_on_same_line(TokenTag::Function),
+            Some(true)
+        );
+        assert_eq!(parsed.diagnostics.entries.len(), 1);
+
         let mut parsed = parser("head /*");
-        assert!(!parsed.try_advance());
+        assert_eq!(
+            parsed.advance_if_next_on_same_line(TokenTag::Identifier),
+            None
+        );
         assert_eq!(parsed.current_token.span(), Span::new(0, 4));
         assert_eq!(token_texts(parsed.source, &parsed.lexer.tokens), ["head"]);
         assert!(parsed.lexer.comments.is_empty());
@@ -15376,6 +15366,91 @@ mod tests {
             "type F = ( { [ x as ( { [ y as U ] : A } ) ] : a } ) => void ;"
         );
         assert_eq!(parsed.ast.comments().len(), 1);
+
+        let source = "using /* keep */ (x);";
+        let parsed = parse_tokens(&allocator, source);
+        assert!(parsed.diagnostics.is_empty());
+        assert_eq!(
+            token_texts(source, &parsed.tokens),
+            ["using", "(", "x", ")", ";"]
+        );
+        assert_eq!(
+            parsed.ast.comments(),
+            [Comment {
+                span: Span::new(6, 16),
+                attached_to: 17,
+                kind: CommentKind::Block,
+                position: CommentPosition::Leading,
+            }]
+        );
+
+        let source = "await // note\nfetch();";
+        let parsed = parse_tokens(&allocator, source);
+        assert!(parsed.diagnostics.is_empty());
+        assert_eq!(
+            token_texts(source, &parsed.tokens),
+            ["await", "fetch", "(", ")", ";"]
+        );
+        assert_eq!(
+            parsed.ast.comments(),
+            [Comment {
+                span: Span::new(6, 13),
+                attached_to: 5,
+                kind: CommentKind::Line,
+                position: CommentPosition::Trailing,
+            }]
+        );
+
+        let errors = error_spans("await /*", options);
+        assert_eq!(errors, ["await"]);
+
+        let errors = error_spans("await using /*", options);
+        assert_eq!(errors, ["using"]);
+
+        let source = "type T = A extends B ? /* keep */ C : D;";
+        let parsed = parse_tokens(&allocator, source);
+        assert!(parsed.diagnostics.is_empty());
+        assert_eq!(
+            token_texts(source, &parsed.tokens),
+            [
+                "type", "T", "=", "A", "extends", "B", "?", "C", ":", "D", ";"
+            ]
+        );
+        assert_eq!(
+            parsed.ast.comments(),
+            [Comment {
+                span: Span::new(23, 33),
+                attached_to: 34,
+                kind: CommentKind::Block,
+                position: CommentPosition::Leading,
+            }]
+        );
+
+        let errors = error_spans("type T = A extends B ? /*", options);
+        assert_eq!(errors, ["?", "?"]);
+
+        let source = "type T = string // note\n | number;";
+        let parsed = parse_tokens(&allocator, source);
+        assert!(parsed.diagnostics.is_empty());
+        assert_eq!(
+            token_texts(source, &parsed.tokens),
+            ["type", "T", "=", "string", "|", "number", ";"]
+        );
+        assert_eq!(
+            parsed.ast.comments(),
+            [Comment {
+                span: Span::new(16, 23),
+                attached_to: 15,
+                kind: CommentKind::Line,
+                position: CommentPosition::Trailing,
+            }]
+        );
+
+        let errors = error_spans("type T = string /*", options);
+        assert_eq!(errors, ["string"]);
+
+        let errors = error_spans("type T = null /*", options);
+        assert_eq!(errors, ["null", ""]);
     }
 
     #[test]
@@ -15530,6 +15605,14 @@ mod tests {
         assert_eq!(reference_name(&ast, conditional.true_type(&ast)), "C");
         assert_eq!(reference_name(&ast, conditional.false_type(&ast)), "D");
 
+        let (ast, errors) = parse("type T = [type? /* note */ : string];");
+        assert!(!errors);
+        let named = member(&ast);
+        assert_eq!(ast.get_utf8(named.label(&ast).name(&ast)), "type");
+        assert!(named.optional(&ast));
+        assert!(named.element_type(&ast).is_ts_string_keyword(&ast));
+        assert_eq!(ast.comments()[0].attached_to, 27);
+
         let (ast, errors) = parse("type T = [br\\u0065ak?: number];");
         assert!(errors);
         let member = member(&ast);
@@ -15619,6 +15702,12 @@ mod tests {
         assert_eq!(name, "A");
 
         let allocator = Allocator::new();
+        let source = "import await /*";
+        let parsed = parse_tokens(&allocator, source);
+        assert_eq!(parsed.diagnostics.len(), 1);
+        assert_eq!(parsed.diagnostics[0].span, Span::new(7, 12));
+        assert_eq!(token_texts(source, &parsed.tokens), ["import", "await"]);
+
         let parsed = parse_tokens(&allocator, "export as namespace 1;");
         assert!(!parsed.diagnostics.is_empty());
         assert!(
@@ -15723,6 +15812,14 @@ mod tests {
         assert_eq!(body, "{ /* key */ readonly [K in T]?: U }");
         assert_eq!(tokens, "type T = { readonly [ K in T ] ? : U } ;");
         assert_eq!(comments, ["/* key */"]);
+
+        let (body, tokens, comments) = parse("type T = { [k /*k*/: K]: V; [Symbol.iterator]: V };");
+        assert_eq!(body, "{ [k /*k*/: K]: V; [Symbol.iterator]: V }");
+        assert_eq!(
+            tokens,
+            "type T = { [ k : K ] : V ; [ Symbol . iterator ] : V } ;"
+        );
+        assert_eq!(comments, ["/*k*/"]);
 
         let (body, tokens, comments) = parse("interface I { /* member */ [key: string]: T }");
         assert_eq!(body, "{ /* member */ [key: string]: T }");
@@ -16957,6 +17054,11 @@ mod tests {
             let (ast, declaration) = parse_typescript_declaration(&allocator, source);
             let variable = declaration.as_variable_declaration(&ast).unwrap();
             assert!(variable.declare(&ast));
+            let span = variable.span(&ast);
+            assert_eq!(
+                &source[span.start as usize..span.end as usize],
+                source.strip_prefix("export ").unwrap_or(source)
+            );
             assert_eq!(variable.declarators(&ast).len(), 1);
             let declarator = variable.declarators(&ast).get_node(&ast, 0).unwrap();
             assert!(declarator.type_annotation(&ast).is_some());
@@ -16982,6 +17084,9 @@ mod tests {
         let variable = parse_variable("declare const\nfoo: string;");
         assert_eq!(variable, (VariableKind::Const, "foo".into()));
 
+        let variable = parse_variable("declare const await: number;");
+        assert_eq!(variable, (VariableKind::Const, "await".into()));
+
         let variable = parse_variable("export declare const\nfoo: string;");
         assert_eq!(variable, (VariableKind::Const, "foo".into()));
 
@@ -16999,6 +17104,31 @@ mod tests {
 
         let variable = parse_variable("declare let // marker\n{ foo }: { foo: string };");
         assert_eq!(variable, (VariableKind::Let, "object".into()));
+
+        let allocator = Allocator::new();
+        let source = "export declare const // note\nx: number;";
+        let parsed = parse_tokens(&allocator, source);
+        assert!(parsed.diagnostics.is_empty());
+        assert_eq!(
+            token_texts(source, &parsed.tokens),
+            ["export", "declare", "const", "x", ":", "number", ";"]
+        );
+        assert_eq!(
+            parsed.ast.comments(),
+            [Comment {
+                span: Span::new(21, 28),
+                attached_to: 20,
+                kind: CommentKind::Line,
+                position: CommentPosition::Trailing,
+            }]
+        );
+
+        let source = "declare const /*";
+        let parsed = parse_tokens(&allocator, source);
+        assert_eq!(parsed.diagnostics.len(), 1);
+        assert_eq!(parsed.diagnostics[0].span, Span::new(8, 13));
+        assert_eq!(token_texts(source, &parsed.tokens), ["declare", "const"]);
+        assert!(parsed.ast.comments().is_empty());
     }
 
     #[test]
@@ -17023,6 +17153,9 @@ mod tests {
         assert!(!ambient);
 
         let ambient = is_ambient("declare const // marker\nenum E { A = 1 }");
+        assert!(ambient);
+
+        let ambient = is_ambient("export declare const /* marker\n continued */ enum E { A = 1 }");
         assert!(ambient);
 
         let ambient = is_ambient("export const /* marker\n continued */ enum E { A = 1 }");
