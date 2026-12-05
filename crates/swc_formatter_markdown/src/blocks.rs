@@ -91,7 +91,14 @@ impl<'a> Formatter<'a, '_, '_> {
         let container = Container::Document {
             keep_front_matter_open,
         };
-        let list = self.list_layout(blocks, index, before, container, alternate, false);
+        let list = self.list_layout(
+            blocks,
+            index..window.end,
+            before,
+            container,
+            alternate,
+            false,
+        );
         if matches!(first.kind, BlockKind::ThematicBreak)
             && before.is_some_and(|before| {
                 matches!(before.kind, BlockKind::Paragraph(_))
@@ -139,7 +146,7 @@ impl<'a> Formatter<'a, '_, '_> {
 
             let list = self.list_layout(
                 blocks,
-                index,
+                index..window.end,
                 previous,
                 container,
                 alternate_list,
