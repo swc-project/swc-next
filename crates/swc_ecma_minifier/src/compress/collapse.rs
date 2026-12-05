@@ -931,9 +931,17 @@ impl Compressor {
         // Walks a child that always runs, and applies its replacement.
         macro_rules! visit {
             ($child:expr, $new:ident => $apply:expr) => {
+                visit!(@walk, $child, $new => $apply);
+            };
+            // A callee, a tag, or a `typeof` operand, where a sequence or a
+            // conditional must not become a bare reference.
+            (reference $child:expr, $new:ident => $apply:expr) => {
+                visit!(@walk_reference, $child, $new => $apply);
+            };
+            (@$method:ident, $child:expr, $new:ident => $apply:expr) => {
                 let child = $child;
                 let child_flags = booleans::child_flags(ast, expr, flags, child);
-                match self.walk(ast, search, child, child_flags) {
+                match self.$method(ast, search, child, child_flags) {
                     Walk::Found(replacement) => {
                         if let Some($new) = replacement {
                             $apply;
@@ -1010,7 +1018,10 @@ impl Compressor {
             }
             ExprData::UnaryExpression(unary) => match unary.operator(ast) {
                 UnaryOperator::Delete => return Walk::Dirty,
-                UnaryOperator::Typeof | UnaryOperator::Void | UnaryOperator::LogicalNot => {
+                UnaryOperator::Typeof => {
+                    visit!(reference unary.argument(ast), new => unary.set_argument(ast, new));
+                }
+                UnaryOperator::Void | UnaryOperator::LogicalNot => {
                     visit!(unary.argument(ast), new => unary.set_argument(ast, new));
                 }
                 // Numeric conversion can call `valueOf`.
@@ -1103,7 +1114,7 @@ impl Compressor {
                     if !search.callee && search.matches(ast, skip_parentheses(ast, callee)) {
                         return Walk::Fail;
                     }
-                    visit!(callee, new => call.set_callee(ast, new));
+                    visit!(reference callee, new => call.set_callee(ast, new));
                 }
                 arguments!(call.arguments(ast));
                 return Walk::Dirty;
@@ -1143,7 +1154,7 @@ impl Compressor {
                         if !search.callee && search.matches(ast, skip_parentheses(ast, callee)) {
                             return Walk::Fail;
                         }
-                        visit!(callee, new => call.set_callee(ast, new));
+                        visit!(reference callee, new => call.set_callee(ast, new));
                     }
                     _ => {}
                 }
@@ -1154,7 +1165,7 @@ impl Compressor {
                 if !search.callee && search.matches(ast, skip_parentheses(ast, tag)) {
                     return Walk::Fail;
                 }
-                visit!(tag, new => tagged.set_tag(ast, new));
+                visit!(reference tag, new => tagged.set_tag(ast, new));
                 let expressions = tagged.quasi(ast).expressions(ast);
                 for id in expressions.iter() {
                     let item = ast.get_node_in_sub_range(id);
@@ -1229,6 +1240,24 @@ impl Compressor {
             _ => return Walk::Dirty,
         }
         Walk::Clean
+    }
+
+    /// Walks a callee, a tag, or a `typeof` operand. The traversal removed
+    /// its reference position mark, so the walk marks it again for the
+    /// compression of its replaced read: `(0, a.b)()` keeps the `0` that
+    /// keeps `this` undefined.
+    fn walk_reference(
+        &mut self,
+        ast: &mut Ast<'_>,
+        search: &Search,
+        expr: Expr,
+        flags: Flags,
+    ) -> Walk {
+        self.mark_reference_position(ast, expr);
+        let walk = self.walk(ast, search, expr, flags);
+        self.reference_positions
+            .remove(skip_parentheses(ast, expr).node_id());
+        walk
     }
 
     /// Compresses a value that moved to a position with `flags` again, with
