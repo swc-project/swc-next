@@ -86,7 +86,7 @@ pub fn run_fixture(directory: &Path) -> Result<(), String> {
     let repeat_options = FixtureOptions {
         source_type: options.source_type,
         minify: MinifierOptions {
-            mangle: false,
+            mangle: None,
             ..options.minify.clone()
         },
     };

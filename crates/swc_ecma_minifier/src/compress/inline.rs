@@ -169,6 +169,19 @@ impl MovedFunctions {
         // no more functions move. A round only adds moves, as it finds fewer
         // shadowed names, so this ends with decisions that agree with the
         // moves they assume.
+        //
+        // With `keep_fnames`, a moved function declaration keeps its name,
+        // which then binds inside the function and can shadow the free names
+        // of functions that move into it. Its name still counts in its
+        // scope, which holds the function's scope or is the declaration
+        // scope of the functions that move into it.
+        let keeps_name = |symbol: SymbolId| {
+            context.options.keep_fnames
+                && semantic
+                    .symbol(symbol)
+                    .flags
+                    .contains(SymbolFlags::FUNCTION)
+        };
         let mut leaving = IdSet::default();
         let mut replaced_uses = IdSet::default();
         let mut previous: Option<Vec<Option<SymbolId>>> = None;
@@ -177,7 +190,7 @@ impl MovedFunctions {
                 ast,
                 semantic,
                 context.renames,
-                &|symbol| removed(symbol) || leaving.contains(symbol),
+                &|symbol| removed(symbol) || leaving.contains(symbol) && !keeps_name(symbol),
                 &|id| replaced(id) || replaced_uses.contains(id),
                 &|index| leaving.contains(candidates[index].symbol),
                 &candidates,
@@ -690,7 +703,13 @@ fn function_of(
     let (declarator, holder) = declarations
         .statement(declaration.node)
         .ok_or(Found::Never)?;
-    let init = folded(ast, context, declarator.init(ast).ok_or(Found::Never)?);
+    let init = declarator.init(ast).ok_or(Found::Never)?;
+    // An anonymous function takes its name from the binding, which it loses
+    // when it moves.
+    if crate::mangle::takes_name(ast, init, context.options.keep_fnames, false) {
+        return Err(Found::Never);
+    }
+    let init = folded(ast, context, init);
     // The declarator must run before every statement that follows it.
     let dominates = match holder.kind(ast) {
         VariableKind::Var => declarations.top_level.contains(holder.node_id()),
@@ -740,10 +759,9 @@ fn folded(ast: &Ast<'_>, context: &Context<'_, '_>, expr: Expr) -> Expr {
     let constant = |expr: Expr| {
         Value::of(ast, expr).or_else(|| {
             context
-                .options
-                .global_defs
-                .then(|| context.globals.get(&expr.node_id()).copied())
-                .flatten()
+                .globals
+                .get(&expr.node_id())
+                .map(|constant| constant.value(ast))
         })
     };
     match ast.expr_data(expr) {
