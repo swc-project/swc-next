@@ -3382,7 +3382,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_class_decorated(
         &mut self,
-        opts: ParseClassOpts,
+        mut opts: ParseClassOpts,
         start_from_param: Option<u32>,
         decorators: SubRange<Decorator>,
     ) -> Option<Class> {
@@ -3395,19 +3395,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             && !opts.is_expression
             && !opts.is_default_export
             && self.lang.is_typescript()
-            && self.is_declare_class_next()?
+            && self.eat_declare_class_modifiers(&mut opts)?
         {
-            self.advance()?;
             let ambient = self.ts_context.ambient();
             self.ts_context.set(TsContext::AMBIENT, true);
-            let class = self.parse_class_decorated(
-                ParseClassOpts {
-                    is_declare: true,
-                    ..opts
-                },
-                Some(start),
-                decorators,
-            );
+            let class = self.parse_class_decorated(opts, Some(start), decorators);
             self.ts_context.set(TsContext::AMBIENT, ambient);
             return class;
         }
@@ -3416,10 +3408,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             && !is_abstract
             && !opts.is_expression
             && self.lang.is_typescript()
-            && self.is_abstract_class_next()?
+            && self.advance_if_next_on_same_line(TokenTag::Class)?
         {
             is_abstract = true;
-            self.advance()?;
         }
 
         if !self.expect(TokenTag::Class, "Expected 'class' keyword", None) {
@@ -3487,14 +3478,15 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             && super_class.is_some()
             && self.current_token.tag() == TokenTag::Comma
         {
-            let next = self.peek_ahead()?;
-            if matches!(next.tag(), TokenTag::Implements | TokenTag::LeftBrace) {
+            let comma = self.current_token;
+            if self.advance_if_next(|next| {
+                matches!(next.tag(), TokenTag::Implements | TokenTag::LeftBrace)
+            })? {
                 self.report(
-                    self.current_token.span(),
+                    comma.span(),
                     "A class extends clause cannot have a trailing comma",
                     ReportOptions::default(),
                 );
-                self.advance()?;
             }
         }
         let implements = if self.lang.is_typescript() {
@@ -5324,16 +5316,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
 
         if is_ts {
-            if tag == TokenTag::Abstract && self.is_abstract_class_next()? {
-                let abstract_start = self.current_token.start();
-                self.advance()?;
+            if tag == TokenTag::Abstract && self.advance_if_next_on_same_line(TokenTag::Class)? {
                 let class = self.parse_class(
                     ParseClassOpts {
                         is_default_export: true,
                         is_abstract: true,
                         ..ParseClassOpts::default()
                     },
-                    Some(abstract_start),
+                    Some(token.start()),
                 )?;
                 return Some(DefaultExportPart {
                     declaration: ExportDefaultDeclarationKind::Class(class),
@@ -5364,28 +5354,33 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         })
     }
 
-    fn is_abstract_class_next(&mut self) -> Option<bool> {
-        let next = self.peek_ahead()?;
-        Some(next.tag() == TokenTag::Class && !next.has_line_terminator_before())
-    }
-
-    /// Returns whether the current `declare` starts `declare class` or
-    /// `declare abstract class` on the same line.
-    fn is_declare_class_next(&mut self) -> Option<bool> {
+    /// Consumes decorated class modifiers once the same-line class keyword is confirmed.
+    fn eat_declare_class_modifiers(&mut self, opts: &mut ParseClassOpts) -> Option<bool> {
+        let declare = self.current_token;
         let mut peek = self.begin_peek();
         let next = peek.next()?;
-        let result = if next.has_line_terminator_before() {
-            false
-        } else if next.tag() == TokenTag::Class {
-            true
-        } else if next.tag() == TokenTag::Abstract {
-            let class = peek.next()?;
-            class.tag() == TokenTag::Class && !class.has_line_terminator_before()
-        } else {
-            false
+        if next.has_line_terminator_before() {
+            return Some(false);
+        }
+        let is_abstract = match next.tag() {
+            TokenTag::Class => false,
+            TokenTag::Abstract => {
+                let class = peek.next()?;
+                if class.tag() != TokenTag::Class || class.has_line_terminator_before() {
+                    return Some(false);
+                }
+                true
+            }
+            _ => return Some(false),
         };
-        peek.end();
-        Some(result)
+        self.current_token = peek.commit();
+        self.check_escaped_keyword(declare);
+        if is_abstract {
+            self.check_escaped_keyword(next);
+            opts.is_abstract = true;
+        }
+        opts.is_declare = true;
+        Some(true)
     }
 
     fn parse_export_all_declaration(
