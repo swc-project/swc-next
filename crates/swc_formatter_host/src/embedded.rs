@@ -75,12 +75,15 @@ pub enum PreserveReason {
 /// keeps the syntax it would have emitted without embedding. A formatted empty
 /// document remains a successful replacement and must not trigger fallback.
 /// Debug output displays the outcome and preservation reason without traversing Docs.
-pub enum EmbeddedOutcome<'a> {
-    Formatted(Doc<'a>),
+pub enum DispatchOutcome<T> {
+    Formatted(T),
     PreserveOriginal(PreserveReason),
 }
 
-impl fmt::Debug for EmbeddedOutcome<'_> {
+/// Result of formatting a plain embedded document or fragment.
+pub type EmbeddedOutcome<'a> = DispatchOutcome<Doc<'a>>;
+
+impl<T> fmt::Debug for DispatchOutcome<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Formatted(_) => formatter.debug_tuple("Formatted").finish_non_exhaustive(),
@@ -90,6 +93,49 @@ impl fmt::Debug for EmbeddedOutcome<'_> {
                 .finish(),
         }
     }
+}
+
+/// One literal segment between interpolations. Offsets are UTF-8 byte positions
+/// in the parent source. Raw line endings are normalized to LF.
+#[derive(Clone, Copy, Debug)]
+pub struct TemplateQuasi<'a> {
+    pub start: u32,
+    pub end: u32,
+    pub raw: &'a str,
+    /// Escape-decoded text when it can be represented as UTF-8.
+    pub cooked: Option<&'a str>,
+}
+
+/// A recognized template and its literal segments. The parent owns every expression
+/// between adjacent quasis. The UTF-8 byte range `start..end` includes the backticks
+/// and is relative to the current JavaScript input.
+#[derive(Clone, Copy, Debug)]
+pub struct TemplateRequest<'a, 'request> {
+    /// Language selected by the parent, such as `css` or `angular`. The dispatcher
+    /// maps it to the guest formatter's parser.
+    pub language: &'request str,
+    pub start: u32,
+    pub end: u32,
+    pub quasis: &'request [TemplateQuasi<'a>],
+}
+
+/// How a successful template participates in an enclosing call or arrow.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TemplateLayout {
+    /// Keep the ordinary JavaScript parent layout, as for an empty template.
+    Ordinary,
+    /// Keep the template against the enclosing call or arrow when possible.
+    Hug,
+    /// Use the separate argument or arrow-body layout when available.
+    Separate,
+}
+
+/// A complete, unprinted template including its delimiters. Use empty
+/// [`Writer::label`](swc_next_formatter_core::Writer::label) scopes with zero-based
+/// interpolation indices. Every layout must contain each interpolation once, in order.
+pub struct TemplateDocument<'a> {
+    pub doc: Doc<'a>,
+    pub layout: TemplateLayout,
 }
 
 /// Application-provided routing between language producers.
@@ -140,11 +186,29 @@ impl fmt::Debug for EmbeddedOutcome<'_> {
 /// # Ok::<(), EmbeddedError>(())
 /// ```
 pub trait EmbeddedDispatcher {
+    /// Formats a plain document or fragment. Template-only providers can use the default.
     fn dispatch<'a>(
         &self,
-        context: FormatContext<'a, '_>,
-        request: EmbeddedRequest<'a, '_>,
-    ) -> Result<EmbeddedOutcome<'a>, EmbeddedError>;
+        _context: FormatContext<'a, '_>,
+        _request: EmbeddedRequest<'a, '_>,
+    ) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
+        Ok(DispatchOutcome::PreserveOriginal(
+            PreserveReason::Unsupported,
+        ))
+    }
+
+    /// Formats a structured template on a child fragment context. A provider
+    /// can delegate guest syntax to another formatter and return its unprinted Doc.
+    /// Providers serving only plain documents preserve the original template.
+    fn dispatch_template<'a>(
+        &self,
+        _context: FormatContext<'a, '_>,
+        _request: TemplateRequest<'a, '_>,
+    ) -> Result<DispatchOutcome<TemplateDocument<'a>>, EmbeddedError> {
+        Ok(DispatchOutcome::PreserveOriginal(
+            PreserveReason::Unsupported,
+        ))
+    }
 }
 
 /// An operational failure, separate from deliberate preservation.
