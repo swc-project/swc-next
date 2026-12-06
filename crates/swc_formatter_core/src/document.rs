@@ -150,6 +150,7 @@ impl FragmentSummary {
     const RICH_INDENT: u16 = 1 << 6;
     const EXTENDED_PRINT: u16 = 1 << 7;
     const HAS_LABELS: u16 = 1 << 8;
+    const NEEDS_GROUP_ANALYSIS: u16 = 1 << 9;
 
     fn effect(self) -> BreakEffect {
         BreakEffect((self.0 & Self::REQUIRED) as u8)
@@ -340,7 +341,7 @@ impl<'a> Fragment<'a> {
     }
 
     fn requires_group_analysis(self) -> bool {
-        self.has_source_groups() && group::requires_analysis(self)
+        self.summary.0 & FragmentSummary::NEEDS_GROUP_ANALYSIS != 0
     }
 
     fn extended_print(self) -> bool {

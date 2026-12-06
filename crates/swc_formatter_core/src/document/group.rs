@@ -4,7 +4,6 @@
 //! Candidate groups share operations without a runtime wrapper or extra lowering.
 //! Source fields and executable layouts have distinct traversal policies.
 
-use rustc_hash::FxHashSet;
 use swc_next_allocator::{Allocator, vec::ArenaVec};
 
 use super::{
@@ -110,13 +109,10 @@ pub(super) trait Group<'a>: Copy {
         Self::SOURCE_FIELDS
     }
 
-    /// Recognize the compact contract without changing original source fields.
+    /// The primary may contain groups absent from the propagation traversal.
     #[inline]
-    fn requires_analysis(self) -> bool {
-        Self::SOURCE_FIELDS
-            && (!matches!(self.request(), GroupRequest::Auto)
-                || self.id().is_some()
-                || !same(self.primary(), self.stored_states()[0]))
+    fn has_independent_contents(self) -> bool {
+        Self::SOURCE_FIELDS && !same(self.primary(), self.stored_states()[0])
     }
 
     #[inline(always)]
@@ -366,59 +362,4 @@ fn map_slice<'a>(
     let mut result = ArenaVec::with_capacity_in(source.len(), allocator);
     result.extend(source.iter().copied().map(lookup));
     result.into_bump_slice()
-}
-
-/// Qualify only source-bearing scopes before allocating propagation facts.
-/// Keeping this query out of the packed summary preserves the native instruction
-/// layout. Shared fragments are visited once; unrelated fragments are skipped.
-#[inline(never)]
-pub(super) fn requires_analysis<'a>(root: Fragment<'a>) -> bool {
-    let mut current = root.elements();
-    let mut pending = Vec::new();
-    let mut visited = FxHashSet::default();
-    loop {
-        let Some((&element, remaining)) = current.split_first() else {
-            let Some(next) = pending.pop() else {
-                return false;
-            };
-            current = next;
-            continue;
-        };
-        let mut child = None;
-        let mut visit = |fragment: Fragment<'a>| {
-            if fragment.has_source_groups()
-                && visited.insert(super::transform::key(fragment.elements()))
-                && let Some(previous) = child.replace(fragment.elements())
-            {
-                pending.push(previous);
-            }
-        };
-        match element {
-            Instruction::Fragment { elements, summary }
-            | Instruction::FlatFragment { elements, summary } => {
-                visit(Fragment { elements, summary })
-            }
-            Instruction::IfBreak(conditional) | Instruction::FlatIfBreak(conditional) => {
-                visit(conditional.broken);
-                visit(conditional.flat);
-            }
-            Instruction::CompactGroup(group) => group.expanded_states().for_each(visit),
-            Instruction::SourceGroup(group) => {
-                if group.requires_analysis() {
-                    return true;
-                }
-                group.expanded_states().for_each(visit);
-            }
-            _ => {}
-        }
-        current = match child {
-            Some(child) => {
-                if !remaining.is_empty() {
-                    pending.push(remaining);
-                }
-                child
-            }
-            None => remaining,
-        };
-    }
 }

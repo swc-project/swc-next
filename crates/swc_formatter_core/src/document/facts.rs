@@ -20,7 +20,7 @@ pub(super) struct Facts {
     effect: BreakEffect,
     conditional_lines: bool,
     intrinsic_lines: bool,
-    source_groups: bool,
+    source_flags: u16,
     rich_indent: bool,
     extended_print: bool,
     has_labels: bool,
@@ -86,7 +86,8 @@ impl Facts {
 
     #[inline(always)]
     fn layout_flags(&mut self, flags: u16) {
-        self.source_groups |= flags & FragmentSummary::SOURCE_GROUPS != 0;
+        self.source_flags |=
+            flags & (FragmentSummary::SOURCE_GROUPS | FragmentSummary::NEEDS_GROUP_ANALYSIS);
         self.rich_indent |= flags & FragmentSummary::RICH_INDENT != 0;
         self.extended_print |= flags & FragmentSummary::EXTENDED_PRINT != 0;
         self.has_labels |= flags & FragmentSummary::HAS_LABELS != 0;
@@ -134,7 +135,10 @@ impl Facts {
         // Capabilities are classified separately when sealing the scope.
         self.state_flags(group.layout_flags());
         if group.has_source_fields() {
-            self.source_groups = true;
+            self.source_flags |= FragmentSummary::SOURCE_GROUPS;
+            if group.has_independent_contents() {
+                self.source_flags |= FragmentSummary::NEEDS_GROUP_ANALYSIS;
+            }
             self.include_request(group.request());
         }
         self.intrinsic_lines |= group.primary_ref().summary.intrinsic_lines();
@@ -236,7 +240,7 @@ impl Facts {
                 | ((capabilities as u16) << 1)
                 | (u16::from(self.conditional_lines) << 3)
                 | (u16::from(self.intrinsic_lines) << 4)
-                | (u16::from(self.source_groups) << 5)
+                | self.source_flags
                 | (u16::from(self.rich_indent) << 6)
                 | (u16::from(self.extended_print) << 7)
                 | (u16::from(self.has_labels) << 8),

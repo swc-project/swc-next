@@ -4933,6 +4933,32 @@ fn shared_states_layout(shared: bool) -> String {
 }
 
 #[test]
+fn group_states_analysis() {
+    let allocator = Allocator::new();
+    let mut writer = Writer::new(&allocator);
+    let id = writer.next_group_id();
+    let contents = record(&mut writer, |writer| writer.text("primary"));
+    let fallback = record(&mut writer, |writer| writer.text("fallback"));
+    writer.write_group_with_states(
+        GroupRequest::Expanded,
+        Some(id),
+        contents,
+        contents,
+        &[fallback],
+    );
+    let doc = writer.finish();
+    assert!(doc.root.has_source_groups());
+    assert!(!doc.root.requires_group_analysis());
+    assert_eq!(doc.print(PrintOptions::default()), "fallback");
+
+    let mut writer = Writer::new(&allocator);
+    writer.write_group_with_states(GroupRequest::Auto, None, contents, fallback, &[]);
+    let doc = writer.finish();
+    assert!(doc.root.requires_group_analysis());
+    assert_eq!(doc.print(PrintOptions::default()), "primary");
+}
+
+#[test]
 fn group_states_shared_propagation() {
     assert_eq!(shared_states_layout(false), "a b");
     assert_eq!(shared_states_layout(true), "a\nb");
