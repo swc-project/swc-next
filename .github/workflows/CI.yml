@@ -29,6 +29,7 @@ jobs:
         with:
           components: clippy
       - run: cargo clippy --all --all-targets -- -D warnings
+      - run: cargo clippy -p swc_next_ecma_ast --features safe --all-targets -- -D warnings
 
   cargo-shear:
     name: Cargo shear
@@ -57,6 +58,8 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2v1
       - name: Run cargo check for all targets
         run: cargo check --all --all-targets
+      - name: Run cargo check for safe AST API
+        run: cargo check -p swc_next_ecma_ast --features safe --all-targets
 
   cargo-test:
     name: Test (${{ matrix.name }})
@@ -74,6 +77,8 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2v1
       - name: Run tests
         run: cargo test --workspace --locked
+      - name: Run safe AST API tests
+        run: cargo test -p swc_next_ecma_ast --features safe --locked
 
   cargo-test-main:
     name: Test

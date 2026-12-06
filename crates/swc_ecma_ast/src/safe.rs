@@ -67,9 +67,7 @@
 
 use std::{fmt, marker::PhantomData};
 
-use swc_next_allocator::{
-    Allocator, hash_map::HashMap as ArenaHashMap, vec::ArenaVec, wtf8::Wtf8,
-};
+use swc_next_allocator::{Allocator, hash_map::HashMap as ArenaHashMap, vec::ArenaVec, wtf8::Wtf8};
 
 use crate::{
     Accessibility, AssignmentOperator, AstCtx, AstNode, AstUtf8, AstWtf8, BigIntLiteral,
@@ -1076,10 +1074,7 @@ mod tests {
                 let Some(member) = node.callee(ctx.ast).as_member_expression(ctx.ast) else {
                     return;
                 };
-                if let (
-                    ExprData::IdentifierReference(obj),
-                    PropertyKeyData::IdentifierName(prop),
-                ) = (
+                if let (ExprData::IdentifierReference(obj), PropertyKeyData::IdentifierName(prop)) = (
                     ctx.ast.expr_data(member.object(ctx.ast)),
                     ctx.ast.property_key_data(member.property(ctx.ast)),
                 ) {
@@ -1349,13 +1344,7 @@ mod tests {
             let program = ast.root_program();
             assert_eq!(program.directives(ast).len(), 1);
             assert_eq!(
-                ast.get_utf8(
-                    program
-                        .directives(ast)
-                        .get_node(ast, 0)
-                        .unwrap()
-                        .value(ast)
-                ),
+                ast.get_utf8(program.directives(ast).get_node(ast, 0).unwrap().value(ast)),
                 "use strict"
             );
 
@@ -1399,11 +1388,7 @@ mod tests {
                 .unwrap()
                 .as_array_expression(ast)
                 .unwrap();
-            let second_elem = first_arr
-                .elements(ast)
-                .get_node(ast, 1)
-                .unwrap()
-                .unwrap();
+            let second_elem = first_arr.elements(ast).get_node(ast, 1).unwrap().unwrap();
             let ArgumentData::Expr(expr) = ast.argument_data(second_elem) else {
                 panic!("expected expression element");
             };

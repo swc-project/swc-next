@@ -654,7 +654,8 @@ fn generate_safe_visit(schema: &Schema) -> TokenStream {
                             quote!(ast.extra_data.get_unchecked(offset))
                         };
                         let read_expr = generate_extra_data_to_field(field_ty, data, schema);
-                        let wrapped_read = wrap_expr(field_ty, schema, quote!(unsafe { #read_expr }));
+                        let wrapped_read =
+                            wrap_expr(field_ty, schema, quote!(unsafe { #read_expr }));
                         let write_back = if field.attrs.invalidates.is_empty() {
                             let unwrapped_val = unwrap_expr(field_ty, schema, quote!(field_value));
                             let val_expr =
