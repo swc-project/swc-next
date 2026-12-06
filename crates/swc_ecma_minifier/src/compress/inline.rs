@@ -1090,28 +1090,43 @@ fn shadowed(
     let mut visited = vec![0; candidates.len()];
     let mut stack = Vec::new();
     let mut spans = Vec::new();
-    let mut names: FxHashMap<&[u8], SymbolId> = FxHashMap::default();
+    // The bindings of each scope between a use and a declaration, by printed
+    // name, in order. Many candidates can share a scope, so each scope is
+    // read once.
+    let mut scopes: FxHashMap<ScopeId, FxHashMap<&[u8], Vec<SymbolId>>> = FxHashMap::default();
     for (index, candidate) in candidates.iter().enumerate() {
         if previous.is_some_and(|previous| previous[index].is_none()) {
             continue;
         }
-        names.clear();
+        let mut bound = false;
         for &scope in &candidate.between {
-            for symbol in semantic.bindings(scope) {
-                if removed(symbol) {
-                    continue;
+            let names = scopes.entry(scope).or_insert_with(|| {
+                let mut names: FxHashMap<&[u8], Vec<SymbolId>> = FxHashMap::default();
+                for symbol in semantic.bindings(scope) {
+                    let original = ast.get_wtf8(semantic.symbol(symbol).name).as_bytes();
+                    let name = match semantic.declarations(symbol).next() {
+                        Some(declaration) => printed(renames, declaration.node, original),
+                        None => original,
+                    };
+                    names.entry(name).or_default().push(symbol);
                 }
-                let original = ast.get_wtf8(semantic.symbol(symbol).name).as_bytes();
-                let name = match semantic.declarations(symbol).next() {
-                    Some(declaration) => printed(renames, declaration.node, original),
-                    None => original,
-                };
-                names.entry(name).or_insert(symbol);
-            }
+                names
+            });
+            bound |= !names.is_empty();
         }
-        if names.is_empty() {
+        if !bound {
             continue;
         }
+        // The innermost binding with a name that is not removed.
+        let binding = |name: &[u8]| {
+            candidate.between.iter().find_map(|scope| {
+                scopes[scope]
+                    .get(name)?
+                    .iter()
+                    .copied()
+                    .find(|&symbol| !removed(symbol))
+            })
+        };
         stack.clear();
         spans.clear();
         stack.push((candidate.span, true));
@@ -1145,7 +1160,7 @@ fn shadowed(
                     // in moved code moves with it. A reference in a nested
                     // function that stays sees the bindings of that
                     // function.
-                    let blocker = *names.get(printed(renames, reference.node, name))?;
+                    let blocker = binding(printed(renames, reference.node, name))?;
                     let position = ast.span(reference.node);
                     (!replaced(id)
                         && !reference.symbol.is_some_and(|symbol| {
