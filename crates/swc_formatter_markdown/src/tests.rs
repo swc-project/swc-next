@@ -172,6 +172,12 @@ fn list_items() {
     };
     let syntax = SyntaxOptions::default();
 
+    let source = "-\n  [ ] Install.\n-\n  [x] Configure.\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- [ ] Install.\n- [x] Configure.\n"
+    );
+
     for layout in [layout, wider] {
         let source = "- [x] read `a\n    b`\n  and more\n";
         assert_eq!(

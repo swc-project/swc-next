@@ -203,7 +203,14 @@ impl<'a> Parser<'a> {
             } else {
                 lines.slice(p..p + n)
             };
-            result.push(self.finish_block(block_lines, kind, first_task.take()));
+            // A marker-only list opening leaves a blank source row before the
+            // first content block, which determines whether the item is a task.
+            let task = if matches!(kind, BlockKind::Blank) {
+                None
+            } else {
+                first_task.take()
+            };
+            result.push(self.finish_block(block_lines, kind, task));
             p += n;
         }
         (p, result)

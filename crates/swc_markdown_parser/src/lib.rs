@@ -645,6 +645,35 @@ mod tests {
     }
 
     #[test]
+    fn task_lists() {
+        fn items<'a>(doc: &'a Document<'_>) -> &'a [ListItem] {
+            let BlockKind::List(list) = &doc.blocks[0].kind else {
+                panic!()
+            };
+            &list.items
+        }
+
+        let doc = parse("-\n  [ ] Install.\n-\n  [x] Configure.");
+        let [unchecked, checked] = items(&doc) else {
+            panic!()
+        };
+        let task = unchecked.task.unwrap();
+        assert!(!task.checked);
+        assert_eq!(doc.text(task.marker), "[ ]");
+        let task = checked.task.unwrap();
+        assert!(task.checked);
+        assert_eq!(doc.text(task.marker), "[x]");
+        assert!(matches!(checked.blocks[0].kind, BlockKind::Blank));
+        assert_eq!(doc.text(checked.blocks[1].span), "Configure.");
+
+        let doc = parse("- Read the guide.\n\n  [x] Configure.");
+        assert!(items(&doc)[0].task.is_none());
+
+        let doc = parse("-");
+        assert!(items(&doc)[0].task.is_none());
+    }
+
+    #[test]
     fn container_lines() {
         fn body(source: &str, kind: SyntaxKind) -> Vec<(&str, bool, u8)> {
             let document = parse_extended(source);
