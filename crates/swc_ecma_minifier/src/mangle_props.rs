@@ -6,9 +6,10 @@
 //! inlined string becomes a key, is renamed like the other occurrences of its
 //! name.
 //!
-//! Names that a property of an undeclared global reads, such as `b` in
-//! `window.b`, `const { b } = window`, or `"b" in window`, are kept, unless
-//! `undeclared` is set. So are the names of DOM
+//! Names that a property of an undeclared global or an import reads, such as
+//! `b` in `window.b`, `const { b } = window`, `"b" in window`, or `ns.b` for
+//! `import * as ns from "a"` and `const ns = await import("a")`, are kept,
+//! unless `undeclared` is set. So are the names of DOM
 //! and JavaScript builtins and the names that the options reserve. Generated
 //! names avoid every kept name, every mangled name, and every string literal
 //! value, so a renamed property never takes the name of another one.
@@ -26,7 +27,7 @@ use swc_next_ecma_ast::{
     BindingPattern, BindingPatternData, CallExpression, Expr, ExprData, NodeId, NodeKindData,
     ObjectPattern, PropertyKey, PropertyKeyData,
 };
-use swc_next_ecma_semantic::{NameResolution, Semantic};
+use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags};
 
 use crate::{PropertyMangleOptions, id_set::IdSet, mangle};
 
@@ -223,13 +224,31 @@ impl PropertyRenames {
             Some(Err(_)) => return Self::default(),
         };
         let mut undeclared = IdSet::default();
+        // Reads whose properties other code names: undeclared globals and
+        // imports.
+        let mut external = IdSet::default();
         for entry in semantic.iter_references() {
-            if entry.reference.resolution() == NameResolution::Unresolved {
-                undeclared.insert(entry.reference.node);
+            match entry.reference.resolution() {
+                NameResolution::Unresolved => {
+                    undeclared.insert(entry.reference.node);
+                    external.insert(entry.reference.node);
+                }
+                NameResolution::Resolved(symbol)
+                    if semantic
+                        .symbol(symbol)
+                        .flags
+                        .intersects(SymbolFlags::IMPORT) =>
+                {
+                    external.insert(entry.reference.node);
+                }
+                _ => {}
             }
         }
+        if !options.undeclared {
+            add_aliases(ast, semantic, &mut external);
+        }
         let mut renames = Self::default();
-        let occurrences = renames.scan(ast, options, &undeclared);
+        let occurrences = renames.scan(ast, options, &undeclared, &external);
 
         let builtins = builtins();
         let mangled = |name: &str| {
@@ -271,15 +290,16 @@ impl PropertyRenames {
         ast: &Ast<'a>,
         options: &PropertyMangleOptions,
         undeclared: &IdSet<NodeId>,
+        external: &IdSet<NodeId>,
     ) -> Occurrences<'a> {
         let mut occurrences = Occurrences::default();
-        // Whether the root of each property chain is an undeclared global:
-        // 0 unknown, 1 no, 2 yes.
+        // Whether the root of each property chain is external: 0 unknown, 1
+        // no, 2 yes.
         let mut roots = vec![0u8; ast.node_count()];
         // Whether the properties of `expr` are kept as properties of an
-        // undeclared global.
+        // undeclared global or an import.
         let mut kept_object =
-            |expr: Expr| !options.undeclared && undeclared_root(ast, expr, undeclared, &mut roots);
+            |expr: Expr| !options.undeclared && external_root(ast, expr, external, &mut roots);
         for index in 0..ast.node_count() {
             let node = NodeId::from_usize(index);
             match ast.kind_data(node) {
@@ -477,15 +497,37 @@ fn property_name_arguments(
     Some((object, name))
 }
 
+/// Adds to `external` the reads of the variables that a declarator
+/// initializes from an external chain, as `ns` in
+/// `const ns = await import("a")`.
+fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
+    let mut roots = vec![0u8; ast.node_count()];
+    let mut aliases = Vec::new();
+    for index in 0..ast.node_count() {
+        let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(NodeId::from_usize(index))
+        else {
+            continue;
+        };
+        if let BindingPatternData::BindingIdentifier(binding) =
+            ast.binding_pattern_data(declarator.id(ast))
+            && let Some(init) = declarator.init(ast)
+            && external_root(ast, init, external, &mut roots)
+            && let Some(symbol) = semantic.symbol_of(binding.node_id())
+        {
+            aliases.push(symbol);
+        }
+    }
+    for symbol in aliases {
+        for &id in semantic.uses(symbol) {
+            external.insert(semantic.reference(id).node);
+        }
+    }
+}
+
 /// Whether the chain of property reads and calls that `expr` starts from an
-/// undeclared global, as `window` in `window.a.b()`, or from `import.meta`. `roots` memoizes the
-/// answer for each node of a chain.
-fn undeclared_root(
-    ast: &Ast<'_>,
-    expr: Expr,
-    undeclared: &IdSet<NodeId>,
-    roots: &mut [u8],
-) -> bool {
+/// `external` read, as `window` in `window.a.b()`, from `import.meta`, or
+/// from `import()`. `roots` memoizes the answer for each node of a chain.
+fn external_root(ast: &Ast<'_>, expr: Expr, external: &IdSet<NodeId>, roots: &mut [u8]) -> bool {
     let mut chain = Vec::new();
     let mut expr = expr;
     let answer = loop {
@@ -501,7 +543,10 @@ fn undeclared_root(
             ExprData::TaggedTemplateExpression(tagged) => tagged.tag(ast),
             ExprData::ChainExpression(chain) => chain.expression(ast),
             ExprData::ParenthesizedExpression(parenthesized) => parenthesized.expression(ast),
-            ExprData::IdentifierReference(_) => break undeclared.contains(expr.node_id()),
+            ExprData::AwaitExpression(await_expression) => await_expression.argument(ast),
+            ExprData::IdentifierReference(_) => break external.contains(expr.node_id()),
+            // The module namespace of another module.
+            ExprData::ImportExpression(_) => break true,
             // The host creates `import.meta` and its properties.
             ExprData::MetaProperty(meta) => {
                 break ast.get_utf8(meta.meta(ast).name(ast)) == "import";

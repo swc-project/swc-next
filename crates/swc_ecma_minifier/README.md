@@ -32,8 +32,8 @@ reference the outer binding, and builds names from the characters the rest of
 the code uses most, which compresses better; top-level names are kept unless
 the mangle option `toplevel` is set, and exported names are always kept.
 Opt-in property mangling renames property names, keeping the names of builtins
-and of properties of undeclared globals; like terser's, it is only safe for
-code that never computes a mangled name.
+and of properties of undeclared globals and imports; like terser's, it is only
+safe for code that never computes a mangled name.
 
 Use `Minifier::minify(&mut ast, options)` on a valid JavaScript Program AST.
 Parsing, TypeScript/JSX lowering, and printing are separate operations. Print

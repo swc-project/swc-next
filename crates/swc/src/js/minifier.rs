@@ -250,8 +250,8 @@ pub struct JsManglePropsConfig {
     pub regex: Option<String>,
     /// Property names that are never mangled.
     pub reserved: Option<Vec<String>>,
-    /// Mangle the names of properties of undeclared globals too. Defaults to
-    /// false.
+    /// Mangle the names of properties of undeclared globals, `import.meta`,
+    /// imports, and `import()` results too. Defaults to false.
     pub undeclared: Option<bool>,
 }
 
