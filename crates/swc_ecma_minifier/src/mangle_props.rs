@@ -1520,8 +1520,10 @@ fn class_receivers(ast: &Ast<'_>) -> (Vec<(Expr, Vec<NodeId>)>, Vec<NodeId>) {
                 receivers.push((ast.span(node).start, node));
             }
             NodeKindData::Function(_) => contexts.push((ast.span(node), node, None)),
+            // The `extends` expression reads the `this` around the class.
             NodeKindData::Class(class) => {
-                contexts.push((ast.span(node), node, Some(class.super_class(ast))));
+                let body = ast.span(class.body(ast).node_id());
+                contexts.push((body, node, Some(class.super_class(ast))));
             }
             NodeKindData::MethodDefinition(method) => {
                 methods.insert(method.value(ast).node_id());
