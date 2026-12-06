@@ -32,16 +32,17 @@ impl Default for MinifierOptions {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MangleOptions {
-    /// Keep the names of classes, and of the bindings that give their names
-    /// to anonymous classes, as in `const a = class {}`. A class's `name`
-    /// property reads its name. Compression still removes the unused names
+    /// Keep the names of classes, and of the bindings and property keys that
+    /// give their names to anonymous classes, as in `const a = class {}` and
+    /// `{ a: class {} }`. A class's `name` property reads its name. Compression still removes the unused names
     /// of class expressions, and moves anonymous classes out of the bindings
     /// that name them, unless `CompressOptions::keep_classnames` is set too.
     /// Disabled by default.
     pub keep_classnames: bool,
     /// Keep the names of function declarations and expressions, and of the
-    /// bindings that give their names to anonymous functions, as in
-    /// `const a = () => {}`. A function's `name` property reads its name.
+    /// bindings and property keys that give their names to anonymous
+    /// functions and methods, as in `const a = () => {}`, `{ a: () => {} }`,
+    /// and `class { a() {} }`. A function's `name` property reads its name.
     /// Compression still removes the unused names of function expressions
     /// and the names of function declarations that move to their use, and
     /// moves anonymous functions out of the bindings that name them, unless

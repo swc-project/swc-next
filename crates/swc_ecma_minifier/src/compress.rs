@@ -141,7 +141,9 @@ impl Candidates {
         if let Some(mangle) = mangle {
             candidates.renames = Renames::build(ast, &semantic, &dynamic, mangle);
             if let Some(props) = &mangle.props {
-                candidates.property_renames = PropertyRenames::build(ast, &semantic, props);
+                let keep_names = (mangle.keep_fnames, mangle.keep_classnames);
+                candidates.property_renames =
+                    PropertyRenames::build(ast, &semantic, props, keep_names);
             }
         }
         if options.const_to_let {

@@ -33,7 +33,11 @@ use swc_next_ecma_ast::{
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags, scope::ScopeKind};
 
-use crate::{PropertyMangleOptions, id_set::IdSet, mangle};
+use crate::{
+    PropertyMangleOptions,
+    id_set::IdSet,
+    mangle::{self, takes_name},
+};
 
 /// Property names of builtins and protocols, one per line.
 const BUILTINS: &str = include_str!("mangle_props/builtins.txt");
@@ -229,11 +233,14 @@ fn is_numeric(name: &str) -> bool {
 
 impl PropertyRenames {
     /// Plans new names for the property names of the program. An invalid
-    /// `regex` mangles nothing.
+    /// `regex` mangles nothing. `keep_names` tells whether the `name` of
+    /// functions and of classes is kept, which keeps the keys that give their
+    /// names to functions and classes.
     pub(crate) fn build(
         ast: &mut Ast<'_>,
         semantic: &Semantic<'_>,
         options: &PropertyMangleOptions,
+        keep_names: (bool, bool),
     ) -> Self {
         let regex = match options.regex.as_deref().map(regex::Regex::new) {
             None => None,
@@ -266,7 +273,8 @@ impl PropertyRenames {
         }
         let mut renames = Self::default();
         let functions = function_aliases(ast, semantic, &undeclared);
-        let mut occurrences = renames.scan(ast, options, &undeclared, &functions, &external);
+        let mut occurrences =
+            renames.scan(ast, options, keep_names, &undeclared, &functions, &external);
         renames.external_reads = std::mem::take(&mut occurrences.external_reads);
         keep_with_names(ast, semantic, &mut occurrences);
 
@@ -309,6 +317,7 @@ impl PropertyRenames {
         &mut self,
         ast: &Ast<'a>,
         options: &PropertyMangleOptions,
+        (keep_fnames, keep_classnames): (bool, bool),
         undeclared: &IdSet<NodeId>,
         functions: &IdSet<NodeId>,
         external: &IdSet<NodeId>,
@@ -341,20 +350,27 @@ impl PropertyRenames {
                     }
                     occurrences.key(ast, options, member.property(ast), kept, index);
                 }
+                // A key gives its name to an anonymous function or class,
+                // as in `{ a: () => {} }` and `{ a() {} }`, whose `name`
+                // reads it.
                 NodeKindData::ObjectProperty(property) => {
                     defines_method |= is_method_key(ast, property.key(ast));
-                    occurrences.key(ast, options, property.key(ast), false, index);
+                    let named = takes_name(ast, property.value(ast), keep_fnames, keep_classnames);
+                    occurrences.key(ast, options, property.key(ast), named, index);
                 }
                 NodeKindData::BindingProperty(property) => {
                     occurrences.key(ast, options, property.key(ast), false, index);
                 }
                 NodeKindData::MethodDefinition(method) => {
                     defines_method |= is_method_key(ast, method.key(ast));
-                    occurrences.key(ast, options, method.key(ast), false, index);
+                    occurrences.key(ast, options, method.key(ast), keep_fnames, index);
                 }
                 NodeKindData::PropertyDefinition(property) => {
                     defines_method |= is_method_key(ast, property.key(ast));
-                    occurrences.key(ast, options, property.key(ast), false, index);
+                    let named = property
+                        .value(ast)
+                        .is_some_and(|value| takes_name(ast, value, keep_fnames, keep_classnames));
+                    occurrences.key(ast, options, property.key(ast), named, index);
                 }
                 NodeKindData::BinaryExpression(binary)
                     if binary.operator(ast) == BinaryOperator::In =>

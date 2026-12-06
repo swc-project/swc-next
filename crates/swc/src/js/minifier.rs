@@ -192,15 +192,18 @@ impl From<JsCompressConfig> for CompressOptions {
 )]
 #[derive(Clone, Debug, Default)]
 pub struct JsMangleConfig {
-    /// Keep class names. Compression still removes the unused names of class
-    /// expressions, and moves anonymous classes out of the bindings that
-    /// name them, unless `compress.keepClassnames` is set too. Defaults to
-    /// false.
+    /// Keep class names, also the property keys that `props` would rename and
+    /// that name anonymous classes. Compression still removes the unused
+    /// names of class expressions, and moves anonymous classes out of the
+    /// bindings that name them, unless `compress.keepClassnames` is set too.
+    /// Defaults to false.
     pub keep_class_names: Option<bool>,
-    /// Keep function names. Compression still removes the unused names of
-    /// function expressions and the names of functions that move to their
-    /// use, and moves anonymous functions out of the bindings that name
-    /// them, unless `compress.keepFnames` is set too. Defaults to false.
+    /// Keep function names, also the property keys that `props` would rename
+    /// and that name anonymous functions and methods. Compression still
+    /// removes the unused names of function expressions and the names of
+    /// functions that move to their use, and moves anonymous functions out of
+    /// the bindings that name them, unless `compress.keepFnames` is set too.
+    /// Defaults to false.
     pub keep_fn_names: Option<bool>,
     /// Property name mangling. `true` uses default options. Defaults to
     /// false.
