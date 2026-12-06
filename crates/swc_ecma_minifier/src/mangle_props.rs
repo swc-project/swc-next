@@ -604,7 +604,8 @@ fn pattern_bindings(ast: &Ast<'_>, pattern: BindingPattern, bindings: &mut Vec<N
 
 /// Whether the chain of property reads and calls that `expr` starts from an
 /// `external` read, as `window` in `window.a.b()`, from `import.meta`, or
-/// from `import()`. `roots` memoizes the answer for each node of a chain.
+/// from `import()`. A logical or conditional expression is external when an
+/// operand that can be its value is. `roots` memoizes the answer for each node of a chain.
 fn external_root(ast: &Ast<'_>, expr: Expr, external: &IdSet<NodeId>, roots: &mut [u8]) -> bool {
     let mut chain = Vec::new();
     let mut expr = expr;
@@ -622,6 +623,27 @@ fn external_root(ast: &Ast<'_>, expr: Expr, external: &IdSet<NodeId>, roots: &mu
             ExprData::ChainExpression(chain) => chain.expression(ast),
             ExprData::ParenthesizedExpression(parenthesized) => parenthesized.expression(ast),
             ExprData::AwaitExpression(await_expression) => await_expression.argument(ast),
+            // The value is one of the operands, as in `(window.a ?? {}).b`.
+            // The left operand of a chain such as `a || b || c` is the
+            // nested one, so the loop follows it.
+            ExprData::LogicalExpression(logical) => {
+                if external_root(ast, logical.right(ast), external, roots) {
+                    break true;
+                }
+                logical.left(ast)
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                if external_root(ast, conditional.consequent(ast), external, roots) {
+                    break true;
+                }
+                conditional.alternate(ast)
+            }
+            ExprData::SequenceExpression(sequence) => {
+                let Some(last) = sequence.expressions(ast).iter().next_back() else {
+                    break false;
+                };
+                ast.get_node_in_sub_range(last)
+            }
             ExprData::IdentifierReference(_) => break external.contains(expr.node_id()),
             // The module namespace of another module.
             ExprData::ImportExpression(_) => break true,

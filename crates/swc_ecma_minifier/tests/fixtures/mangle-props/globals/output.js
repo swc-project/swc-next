@@ -1,1 +1,1 @@
-window.appConfig={debug:!0};export function f(n){return[n.appConfig,n.debug,n.h]}
+window.appConfig={debug:!0};export function f(o){return[o.appConfig,o.debug,o.h]}export const version=(globalThis.hostAPI??{})._version;export const host=(globalThis.process?globalThis.process:{})._host;let api=globalThis.process||{};export const versions=api._versions;export const versioned={_version:1,_host:2,_versions:3};
