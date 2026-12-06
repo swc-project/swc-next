@@ -743,8 +743,9 @@ fn names_property(object: &str, function: &str) -> bool {
 }
 
 /// The reads of the variables that hold a function that names a property,
-/// as `get` in `const get = Reflect.get` and `const { get } = Reflect`,
-/// when no other value is assigned to them.
+/// as `get` in `const get = Reflect.get` and `const { get } = Reflect`, also
+/// through another such variable, as `read` in `const read = get`, when no
+/// other value is assigned to them.
 fn function_aliases(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
@@ -758,7 +759,7 @@ fn function_aliases(
         _ => None,
     };
     let mut aliases = IdSet::default();
-    let mut add = |binding: NodeId| {
+    let add = |aliases: &mut IdSet<NodeId>, binding: NodeId| {
         let Some(symbol) = semantic.symbol_of(binding) else {
             return;
         };
@@ -772,6 +773,9 @@ fn function_aliases(
             }
         }
     };
+    // Variables that another variable initializes, as `read` in
+    // `const read = get`.
+    let mut copies = Vec::new();
     for index in 0..ast.node_count() {
         let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(NodeId::from_usize(index))
         else {
@@ -781,15 +785,20 @@ fn function_aliases(
             continue;
         };
         match ast.binding_pattern_data(declarator.id(ast)) {
-            BindingPatternData::BindingIdentifier(binding) => {
-                if let ExprData::MemberExpression(member) = ast.expr_data(init)
-                    && let Some(object) = global(member.object(ast))
-                    && static_name(ast, member.property(ast))
-                        .is_some_and(|function| names_property(object, function))
+            BindingPatternData::BindingIdentifier(binding) => match ast.expr_data(init) {
+                ExprData::MemberExpression(member)
+                    if global(member.object(ast)).is_some_and(|object| {
+                        static_name(ast, member.property(ast))
+                            .is_some_and(|function| names_property(object, function))
+                    }) =>
                 {
-                    add(binding.node_id());
+                    add(&mut aliases, binding.node_id());
                 }
-            }
+                ExprData::IdentifierReference(source) => {
+                    copies.push((binding.node_id(), source.node_id()));
+                }
+                _ => {}
+            },
             BindingPatternData::ObjectPattern(pattern) => {
                 let Some(object) = global(init) else {
                     continue;
@@ -801,11 +810,26 @@ fn function_aliases(
                         && static_name(ast, property.key(ast))
                             .is_some_and(|function| names_property(object, function))
                     {
-                        add(binding.node_id());
+                        add(&mut aliases, binding.node_id());
                     }
                 }
             }
             _ => {}
+        }
+    }
+    // A copy of a copy is an alias too, so the copies are checked again
+    // until no new alias is found.
+    loop {
+        let count = copies.len();
+        copies.retain(|&(binding, source)| {
+            let alias = aliases.contains(source);
+            if alias {
+                add(&mut aliases, binding);
+            }
+            !alias
+        });
+        if copies.len() == count {
+            break;
         }
     }
     aliases

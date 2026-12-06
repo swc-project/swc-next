@@ -72,7 +72,8 @@ pub struct MangleOptions {
 /// `a.b`, `{ b: 1 }`, `class { b() {} }`, `const { b } = a`, `"b" in a`,
 /// `Object.defineProperty(a, "b", c)`, the other `Object` and `Reflect`
 /// functions that take a property name, such as `Reflect.get(a, "b")`, also
-/// through a variable that holds one, as `get` in `const get = Reflect.get`,
+/// through a variable that holds one, as `get` in `const get = Reflect.get`
+/// and `read` in `const read = get`,
 /// `a.hasOwnProperty("b")`, `a.propertyIsEnumerable("b")`,
 /// `a.__lookupGetter__("b")` and the other legacy accessor methods, and the
 /// replacer array of `JSON.stringify(a, ["b"])`. When the program defines a

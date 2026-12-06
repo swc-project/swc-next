@@ -16,3 +16,7 @@ const { has } = Reflect;
 export const config = { feature: 4 };
 export const reflected = [get(config, "feature"), has(config, "feature"), get(globalThis.process, "hostFeature")];
 export const hostFeature = { hostFeature: 5 };
+const read = get;
+const copied = read;
+export const copiedConfig = { copiedFeature: 6 };
+export const copiedValue = copied(copiedConfig, "copiedFeature");
