@@ -161,10 +161,13 @@ pub struct CompressOptions {
     /// A read is replaced when the traversal visits it, so folding and
     /// dead-code removal see the constant in the same pass, as in terser's
     /// `global_defs`. Writes, `delete` operands, the objects that they
-    /// access, such as `a.b` in `a.b.c = 1`, are kept. Property chains in
-    /// an optional chain are also kept, such as `process.env` in
-    /// `process.env?.NODE_ENV`. A definition of `undefined`, `Infinity`,
-    /// or `NaN` takes precedence over `global_defs`. Empty by default.
+    /// access, such as `a.b` in `a.b.c = 1`, are kept. A property chain is
+    /// not replaced where it has an optional link, such as
+    /// `process?.env.NODE_ENV`, but an optional link after it does not keep
+    /// it, so `process.env.NODE_ENV?.length` becomes `"production"?.length`
+    /// and `APP.a?.b` becomes `null.a?.b` for `APP` defined as `null`. A
+    /// definition of `undefined`, `Infinity`, or `NaN` takes precedence over
+    /// `global_defs`. Empty by default.
     pub defines: BTreeMap<String, DefineValue>,
     /// Replace calls of the unshadowed global `console`'s methods, such as
     /// `console.log(a)`, `console[a](b)`, and `console.log.call(console, a)`,
