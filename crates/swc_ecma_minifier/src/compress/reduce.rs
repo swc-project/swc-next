@@ -322,9 +322,9 @@ impl Reduction {
     /// Collects the bindings that `collapse_vars` can remove: a local
     /// variable declared once by a declaration statement, with an
     /// initializer that is not a primitive constant, and with one use
-    /// outside removed code that is a read after the declarator. The
-    /// traversal moves the initializer only into a read in the following
-    /// code of the same statement list.
+    /// outside removed code that is a read after the declarator, outside
+    /// functions and classes. The traversal moves the initializer only into
+    /// a read in the following code of the same statement list.
     fn collect_collapse_reads(
         &mut self,
         ast: &Ast<'_>,
@@ -383,6 +383,15 @@ impl Reduction {
                 }
                 _ => false,
             };
+            // A read in a function or a class is not a target. Such a
+            // declarator stays and stops the earlier values that can call
+            // the function, which would see the binding initialized.
+            let nested = |read: ReferenceId| {
+                in_nested_code(semantic, semantic.reference(read).scope, declaration.scope)
+            };
+            if nested(read) || second.is_some_and(nested) {
+                continue;
+            }
             let movable = |read: ReferenceId| {
                 let reference = semantic.reference(read);
                 (reference.resolution() == NameResolution::Resolved(entry.id)
@@ -823,6 +832,26 @@ fn is_removable_kind(
             }
             _ => false,
         })
+}
+
+/// Whether `scope` is in a function, a class, or a class static block that
+/// is nested in `declared`.
+fn in_nested_code(semantic: &Semantic<'_>, scope: ScopeId, declared: ScopeId) -> bool {
+    let mut ancestor = Some(scope);
+    while let Some(id) = ancestor {
+        if id == declared {
+            return false;
+        }
+        let scope = semantic.scope(id);
+        if matches!(
+            scope.kind,
+            ScopeKind::Function | ScopeKind::Class | ScopeKind::StaticBlock
+        ) {
+            return true;
+        }
+        ancestor = scope.parent;
+    }
+    false
 }
 
 /// Whether `inner` is within `outer`.

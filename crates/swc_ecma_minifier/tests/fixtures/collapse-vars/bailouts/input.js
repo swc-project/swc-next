@@ -95,3 +95,12 @@ export function capturedBranch(g) {
     return g(k ? x : 0, d);
   };
 }
+
+export function hoistedRead() {
+  var a = compute();
+  var cache = {};
+  return a;
+  function compute() {
+    return cache === undefined;
+  }
+}
