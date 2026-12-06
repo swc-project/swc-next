@@ -69,8 +69,9 @@ pub struct MangleOptions {
 /// Settings for property name mangling, which renames the property names
 /// that the program reads and writes through static names, such as `b` in
 /// `a.b`, `{ b: 1 }`, `class { b() {} }`, `const { b } = a`, `"b" in a`,
-/// `Object.defineProperty(a, "b", c)`, and the other `Object` and `Reflect`
-/// functions that take a property name, such as `Reflect.get(a, "b")`.
+/// `Object.defineProperty(a, "b", c)`, the other `Object` and `Reflect`
+/// functions that take a property name, such as `Reflect.get(a, "b")`, and
+/// `a.hasOwnProperty("b")` and `a.propertyIsEnumerable("b")`.
 ///
 /// As in terser, this is only safe for programs that never compute a
 /// property name, such as `a[name]`, for a mangled name, and never read one

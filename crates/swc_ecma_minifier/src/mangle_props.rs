@@ -48,9 +48,9 @@ fn builtins() -> &'static FxHashSet<&'static str> {
 #[derive(Default)]
 pub(crate) struct PropertyRenames {
     names: FxHashMap<Box<str>, (AstUtf8, AstWtf8)>,
-    /// Calls such as `Object.defineProperty(a, "b", c)`, whose second
-    /// argument is a property name.
-    property_name_calls: IdSet<NodeId>,
+    /// Calls such as `Object.defineProperty(a, "b", c)`, with the index of
+    /// their argument that is a property name.
+    property_name_calls: FxHashMap<NodeId, usize>,
 }
 
 /// Occurrences of the property names of a program.
@@ -326,8 +326,10 @@ impl PropertyRenames {
                     occurrences.strings(ast, binary.left(ast), kept, index);
                 }
                 NodeKindData::CallExpression(call) => {
-                    if let Some((object, name)) = property_name_arguments(ast, call, undeclared) {
-                        self.property_name_calls.insert(node);
+                    if let Some((object, name, argument)) =
+                        property_name_arguments(ast, call, undeclared)
+                    {
+                        self.property_name_calls.insert(node, argument);
                         let kept = options.keep_quoted || kept_object(object);
                         occurrences.strings(ast, name, kept, index);
                     }
@@ -439,33 +441,45 @@ impl PropertyRenames {
         }
     }
 
-    /// Whether `node` is a call such as `Object.defineProperty(a, "b", c)`,
-    /// whose second argument names a property.
-    pub(crate) fn is_property_name_call(&self, node: NodeId) -> bool {
-        self.property_name_calls.contains(node)
+    /// The index of the argument that names a property in a call such as
+    /// `Object.defineProperty(a, "b", c)`.
+    pub(crate) fn property_name_argument(&self, node: NodeId) -> Option<usize> {
+        self.property_name_calls.get(&node).copied()
     }
 }
 
-/// The object `a` and the property name `"b"` of a call such as
-/// `Object.defineProperty(a, "b", c)` or `Reflect.get(a, "b")`, when `Object`
-/// or `Reflect` is the global. The callee may be written `Object["b"]` too.
+/// The object `a`, the property name `"b"`, and the index of the name
+/// argument of a call such as `Object.defineProperty(a, "b", c)` or
+/// `Reflect.get(a, "b")`, when `Object` or `Reflect` is the global, or of
+/// `a.hasOwnProperty("b")`, `a.propertyIsEnumerable("b")`, and
+/// `Object.prototype.hasOwnProperty.call(a, "b")`. The callee may be written
+/// `Object["b"]` too.
 fn property_name_arguments(
     ast: &Ast<'_>,
     call: CallExpression,
     undeclared: &IdSet<NodeId>,
-) -> Option<(Expr, Expr)> {
+) -> Option<(Expr, Expr, usize)> {
     let ExprData::MemberExpression(member) = ast.expr_data(call.callee(ast)) else {
         return None;
     };
+    let function = static_name(ast, member.property(ast))?;
+    let argument = |index: usize| match ast
+        .argument_data(ast.get_node_in_sub_range(call.arguments(ast).iter().nth(index)?))
+    {
+        ArgumentData::Expr(expr) => Some(expr),
+        ArgumentData::SpreadElement(_) => None,
+    };
+    if is_own_property_method(function) {
+        return Some((member.object(ast), argument(0)?, 0));
+    }
+    if function == "call"
+        && let ExprData::MemberExpression(method) = ast.expr_data(member.object(ast))
+        && static_name(ast, method.property(ast)).is_some_and(is_own_property_method)
+    {
+        return Some((argument(0)?, argument(1)?, 1));
+    }
     let ExprData::IdentifierReference(object) = ast.expr_data(member.object(ast)) else {
         return None;
-    };
-    let function = match ast.property_key_data(member.property(ast)) {
-        PropertyKeyData::IdentifierName(property) => ast.get_utf8(property.name(ast)),
-        PropertyKeyData::Expr(expr) => match ast.expr_data(expr) {
-            ExprData::StringLiteral(literal) => ast.get_wtf8(literal.value(ast)).as_str()?,
-            _ => return None,
-        },
     };
     let names_property = match ast.get_utf8(object.name(ast)) {
         "Object" => matches!(
@@ -486,15 +500,24 @@ fn property_name_arguments(
     if !names_property || !undeclared.contains(object.node_id()) {
         return None;
     }
-    let mut arguments = call.arguments(ast).iter();
-    let object = ast.get_node_in_sub_range(arguments.next()?);
-    let name = ast.get_node_in_sub_range(arguments.next()?);
-    let (ArgumentData::Expr(object), ArgumentData::Expr(name)) =
-        (ast.argument_data(object), ast.argument_data(name))
-    else {
-        return None;
-    };
-    Some((object, name))
+    Some((argument(0)?, argument(1)?, 1))
+}
+
+/// Whether `name` is a method of `Object.prototype` whose argument names an
+/// own property of the receiver.
+fn is_own_property_method(name: &str) -> bool {
+    matches!(name, "hasOwnProperty" | "propertyIsEnumerable")
+}
+
+/// The name of a property key written as a name or a string.
+fn static_name<'a>(ast: &Ast<'a>, key: PropertyKey) -> Option<&'a str> {
+    match ast.property_key_data(key) {
+        PropertyKeyData::IdentifierName(property) => Some(ast.get_utf8(property.name(ast))),
+        PropertyKeyData::Expr(expr) => match ast.expr_data(expr) {
+            ExprData::StringLiteral(literal) => ast.get_wtf8(literal.value(ast)).as_str(),
+            _ => None,
+        },
+    }
 }
 
 /// Adds to `external` the reads of the variables that a declarator
