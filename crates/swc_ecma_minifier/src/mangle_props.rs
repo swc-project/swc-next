@@ -565,31 +565,7 @@ impl PropertyRenames {
             let kept = options.keep_quoted || external || defines_method;
             occurrences.strings(ast, name, kept, index);
         }
-        for (array, reads) in &constants.arrays {
-            let read_names = |read: &NodeId| name_reads.contains(*read);
-            // An array that no call reads names from holds only strings.
-            if !reads.iter().any(read_names) {
-                continue;
-            }
-            // The traversal does not reach the array from the call, so it is
-            // renamed before. Other code, as `keys.includes("b")`, reads the
-            // elements as strings, so their names are kept then.
-            let renamed = reads.iter().all(read_names);
-            let ExprData::ArrayExpression(array) = ast.expr_data(*array) else {
-                continue;
-            };
-            for id in array.elements(ast).iter() {
-                if let Some(element) = ast.get_node_in_sub_range(id)
-                    && let ArgumentData::Expr(element) = ast.argument_data(element)
-                {
-                    if renamed {
-                        occurrences.constant_names.push(element);
-                    } else {
-                        occurrences.strings(ast, element, true, 0);
-                    }
-                }
-            }
-        }
+        constants.add_names(ast, &name_reads, &mut occurrences);
         occurrences
     }
 
@@ -977,9 +953,10 @@ fn is_bound_call(ast: &Ast<'_>, call: CallExpression, undeclared: &IdSet<NodeId>
 /// `Reflect.get(a, "b")`, or with each element of it when it is an array, as
 /// the replacer of `JSON.stringify(a, ["b", "c"])` is, also of each array
 /// that a conditional or logical expression can evaluate to, as in
-/// `JSON.stringify(a, c ? ["b"] : ["d"])`, and of the array that a read in
+/// `JSON.stringify(a, c ? ["b"] : ["d"])`, of the array that a read in
 /// `constants` reads, as `b` in `const keys = ["b"]` for
-/// `JSON.stringify(a, keys)`. The second argument of `f` is the read of
+/// `JSON.stringify(a, keys)`, and of the arrays that an array spreads, as in
+/// `JSON.stringify(a, [...keys])`. The second argument of `f` is the read of
 /// such a constant when the name is an element of it.
 fn for_each_name(
     ast: &Ast<'_>,
@@ -987,48 +964,89 @@ fn for_each_name(
     constants: &FxHashMap<NodeId, Expr>,
     f: &mut impl FnMut(Expr, Option<NodeId>),
 ) {
+    /// `active` holds the constant arrays that are visited, which an
+    /// array can spread again, as in `var a = [...a]`.
     fn visit(
         ast: &Ast<'_>,
         argument: Expr,
         constants: &FxHashMap<NodeId, Expr>,
         constant: Option<NodeId>,
+        active: &mut Vec<Expr>,
         f: &mut impl FnMut(Expr, Option<NodeId>),
     ) {
         match ast.expr_data(argument) {
             ExprData::ArrayExpression(array) => {
                 for id in array.elements(ast).iter() {
-                    if let Some(element) = ast.get_node_in_sub_range(id)
-                        && let ArgumentData::Expr(element) = ast.argument_data(element)
-                    {
-                        f(element, constant);
+                    let Some(element) = ast.get_node_in_sub_range(id) else {
+                        continue;
+                    };
+                    match ast.argument_data(element) {
+                        ArgumentData::Expr(element) => f(element, constant),
+                        ArgumentData::SpreadElement(spread) => {
+                            let spread = spread.argument(ast);
+                            // A spread string gives its characters, not a
+                            // name.
+                            if matches!(
+                                ast.expr_data(spread),
+                                ExprData::ArrayExpression(_) | ExprData::IdentifierReference(_)
+                            ) {
+                                visit(ast, spread, constants, constant, active, f);
+                            }
+                        }
                     }
                 }
             }
             ExprData::ConditionalExpression(conditional) => {
-                visit(ast, conditional.consequent(ast), constants, constant, f);
-                visit(ast, conditional.alternate(ast), constants, constant, f);
+                visit(
+                    ast,
+                    conditional.consequent(ast),
+                    constants,
+                    constant,
+                    active,
+                    f,
+                );
+                visit(
+                    ast,
+                    conditional.alternate(ast),
+                    constants,
+                    constant,
+                    active,
+                    f,
+                );
             }
             ExprData::LogicalExpression(logical) => {
-                visit(ast, logical.left(ast), constants, constant, f);
-                visit(ast, logical.right(ast), constants, constant, f);
+                visit(ast, logical.left(ast), constants, constant, active, f);
+                visit(ast, logical.right(ast), constants, constant, active, f);
             }
             ExprData::SequenceExpression(sequence) => {
                 if let Some(last) = sequence.expressions(ast).iter().next_back() {
                     let last = ast.get_node_in_sub_range(last);
-                    visit(ast, last, constants, constant, f);
+                    visit(ast, last, constants, constant, active, f);
                 }
             }
             ExprData::ParenthesizedExpression(parenthesized) => {
-                visit(ast, parenthesized.expression(ast), constants, constant, f);
+                visit(
+                    ast,
+                    parenthesized.expression(ast),
+                    constants,
+                    constant,
+                    active,
+                    f,
+                );
             }
             ExprData::IdentifierReference(reference) => match constants.get(&reference.node_id()) {
-                Some(&array) => visit(ast, array, constants, Some(reference.node_id()), f),
-                None => f(argument, constant),
+                Some(&array) if !active.contains(&array) => {
+                    active.push(array);
+                    let read = Some(reference.node_id());
+                    visit(ast, array, constants, read, active, f);
+                    active.pop();
+                }
+                _ => f(argument, constant),
             },
             _ => f(argument, constant),
         }
     }
-    visit(ast, argument, constants, None, f);
+    visit(ast, argument, constants, None, &mut Vec::new(), f);
 }
 
 /// The arrays that variables hold, as `["a"]` in `const keys = ["a"]`.
@@ -1038,6 +1056,77 @@ struct ConstantArrays {
     reads: FxHashMap<NodeId, Expr>,
     /// Each array, with the reads of its variable.
     arrays: Vec<(Expr, Vec<NodeId>)>,
+}
+
+impl ConstantArrays {
+    /// Adds the names of the arrays that calls read names from, through
+    /// the reads in `name_reads`. The traversal does not reach an array
+    /// from the call, so it is renamed before. Other code, as
+    /// `keys.includes("b")`, reads the elements as strings, so their names
+    /// are kept then, and so are the names of the arrays that such an array
+    /// spreads. An array that no call reads names from holds only strings.
+    fn add_names<'a>(
+        &self,
+        ast: &Ast<'a>,
+        name_reads: &IdSet<NodeId>,
+        occurrences: &mut Occurrences<'a>,
+    ) {
+        let read_names = |reads: &[NodeId]| {
+            reads
+                .iter()
+                .filter(|&&read| name_reads.contains(read))
+                .count()
+        };
+        let mut kept: Vec<_> = self
+            .arrays
+            .iter()
+            .map(|(_, reads)| (1..reads.len()).contains(&read_names(reads)))
+            .collect();
+        let indices: FxHashMap<_, _> = self
+            .arrays
+            .iter()
+            .enumerate()
+            .map(|(index, (array, _))| (array.node_id(), index))
+            .collect();
+        let elements = |array: Expr| match ast.expr_data(array) {
+            ExprData::ArrayExpression(array) => Some(array.elements(ast)),
+            _ => None,
+        };
+        let mut pending: Vec<_> = (0..kept.len()).filter(|&index| kept[index]).collect();
+        while let Some(index) = pending.pop() {
+            for id in elements(self.arrays[index].0)
+                .into_iter()
+                .flat_map(|ids| ids.iter())
+            {
+                if let Some(element) = ast.get_node_in_sub_range(id)
+                    && let ArgumentData::SpreadElement(spread) = ast.argument_data(element)
+                    && let Some(array) = self.reads.get(&spread.argument(ast).node_id())
+                    && let Some(&spread) = indices.get(&array.node_id())
+                    && !kept[spread]
+                {
+                    kept[spread] = true;
+                    pending.push(spread);
+                }
+            }
+        }
+        for (index, (array, reads)) in self.arrays.iter().enumerate() {
+            let renamed = read_names(reads) == reads.len();
+            if !kept[index] && !renamed {
+                continue;
+            }
+            for id in elements(*array).into_iter().flat_map(|ids| ids.iter()) {
+                if let Some(element) = ast.get_node_in_sub_range(id)
+                    && let ArgumentData::Expr(element) = ast.argument_data(element)
+                {
+                    if kept[index] {
+                        occurrences.strings(ast, element, true, 0);
+                    } else {
+                        occurrences.constant_names.push(element);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// The variables that only an array literal is assigned to, as `keys` in
