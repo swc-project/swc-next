@@ -874,6 +874,16 @@ fn javascript_template_dispatch() {
         format(source, parser, options).unwrap()
     );
 
+    let single = FormatOptions {
+        quote_style: QuoteStyle::Single,
+        ..options
+    };
+    let source = "md`\n  [link](https://example.com \"title\")\n`";
+    let output = format_checked(source, parser, single);
+    assert_eq!(output, "md`\n  [link](https://example.com 'title')\n`;\n");
+    let edit = range_edit(source, 0..source.len(), single).unwrap();
+    assert_eq!(apply_edit(source, edit), output);
+
     let source = "css`color:${a+b};`";
     let output = format_checked(source, parser, options);
     assert_eq!(output, "css`color:${a + b};`;\n");

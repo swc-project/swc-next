@@ -34,7 +34,7 @@ impl TemplateLanguage {
     }
 
     pub(super) fn uses_cooked(self) -> bool {
-        matches!(self, Self::Graphql | Self::Html | Self::Angular)
+        self != Self::Css
     }
 }
 

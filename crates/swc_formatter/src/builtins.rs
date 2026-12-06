@@ -63,12 +63,9 @@ impl EmbeddedDispatcher for BuiltinFormatters {
         context: FormatContext<'a, '_>,
         request: TemplateRequest<'a, '_>,
     ) -> DispatchResult<TemplateDocument<'a>> {
-        let [quasi] = request.quasis else {
-            return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
-        };
-        if request.language != "markdown" {
-            return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
+        match (request.language, request.quasis) {
+            ("markdown", [quasi]) => markdown_template::format(context, *quasi, self.markdown),
+            _ => Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported)),
         }
-        markdown_template::format(context, quasi.raw, self.markdown).map(DispatchOutcome::Formatted)
     }
 }

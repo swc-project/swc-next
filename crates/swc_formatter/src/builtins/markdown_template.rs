@@ -3,39 +3,38 @@
 use std::borrow::Cow;
 
 use swc_next_formatter_core::Writer;
-use swc_next_formatter_host::{EmbeddedError, FormatContext, TemplateDocument, TemplateLayout};
+use swc_next_formatter_host::{
+    DispatchOutcome, DispatchResult, FallbackReason, FormatContext, TemplateDocument,
+    TemplateLayout, TemplateQuasi,
+};
 use swc_next_formatter_markdown::{MarkdownDocumentProducer, SyntaxOptions};
 
 pub(super) fn format<'a>(
     context: FormatContext<'a, '_>,
-    raw: &'a str,
+    quasi: TemplateQuasi<'a>,
     options: SyntaxOptions,
-) -> Result<TemplateDocument<'a>, EmbeddedError> {
+) -> DispatchResult<TemplateDocument<'a>> {
+    let Some(text) = markdown_text(quasi) else {
+        return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
+    };
     let mut writer = Writer::new(context.allocator());
-    if raw.trim().is_empty() {
+    if text.trim().is_empty() {
         writer.text("``");
-        return Ok(TemplateDocument {
+        return Ok(DispatchOutcome::Formatted(TemplateDocument {
             doc: writer.finish(),
             layout: TemplateLayout::Ordinary,
-        });
+        }));
     }
-    let text = unescape_backticks(raw);
-    let indent = text
-        .lines()
-        .find(|s| !s.trim().is_empty())
-        .map_or("", |s| &s[..s.len() - s.trim_start().len()]);
+    let indent = common_indent(text);
     let indented = !indent.is_empty();
     let source = if indented {
-        let lines: Vec<_> = text
-            .split('\n')
-            .map(|s| s.strip_prefix(indent).unwrap_or(s))
-            .collect();
-        context.allocator().alloc_str(&lines.join("\n"))
-    } else {
-        match text {
-            Cow::Borrowed(text) => text,
-            Cow::Owned(text) => context.allocator().alloc_str(&text),
+        let mut source = String::with_capacity(text.len());
+        for line in text.split_inclusive('\n') {
+            source.push_str(line.strip_prefix(indent).unwrap_or(line));
         }
+        context.allocator().alloc_str(&source)
+    } else {
+        text
     };
     let doc = context
         .produce(&MarkdownDocumentProducer, source, &options)?
@@ -53,44 +52,57 @@ pub(super) fn format<'a>(
     }
     writer.soft_line();
     writer.text("`");
-    Ok(TemplateDocument {
+    Ok(DispatchOutcome::Formatted(TemplateDocument {
         doc: writer.finish(),
         layout: TemplateLayout::Hug,
-    })
+    }))
 }
 
-fn unescape_backticks(raw: &str) -> Cow<'_, str> {
-    if !raw.contains('`') {
-        return Cow::Borrowed(raw);
+// A tag can read its raw input. Pass cooked text to Markdown only when its
+// escapes represent a backslash, backtick or literal interpolation delimiter.
+fn markdown_text(quasi: TemplateQuasi<'_>) -> Option<&str> {
+    let cooked = quasi.cooked?;
+    let mut raw = quasi.raw;
+    while let Some((_, escaped)) = raw.split_once('\\') {
+        raw = escaped
+            .strip_prefix(['\\', '`'])
+            .or_else(|| escaped.strip_prefix("${"))?;
     }
-    let mut text = String::with_capacity(raw.len());
-    let mut start = 0;
-    for (index, _) in raw.match_indices('`') {
-        let prefix = &raw[start..index];
-        let before = prefix.trim_end_matches('\\');
-        text.push_str(before);
-        text.extend(std::iter::repeat_n('\\', (prefix.len() - before.len()) / 2));
-        text.push('`');
-        start = index + 1;
+    Some(cooked)
+}
+
+fn common_indent(text: &str) -> &str {
+    let mut lines = text.split('\n').filter(|line| !line.trim().is_empty());
+    let Some(first) = lines.next() else { return "" };
+    let mut indent = &first[..first.len() - first.trim_start_matches([' ', '\t']).len()];
+    for line in lines {
+        if indent.is_empty() {
+            break;
+        }
+        let width = indent
+            .bytes()
+            .zip(line.bytes())
+            .take_while(|(a, b)| a == b)
+            .count();
+        indent = &indent[..width];
     }
-    text.push_str(&raw[start..]);
-    Cow::Owned(text)
+    indent
 }
 
 fn escape_template_text(source: &str) -> Cow<'_, str> {
-    if !source.contains('`') && !source.contains("${") {
+    if !source.contains(['\\', '`', '\r']) && !source.contains("${") {
         return Cow::Borrowed(source);
     }
     let mut text = String::with_capacity(source.len());
-    let mut slashes = 0;
     for (index, c) in source.char_indices() {
-        if c == '`' {
-            text.extend(std::iter::repeat_n('\\', slashes + 1));
-        } else if c == '$' && source[index..].starts_with("${") && slashes.is_multiple_of(2) {
+        if c == '\r' {
+            text.push_str("\\r");
+            continue;
+        }
+        if matches!(c, '\\' | '`') || (c == '$' && source[index + 1..].starts_with('{')) {
             text.push('\\');
         }
         text.push(c);
-        slashes = if c == '\\' { slashes + 1 } else { 0 };
     }
     Cow::Owned(text)
 }

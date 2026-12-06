@@ -60,7 +60,7 @@ export function decodeTemplates(records, fragments, source) {
       positions.set(start, undefined);
       positions.set(end, undefined);
       let cooked;
-      if (language !== "css" && language !== "markdown") {
+      if (language !== "css") {
         const length = word();
         if (length !== 0xffffffff) {
           if (offset + length > bytes.length) throw invalid();

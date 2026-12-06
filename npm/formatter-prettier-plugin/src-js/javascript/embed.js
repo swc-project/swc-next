@@ -12,7 +12,8 @@ const {
   literalline,
   softline,
 } = builders;
-const escapeCooked = (text) => text.replace(/([\\`]|\$\{)/gu, "\\$1");
+const escapeCooked = (text) =>
+  text.replace(/([\\`]|\$\{)/gu, "\\$1").replaceAll("\r", "\\r");
 const mapStrings = (doc, map) =>
   utils.mapDoc(doc, (part) => (typeof part === "string" ? map(part) : part));
 
@@ -157,21 +158,42 @@ function graphql({ quasis }) {
   };
 }
 
+function commonIndent(lines) {
+  let indent;
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    if (indent === undefined) {
+      indent = /^[\t ]*/u.exec(line)[0];
+    } else {
+      let width = 0;
+      while (width < indent.length && indent[width] === line[width]) width++;
+      indent = indent.slice(0, width);
+    }
+    if (!indent) break;
+  }
+  return indent ?? "";
+}
+
 function markdown({ quasis }) {
-  const raw = quasis[0].raw.replace(
-    /((?:\\\\)*)\\`/gu,
-    (_, slashes) => "\\".repeat(slashes.length / 2) + "`",
-  );
-  const indentation = /^([^\S\n]*)\S/mu.exec(raw)?.[1] ?? "";
+  const { raw, cooked } = quasis[0];
+  // A tag can read raw escape spellings as well as its cooked Markdown.
+  if (raw !== cooked && raw.replace(/\\([\\`]|\$\{)/gu, "$1") !== cooked)
+    return;
+  const lines = cooked.split("\n");
+  const indentation = commonIndent(lines);
   const source = indentation
-    ? raw.replace(new RegExp(`^${indentation}`, "gmu"), "")
-    : raw;
+    ? lines
+        .map((line) =>
+          line.startsWith(indentation) ? line.slice(indentation.length) : line,
+        )
+        .join("\n")
+    : cooked;
   return async (textToDoc) => {
     const doc = await textToDoc(source, {
       parser: "markdown",
       __inJsTemplate: true,
     });
-    const content = mapStrings(doc, (s) => s.replace(/(\\*)`/gu, "$1$1\\`"));
+    const content = mapStrings(doc, escapeCooked);
     return [
       "`",
       indentation

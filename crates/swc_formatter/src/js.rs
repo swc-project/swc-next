@@ -26,7 +26,10 @@ use crate::{BuiltinFormatters, IndentStyle, LineEnding, PrintConfig, print_sourc
 fn builtins(options: FormatOptions) -> BuiltinFormatters {
     BuiltinFormatters {
         js: options.into(),
-        ..Default::default()
+        markdown: crate::markdown::SyntaxOptions {
+            single_quote: options.quote_style == formatter::QuoteStyle::Single,
+            ..Default::default()
+        },
     }
 }
 

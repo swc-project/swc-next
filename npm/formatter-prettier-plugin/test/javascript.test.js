@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import * as prettier from "prettier";
 import { builders, printer } from "prettier/doc";
 import * as graphql from "prettier/plugins/graphql";
 import * as html from "prettier/plugins/html";
 import * as markdownGuest from "prettier/plugins/markdown";
 import * as postcss from "prettier/plugins/postcss";
+import { printDocBufferSync } from "@swc-next/formatter";
 import * as javascript from "@swc-next/formatter-prettier-plugin/javascript";
+import { formatRange } from "@swc-next/formatter-prettier-plugin/javascript/native";
 import * as markdown from "@swc-next/formatter-prettier-plugin/markdown";
 import { formatJsDocBufferSync } from "../dist/binding.js";
 import { decodeDoc } from "../src-js/decode.js";
@@ -293,6 +296,41 @@ test("Markdown guests preserve template quoting and delegate nested code fences"
     "md`\n  ~~~js\n  const n = 1;\n  ~~~\n`;\n",
   );
   await checkAgainstPrettier("md`*  item ${a+b}`", "md`*  item ${a + b}`;\n");
+});
+
+test("both Markdown hosts preserve the values passed to the tag", async () => {
+  const native = (source) =>
+    printDocBufferSync(
+      formatRange(source, { start: 0, end: source.length }).docBuffer,
+    );
+  const content = (s) => s.replace(/^\n|\n$/gu, "");
+  const values = (source) =>
+    runInNewContext(source, {
+      md(strings, ...expressions) {
+        assert.equal(expressions.length, 0);
+        return [content(strings[0]), content(strings.raw[0])];
+      },
+    });
+  for (const source of [
+    "md`[profile](/users/\\${id})`",
+    "md`[manual](C:\\\\users\\\\notes.md)`",
+    "md`Unicode escape: \\u1234`",
+    "md`\n    console.log(42)\n\nA paragraph.\n`",
+  ]) {
+    const original = values(source);
+    for (const render of [format, native]) {
+      const output = await render(source);
+      assert.deepEqual(values(output), original);
+      assert.equal(await render(output), output);
+    }
+  }
+});
+
+test("HTML encodes a carriage return in the JavaScript template", async () => {
+  await check(
+    "html`<textarea>a\\rb</textarea>`",
+    "html`<textarea>a\\rb</textarea>`;\n",
+  );
 });
 
 test("the guest's HTML whitespace controls its enclosing arrow and call frames", async () => {
