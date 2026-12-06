@@ -243,7 +243,8 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
 }
 
 /// The declarator of a binding, with the parts that the analysis reads,
-/// read once when the arena is scanned.
+/// read once when the program tree is scanned. Declarators that are not in
+/// the tree are not recorded.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Declarator {
     pub(super) node: VariableDeclarator,
