@@ -9,12 +9,12 @@ repository.workspace  = true
 version               = "0.9.1"
 
 [features]
-internal_ffi2           = ["dep:memchr"]
+internal_ffi2           = []
 shared_string_allocator = []
 
 [dependencies]
 cow-utils        = { workspace = true }
-memchr           = { workspace = true, optional = true }
+memchr.workspace = true
 num-bigint       = { workspace = true }
 unicode-id-start = { workspace = true }
 

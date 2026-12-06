@@ -167,10 +167,20 @@ impl Drop for RecursionScope<'_> {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    #[cfg(test)]
     pub(crate) fn new(
         ast: &'ast Ast<'ast>,
         options: FormatOptions,
         allocator: &'ast swc_next_allocator::Allocator,
+    ) -> Self {
+        Self::for_program(ast, options, allocator, None)
+    }
+
+    pub(crate) fn for_program(
+        ast: &'ast Ast<'ast>,
+        options: FormatOptions,
+        allocator: &'ast swc_next_allocator::Allocator,
+        embedded_templates: Option<Box<EmbeddedTemplates<'ast>>>,
     ) -> Self {
         let FileCommentAnalysis {
             lint_lines,
@@ -192,7 +202,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             allocator,
             options,
             range: None,
-            embedded_templates: None,
+            embedded_templates,
             template_host: None,
             comments: CommentCursor::new(ast.comments()),
             diagnostic_lines,

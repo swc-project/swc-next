@@ -3,7 +3,7 @@ mod range;
 pub use range::{FormatRangeError, PluginRangeDocument, ast_range_to_doc};
 
 use swc_next_allocator::Allocator;
-use swc_next_ecma_ast::{AstCtx, Severity};
+use swc_next_ecma_ast::{AstCtx, NodeKind, Severity};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::{DocumentProducer, FormatContext, FormatSession};
@@ -152,21 +152,34 @@ pub fn ast_to_writer<'a>(
         syntax,
         context.embedding_enabled().then_some(&[][..]),
     );
-    formatter.template_host = Some(&context);
-    let prepared = write_document(formatter)?;
-    if let Some(templates) = prepared.templates
+    if formatter.embedded_templates.is_some() {
+        formatter.template_host = Some(&context);
+    }
+    let mut writer = Writer::new(context.allocator());
+    formatter.format_program(&mut writer)?;
+    if let Some(templates) = formatter.embedded_templates
         && !templates.is_empty()
     {
-        templates.resolve(prepared.writer.finish(), context, |formatted| {
-            let prepared = prepare_document(ast, context, syntax, Some(formatted))?;
-            Ok((
-                prepared.writer.finish(),
-                prepared.templates.expect("collecting embedded templates"),
-            ))
-        })
-    } else {
-        Ok(prepared.writer)
+        return resolve_program_templates(templates, writer, ast, context, syntax);
     }
+    Ok(writer)
+}
+
+#[cold]
+fn resolve_program_templates<'a>(
+    templates: Box<EmbeddedTemplates<'a>>,
+    writer: Writer<'a>,
+    ast: &'a AstCtx<'_>,
+    context: FormatContext<'a, '_>,
+    syntax: SyntaxOptions,
+) -> Result<Writer<'a>, FormatError> {
+    templates.resolve(writer.finish(), context, |formatted| {
+        let prepared = prepare_document(ast, context, syntax, Some(formatted))?;
+        Ok((
+            prepared.writer.finish(),
+            prepared.templates.expect("collecting embedded templates"),
+        ))
+    })
 }
 
 /// Parse source and encode an unprinted document for the SWCFMT Prettier adapter.
@@ -237,11 +250,8 @@ fn prepare_document<'a>(
     syntax: SyntaxOptions,
     formatted_arguments: Option<&'a [u32]>,
 ) -> Result<PluginDocument<'a>, FormatError> {
-    write_document(program_formatter(ast, context, syntax, formatted_arguments))
-}
-
-fn write_document<'a>(mut formatter: Formatter<'a, '_>) -> Result<PluginDocument<'a>, FormatError> {
-    let mut writer = Writer::new(formatter.allocator);
+    let mut formatter = program_formatter(ast, context, syntax, formatted_arguments);
+    let mut writer = Writer::new(context.allocator());
     formatter.format_program(&mut writer)?;
     Ok(PluginDocument {
         writer,
@@ -257,11 +267,11 @@ fn program_formatter<'a, 'host>(
 ) -> Formatter<'a, 'host> {
     let options = FormatOptions::from_parts(context.print_options(), syntax);
     // SAFETY: The formatter only reads handles obtained from this AST.
-    let mut formatter = Formatter::new(unsafe { ast.ast() }, options, context.allocator());
-    formatter.embedded_templates = formatted_arguments
-        .filter(|_| memchr::memchr(b'`', ast.source().as_bytes()).is_some())
+    let ast = unsafe { ast.ast() };
+    let templates = formatted_arguments
+        .filter(|_| ast.contains_node_kind(NodeKind::TemplateLiteral))
         .map(EmbeddedTemplates::new);
-    formatter
+    Formatter::for_program(ast, options, context.allocator(), templates)
 }
 
 /// Produces a JavaScript plugin document with deferred embedded templates and their
@@ -275,4 +285,37 @@ pub fn format_to_doc_buffer_with_embeds(
     EcmaDocumentProducer::new(parser_options)
         .produce_with_embeds(session.context(), source, options.into())?
         .encode()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use swc_next_ecma_ast::Lang;
+
+    fn collects_templates(producer: &EcmaDocumentProducer, source: &str) -> bool {
+        let session = FormatSession::default();
+        let doc = producer
+            .produce_with_embeds(session.context(), source, SyntaxOptions::default())
+            .unwrap();
+        doc.templates.is_some()
+    }
+
+    #[test]
+    fn template_collection() {
+        let typescript = EcmaDocumentProducer::new(ParserOptions {
+            lang: Lang::Ts,
+            ..Default::default()
+        });
+        assert!(!collects_templates(&typescript, "// See `value`.\nrun();"));
+
+        assert!(!collects_templates(
+            &typescript,
+            "type Id = `id-${number}`;"
+        ));
+
+        assert!(collects_templates(
+            &typescript,
+            "styled.button`color: red`;"
+        ));
+    }
 }

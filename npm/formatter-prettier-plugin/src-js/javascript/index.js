@@ -58,6 +58,8 @@ async function preprocess(node, options) {
     const { doc, labelData, fragments } = decodeDoc(buffer, options);
     const bounds =
       range && decodeRangeRecord(labelData.splice(-1), source.length);
+    if (!labelData.length)
+      return { ...node, doc, bounds, embeds: [], layouts: [] };
     const templates = decodeTemplates(labelData, fragments, source);
     const refineCalls = templates.layouts.some(
       (layout) => layout.callArgument !== undefined,
