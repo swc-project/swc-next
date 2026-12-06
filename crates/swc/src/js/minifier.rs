@@ -337,3 +337,44 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
 
     output
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn property_regex(regex: &str) -> JsMinifyApiOptions {
+        let props = JsManglePropsConfig {
+            regex: Some(regex.into()),
+            ..JsManglePropsConfig::default()
+        };
+        let mangle = JsMangleConfig {
+            props: Some(BoolOr::Options(props)),
+            ..JsMangleConfig::default()
+        };
+        JsMinifyApiOptions {
+            minifier: Some(JsMinifierConfig {
+                mangle: Some(BoolOr::Options(mangle)),
+                ..JsMinifierConfig::default()
+            }),
+            ..JsMinifyApiOptions::default()
+        }
+    }
+
+    fn has_error(output: &JsOutput) -> bool {
+        output
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.severity == Severity::Error)
+    }
+
+    #[test]
+    fn property_mangling_regex() {
+        let output = minify_js("export const a = { _b: 1 };", property_regex("(?=_)"));
+        assert!(has_error(&output));
+        assert!(output.code.is_empty());
+
+        let output = minify_js("export const a = { _b: 1 };", property_regex("^_"));
+        assert!(!has_error(&output));
+        assert!(!output.code.contains("_b"));
+    }
+}
