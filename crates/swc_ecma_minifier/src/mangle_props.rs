@@ -11,7 +11,9 @@
 //! `b` in `window.b`, `const { b } = window`, `"b" in window`, or `ns.b` for
 //! `import * as ns from "a"` and `const ns = await import("a")`, are kept,
 //! also through variables that such a value initializes or destructures, as
-//! `app.b` for `const { app } = require("a")`, unless `undeclared` is set. So
+//! `app.b` for `const { app } = require("a")`, and through `this` and `super`
+//! in a class that extends such a value, and the top-level `this` of a
+//! script, unless `undeclared` is set. So
 //! are the names that a `with` statement can look up on its object, the names
 //! of DOM and JavaScript builtins, and the names that the options reserve. Generated names avoid every kept name, every mangled name, and
 //! every string literal value, so a renamed property never takes the name of
@@ -29,7 +31,7 @@ use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrayPattern, AssignmentTargetData, Ast, AstUtf8, AstWtf8,
     BinaryOperator, BindingPattern, BindingPatternData, CallExpression, Expr, ExprData,
     ForStatementLeftData, NodeId, NodeKindData, ObjectPattern, PropertyKey, PropertyKeyData,
-    ScopeId, SimpleAssignmentTargetData, SubRange,
+    ScopeId, SimpleAssignmentTargetData, SourceType, SubRange,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags, scope::ScopeKind};
 
@@ -871,7 +873,9 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// initializes or destructures from an external chain, as `ns` in
 /// `const ns = await import("a")` and `app` in
 /// `const { app } = require("electron")`, and the variables that a `for-of`
-/// statement declares for the elements of an external iterable. An alias of an alias is external too, as
+/// statement declares for the elements of an external iterable, and the
+/// `this` and `super` expressions of a class that extends an external value
+/// and of the top level of a script. An alias of an alias is external too, as
 /// `io` in `const fs = require("fs"), io = fs.promises`, so the aliases are
 /// found again until no new one is found.
 fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
@@ -907,6 +911,14 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
             _ => {}
         }
     }
+    let (mut classes, top_level) = class_receivers(ast);
+    // Outside a module, the top-level `this` is the global object or, in
+    // CommonJS, `module.exports`.
+    if ast.source_type() != SourceType::Module {
+        for node in top_level {
+            external.insert(node);
+        }
+    }
     loop {
         // A new alias can make a chain external that was not, so the
         // answers of the previous round are not reused.
@@ -919,7 +931,15 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
             }
             !alias
         });
-        if aliases.is_empty() {
+        let mut receivers = Vec::new();
+        classes.retain_mut(|(super_class, nodes)| {
+            let derived = external_root(ast, *super_class, external, &mut roots);
+            if derived {
+                receivers.append(nodes);
+            }
+            !derived
+        });
+        if aliases.is_empty() && receivers.is_empty() {
             break;
         }
         for symbol in aliases {
@@ -927,7 +947,83 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                 external.insert(semantic.reference(id).node);
             }
         }
+        for node in receivers {
+            external.insert(node);
+        }
     }
+}
+
+/// The `this` and `super` expressions that read a class or its instances,
+/// as in a method, a field initializer, or a static block of the class,
+/// grouped with the `extends` expression of their class, and the `this`
+/// expressions at the top level. An external base class gives the instances
+/// and the class its own properties, as `super.a()` and `this.a()` call
+/// `a` of `Base` in `class extends Base`.
+fn class_receivers(ast: &Ast<'_>) -> (Vec<(Expr, Vec<NodeId>)>, Vec<NodeId>) {
+    let mut receivers = Vec::new();
+    // The functions and classes that bind `this`, with their spans and
+    // their base class, if any, or `None` for a function that is not a
+    // method of a class.
+    let mut contexts = Vec::new();
+    let mut methods = IdSet::default();
+    for index in 0..ast.node_count() {
+        let node = NodeId::from_usize(index);
+        match ast.kind_data(node) {
+            NodeKindData::ThisExpression(_) | NodeKindData::Super(_) => {
+                receivers.push((ast.span(node).start, node));
+            }
+            NodeKindData::Function(_) => contexts.push((ast.span(node), node, None)),
+            NodeKindData::Class(class) => {
+                contexts.push((ast.span(node), node, Some(class.super_class(ast))));
+            }
+            NodeKindData::MethodDefinition(method) => {
+                methods.insert(method.value(ast).node_id());
+            }
+            _ => {}
+        }
+    }
+    let mut classes = Vec::new();
+    let mut top_level = Vec::new();
+    if receivers.is_empty() {
+        return (classes, top_level);
+    }
+    receivers.sort_unstable_by_key(|&(start, _)| start);
+    contexts.sort_unstable_by_key(|&(span, _, _)| (span.start, std::cmp::Reverse(span.end)));
+    // The enclosing contexts, with their end and the index in `classes` of
+    // the class whose `this` they bind.
+    let mut stack: Vec<(u32, Option<usize>)> = Vec::new();
+    let mut next = contexts.iter().peekable();
+    for (start, node) in receivers {
+        while let Some(&(span, context, super_class)) =
+            next.next_if(|(span, _, _)| span.start <= start)
+        {
+            while stack.last().is_some_and(|&(end, _)| end <= span.start) {
+                stack.pop();
+            }
+            let class = match super_class {
+                // A class without `extends` has no external properties.
+                Some(None) => None,
+                Some(Some(super_class)) => {
+                    classes.push((super_class, Vec::new()));
+                    Some(classes.len() - 1)
+                }
+                // A method binds `this` to its class or its instances.
+                None if methods.contains(context) => stack.last().and_then(|&(_, class)| class),
+                None => None,
+            };
+            stack.push((span.end, class));
+        }
+        while stack.last().is_some_and(|&(end, _)| end <= start) {
+            stack.pop();
+        }
+        match stack.last() {
+            Some(&(_, Some(class))) => classes[class].1.push(node),
+            Some(&(_, None)) => {}
+            None => top_level.push(node),
+        }
+    }
+    classes.retain(|(_, nodes)| !nodes.is_empty());
+    (classes, top_level)
 }
 
 /// Adds the binding identifiers of `pattern` to `bindings`.
@@ -1005,7 +1101,9 @@ fn external_root(ast: &Ast<'_>, expr: Expr, external: &IdSet<NodeId>, roots: &mu
                 };
                 ast.get_node_in_sub_range(last)
             }
-            ExprData::IdentifierReference(_) => break external.contains(expr.node_id()),
+            ExprData::IdentifierReference(_) | ExprData::ThisExpression(_) | ExprData::Super(_) => {
+                break external.contains(expr.node_id());
+            }
             // The module namespace of another module.
             ExprData::ImportExpression(_) => break true,
             // The host creates `import.meta` and its properties.

@@ -1,0 +1,1 @@
+var _appVersion=42;class Host extends require("./base.cjs").Base{i(){return super._baseMethod()+this._baseField}static j(){return super._create()}h(){return function(){return this.k}}}class Local{h(){return this.l}}console.log(this._appVersion,new Host().i(),Host.j(),new Local().h()),console.log({_baseMethod:1,_baseField:2,_create:3,l:4,k:5});
