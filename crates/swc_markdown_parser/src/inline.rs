@@ -221,10 +221,6 @@ pub(crate) enum References<'a> {
 }
 
 impl References<'_> {
-    fn may_resolve(self, identifier: &str) -> bool {
-        self.contains(|index| index.links.contains_key(identifier))
-    }
-
     fn may_resolve_label(self, label: &str) -> bool {
         self.contains(|index| index.links.contains_key(&link::identifier(label)))
     }
@@ -455,29 +451,28 @@ enum InactiveLink {
     Shortcut,
 }
 
-struct ParsedLink {
+struct LinkCandidate<'a> {
     label_end: usize,
     next: usize,
-    target: LinkTarget,
+    target: CandidateTarget<'a>,
 }
 
-struct ReferenceTarget<'a> {
-    next: usize,
-    label: Option<Span>,
-    raw: &'a str,
-    kind: ReferenceKind,
+enum CandidateTarget<'a> {
+    Inline {
+        destination: Span,
+        title: Option<Span>,
+    },
+    Reference {
+        raw: &'a str,
+        kind: ReferenceKind,
+    },
 }
 
-impl ReferenceTarget<'_> {
-    fn into_link(self, label_end: usize, store: &mut InlineStore) -> ParsedLink {
-        ParsedLink {
-            label_end,
-            next: self.next,
-            target: LinkTarget::Reference {
-                label: self.label,
-                identifier: store.push_identifier(self.raw),
-                kind: self.kind,
-            },
+impl CandidateTarget<'_> {
+    fn may_resolve(&self, references: References<'_>) -> bool {
+        match self {
+            Self::Inline { .. } => true,
+            Self::Reference { raw, .. } => references.may_resolve_label(raw),
         }
     }
 }
@@ -823,7 +818,6 @@ impl<'a> Parser<'a> {
                 },
                 link,
                 &[],
-                self.store.checkpoint(),
             );
         }
         Some((
@@ -1231,19 +1225,16 @@ impl<'a> Parser<'a> {
         Some(next)
     }
 
-    fn explicit_link_at(&mut self, label_end: usize, end: usize) -> Option<ParsedLink> {
+    fn explicit_link_at(&mut self, label_end: usize, end: usize) -> Option<LinkCandidate<'a>> {
         let after = label_end + 1;
         if after >= end || self.input.text.as_bytes()[after] != b'(' {
             return None;
         }
         let (next, destination, title) = self.inline_link_fields(after + 1, end)?;
-        Some(ParsedLink {
+        Some(LinkCandidate {
             label_end,
             next,
-            target: LinkTarget::Inline {
-                destination: self.input.span(destination.start, destination.end),
-                title: title.map(|s| self.input.span(s.start, s.end)),
-            },
+            target: CandidateTarget::Inline { destination, title },
         })
     }
 
@@ -1264,7 +1255,6 @@ impl<'a> Parser<'a> {
         let mut lookahead = LabelLookahead::default();
         let (label_end, plain_label) =
             self.scan_link_label(open + 1, end, openings, &mut lookahead)?;
-        let checkpoint = self.store.checkpoint();
         let link = self.select_link_target(
             open + 1,
             label_end,
@@ -1283,7 +1273,6 @@ impl<'a> Parser<'a> {
             },
             link,
             &lookahead.emphasis_closers,
-            checkpoint,
         )
     }
 
@@ -1294,7 +1283,7 @@ impl<'a> Parser<'a> {
         end: usize,
         crossed_closes: &[usize],
         allow_shortcut: bool,
-    ) -> Option<ParsedLink> {
+    ) -> Option<LinkCandidate<'a>> {
         if let Some(link) = self.explicit_link_at(label_end, end) {
             return Some(link);
         }
@@ -1307,8 +1296,7 @@ impl<'a> Parser<'a> {
                 allow_shortcut,
             );
         }
-        let reference = self.reference_target(label_start, label_end, end, allow_shortcut)?;
-        Some(reference.into_link(label_end, self.store))
+        self.reference_link_at(label_start, label_end, end, allow_shortcut)
     }
 
     #[cold]
@@ -1319,38 +1307,36 @@ impl<'a> Parser<'a> {
         end: usize,
         crossed_closes: &[usize],
         allow_shortcut: bool,
-    ) -> Option<ParsedLink> {
+    ) -> Option<LinkCandidate<'a>> {
         if let Some(link) = crossed_closes
             .iter()
             .find_map(|&close| self.explicit_link_at(close, end))
         {
             return Some(link);
         }
-        let primary = self.reference_target(label_start, label_end, end, allow_shortcut);
+        let primary = self.reference_link_at(label_start, label_end, end, allow_shortcut);
         // Keep a resolvable reference after the opaque label. Otherwise a
         // reference at a crossed bracket can win if it has a definition.
         if primary
             .as_ref()
-            .is_none_or(|reference| !self.references.may_resolve_label(reference.raw))
+            .is_none_or(|link| !link.target.may_resolve(self.references))
         {
             for &close in crossed_closes {
-                if let Some(reference) =
-                    self.reference_target(label_start, close, end, allow_shortcut)
-                    && self.references.may_resolve_label(reference.raw)
+                if let Some(link) = self.reference_link_at(label_start, close, end, allow_shortcut)
+                    && link.target.may_resolve(self.references)
                 {
-                    return Some(reference.into_link(close, self.store));
+                    return Some(link);
                 }
             }
         }
-        primary.map(|reference| reference.into_link(label_end, self.store))
+        primary
     }
 
     fn finish_link(
         &mut self,
         context: LinkContext,
-        link: ParsedLink,
+        link: LinkCandidate<'a>,
         emphasis_closers: &[Span],
-        checkpoint: Checkpoint,
     ) -> Option<(usize, usize, InlineKind)> {
         let LinkContext {
             start,
@@ -1360,17 +1346,19 @@ impl<'a> Parser<'a> {
             plain_label,
             autolinks,
         } = context;
-        let ParsedLink {
+        let LinkCandidate {
             label_end: pos,
             next,
-            target,
+            ref target,
         } = link;
         let open = start + usize::from(image);
         let bytes = self.input.text.as_bytes();
         let label = self.input.span(open + 1, pos);
-        let after = pos + 1;
         let mut children = PendingNodes::new();
         let raw = &self.input.text[open + 1..pos];
+        let references = self.references;
+        let mut resolved = None;
+        let mut may_resolve = || *resolved.get_or_insert_with(|| target.may_resolve(references));
         // GFM skips bare URLs in bracketed labels. Emails can still become links
         // in ordinary text when a reference fails, or in an image description.
         let label_autolinks = LiteralAutolinks {
@@ -1378,9 +1366,9 @@ impl<'a> Parser<'a> {
             emails: !plain_label
                 && autolinks.emails
                 && raw.contains('@')
-                && (image || !self.link_may_resolve(&target)),
+                && (image || !may_resolve()),
         };
-        let label_openers = if !raw.is_empty()
+        let (label_openers, checkpoint) = if !raw.is_empty()
             && depth + 1 < self.options.max_nesting
             && self.work >= raw.len()
             && (plain_label || label_autolinks.starts().find(raw.as_bytes()).is_none())
@@ -1396,8 +1384,10 @@ impl<'a> Parser<'a> {
                 span: label,
                 kind: InlineKind::Text,
             });
-            SmallVec::new()
+            (SmallVec::new(), None)
         } else {
+            // Only the label's descendants need speculative storage.
+            let checkpoint = self.store.checkpoint();
             let opener = (!image).then_some(open);
             if let Some(open) = opener {
                 self.link_openers.push(open);
@@ -1417,42 +1407,72 @@ impl<'a> Parser<'a> {
                 }
                 self.link_openers.pop();
             }
-            openers
+            (openers, Some(checkpoint))
         };
-        let crosses_left = has_text_delimiter(&children, emphasis_closers);
-        let crosses_right = next < end && !label_openers.is_empty();
-        let full_reference = matches!(
-            target,
-            LinkTarget::Reference {
-                kind: ReferenceKind::Full,
-                ..
+        if let CandidateTarget::Reference { kind, .. } = target {
+            let after = pos + 1;
+            let full_reference = *kind == ReferenceKind::Full;
+            let crosses_left = has_text_delimiter(&children, emphasis_closers);
+            let crosses_right = next < end && !label_openers.is_empty();
+            let adjacent_target =
+                full_reference && next < end && matches!(bytes[next], b'(' | b'[');
+            if (crosses_left || crosses_right || adjacent_target)
+                && !may_resolve()
+                && (crosses_left
+                    || adjacent_target && self.overlapping_link(after, next, end)
+                    || crosses_right && self.reference_emphasis.crosses(&label_openers, next))
+            {
+                // The second label has already failed resolution. It may still
+                // introduce its own inline or full link when scanning resumes.
+                if full_reference {
+                    self.inactive_links
+                        .entry(after)
+                        .or_insert(InactiveLink::Shortcut);
+                }
+                if let Some(checkpoint) = checkpoint {
+                    self.store.rewind(checkpoint);
+                }
+                return None;
             }
-        );
-        let adjacent_target = full_reference && next < end && matches!(bytes[next], b'(' | b'[');
-        if (crosses_left || crosses_right || adjacent_target)
-            && !self.link_may_resolve(&target)
-            && (crosses_left
-                || adjacent_target && self.overlapping_link(after, next, end)
-                || crosses_right && self.reference_emphasis.crosses(&label_openers, next))
-        {
-            // The second label has already failed resolution. It may still
-            // introduce its own inline or full link when scanning resumes.
-            if full_reference {
-                self.inactive_links
-                    .entry(after)
-                    .or_insert(InactiveLink::Shortcut);
-            }
-            self.store.rewind(checkpoint);
-            return None;
         }
-        if !image && !self.link_openers.is_empty() && self.link_may_resolve(&target) {
+        if !image && !self.link_openers.is_empty() && may_resolve() {
             self.inactive_links.extend(
                 self.link_openers
                     .drain(..)
                     .map(|open| (open, InactiveLink::All)),
             );
         }
-        let children = self.store.append(merged_text(&mut children));
+        Some(self.commit_link(start, image, label, link, &mut children))
+    }
+
+    fn commit_link(
+        &mut self,
+        start: usize,
+        image: bool,
+        label: Span,
+        link: LinkCandidate<'a>,
+        children: &mut [Inline],
+    ) -> (usize, usize, InlineKind) {
+        let LinkCandidate {
+            label_end,
+            next,
+            target,
+        } = link;
+        let open = start + usize::from(image);
+        let after = label_end + 1;
+        let target = match target {
+            CandidateTarget::Inline { destination, title } => LinkTarget::Inline {
+                destination: self.input.span(destination.start, destination.end),
+                title: title.map(|span| self.input.span(span.start, span.end)),
+            },
+            CandidateTarget::Reference { raw, kind } => LinkTarget::Reference {
+                label: (kind != ReferenceKind::Shortcut)
+                    .then(|| self.input.span(after + 1, next - 1)),
+                identifier: self.store.push_identifier(raw),
+                kind,
+            },
+        };
+        let children = self.store.append(merged_text(children));
         // Each delimiter occupies one source byte, even across projected lines.
         let delimiters = |start, end| {
             let span = self.input.span(start, end);
@@ -1462,13 +1482,13 @@ impl<'a> Parser<'a> {
             ]
         };
         let link = self.store.push_link(Link {
-            brackets: delimiters(open, pos + 1),
+            brackets: delimiters(open, after),
             target_delimiters: (next != after).then(|| delimiters(after, next)),
             label,
             children,
             target,
         });
-        Some((
+        (
             start,
             next,
             if image {
@@ -1476,7 +1496,7 @@ impl<'a> Parser<'a> {
             } else {
                 InlineKind::Link(link)
             },
-        ))
+        )
     }
 
     // A full reference's second label can also start a link with its own target.
@@ -1485,17 +1505,8 @@ impl<'a> Parser<'a> {
         if self.input.text.as_bytes()[after] == b'(' {
             return self.inline_link_fields(after + 1, end).is_some();
         }
-        self.reference_target(start + 1, after - 1, end, false)
-            .is_some_and(|reference| self.references.may_resolve_label(reference.raw))
-    }
-
-    fn link_may_resolve(&self, target: &LinkTarget) -> bool {
-        match target {
-            LinkTarget::Inline { .. } => true,
-            LinkTarget::Reference { identifier, .. } => {
-                self.references.may_resolve(self.store.text(*identifier))
-            }
-        }
+        self.reference_link_at(start + 1, after - 1, end, false)
+            .is_some_and(|link| link.target.may_resolve(self.references))
     }
 
     fn inline_link_fields(
@@ -1516,52 +1527,50 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn reference_target(
+    fn reference_link_at(
         &mut self,
         label_start: usize,
         close: usize,
         end: usize,
         allow_shortcut: bool,
-    ) -> Option<ReferenceTarget<'a>> {
+    ) -> Option<LinkCandidate<'a>> {
         if close >= end {
             return None;
         }
         let text: &'a str = &self.input.text;
         let after = close + 1;
         let mut raw = label_start..close;
-        let (next, label, kind) = if text.as_bytes()[after..end].first() == Some(&b'[')
+        let (next, kind) = if text.as_bytes()[after..end].first() == Some(&b'[')
             && let Some(second_close) = self.reference_label_end(after + 1, end)
         {
             let second = after + 1..second_close;
-            let label = self.input.span(second.start, second.end);
             let kind = if second.is_empty() {
                 ReferenceKind::Collapsed
             } else {
                 raw = second;
                 ReferenceKind::Full
             };
-            (second_close + 1, Some(label), kind)
+            (second_close + 1, kind)
         } else {
-            (after, None, ReferenceKind::Shortcut)
+            (after, ReferenceKind::Shortcut)
         };
         let raw = &text[raw];
-        let (next, label, raw, kind) = match link::check_label(raw) {
-            Ok(()) => (next, label, raw, kind),
+        let (next, raw, kind) = match link::check_label(raw) {
+            Ok(()) => (next, raw, kind),
             Err(link::LabelError::TooLong) if kind == ReferenceKind::Full => {
                 let first = &text[label_start..close];
                 link::check_label(first).ok()?;
-                (after, None, first, ReferenceKind::Shortcut)
+                (after, first, ReferenceKind::Shortcut)
             }
             Err(_) => return None,
         };
         if !allow_shortcut && kind == ReferenceKind::Shortcut {
             return None;
         }
-        Some(ReferenceTarget {
+        Some(LinkCandidate {
+            label_end: close,
             next,
-            label,
-            raw,
-            kind,
+            target: CandidateTarget::Reference { raw, kind },
         })
     }
 
