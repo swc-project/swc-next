@@ -163,15 +163,17 @@ fn keep_target(ast: &Ast<'_>, target: SimpleAssignmentTarget, kept: &mut Vec<Nod
     }
 }
 
-/// Keeps `expr` and the objects of its member accesses.
+/// Keeps `expr` and the objects of its member accesses, also in an optional
+/// chain.
 fn keep_chain(ast: &Ast<'_>, mut expr: Expr, kept: &mut Vec<NodeId>) {
     loop {
         expr = skip_parentheses(ast, expr);
         kept.push(expr.node_id());
-        let ExprData::MemberExpression(member) = ast.expr_data(expr) else {
-            return;
+        expr = match ast.expr_data(expr) {
+            ExprData::MemberExpression(member) => member.object(ast),
+            ExprData::ChainExpression(chain) => chain.expression(ast),
+            _ => return,
         };
-        expr = member.object(ast);
     }
 }
 
