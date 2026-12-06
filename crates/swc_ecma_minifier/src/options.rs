@@ -76,9 +76,10 @@ pub struct MangleOptions {
 /// `a.hasOwnProperty("b")`, `a.propertyIsEnumerable("b")`,
 /// `a.__lookupGetter__("b")` and the other legacy accessor methods, and the
 /// replacer array of `JSON.stringify(a, ["b"])`. When the program defines a
-/// method of one of these names itself, the names that calls such as
-/// `a.hasOwnProperty("b")` pass are kept, because the method can compare them
-/// as strings.
+/// method of one of these names itself, also by name, as in
+/// `Object.defineProperty(c, "hasOwnProperty", d)`, the names that calls
+/// such as `a.hasOwnProperty("b")` and `c.hasOwnProperty.call(a, "b")` pass
+/// are kept, because the method can compare them as strings.
 ///
 /// As in terser, this is only safe for programs that never compute a
 /// property name, such as `a[name]`, for a mangled name, and never read one

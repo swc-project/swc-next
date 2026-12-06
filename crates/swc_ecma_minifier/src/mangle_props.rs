@@ -412,11 +412,18 @@ impl PropertyRenames {
                     {
                         occurrences.keep_group_names(pattern);
                     }
-                    if let Some((object, name, argument)) =
+                    if let Some((object, name, argument, method)) =
                         property_name_arguments(ast, call, undeclared, functions)
                     {
+                        // A method can be defined by name, as in
+                        // `Object.defineProperty(a, "hasOwnProperty", b)`.
+                        for_each_name(ast, name, |name| {
+                            defines_method |= matches!(ast.expr_data(name),
+                                ExprData::StringLiteral(literal)
+                                    if ast.get_wtf8(literal.value(ast)).as_str().is_some_and(is_property_name_method));
+                        });
                         let external = kept_object(object);
-                        if is_method_call(ast, call) {
+                        if method {
                             method_calls.push((node, name, argument, external, index));
                             continue;
                         }
@@ -621,13 +628,16 @@ impl PropertyRenames {
 /// `a.__lookupGetter__("b")` and the other legacy accessor methods, and
 /// `Object.prototype.hasOwnProperty.call(a, "b")`. The callee may be written
 /// `Object["b"]` too, or be a variable in `functions` that holds such a
-/// function.
+/// function. The last value tells whether the call may call a method that
+/// the program defines, as `a.hasOwnProperty("b")` and
+/// `c.hasOwnProperty.call(a, "b")` do, but not
+/// `Object.prototype.hasOwnProperty.call(a, "b")`.
 fn property_name_arguments(
     ast: &Ast<'_>,
     call: CallExpression,
     undeclared: &IdSet<NodeId>,
     functions: &IdSet<NodeId>,
-) -> Option<(Expr, Expr, usize)> {
+) -> Option<(Expr, Expr, usize, bool)> {
     let argument = |index: usize| match ast
         .argument_data(ast.get_node_in_sub_range(call.arguments(ast).iter().nth(index)?))
     {
@@ -639,19 +649,20 @@ fn property_name_arguments(
         // A variable that holds such a function, as `get` in
         // `const get = Reflect.get`.
         ExprData::IdentifierReference(callee) if functions.contains(callee.node_id()) => {
-            return Some((argument(0)?, argument(1)?, 1));
+            return Some((argument(0)?, argument(1)?, 1, false));
         }
         _ => return None,
     };
     let function = static_name(ast, member.property(ast))?;
     if is_property_name_method(function) {
-        return Some((member.object(ast), argument(0)?, 0));
+        return Some((member.object(ast), argument(0)?, 0, true));
     }
     if function == "call"
         && let ExprData::MemberExpression(method) = ast.expr_data(member.object(ast))
         && static_name(ast, method.property(ast)).is_some_and(is_property_name_method)
     {
-        return Some((argument(0)?, argument(1)?, 1));
+        let builtin = is_object_prototype(ast, method.object(ast), undeclared);
+        return Some((argument(0)?, argument(1)?, 1, !builtin));
     }
     let ExprData::IdentifierReference(object) = ast.expr_data(member.object(ast)) else {
         return None;
@@ -661,7 +672,26 @@ fn property_name_arguments(
     {
         return None;
     }
-    Some((argument(0)?, argument(1)?, 1))
+    Some((argument(0)?, argument(1)?, 1, false))
+}
+
+/// Whether `expr` is `Object.prototype`, with `Object` the global, or an
+/// empty object literal, whose methods such as `hasOwnProperty` are those of
+/// `Object.prototype`.
+fn is_object_prototype(ast: &Ast<'_>, expr: Expr, undeclared: &IdSet<NodeId>) -> bool {
+    match ast.expr_data(expr) {
+        ExprData::ObjectExpression(object) => object.properties(ast).is_empty(),
+        ExprData::ParenthesizedExpression(parenthesized) => {
+            is_object_prototype(ast, parenthesized.expression(ast), undeclared)
+        }
+        ExprData::MemberExpression(member) => {
+            static_name(ast, member.property(ast)) == Some("prototype")
+                && matches!(ast.expr_data(member.object(ast)), ExprData::IdentifierReference(object)
+                    if ast.get_utf8(object.name(ast)) == "Object"
+                        && undeclared.contains(object.node_id()))
+        }
+        _ => false,
+    }
 }
 
 /// The pattern of `RegExp("a")` or `new RegExp("a")`, when `RegExp` is the
@@ -803,13 +833,6 @@ fn for_each_name(ast: &Ast<'_>, argument: Expr, mut f: impl FnMut(Expr)) {
 /// `Object.prototype`.
 fn is_method_key(ast: &Ast<'_>, key: PropertyKey) -> bool {
     static_name(ast, key).is_some_and(is_property_name_method)
-}
-
-/// Whether `call` calls a method such as `hasOwnProperty` on its receiver,
-/// as `a.hasOwnProperty("b")` does, and not through `call`.
-fn is_method_call(ast: &Ast<'_>, call: CallExpression) -> bool {
-    matches!(ast.expr_data(call.callee(ast)), ExprData::MemberExpression(member)
-        if is_method_key(ast, member.property(ast)))
 }
 
 /// Whether `name` is a method of `Object.prototype` whose first argument
