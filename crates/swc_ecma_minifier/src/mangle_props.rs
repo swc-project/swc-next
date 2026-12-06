@@ -265,7 +265,8 @@ impl PropertyRenames {
             add_aliases(ast, semantic, &mut external);
         }
         let mut renames = Self::default();
-        let mut occurrences = renames.scan(ast, options, &undeclared, &external);
+        let functions = function_aliases(ast, semantic, &undeclared);
+        let mut occurrences = renames.scan(ast, options, &undeclared, &functions, &external);
         renames.external_reads = std::mem::take(&mut occurrences.external_reads);
         keep_with_names(ast, semantic, &mut occurrences);
 
@@ -309,6 +310,7 @@ impl PropertyRenames {
         ast: &Ast<'a>,
         options: &PropertyMangleOptions,
         undeclared: &IdSet<NodeId>,
+        functions: &IdSet<NodeId>,
         external: &IdSet<NodeId>,
     ) -> Occurrences<'a> {
         let mut occurrences = Occurrences::default();
@@ -366,7 +368,7 @@ impl PropertyRenames {
                 }
                 NodeKindData::CallExpression(call) => {
                     if let Some((object, name, argument)) =
-                        property_name_arguments(ast, call, undeclared)
+                        property_name_arguments(ast, call, undeclared, functions)
                     {
                         let external = kept_object(object);
                         if is_method_call(ast, call) {
@@ -567,22 +569,30 @@ impl PropertyRenames {
 /// `a.hasOwnProperty("b")`, `a.propertyIsEnumerable("b")`,
 /// `a.__lookupGetter__("b")` and the other legacy accessor methods, and
 /// `Object.prototype.hasOwnProperty.call(a, "b")`. The callee may be written
-/// `Object["b"]` too.
+/// `Object["b"]` too, or be a variable in `functions` that holds such a
+/// function.
 fn property_name_arguments(
     ast: &Ast<'_>,
     call: CallExpression,
     undeclared: &IdSet<NodeId>,
+    functions: &IdSet<NodeId>,
 ) -> Option<(Expr, Expr, usize)> {
-    let ExprData::MemberExpression(member) = ast.expr_data(call.callee(ast)) else {
-        return None;
-    };
-    let function = static_name(ast, member.property(ast))?;
     let argument = |index: usize| match ast
         .argument_data(ast.get_node_in_sub_range(call.arguments(ast).iter().nth(index)?))
     {
         ArgumentData::Expr(expr) => Some(expr),
         ArgumentData::SpreadElement(_) => None,
     };
+    let member = match ast.expr_data(call.callee(ast)) {
+        ExprData::MemberExpression(member) => member,
+        // A variable that holds such a function, as `get` in
+        // `const get = Reflect.get`.
+        ExprData::IdentifierReference(callee) if functions.contains(callee.node_id()) => {
+            return Some((argument(0)?, argument(1)?, 1));
+        }
+        _ => return None,
+    };
+    let function = static_name(ast, member.property(ast))?;
     if is_property_name_method(function) {
         return Some((member.object(ast), argument(0)?, 0));
     }
@@ -595,7 +605,18 @@ fn property_name_arguments(
     let ExprData::IdentifierReference(object) = ast.expr_data(member.object(ast)) else {
         return None;
     };
-    let names_property = match ast.get_utf8(object.name(ast)) {
+    if !names_property(ast.get_utf8(object.name(ast)), function)
+        || !undeclared.contains(object.node_id())
+    {
+        return None;
+    }
+    Some((argument(0)?, argument(1)?, 1))
+}
+
+/// Whether the function `function` of the global `object`, such as
+/// `Reflect.get`, takes an object and then a property name.
+fn names_property(object: &str, function: &str) -> bool {
+    match object {
         "Object" => matches!(
             function,
             "defineProperty" | "getOwnPropertyDescriptor" | "hasOwn"
@@ -612,11 +633,76 @@ fn property_name_arguments(
         // The replacer array of `JSON.stringify(a, ["b"])`.
         "JSON" => function == "stringify",
         _ => false,
-    };
-    if !names_property || !undeclared.contains(object.node_id()) {
-        return None;
     }
-    Some((argument(0)?, argument(1)?, 1))
+}
+
+/// The reads of the variables that hold a function that names a property,
+/// as `get` in `const get = Reflect.get` and `const { get } = Reflect`,
+/// when no other value is assigned to them.
+fn function_aliases(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    undeclared: &IdSet<NodeId>,
+) -> IdSet<NodeId> {
+    // The name of a global object, when `expr` reads it.
+    let global = |expr: Expr| match ast.expr_data(expr) {
+        ExprData::IdentifierReference(object) if undeclared.contains(object.node_id()) => {
+            Some(ast.get_utf8(object.name(ast)))
+        }
+        _ => None,
+    };
+    let mut aliases = IdSet::default();
+    let mut add = |binding: NodeId| {
+        let Some(symbol) = semantic.symbol_of(binding) else {
+            return;
+        };
+        let uses = semantic.uses(symbol);
+        if uses
+            .iter()
+            .all(|&id| !semantic.reference(id).flags.is_write())
+        {
+            for &id in uses {
+                aliases.insert(semantic.reference(id).node);
+            }
+        }
+    };
+    for index in 0..ast.node_count() {
+        let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(NodeId::from_usize(index))
+        else {
+            continue;
+        };
+        let Some(init) = declarator.init(ast) else {
+            continue;
+        };
+        match ast.binding_pattern_data(declarator.id(ast)) {
+            BindingPatternData::BindingIdentifier(binding) => {
+                if let ExprData::MemberExpression(member) = ast.expr_data(init)
+                    && let Some(object) = global(member.object(ast))
+                    && static_name(ast, member.property(ast))
+                        .is_some_and(|function| names_property(object, function))
+                {
+                    add(binding.node_id());
+                }
+            }
+            BindingPatternData::ObjectPattern(pattern) => {
+                let Some(object) = global(init) else {
+                    continue;
+                };
+                for id in pattern.properties(ast).iter() {
+                    let property = ast.get_node_in_sub_range(id);
+                    if let BindingPatternData::BindingIdentifier(binding) =
+                        ast.binding_pattern_data(property.value(ast))
+                        && static_name(ast, property.key(ast))
+                            .is_some_and(|function| names_property(object, function))
+                    {
+                        add(binding.node_id());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    aliases
 }
 
 /// Calls `f` with `argument`, the name argument of a call such as
