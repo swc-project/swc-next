@@ -369,6 +369,9 @@ pub(super) struct Branches<'a> {
     pub(super) local_references: &'a IdSet<NodeId>,
     /// Receives the reads that `read_branch` removes.
     pub(super) removed_reads: &'a RefCell<RemovedReads>,
+    /// Keep anonymous functions and classes in the assignments that name
+    /// them; see `CompressOptions::keep_fnames` and `keep_classnames`.
+    pub(super) keep_names: (bool, bool),
 }
 
 /// The repeated reads of local bindings that `read_branch` removed, for

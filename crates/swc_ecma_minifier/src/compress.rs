@@ -1032,6 +1032,7 @@ impl Compressor {
             booleans: self.options.booleans,
             local_references: &self.candidates.local_references,
             removed_reads: &self.removed_reads,
+            keep_names: (self.options.keep_fnames, self.options.keep_classnames),
         };
         let list = self.statement_list.compress(
             ast,

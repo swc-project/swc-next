@@ -154,6 +154,7 @@ impl Compressor {
             booleans: self.options.booleans,
             local_references: &self.candidates.local_references,
             removed_reads: &self.removed_reads,
+            keep_names: (self.options.keep_fnames, self.options.keep_classnames),
         }
     }
 
@@ -374,7 +375,8 @@ fn simplify(
 /// must have no side effects; a read of a local binding cannot assign `b`.
 /// A logical assignment such as `||=` is kept: it would evaluate `a` only
 /// when it assigns. An anonymous function or class in `c` or `d` loses its
-/// inferred `name`, which the `conditionals` option documents.
+/// inferred `name`, which the `conditionals` option documents; it is kept
+/// with `keep_fnames` or `keep_classnames`.
 fn hoist_assignment(
     ast: &mut Ast<'_>,
     branches: Branches<'_>,
@@ -408,6 +410,12 @@ fn hoist_assignment(
         return None;
     }
     let (first, second) = (left.right(ast), right.right(ast));
+    let (functions, classes) = branches.keep_names;
+    if crate::mangle::takes_name(ast, first, functions, classes)
+        || crate::mangle::takes_name(ast, second, functions, classes)
+    {
+        return None;
+    }
     let value = conditional(ast, branches, span, test, first, second, false);
     let target = left.left(ast);
     Some(Expr::AssignmentExpression(
