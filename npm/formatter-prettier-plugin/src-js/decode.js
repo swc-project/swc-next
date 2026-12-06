@@ -12,10 +12,10 @@ class FillEntry {
 }
 
 // Private ABI v0; keep the instruction tags in sync with document/encode.rs.
-function decodeFragment(bytes, view, offset, end, count) {
+function readFragment(view, offset, end, count, emit, visitReference) {
   const byte = () => {
     if (offset >= end) throw invalid();
-    return bytes[offset++];
+    return view.getUint8(offset++);
   };
   const integer = () => {
     if (offset + 4 > end) throw invalid();
@@ -26,24 +26,24 @@ function decodeFragment(bytes, view, offset, end, count) {
   const reference = () => {
     const id = integer();
     if (id >= count) throw invalid();
+    visitReference?.(id);
     return id;
   };
-  const ops = [];
   while (offset < end) {
     const op = byte();
     switch (op) {
       case 0:
       case 23:
-        ops.push([op, integer(), integer()]);
+        emit(op, integer(), integer());
         break;
       case 2:
       case 17:
-        ops.push([op, byte()]);
+        emit(op, byte());
         break;
       case 3:
       case 7:
       case 8:
-        ops.push([op, byte(), integer()]);
+        emit(op, byte(), integer());
         break;
       case 4:
       case 11:
@@ -56,24 +56,24 @@ function decodeFragment(bytes, view, offset, end, count) {
       case 26:
       case 27:
       case 28:
-        ops.push([op]);
+        emit(op);
         break;
       case 6:
       case 19:
       case 29:
-        ops.push([op, integer()]);
+        emit(op, integer());
         break;
       case 9:
-        ops.push([op, reference()]);
+        emit(op, reference());
         break;
       case 10: {
         const length = integer();
         if (length < 1 || length > (end - offset) / 4) throw invalid();
-        ops.push([op, Array.from({ length }, reference)]);
+        emit(op, Array.from({ length }, reference));
         break;
       }
       case 21:
-        ops.push([op, integer(), reference(), reference()]);
+        emit(op, integer(), reference(), reference());
         break;
       case 22: {
         const flags = byte();
@@ -86,25 +86,48 @@ function decodeFragment(bytes, view, offset, end, count) {
           if (length < 1 || length > (end - offset) / 4) throw invalid();
           states = Array.from({ length }, reference);
         }
-        ops.push([op, flags, id, contents, states]);
+        emit(op, flags, id, contents, states);
         break;
       }
       default:
         throw invalid();
     }
   }
-  return ops;
+}
+
+const ignoreInstruction = () => {};
+
+// Keep only the fragment ranges and references during indexing. Once ordered,
+// each fragment can decode straight into its Prettier Doc.
+function indexDocument(buffer) {
+  const fragments = [];
+  const references = [];
+  let view;
+  const { stringPool, labelData } = readDocument(
+    buffer,
+    (fragmentView, start, end, count) => {
+      view = fragmentView;
+      fragments.push({ start, end });
+      const children = [];
+      readFragment(view, start, end, count, ignoreInstruction, (id) =>
+        children.push(id),
+      );
+      references.push(children);
+    },
+  );
+  return {
+    view,
+    fragments,
+    order: fragmentOrder(references),
+    stringPool,
+    labelData,
+  };
 }
 
 // Fragments are complete scopes, so their Docs can share caller-independent state.
 export function decodeDoc(buffer, options = { tabWidth: 2 }, labels = []) {
-  const fragments = [];
-  const { stringPool, labelData } = readDocument(
-    buffer,
-    (view, start, end, count) => {
-      fragments.push(decodeFragment(buffer, view, start, end, count));
-    },
-  );
+  const { view, fragments, order, stringPool, labelData } =
+    indexDocument(buffer);
   const strings = new Map();
   const text = (start, length) => {
     if (start + length > stringPool.length) throw invalid();
@@ -127,37 +150,22 @@ export function decodeDoc(buffer, options = { tabWidth: 2 }, labels = []) {
     if (!Array.isArray(labels) || !Object.hasOwn(labels, id)) throw invalid();
     return labels[id];
   };
-  const docs = [];
+  const docs = new Array(fragments.length);
   const entryLists = new WeakSet();
   const hasEntries = (doc) => doc instanceof FillEntry || entryLists.has(doc);
-  for (const id of fragmentOrder(fragments)) {
-    docs[id] = build(fragments[id], docs, {
-      text,
-      group,
-      options,
-      label,
-      entryLists,
-      hasEntries,
-    });
+  const context = { text, group, options, label, entryLists, hasEntries };
+  for (const id of order) {
+    docs[id] = build(view, fragments[id], docs, context);
   }
   if (hasEntries(docs[0])) throw invalid();
   return { doc: docs[0], labelData };
 }
 
 // Validate every fragment, including unreachable ones, without recursive walks.
-function fragmentOrder(fragments) {
-  const references = fragments.map((ops) =>
-    ops.flatMap(([op, first, second, third, fourth]) => {
-      if (op === 9) return [first];
-      if (op === 10) return first;
-      if (op === 21) return [second, third];
-      if (op === 22) return [third, ...(fourth ?? [])];
-      return [];
-    }),
-  );
-  const state = new Uint8Array(fragments.length);
+function fragmentOrder(references) {
+  const state = new Uint8Array(references.length);
   const order = [];
-  for (let id = 0; id < fragments.length; id++) {
+  for (let id = 0; id < references.length; id++) {
     if (state[id] === 2) continue;
     const work = [{ id, index: 0 }];
     state[id] = 1;
@@ -195,13 +203,14 @@ function fillParts(parts, entryLists) {
 }
 
 function build(
-  ops,
+  view,
+  { start, end },
   docs,
   { text, group, options, label, entryLists, hasEntries },
 ) {
   const stack = [{ op: -1, parts: [] }];
   const append = (doc) => stack.at(-1).parts.push(doc);
-  for (const [op, first, second, third, fourth] of ops) {
+  function emit(op, first, second, third, fourth) {
     switch (op) {
       case 0: {
         const value = text(first, second);
@@ -365,6 +374,7 @@ function build(
         throw invalid();
     }
   }
+  readFragment(view, start, end, docs.length, emit);
   if (stack.length !== 1) throw invalid();
   const parts = stack[0].parts;
   const doc = contents(parts);

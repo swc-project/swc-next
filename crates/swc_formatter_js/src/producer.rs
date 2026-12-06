@@ -40,6 +40,24 @@ impl EcmaDocumentProducer {
         Self { parser_options }
     }
 
+    /// Parses source and builds its formatting instructions.
+    ///
+    /// The writer borrows the source and session storage. Use [`Writer::with_doc`]
+    /// to consume the document immediately or [`Writer::finish`] to retain it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if parsing or document construction fails.
+    pub fn write<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        syntax: SyntaxOptions,
+    ) -> Result<Writer<'a>, FormatError> {
+        let ast = self.parse_in(context, source)?;
+        ast_to_writer(ast, context, syntax)
+    }
+
     /// Parse a complete program with the comments and parentheses needed by the formatter.
     pub fn parse<'a>(
         &self,
@@ -86,12 +104,11 @@ impl DocumentProducer for EcmaDocumentProducer {
         source: &'a str,
         options: &SyntaxOptions,
     ) -> Result<Doc<'a>, FormatError> {
-        let ast = self.parse_in(context, source)?;
-        ast_to_doc(ast, context, *options)
+        self.write(context, source, *options).map(Writer::finish)
     }
 }
 
-/// Build an unprinted document from an existing program AST.
+/// Builds formatting instructions from an existing program AST.
 ///
 /// The AST must have a program root, as produced by
 /// [`swc_next_ecma_parser::Parser::parse`], and must retain its original source,
@@ -100,23 +117,28 @@ impl DocumentProducer for EcmaDocumentProducer {
 /// parentheses can lose annotations or change which expression they apply to.
 /// Use [`EcmaDocumentProducer`] to enable both parsing requirements automatically.
 ///
-/// The document borrows the AST and context storage. It omits a leading BOM,
-/// leaving printing, encoding, and BOM handling to the caller.
+/// The writer borrows the AST and session storage. The instructions omit a
+/// leading BOM. Use [`Writer::with_doc`] to consume the document immediately
+/// or [`Writer::finish`] to retain it.
+///
+/// # Errors
+///
+/// Returns [`FormatError::Unsupported`] if document construction fails.
 ///
 /// # Panics
 ///
 /// Panics if the AST has no root or its root is not a program.
-pub fn ast_to_doc<'a>(
+pub fn ast_to_writer<'a>(
     ast: &'a AstCtx<'_>,
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
-) -> Result<Doc<'a>, FormatError> {
+) -> Result<Writer<'a>, FormatError> {
     // SAFETY: The formatter only reads handles obtained from this AST.
     let ast = unsafe { ast.ast() };
     let mut writer = Writer::new(context.allocator());
     let options = FormatOptions::from_parts(context.print_options(), syntax);
     Formatter::new(ast, options, context.allocator()).format_program(&mut writer)?;
-    Ok(writer.finish())
+    Ok(writer)
 }
 
 /// Parse source and encode an unprinted document for the SWCFMT Prettier adapter.
@@ -130,7 +152,6 @@ pub fn format_to_doc_buffer(
 ) -> Result<Vec<u8>, FormatError> {
     let session = FormatSession::new(options.into());
     let producer = EcmaDocumentProducer::new(parser_options);
-    Ok(session
-        .produce(&producer, source, &options.into())?
-        .encode())
+    let writer = producer.write(session.context(), source, options.into())?;
+    Ok(writer.with_doc(|doc| doc.encode()))
 }

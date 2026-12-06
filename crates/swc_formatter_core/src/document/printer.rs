@@ -746,11 +746,12 @@ pub(super) fn print<'a>(
     doc: Doc<'a>,
     options: PrintOptions,
     track_cursor: bool,
+    capacity: usize,
 ) -> Result<PrintResult, CursorError> {
     if doc.root.extended_print() || track_cursor {
-        print_for::<true, 1>(doc, options, track_cursor)
+        print_for::<true, 1>(doc, options, track_cursor, capacity)
     } else {
-        print_for::<false, 0>(doc, options, false)
+        print_for::<false, 0>(doc, options, false, capacity)
     }
 }
 
@@ -758,22 +759,35 @@ fn print_for<'a, const EXTENDED: bool, const INDENT_SLOTS: usize>(
     doc: Doc<'a>,
     options: PrintOptions,
     track_cursor: bool,
+    capacity: usize,
 ) -> Result<PrintResult, CursorError> {
+    let mut text = String::new();
+    let _ = text.try_reserve_exact(capacity);
     match (doc.root.has_source_groups(), doc.root.rich_indent()) {
-        (false, false) => {
-            print_impl::<false, EXTENDED, INDENT_SLOTS, SimpleIndent>(doc, options, track_cursor)
-        }
-        (true, false) => {
-            print_impl::<true, EXTENDED, INDENT_SLOTS, SimpleIndent>(doc, options, track_cursor)
-        }
+        (false, false) => print_impl::<false, EXTENDED, INDENT_SLOTS, SimpleIndent>(
+            doc,
+            options,
+            track_cursor,
+            text,
+        ),
+        (true, false) => print_impl::<true, EXTENDED, INDENT_SLOTS, SimpleIndent>(
+            doc,
+            options,
+            track_cursor,
+            text,
+        ),
         (false, true) => print_impl::<false, EXTENDED, INDENT_SLOTS, indent::Rich<'a>>(
             doc,
             options,
             track_cursor,
+            text,
         ),
-        (true, true) => {
-            print_impl::<true, EXTENDED, INDENT_SLOTS, indent::Rich<'a>>(doc, options, track_cursor)
-        }
+        (true, true) => print_impl::<true, EXTENDED, INDENT_SLOTS, indent::Rich<'a>>(
+            doc,
+            options,
+            track_cursor,
+            text,
+        ),
     }
 }
 
@@ -789,6 +803,7 @@ fn print_impl<
     doc: Doc<'a>,
     options: PrintOptions,
     track_cursor: bool,
+    text: String,
 ) -> Result<PrintResult, CursorError> {
     let Doc {
         root,
@@ -799,7 +814,7 @@ fn print_impl<
     let elements = root.elements();
     const { assert!(INDENT_SLOTS == EXTENDED as usize) };
     let mut output = Output::<M, INDENT_SLOTS> {
-        text: String::new(),
+        text,
         cursors: [None; 2],
         view: OutputView {
             column: 0,
