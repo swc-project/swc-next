@@ -315,6 +315,19 @@ fn range_statement_boundaries() {
     let edit = range_edit(source, 0..end, options).unwrap();
     assert_eq!(apply_edit(source, edit), "const x = 1\nconst y=2;");
 
+    let source = "const a=1\n;[1].map(f)\nconst b=2";
+    let edit = range_edit(source, 0..9, options).unwrap();
+    assert_eq!(edit.source_range, 0..9);
+    let result = apply_edit(source, edit);
+    assert_eq!(result, "const a = 1\n;[1].map(f)\nconst b=2");
+    assert_eq!(statement_count(&result), 3);
+
+    let edit = range_edit(source, 0..11, options).unwrap();
+    assert_eq!(edit.source_range, 0..11);
+    let result = apply_edit(source, edit);
+    assert_eq!(result, "const a = 1;[1].map(f)\nconst b=2");
+    assert_eq!(statement_count(&result), 3);
+
     let source = "const xs=get();\n[0].forEach(log);";
     let end = source.find('\n').unwrap();
     let edit = range_edit(source, 0..end, options).unwrap();

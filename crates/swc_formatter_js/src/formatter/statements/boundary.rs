@@ -348,7 +348,69 @@ pub(super) struct StatementEnding {
     pub(super) source_packet: Option<StatementSourcePacket>,
 }
 
+pub(super) struct RangeSourceSeparator {
+    pub(super) content_end: u32,
+    pub(super) terminator: StatementSourceTerminator,
+}
+
 impl<'ast> StatementGap<'_, 'ast> {
+    pub(super) fn resolve_range_end(
+        &self,
+        formatter: &Formatter<'ast, '_>,
+        ending: &mut StatementEnding,
+        requested: Span,
+    ) -> Result<Option<RangeSourceSeparator>, FormatError> {
+        if matches!(
+            ending.punctuation,
+            StatementPunctuation::Canonical(Semicolons::AsNeeded)
+        ) && ending.source_packet.is_none()
+            && let Some(separator) = self.range_source_separator(formatter, requested)
+        {
+            // The untouched semicolon already separates the following head.
+            ending.continuation = ContinuationBoundary::End;
+            return Ok(Some(separator));
+        }
+        ending.punctuation = ending.punctuation.before_unformatted(
+            formatter,
+            self.current.item,
+            self.next,
+            self.kind,
+        )?;
+        Ok(None)
+    }
+
+    fn range_source_separator(
+        &self,
+        formatter: &Formatter<'ast, '_>,
+        requested: Span,
+    ) -> Option<RangeSourceSeparator> {
+        if !matches!(self.content, StatementMode::Formatted)
+            || self.current.annotation_tail.is_some()
+        {
+            return None;
+        }
+        let next = self.next?;
+        let terminator = formatter.statement_source_terminator(self.current.span)?;
+        let start = terminator.start();
+        if requested.end > start
+            || !formatter.source_position_starts_line(start)
+            || formatter.source_line_breaks(start, next.span.start) != 0
+        {
+            return None;
+        }
+        let StatementContent::Semicolon(content_end) =
+            formatter.statement_content(self.current.item)
+        else {
+            return None;
+        };
+        // The parser includes the guard in the preceding statement, but the
+        // range edit can leave it and the following line in the source.
+        (requested.start < content_end && content_end < start).then_some(RangeSourceSeparator {
+            content_end,
+            terminator,
+        })
+    }
+
     fn following_syntax(
         &self,
         formatter: &Formatter<'ast, '_>,
@@ -441,7 +503,7 @@ impl<'ast> StatementGap<'_, 'ast> {
 
     #[inline(always)]
     pub(super) fn resolve(
-        self,
+        &self,
         formatter: &Formatter<'ast, '_>,
         source_line: StatementSourceLine,
         flat_source: bool,
@@ -466,7 +528,7 @@ impl<'ast> StatementGap<'_, 'ast> {
     }
 
     fn resolve_source_or_asi(
-        self,
+        &self,
         formatter: &Formatter<'ast, '_>,
         source_line: StatementSourceLine,
         flat_source: bool,

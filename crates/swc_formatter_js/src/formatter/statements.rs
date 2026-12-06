@@ -1042,7 +1042,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 .is_some_and(|range| range.starts(statement_span));
             let range_end = range
                 .as_ref()
-                .is_some_and(|range| range.ends(statement_span, following));
+                .and_then(|range| range.selection_ending_after(statement_span, following));
             let omitted = omitted.map(|statements| {
                 self.prepare_omitted_statement_tail(
                     statement_span.end,
@@ -1140,11 +1140,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             } else {
                 None
             };
-            let StatementEnding {
-                mut punctuation,
-                continuation: source_candidate,
-                source_packet,
-            } = StatementGap {
+            let gap = StatementGap {
                 current: &prepared,
                 content,
                 next: pending.as_ref(),
@@ -1152,18 +1148,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 sequence_end: span.end,
                 kind,
                 coverage_end,
-            }
-            .resolve(
+            };
+            let mut ending = gap.resolve(
                 self,
                 source_line,
                 flat_terminator,
                 suppression_tail.as_ref(),
                 &mut shift,
             )?;
-            if range_end {
-                punctuation =
-                    punctuation.before_unformatted(self, statement, pending.as_ref(), kind)?;
-            }
+            let range_separator = match range_end {
+                Some(selection) => gap.resolve_range_end(self, &mut ending, selection)?,
+                None => None,
+            };
+            let StatementEnding {
+                punctuation,
+                continuation: source_candidate,
+                source_packet,
+            } = ending;
             if mode == ContentMode::Verbatim
                 && statement.empty(ast).is_some()
                 && (protected || source_line.mode != StatementSourceLineMode::Coverage)
@@ -1424,6 +1425,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     }
                 }
             };
+            let (statement_end, following_start) = range_separator.as_ref().map_or(
+                (statement_span.end, following.unwrap_or(span.end)),
+                |separator| (separator.content_end, separator.terminator.start()),
+            );
             let tail_limit = if source_packet.is_none()
                 && let Some(first) = annotation_tail
                     .as_ref()
@@ -1431,7 +1436,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             {
                 first.span.start
             } else {
-                following.unwrap_or(span.end)
+                following_start
             };
             printed.retain_pending_before(tail_limit);
             if source_packet.is_some() || annotation_tail.is_some() {
@@ -1479,21 +1484,29 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             let following_gap = self.format_statement_tail(
                 &mut printed,
-                statement_span.end,
-                following.unwrap_or(span.end),
+                statement_end,
+                following_start,
                 following.is_some(),
-                omitted.as_ref().filter(|_| source_packet.is_none()),
+                omitted
+                    .as_ref()
+                    .filter(|_| source_packet.is_none() && range_separator.is_none()),
                 writer,
             )?;
-            if range_end {
-                let end = statement_span
-                    .end
+            if range_end.is_some() {
+                let end = statement_end
                     .max(printed.boundary.end())
                     .max(self.comments.claimed_end());
                 range
                     .as_mut()
                     .unwrap()
                     .finish(end, outer_writer, self.range.as_mut().unwrap());
+                if let Some(separator) = range_separator {
+                    self.format_verbatim(Span::new(end, statement_span.end), outer_writer)?;
+                    printed.boundary = StatementBoundary::SourceTerminator {
+                        end: statement_span.end,
+                        terminator: separator.terminator.start(),
+                    };
+                }
             }
             if let Some(LineConstraint::NewLine(required)) = following_gap
                 && let Some(next) = pending.as_mut()

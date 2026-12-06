@@ -88,10 +88,15 @@ impl<'ast> StatementRange<'ast> {
         self.select_statements && self.capture.is_none() && self.intersects(statement)
     }
 
-    pub(super) fn ends(&self, statement: Span, next: Option<u32>) -> bool {
-        self.select_statements
+    pub(super) fn selection_ending_after(
+        &self,
+        statement: Span,
+        next: Option<u32>,
+    ) -> Option<Span> {
+        (self.select_statements
             && self.intersects(statement)
-            && next.is_none_or(|start| self.requested.end <= start)
+            && next.is_none_or(|start| self.requested.end <= start))
+        .then_some(self.requested)
     }
 
     /// A window can cross several iterations of the statement list. Its writer

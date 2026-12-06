@@ -29,6 +29,16 @@ describe("Prettier plugin range formatting", { skip }, () => {
       "const xs = get();\n[0].forEach(log);",
     );
 
+    const leadingGuard = "const a=1\n;[1].map(f)\nconst b=2";
+    assert.equal(
+      await prettier.format(leadingGuard, {
+        ...js,
+        semi: false,
+        rangeEnd: leadingGuard.indexOf("\n"),
+      }),
+      "const a = 1\n;[1].map(f)\nconst b=2",
+    );
+
     const second = "foo()\nx=>x";
     assert.equal(
       await prettier.format(second, { ...js, rangeStart: second.indexOf("x") }),
