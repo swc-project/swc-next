@@ -68,45 +68,39 @@
 use std::{fmt, marker::PhantomData};
 
 use swc_next_allocator::{
-    Allocator,
-    hash_map::HashMap as ArenaHashMap,
-    vec::ArenaVec,
-    wtf8::Wtf8,
+    Allocator, hash_map::HashMap as ArenaHashMap, vec::ArenaVec, wtf8::Wtf8,
 };
 
 use crate::{
-    AstCtx, AstNode, AstUtf8, AstWtf8, BigIntLiteral, Comment, CommentPosition, Expr, Lang, NodeId,
-    NodeKind, Program, SourceType, Span, Stmt, SubRange,
-    node_id::{NodeExtraDataId, SubRangeIterator, SubRangeNode},
+    Accessibility, AssignmentOperator, AstCtx, AstNode, AstUtf8, AstWtf8, BigIntLiteral,
+    BinaryOperator, BindingPattern, ClassType, Comment, CommentPosition, Expr, FormalParameterKind,
+    FormalParameterPattern, FunctionType, ImportOrExportKind, ImportPhase, Lang, LogicalOperator,
+    MethodDefinitionKind, NodeId, NodeKind, Program, PropertyKind, SourceType, Span, Stmt,
+    SubRange, TsMappedTypeModifier, TsMethodSignatureKind, TsModuleDeclarationKind,
+    TsTypeOperatorKind, UnaryOperator, UpdateOperator, VariableKind,
+    node_id::{NodeExtraDataId, SubRangeIterator as RawSubRangeIterator, SubRangeNode},
 };
 
 mod generated {
     mod ast_builder;
     pub(super) mod ast_node;
     mod ast_property;
-    pub(super) mod ast_traverse;
+    pub(super) mod ast_visitor;
 }
 
 pub use self::generated::ast_node::*;
-pub use self::generated::ast_traverse::*;
+pub use self::generated::ast_visitor::*;
 pub use crate::TraverseAction;
-pub use crate::node_id::NodeExtraDataId as SlotId;
 
 /// Zero-sized invariant lifetime brand identifying a single AST instance.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Brand<'id>(PhantomData<fn(&'id ()) -> &'id ()>);
+pub(crate) struct Brand<'id>(PhantomData<fn(&'id ()) -> &'id ()>);
 
 impl<'id> Brand<'id> {
     #[inline(always)]
     pub(crate) const fn new() -> Self {
         Self(PhantomData)
-    }
-}
-
-impl fmt::Debug for Brand<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("Brand")
     }
 }
 
@@ -172,12 +166,6 @@ impl<'id> Guard<'id> {
             Self(Brand::new()),
         )
     }
-
-    /// Returns the brand marker associated with this guard.
-    #[inline(always)]
-    pub const fn brand(&self) -> Brand<'id> {
-        self.0
-    }
 }
 
 /// Creates a unique [`Guard<'id>`] bound to the current lexical scope.
@@ -240,17 +228,6 @@ impl<'id, T> Key<'id, T> {
     pub fn into_raw(self) -> T {
         self.raw
     }
-
-    /// Wraps a raw handle with brand `'id`.
-    ///
-    /// # Safety
-    ///
-    /// `raw` must belong to the AST identified by `'id` and uphold all handle
-    /// invariants documented on [`crate::Ast`].
-    #[inline(always)]
-    pub const unsafe fn from_raw_unchecked(raw: T) -> Self {
-        Self::new(raw)
-    }
 }
 
 impl<'id, T: AstNode> Key<'id, T> {
@@ -258,45 +235,6 @@ impl<'id, T: AstNode> Key<'id, T> {
     #[inline(always)]
     pub fn node_id(self) -> Key<'id, NodeId> {
         Key::new(self.raw.node_id())
-    }
-}
-
-impl<'id, T: crate::GetSpan> Key<'id, T> {
-    /// Returns this node's source span.
-    #[inline(always)]
-    pub fn span(self, ast: &Ast<'_, 'id>) -> Span {
-        self.raw.span(&ast.inner)
-    }
-
-    /// Returns the start byte offset of this node's span.
-    #[inline(always)]
-    pub fn span_lo(self, ast: &Ast<'_, 'id>) -> u32 {
-        self.span(ast).start
-    }
-
-    /// Returns the end byte offset of this node's span.
-    #[inline(always)]
-    pub fn span_hi(self, ast: &Ast<'_, 'id>) -> u32 {
-        self.span(ast).end
-    }
-}
-
-impl<'id, T: crate::SetSpan> Key<'id, T> {
-    /// Updates this node's source span.
-    #[inline(always)]
-    pub fn set_span(self, ast: &mut Ast<'_, 'id>, span: Span) {
-        self.raw.set_span(&mut ast.inner, span);
-    }
-}
-
-impl<'id, T> Key<'id, T> {
-    /// Deep-clones this handle within the same AST.
-    #[inline]
-    pub fn clone_in<'a>(self, ast: &mut Ast<'a, 'id>) -> Self
-    where
-        T: crate::CloneIn<'a, Cloned = T>,
-    {
-        Self::new(self.raw.clone_in(&mut ast.inner))
     }
 }
 
@@ -320,12 +258,6 @@ impl<'id> Key<'id, AstUtf8> {
     pub const fn is_empty(self) -> bool {
         self.raw.is_empty()
     }
-
-    /// Resolves this string handle to its UTF-8 text.
-    #[inline(always)]
-    pub fn as_str<'a>(self, ast: &Ast<'a, 'id>) -> &'a str {
-        ast.get_utf8(self)
-    }
 }
 
 impl Default for Key<'_, AstUtf8> {
@@ -347,12 +279,6 @@ impl<'id> Key<'id, AstWtf8> {
     pub const fn is_empty(self) -> bool {
         self.raw.is_empty()
     }
-
-    /// Resolves this string handle to its WTF-8 text.
-    #[inline(always)]
-    pub fn as_wtf8<'a>(self, ast: &Ast<'a, 'id>) -> &'a Wtf8 {
-        ast.get_wtf8(self)
-    }
 }
 
 impl Default for Key<'_, AstWtf8> {
@@ -369,72 +295,66 @@ impl<'id> From<Key<'id, AstUtf8>> for Key<'id, AstWtf8> {
     }
 }
 
+impl<'id> From<Key<'id, FormalParameterPattern>> for Key<'id, BindingPattern> {
+    #[inline(always)]
+    fn from(pattern: Key<'id, FormalParameterPattern>) -> Self {
+        Self::new(BindingPattern::from(pattern.raw))
+    }
+}
+
 mod sealed {
-    pub trait SubRangeItem {}
-    pub trait RawSubRangeItem {}
-}
+    use super::*;
 
-/// Branded entry accepted by [`Ast::add_sub_range`].
-///
-/// Implemented for `Key<'id, N>` and `Option<Key<'id, N>>` where `N: AstNode`.
-pub trait SubRangeItem<'id>: Sized + sealed::SubRangeItem {
-    type Raw: SubRangeNode;
+    pub trait SubRangeItem<'id>: Sized {
+        type Raw: SubRangeNode;
 
-    #[doc(hidden)]
-    fn into_raw(self) -> Self::Raw;
-}
+        fn into_raw(self) -> Self::Raw;
+    }
 
-impl<T: AstNode> sealed::SubRangeItem for Key<'_, T> {}
+    impl<'id, T: AstNode> SubRangeItem<'id> for Key<'id, T> {
+        type Raw = T;
 
-impl<'id, T: AstNode> SubRangeItem<'id> for Key<'id, T> {
-    type Raw = T;
+        #[inline(always)]
+        fn into_raw(self) -> Self::Raw {
+            self.raw
+        }
+    }
 
-    #[inline(always)]
-    fn into_raw(self) -> Self::Raw {
-        self.raw
+    impl<'id, T: AstNode> SubRangeItem<'id> for Option<Key<'id, T>> {
+        type Raw = Option<T>;
+
+        #[inline(always)]
+        fn into_raw(self) -> Self::Raw {
+            self.map(Key::into_raw)
+        }
+    }
+
+    pub trait RawSubRangeItem<'id>: SubRangeNode {
+        type Branded: SubRangeItem<'id, Raw = Self>;
+
+        fn brand(self) -> Self::Branded;
+    }
+
+    impl<'id, T: AstNode> RawSubRangeItem<'id> for T {
+        type Branded = Key<'id, T>;
+
+        #[inline(always)]
+        fn brand(self) -> Self::Branded {
+            Key::new(self)
+        }
+    }
+
+    impl<'id, T: AstNode> RawSubRangeItem<'id> for Option<T> {
+        type Branded = Option<Key<'id, T>>;
+
+        #[inline(always)]
+        fn brand(self) -> Self::Branded {
+            self.map(Key::new)
+        }
     }
 }
 
-impl<T: AstNode> sealed::SubRangeItem for Option<Key<'_, T>> {}
-
-impl<'id, T: AstNode> SubRangeItem<'id> for Option<Key<'id, T>> {
-    type Raw = Option<T>;
-
-    #[inline(always)]
-    fn into_raw(self) -> Self::Raw {
-        self.map(Key::into_raw)
-    }
-}
-
-/// Maps a raw [`SubRangeNode`] element type to its branded form.
-pub trait RawSubRangeItem<'id>: SubRangeNode + sealed::RawSubRangeItem {
-    type Branded: SubRangeItem<'id, Raw = Self>;
-
-    #[doc(hidden)]
-    fn brand(self) -> Self::Branded;
-}
-
-impl<T: AstNode> sealed::RawSubRangeItem for T {}
-
-impl<'id, T: AstNode> RawSubRangeItem<'id> for T {
-    type Branded = Key<'id, T>;
-
-    #[inline(always)]
-    fn brand(self) -> Self::Branded {
-        Key::new(self)
-    }
-}
-
-impl<T: AstNode> sealed::RawSubRangeItem for Option<T> {}
-
-impl<'id, T: AstNode> RawSubRangeItem<'id> for Option<T> {
-    type Branded = Option<Key<'id, T>>;
-
-    #[inline(always)]
-    fn brand(self) -> Self::Branded {
-        self.map(Key::new)
-    }
-}
+use sealed::{RawSubRangeItem, SubRangeItem};
 
 impl<'id, T> Key<'id, SubRange<T>> {
     /// Returns an empty sub-range valid for any AST.
@@ -453,7 +373,7 @@ impl<'id, T> Key<'id, SubRange<T>> {
         self.raw.is_empty()
     }
 
-    /// Removes and returns the first slot index.
+    /// Similar to `Vec::remove(0)`.
     #[inline(always)]
     pub fn remove_first(&mut self) -> Key<'id, NodeExtraDataId<T>> {
         Key::new(self.raw.remove_first())
@@ -474,10 +394,9 @@ impl<'id, T> Key<'id, SubRange<T>> {
         self.raw.last().map(Key::new)
     }
 
-    /// Iterates over branded slot indices in this range.
     #[inline(always)]
-    pub fn iter(self) -> SubRangeIter<'id, T> {
-        SubRangeIter {
+    pub fn iter(self) -> SubRangeIterator<'id, T> {
+        SubRangeIterator {
             inner: self.raw.iter(),
             _brand: Brand::new(),
         }
@@ -490,7 +409,6 @@ impl<'id, T> Key<'id, SubRange<T>> {
 }
 
 impl<'id, T: RawSubRangeItem<'id>> Key<'id, SubRange<T>> {
-    /// Replaces the element stored at slot `at` with `new`.
     #[inline(always)]
     pub fn replace_slot(
         self,
@@ -502,29 +420,19 @@ impl<'id, T: RawSubRangeItem<'id>> Key<'id, SubRange<T>> {
             .replace_slot(&mut ast.inner, at.raw, new.into_raw());
     }
 
-    /// Returns the element at `index`, if in bounds.
     #[inline(always)]
     pub fn get_node(self, ast: &Ast<'_, 'id>, index: usize) -> Option<T::Branded> {
         self.raw.get_node(&ast.inner, index).map(T::brand)
     }
-
-    /// Iterates directly over branded elements in this range.
-    #[inline(always)]
-    pub fn nodes<'b, 'a>(self, ast: &'b Ast<'a, 'id>) -> SubRangeNodes<'b, 'a, 'id, T> {
-        SubRangeNodes {
-            ast,
-            iter: self.iter(),
-        }
-    }
 }
 
 /// Iterator over branded slot indices inside a [`Key<'id, SubRange<T>>`].
-pub struct SubRangeIter<'id, T> {
-    inner: SubRangeIterator<T>,
+pub struct SubRangeIterator<'id, T> {
+    inner: RawSubRangeIterator<T>,
     _brand: Brand<'id>,
 }
 
-impl<T> Clone for SubRangeIter<'_, T> {
+impl<T> Clone for SubRangeIterator<'_, T> {
     #[inline(always)]
     fn clone(&self) -> Self {
         Self {
@@ -534,7 +442,7 @@ impl<T> Clone for SubRangeIter<'_, T> {
     }
 }
 
-impl<'id, T> Iterator for SubRangeIter<'id, T> {
+impl<'id, T> Iterator for SubRangeIterator<'id, T> {
     type Item = Key<'id, NodeExtraDataId<T>>;
 
     #[inline(always)]
@@ -548,65 +456,17 @@ impl<'id, T> Iterator for SubRangeIter<'id, T> {
     }
 }
 
-impl<'id, T> ExactSizeIterator for SubRangeIter<'id, T> {
+impl<'id, T> ExactSizeIterator for SubRangeIterator<'id, T> {
     #[inline(always)]
     fn len(&self) -> usize {
         self.inner.len()
     }
 }
 
-impl<'id, T> DoubleEndedIterator for SubRangeIter<'id, T> {
+impl<'id, T> DoubleEndedIterator for SubRangeIterator<'id, T> {
     #[inline(always)]
     fn next_back(&mut self) -> Option<Self::Item> {
         self.inner.next_back().map(Key::new)
-    }
-}
-
-/// Iterator over branded elements inside a [`Key<'id, SubRange<T>>`].
-pub struct SubRangeNodes<'b, 'a, 'id, T> {
-    ast: &'b Ast<'a, 'id>,
-    iter: SubRangeIter<'id, T>,
-}
-
-impl<T> Clone for SubRangeNodes<'_, '_, '_, T> {
-    #[inline(always)]
-    fn clone(&self) -> Self {
-        Self {
-            ast: self.ast,
-            iter: self.iter.clone(),
-        }
-    }
-}
-
-impl<'id, T: RawSubRangeItem<'id>> Iterator for SubRangeNodes<'_, '_, 'id, T> {
-    type Item = T::Branded;
-
-    #[inline(always)]
-    fn next(&mut self) -> Option<Self::Item> {
-        self.iter
-            .next()
-            .map(|slot| self.ast.get_node_in_sub_range(slot))
-    }
-
-    #[inline(always)]
-    fn size_hint(&self) -> (usize, Option<usize>) {
-        self.iter.size_hint()
-    }
-}
-
-impl<'id, T: RawSubRangeItem<'id>> ExactSizeIterator for SubRangeNodes<'_, '_, 'id, T> {
-    #[inline(always)]
-    fn len(&self) -> usize {
-        self.iter.len()
-    }
-}
-
-impl<'id, T: RawSubRangeItem<'id>> DoubleEndedIterator for SubRangeNodes<'_, '_, 'id, T> {
-    #[inline(always)]
-    fn next_back(&mut self) -> Option<Self::Item> {
-        self.iter
-            .next_back()
-            .map(|slot| self.ast.get_node_in_sub_range(slot))
     }
 }
 
@@ -620,15 +480,14 @@ pub struct Ast<'a, 'id> {
     _brand: Brand<'id>,
 }
 
-impl<'a, 'id> Ast<'a, 'id> {
-    /// Creates an empty branded AST backed by `source` and `allocator`.
-    #[inline]
-    pub fn new(source: &'a str, allocator: &'a Allocator, _guard: Guard<'id>) -> Self {
-        // SAFETY: `_guard` pins a unique invariant `'id` and this type only
-        // exposes monotonic, type-preserving safe APIs.
-        Self::from_raw_in_scope(unsafe { crate::Ast::new(source, allocator) })
+impl<'a, 'id> From<Ast<'a, 'id>> for AstCtx<'a> {
+    #[inline(always)]
+    fn from(ast: Ast<'a, 'id>) -> Self {
+        AstCtx::from(ast.inner)
     }
+}
 
+impl<'a, 'id> Ast<'a, 'id> {
     #[inline(always)]
     pub(crate) fn from_raw_in_scope(inner: crate::Ast<'a>) -> Self {
         Self {
@@ -641,33 +500,6 @@ impl<'a, 'id> Ast<'a, 'id> {
     #[inline(always)]
     pub fn into_ctx(self) -> AstCtx<'a> {
         AstCtx::from(self.inner)
-    }
-
-    /// Returns the brand marker of this AST.
-    #[inline(always)]
-    pub const fn brand(&self) -> Brand<'id> {
-        self._brand
-    }
-
-    /// Borrows the underlying unbranded [`crate::Ast`].
-    ///
-    /// # Safety
-    ///
-    /// The caller must uphold all handle invariants documented on [`crate::Ast`].
-    #[inline(always)]
-    pub unsafe fn raw(&self) -> &crate::Ast<'a> {
-        &self.inner
-    }
-
-    /// Mutably borrows the underlying unbranded [`crate::Ast`].
-    ///
-    /// # Safety
-    ///
-    /// The caller must uphold all handle invariants documented on [`crate::Ast`]
-    /// and must not invalidate existing handles with brand `'id`.
-    #[inline(always)]
-    pub unsafe fn raw_mut(&mut self) -> &mut crate::Ast<'a> {
-        &mut self.inner
     }
 
     /// Returns the AST's root program.
@@ -688,22 +520,21 @@ impl<'a, 'id> Ast<'a, 'id> {
         Key::new(self.inner.root_statement())
     }
 
-    /// Sets a program as the AST root.
-    #[inline(always)]
-    pub fn set_root_program(&mut self, root: Key<'id, Program>) {
-        self.inner.set_root_program(root.raw);
+    #[inline]
+    pub fn add_sub_range<N, I>(&mut self, iter: I) -> Key<'id, SubRange<N::Raw>>
+    where
+        N: SubRangeItem<'id>,
+        I: IntoIterator<Item = N>,
+    {
+        Key::new(self.inner.add_sub_range(iter.into_iter().map(N::into_raw)))
     }
 
-    /// Sets an expression as the AST root.
     #[inline(always)]
-    pub fn set_root_expression(&mut self, root: Key<'id, Expr>) {
-        self.inner.set_root_expression(root.raw);
-    }
-
-    /// Sets a statement as the AST root.
-    #[inline(always)]
-    pub fn set_root_statement(&mut self, root: Key<'id, Stmt>) {
-        self.inner.set_root_statement(root.raw);
+    pub fn get_node_in_sub_range<T: RawSubRangeItem<'id>>(
+        &self,
+        id: Key<'id, NodeExtraDataId<T>>,
+    ) -> T::Branded {
+        T::brand(self.inner.get_node_in_sub_range(id.raw))
     }
 
     #[inline(always)]
@@ -711,9 +542,19 @@ impl<'a, 'id> Ast<'a, 'id> {
         self.inner.allocator()
     }
 
+    #[inline]
+    pub fn create_comments_map(&self) -> ArenaHashMap<'a, u32, ArenaVec<'a, Comment>> {
+        self.inner.create_comments_map()
+    }
+
     #[inline(always)]
-    pub fn source(&self) -> &'a str {
-        self.inner.source()
+    pub fn comments(&self) -> &[Comment] {
+        self.inner.comments()
+    }
+
+    #[inline]
+    pub fn retarget_comments(&mut self, retarget: impl FnMut(CommentPosition, u32) -> Option<u32>) {
+        self.inner.retarget_comments(retarget);
     }
 
     #[inline(always)]
@@ -724,11 +565,6 @@ impl<'a, 'id> Ast<'a, 'id> {
     #[inline(always)]
     pub fn lang(&self) -> Lang {
         self.inner.lang()
-    }
-
-    #[inline(always)]
-    pub fn set_source_metadata(&mut self, source_type: SourceType, lang: Lang) {
-        self.inner.set_source_metadata(source_type, lang);
     }
 
     #[inline(always)]
@@ -747,28 +583,8 @@ impl<'a, 'id> Ast<'a, 'id> {
     }
 
     #[inline(always)]
-    pub fn comments(&self) -> &[Comment] {
-        self.inner.comments()
-    }
-
-    #[inline]
-    pub fn create_comments_map(&self) -> ArenaHashMap<'a, u32, ArenaVec<'a, Comment>> {
-        self.inner.create_comments_map()
-    }
-
-    #[inline]
-    pub fn retarget_comments(&mut self, retarget: impl FnMut(CommentPosition, u32) -> Option<u32>) {
-        self.inner.retarget_comments(retarget);
-    }
-
-    #[inline]
-    pub fn set_attached_comments(&mut self, comments: ArenaVec<'a, Comment>) {
-        self.inner.set_attached_comments(comments);
-    }
-
-    #[inline]
-    pub fn clear_attached_comments(&mut self) {
-        self.inner.clear_attached_comments();
+    pub fn source(&self) -> &'a str {
+        self.inner.source()
     }
 
     #[inline(always)]
@@ -811,7 +627,7 @@ impl<'a, 'id> Ast<'a, 'id> {
         self.inner.extra_data_count()
     }
 
-    /// Returns the concrete node kind stored at `node_id`.
+    /// Returns the concrete type stored at `node_id`.
     #[inline(always)]
     pub fn node_kind(&self, node_id: Key<'id, NodeId>) -> NodeKind {
         // SAFETY: `Key<'id, NodeId>` belongs to this AST and is in bounds.
@@ -824,53 +640,51 @@ impl<'a, 'id> Ast<'a, 'id> {
         // SAFETY: `Key<'id, NodeId>` belongs to this AST and is in bounds.
         unsafe { *self.inner.nodes.span_unchecked(node_id.raw) }
     }
+}
 
-    /// Appends a list of branded nodes (or optional nodes) to the extra-data table.
+#[doc(hidden)]
+impl<'a, 'id> Ast<'a, 'id> {
+    /// Creates an empty branded AST backed by `source` and `allocator`.
     #[inline]
-    pub fn add_sub_range<N, I>(&mut self, iter: I) -> Key<'id, SubRange<N::Raw>>
-    where
-        N: SubRangeItem<'id>,
-        I: IntoIterator<Item = N>,
-    {
-        Key::new(self.inner.add_sub_range(iter.into_iter().map(N::into_raw)))
+    pub fn new(source: &'a str, allocator: &'a Allocator, _guard: Guard<'id>) -> Self {
+        // SAFETY: `_guard` pins a unique invariant `'id` and this type only
+        // exposes monotonic, type-preserving safe APIs.
+        Self::from_raw_in_scope(unsafe { crate::Ast::new(source, allocator) })
     }
 
-    /// Reads the branded element stored at a sub-range slot.
     #[inline(always)]
-    pub fn get_node_in_sub_range<T: RawSubRangeItem<'id>>(
-        &self,
-        id: Key<'id, NodeExtraDataId<T>>,
-    ) -> T::Branded {
-        T::brand(self.inner.get_node_in_sub_range(id.raw))
+    pub fn set_source_metadata(&mut self, source_type: SourceType, lang: Lang) {
+        self.inner.set_source_metadata(source_type, lang);
     }
 
-    /// Walks `node` immutably with `traverser` and returns the final `state`.
     #[inline]
-    pub fn traverse<N, T, State>(&self, node: N, traverser: &mut T, state: State) -> State
-    where
-        N: TraverseWith<'a, 'id, State>,
-        T: ?Sized + Traverse<'a, 'id, State>,
-    {
-        let mut ctx = TraverseCtx::new(self, state);
-        node.traverse_with(traverser, &mut ctx);
-        ctx.state
+    pub fn set_attached_comments(&mut self, comments: ArenaVec<'a, Comment>) {
+        self.inner.set_attached_comments(comments);
     }
 
-    /// Walks `node` mutably with `traverser` and returns the root action and final `state`.
     #[inline]
-    pub fn traverse_mut<N, T, State>(
-        &mut self,
-        node: N,
-        traverser: &mut T,
-        state: State,
-    ) -> (TraverseAction<N>, State)
-    where
-        N: TraverseMutWith<'a, 'id, State>,
-        T: ?Sized + TraverseMut<'a, 'id, State>,
-    {
-        let mut ctx = TraverseMutCtx::new(self, state);
-        let action = node.traverse_mut_with(traverser, &mut ctx);
-        (action, ctx.state)
+    pub fn clear_attached_comments(&mut self) {
+        self.inner.clear_attached_comments();
+    }
+
+    #[inline(always)]
+    pub fn set_root_program(&mut self, root: Key<'id, Program>) {
+        self.inner.set_root_program(root.raw);
+    }
+
+    #[inline(always)]
+    pub fn set_root_expression(&mut self, root: Key<'id, Expr>) {
+        self.inner.set_root_expression(root.raw);
+    }
+
+    #[inline(always)]
+    pub fn set_root_statement(&mut self, root: Key<'id, Stmt>) {
+        self.inner.set_root_statement(root.raw);
+    }
+
+    #[inline(always)]
+    pub fn reserve(&mut self, additional_nodes: usize, additional_extra_data: usize) {
+        self.inner.reserve(additional_nodes, additional_extra_data);
     }
 }
 
@@ -924,6 +738,42 @@ pub trait CloneIn<'a, 'id>: Sized {
 
     fn clone_in(&self, ast: &mut Ast<'a, 'id>) -> Self::Cloned;
 }
+
+macro_rules! impl_clone_in_trivial {
+    ($i:ident) => {
+        impl<'a, 'id> CloneIn<'a, 'id> for $i {
+            type Cloned = $i;
+
+            #[inline(always)]
+            fn clone_in(&self, _ast: &mut Ast<'a, 'id>) -> Self::Cloned {
+                *self
+            }
+        }
+    };
+}
+
+impl_clone_in_trivial!(Span);
+impl_clone_in_trivial!(bool);
+impl_clone_in_trivial!(f64);
+impl_clone_in_trivial!(UnaryOperator);
+impl_clone_in_trivial!(UpdateOperator);
+impl_clone_in_trivial!(BinaryOperator);
+impl_clone_in_trivial!(LogicalOperator);
+impl_clone_in_trivial!(AssignmentOperator);
+impl_clone_in_trivial!(ImportPhase);
+impl_clone_in_trivial!(SourceType);
+impl_clone_in_trivial!(MethodDefinitionKind);
+impl_clone_in_trivial!(Accessibility);
+impl_clone_in_trivial!(ClassType);
+impl_clone_in_trivial!(VariableKind);
+impl_clone_in_trivial!(FunctionType);
+impl_clone_in_trivial!(FormalParameterKind);
+impl_clone_in_trivial!(PropertyKind);
+impl_clone_in_trivial!(ImportOrExportKind);
+impl_clone_in_trivial!(TsTypeOperatorKind);
+impl_clone_in_trivial!(TsMethodSignatureKind);
+impl_clone_in_trivial!(TsModuleDeclarationKind);
+impl_clone_in_trivial!(TsMappedTypeModifier);
 
 impl<'a, 'id, T: crate::CloneIn<'a, Cloned = T>> CloneIn<'a, 'id> for Key<'id, T> {
     type Cloned = Self;
@@ -1088,6 +938,55 @@ where
     }
 }
 
+macro_rules! dummy_visit_mut_impl {
+    ($ty:ty) => {
+        impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for $ty {
+            #[inline]
+            fn visit_with(self, _visitor: &mut V) {}
+
+            #[inline]
+            fn visit_children_with(self, _visitor: &mut V) {}
+        }
+
+        impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for $ty {
+            #[inline]
+            fn visit_mut_with(self, _visitor: &mut V) -> Option<Self> {
+                None
+            }
+
+            #[inline]
+            fn visit_mut_children_with(self, _visitor: &mut V) -> Option<Self> {
+                None
+            }
+        }
+    };
+}
+
+dummy_visit_mut_impl!(bool);
+dummy_visit_mut_impl!(f64);
+dummy_visit_mut_impl!(Span);
+dummy_visit_mut_impl!(Key<'id, AstUtf8>);
+dummy_visit_mut_impl!(Key<'id, AstWtf8>);
+dummy_visit_mut_impl!(ImportPhase);
+dummy_visit_mut_impl!(SourceType);
+dummy_visit_mut_impl!(MethodDefinitionKind);
+dummy_visit_mut_impl!(Accessibility);
+dummy_visit_mut_impl!(ClassType);
+dummy_visit_mut_impl!(BinaryOperator);
+dummy_visit_mut_impl!(LogicalOperator);
+dummy_visit_mut_impl!(UnaryOperator);
+dummy_visit_mut_impl!(UpdateOperator);
+dummy_visit_mut_impl!(AssignmentOperator);
+dummy_visit_mut_impl!(VariableKind);
+dummy_visit_mut_impl!(FunctionType);
+dummy_visit_mut_impl!(FormalParameterKind);
+dummy_visit_mut_impl!(PropertyKind);
+dummy_visit_mut_impl!(ImportOrExportKind);
+dummy_visit_mut_impl!(TsTypeOperatorKind);
+dummy_visit_mut_impl!(TsMethodSignatureKind);
+dummy_visit_mut_impl!(TsModuleDeclarationKind);
+dummy_visit_mut_impl!(TsMappedTypeModifier);
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -1097,7 +996,8 @@ mod tests {
     use super::*;
     use crate::{
         BinaryOperator, CallExpression, Comment, CommentKind, CommentPosition, DUMMY_SP, Expr,
-        ImportDeclaration, ImportOrExportKind, NodeId, NodeKind, Span, Stmt, VariableKind,
+        IdentifierReference, ImportDeclaration, ImportOrExportKind, NodeId, NodeKind, Span, Stmt,
+        VariableKind,
     };
 
     fn str_lit<'a, 'id>(ast: &mut Ast<'a, 'id>, text: &str) -> Key<'id, crate::StringLiteral> {
@@ -1142,22 +1042,26 @@ mod tests {
                 node: Key<'id, ImportDeclaration>,
                 ctx: &mut TraverseCtx<'_, 'a, 'id, Report<'a>>,
             ) {
-                let source = node.source(ctx.ast).value(ctx.ast).as_wtf8(ctx.ast);
-                let source = source.as_str().unwrap();
+                let source = ctx
+                    .ast
+                    .get_wtf8(node.source(ctx.ast).value(ctx.ast))
+                    .as_str()
+                    .unwrap();
                 let mut bindings = Vec::new();
-                for spec in node.specifiers(ctx.ast).nodes(ctx.ast) {
+                for slot in node.specifiers(ctx.ast).iter() {
+                    let spec = ctx.ast.get_node_in_sub_range(slot);
                     if let ImportDeclarationSpecifierData::ImportSpecifier(s) =
                         ctx.ast.import_declaration_specifier_data(spec)
                     {
                         let imported = match ctx.ast.module_export_name_data(s.imported(ctx.ast)) {
                             ModuleExportNameData::IdentifierName(id) => {
-                                id.name(ctx.ast).as_str(ctx.ast)
+                                ctx.ast.get_utf8(id.name(ctx.ast))
                             }
                             ModuleExportNameData::StringLiteral(lit) => {
-                                lit.value(ctx.ast).as_wtf8(ctx.ast).as_str().unwrap()
+                                ctx.ast.get_wtf8(lit.value(ctx.ast)).as_str().unwrap()
                             }
                         };
-                        let local = s.local(ctx.ast).name(ctx.ast).as_str(ctx.ast);
+                        let local = ctx.ast.get_utf8(s.local(ctx.ast).name(ctx.ast));
                         bindings.push((imported, local));
                     }
                 }
@@ -1180,8 +1084,8 @@ mod tests {
                     ctx.ast.property_key_data(member.property(ctx.ast)),
                 ) {
                     ctx.state.member_calls.push((
-                        obj.name(ctx.ast).as_str(ctx.ast),
-                        prop.name(ctx.ast).as_str(ctx.ast),
+                        ctx.ast.get_utf8(obj.name(ctx.ast)),
+                        ctx.ast.get_utf8(prop.name(ctx.ast)),
                     ));
                 }
             }
@@ -1228,7 +1132,11 @@ mod tests {
             ast.set_root_program(program);
         });
 
-        let report = ctx.with(|ast| ast.traverse(ast.root_program(), &mut Analyzer, Report::default()));
+        let report = ctx.with(|ast| {
+            let mut tctx = TraverseCtx::new(ast, Report::default());
+            ast.root_program().traverse_with(&mut Analyzer, &mut tctx);
+            tctx.state
+        });
         assert_eq!(report.imports, [("pkg", vec![("foo", "bar")])]);
         assert_eq!(report.member_calls, [("console", "log")]);
     }
@@ -1277,9 +1185,10 @@ mod tests {
 
         let folds = ctx.with_mut(|ast| {
             let program = ast.root_program();
-            let (action, folds) = ast.traverse_mut(program, &mut FoldNumbers, 0);
+            let mut tctx = TraverseMutCtx::new(ast, 0usize);
+            let action = program.traverse_mut_with(&mut FoldNumbers, &mut tctx);
             assert_eq!(action, TraverseAction::Continue);
-            folds
+            tctx.state
         });
         assert_eq!(folds, 2);
 
@@ -1289,6 +1198,76 @@ mod tests {
             let num = es.expression(ast).as_numeric_literal(ast).unwrap();
             assert_eq!(num.value(ast), 6.0);
         });
+    }
+
+    #[test]
+    fn visit_and_visit_mut_rename_identifiers() {
+        struct CollectIdents<'b, 'a, 'id> {
+            ast: &'b Ast<'a, 'id>,
+            names: Vec<&'a str>,
+        }
+
+        impl<'a, 'id> Visit<'a, 'id> for CollectIdents<'_, 'a, 'id> {
+            fn ast(&self) -> &Ast<'a, 'id> {
+                self.ast
+            }
+
+            fn visit_identifier_reference(&mut self, node: Key<'id, IdentifierReference>) {
+                self.names.push(self.ast.get_utf8(node.name(self.ast)));
+            }
+        }
+
+        struct RenameIdent<'b, 'a, 'id> {
+            ast: &'b mut Ast<'a, 'id>,
+            from: &'static str,
+            to: &'static str,
+        }
+
+        impl<'a, 'id> VisitMut<'a, 'id> for RenameIdent<'_, 'a, 'id> {
+            fn ast(&mut self) -> &mut Ast<'a, 'id> {
+                self.ast
+            }
+
+            fn visit_mut_identifier_reference(
+                &mut self,
+                node: Key<'id, IdentifierReference>,
+            ) -> Option<Key<'id, IdentifierReference>> {
+                if self.ast.get_utf8(node.name(self.ast)) == self.from {
+                    let renamed = self.ast.add_utf8(self.to);
+                    node.set_name(self.ast, renamed);
+                }
+                None
+            }
+        }
+
+        let allocator = Allocator::new();
+        let mut ctx = AstCtx::new("", &allocator);
+        ctx.with_mut(|ast| {
+            let a = ident_expr(ast, "old");
+            let b = ident_expr(ast, "keep");
+            let bin = ast.expr_binary_expression(DUMMY_SP, a, b, BinaryOperator::Add);
+            ast.set_root_expression(bin);
+        });
+
+        ctx.with_mut(|ast| {
+            let root = ast.root_expression();
+            let mut renamer = RenameIdent {
+                ast,
+                from: "old",
+                to: "new",
+            };
+            root.visit_mut_with(&mut renamer);
+        });
+
+        let names = ctx.with(|ast| {
+            let mut collector = CollectIdents {
+                ast,
+                names: Vec::new(),
+            };
+            ast.root_expression().visit_with(&mut collector);
+            collector.names
+        });
+        assert_eq!(names, ["new", "keep"]);
     }
 
     #[test]
@@ -1370,16 +1349,21 @@ mod tests {
             let program = ast.root_program();
             assert_eq!(program.directives(ast).len(), 1);
             assert_eq!(
-                program
-                    .directives(ast)
-                    .get_node(ast, 0)
-                    .unwrap()
-                    .value(ast)
-                    .as_str(ast),
+                ast.get_utf8(
+                    program
+                        .directives(ast)
+                        .get_node(ast, 0)
+                        .unwrap()
+                        .value(ast)
+                ),
                 "use strict"
             );
 
-            let stmts: Vec<_> = program.body(ast).nodes(ast).collect();
+            let stmts: Vec<_> = program
+                .body(ast)
+                .iter()
+                .map(|slot| ast.get_node_in_sub_range(slot))
+                .collect();
             assert_eq!(stmts.len(), 2);
             assert_eq!(stmts[1].span(ast), Span::new(10, 20));
 
@@ -1398,7 +1382,7 @@ mod tests {
                         .id(ast)
                         .as_binding_identifier(ast)
                         .unwrap();
-                    id.name(ast).as_str(ast)
+                    ast.get_utf8(id.name(ast))
                 })
                 .collect();
             assert_eq!(names, ["a", "b"]);
@@ -1467,7 +1451,7 @@ mod tests {
         assert_eq!(src_big.value(src), Some(0x1000u32.into()));
         assert_eq!(src.comments()[0].attached_to, 2);
 
-        let copied_name = src_ident.name(src).as_str(src);
+        let copied_name = src.get_utf8(src_ident.name(src));
         let dst_ident = ident_expr(&mut dst, copied_name);
         dst.set_root_expression(dst_ident);
         labels.insert(dst_ident.node_id().into_raw(), "copied_from_src");

@@ -1,7 +1,16088 @@
 #![allow(unused, clippy::useless_conversion, clippy::single_match)]
-use crate::safe::{Key, TraverseCtx, TraverseMutCtx, traverse_mut_slot};
+use crate::safe::{Ast, Key, NodeKindData, TraverseCtx, TraverseMutCtx, traverse_mut_slot};
 use crate::visit::WalkMut;
-use crate::*;
+use crate::{AstNode, TraverseAction, ast::*, node_id::*, *};
+pub trait Visit<'a, 'id> {
+    /// Whether default visitor methods traverse pure TypeScript type subtrees.
+    const VISIT_TS_TYPES: bool = true;
+    fn ast(&self) -> &Ast<'a, 'id>;
+    #[inline]
+    fn enter_node(&mut self, node: NodeKindData<'id>) {}
+    #[inline]
+    fn leave_node(&mut self, node: NodeKindData<'id>) {}
+    #[inline]
+    fn visit_program(&mut self, node: Key<'id, Program>) {
+        self.enter_node(NodeKindData::Program(node));
+        <Key<'id, Program> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::Program(node));
+    }
+    #[inline]
+    fn visit_stmt(&mut self, node: Key<'id, Stmt>) {
+        <Key<'id, Stmt> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_decl(&mut self, node: Key<'id, Decl>) {
+        <Key<'id, Decl> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_expr(&mut self, node: Key<'id, Expr>) {
+        <Key<'id, Expr> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_binding_pattern(&mut self, node: Key<'id, BindingPattern>) {
+        <Key<'id, BindingPattern> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_assignment_target(&mut self, node: Key<'id, AssignmentTarget>) {
+        <Key<'id, AssignmentTarget> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_simple_assignment_target(&mut self, node: Key<'id, SimpleAssignmentTarget>) {
+        <Key<'id, SimpleAssignmentTarget> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_property_key(&mut self, node: Key<'id, PropertyKey>) {
+        <Key<'id, PropertyKey> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_module_export_name(&mut self, node: Key<'id, ModuleExportName>) {
+        <Key<'id, ModuleExportName> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_argument(&mut self, node: Key<'id, Argument>) {
+        <Key<'id, Argument> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_object_property_kind(&mut self, node: Key<'id, ObjectPropertyKind>) {
+        <Key<'id, ObjectPropertyKind> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_for_statement_init(&mut self, node: Key<'id, ForStatementInit>) {
+        <Key<'id, ForStatementInit> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_for_statement_left(&mut self, node: Key<'id, ForStatementLeft>) {
+        <Key<'id, ForStatementLeft> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_arrow_function_body(&mut self, node: Key<'id, ArrowFunctionBody>) {
+        <Key<'id, ArrowFunctionBody> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_formal_parameter_item(&mut self, node: Key<'id, FormalParameterItem>) {
+        <Key<'id, FormalParameterItem> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_formal_parameter_pattern(&mut self, node: Key<'id, FormalParameterPattern>) {
+        <Key<'id, FormalParameterPattern> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_class_element(&mut self, node: Key<'id, ClassElement>) {
+        <Key<'id, ClassElement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_import_declaration_specifier(&mut self, node: Key<'id, ImportDeclarationSpecifier>) {
+        <Key<'id, ImportDeclarationSpecifier> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_export_default_declaration_kind(
+        &mut self,
+        node: Key<'id, ExportDefaultDeclarationKind>,
+    ) {
+        <Key<'id, ExportDefaultDeclarationKind> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_super(&mut self, node: Key<'id, Super>) {
+        self.enter_node(NodeKindData::Super(node));
+        <Key<'id, Super> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::Super(node));
+    }
+    #[inline]
+    fn visit_this_expression(&mut self, node: Key<'id, ThisExpression>) {
+        self.enter_node(NodeKindData::ThisExpression(node));
+        <Key<'id, ThisExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ThisExpression(node));
+    }
+    #[inline]
+    fn visit_string_literal(&mut self, node: Key<'id, StringLiteral>) {
+        self.enter_node(NodeKindData::StringLiteral(node));
+        <Key<'id, StringLiteral> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::StringLiteral(node));
+    }
+    #[inline]
+    fn visit_numeric_literal(&mut self, node: Key<'id, NumericLiteral>) {
+        self.enter_node(NodeKindData::NumericLiteral(node));
+        <Key<'id, NumericLiteral> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::NumericLiteral(node));
+    }
+    #[inline]
+    fn visit_big_int_literal(&mut self, node: Key<'id, BigIntLiteral>) {
+        self.enter_node(NodeKindData::BigIntLiteral(node));
+        <Key<'id, BigIntLiteral> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::BigIntLiteral(node));
+    }
+    #[inline]
+    fn visit_boolean_literal(&mut self, node: Key<'id, BooleanLiteral>) {
+        self.enter_node(NodeKindData::BooleanLiteral(node));
+        <Key<'id, BooleanLiteral> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::BooleanLiteral(node));
+    }
+    #[inline]
+    fn visit_null_literal(&mut self, node: Key<'id, NullLiteral>) {
+        self.enter_node(NodeKindData::NullLiteral(node));
+        <Key<'id, NullLiteral> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::NullLiteral(node));
+    }
+    #[inline]
+    fn visit_reg_exp_literal(&mut self, node: Key<'id, RegExpLiteral>) {
+        self.enter_node(NodeKindData::RegExpLiteral(node));
+        <Key<'id, RegExpLiteral> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::RegExpLiteral(node));
+    }
+    #[inline]
+    fn visit_template_literal(&mut self, node: Key<'id, TemplateLiteral>) {
+        self.enter_node(NodeKindData::TemplateLiteral(node));
+        <Key<'id, TemplateLiteral> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TemplateLiteral(node));
+    }
+    #[inline]
+    fn visit_template_element(&mut self, node: Key<'id, TemplateElement>) {
+        self.enter_node(NodeKindData::TemplateElement(node));
+        <Key<'id, TemplateElement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TemplateElement(node));
+    }
+    #[inline]
+    fn visit_identifier_reference(&mut self, node: Key<'id, IdentifierReference>) {
+        self.enter_node(NodeKindData::IdentifierReference(node));
+        <Key<'id, IdentifierReference> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::IdentifierReference(node));
+    }
+    #[inline]
+    fn visit_private_identifier(&mut self, node: Key<'id, PrivateIdentifier>) {
+        self.enter_node(NodeKindData::PrivateIdentifier(node));
+        <Key<'id, PrivateIdentifier> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::PrivateIdentifier(node));
+    }
+    #[inline]
+    fn visit_binding_identifier(&mut self, node: Key<'id, BindingIdentifier>) {
+        self.enter_node(NodeKindData::BindingIdentifier(node));
+        <Key<'id, BindingIdentifier> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::BindingIdentifier(node));
+    }
+    #[inline]
+    fn visit_identifier_name(&mut self, node: Key<'id, IdentifierName>) {
+        self.enter_node(NodeKindData::IdentifierName(node));
+        <Key<'id, IdentifierName> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::IdentifierName(node));
+    }
+    #[inline]
+    fn visit_label_identifier(&mut self, node: Key<'id, LabelIdentifier>) {
+        self.enter_node(NodeKindData::LabelIdentifier(node));
+        <Key<'id, LabelIdentifier> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::LabelIdentifier(node));
+    }
+    #[inline]
+    fn visit_assignment_pattern(&mut self, node: Key<'id, AssignmentPattern>) {
+        self.enter_node(NodeKindData::AssignmentPattern(node));
+        <Key<'id, AssignmentPattern> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::AssignmentPattern(node));
+    }
+    #[inline]
+    fn visit_binding_rest_element(&mut self, node: Key<'id, BindingRestElement>) {
+        self.enter_node(NodeKindData::BindingRestElement(node));
+        <Key<'id, BindingRestElement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::BindingRestElement(node));
+    }
+    #[inline]
+    fn visit_array_pattern(&mut self, node: Key<'id, ArrayPattern>) {
+        self.enter_node(NodeKindData::ArrayPattern(node));
+        <Key<'id, ArrayPattern> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ArrayPattern(node));
+    }
+    #[inline]
+    fn visit_object_pattern(&mut self, node: Key<'id, ObjectPattern>) {
+        self.enter_node(NodeKindData::ObjectPattern(node));
+        <Key<'id, ObjectPattern> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ObjectPattern(node));
+    }
+    #[inline]
+    fn visit_binding_property(&mut self, node: Key<'id, BindingProperty>) {
+        self.enter_node(NodeKindData::BindingProperty(node));
+        <Key<'id, BindingProperty> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::BindingProperty(node));
+    }
+    #[inline]
+    fn visit_binary_expression(&mut self, node: Key<'id, BinaryExpression>) {
+        self.enter_node(NodeKindData::BinaryExpression(node));
+        <Key<'id, BinaryExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::BinaryExpression(node));
+    }
+    #[inline]
+    fn visit_logical_expression(&mut self, node: Key<'id, LogicalExpression>) {
+        self.enter_node(NodeKindData::LogicalExpression(node));
+        <Key<'id, LogicalExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::LogicalExpression(node));
+    }
+    #[inline]
+    fn visit_conditional_expression(&mut self, node: Key<'id, ConditionalExpression>) {
+        self.enter_node(NodeKindData::ConditionalExpression(node));
+        <Key<'id, ConditionalExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::ConditionalExpression(node));
+    }
+    #[inline]
+    fn visit_unary_expression(&mut self, node: Key<'id, UnaryExpression>) {
+        self.enter_node(NodeKindData::UnaryExpression(node));
+        <Key<'id, UnaryExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::UnaryExpression(node));
+    }
+    #[inline]
+    fn visit_update_expression(&mut self, node: Key<'id, UpdateExpression>) {
+        self.enter_node(NodeKindData::UpdateExpression(node));
+        <Key<'id, UpdateExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::UpdateExpression(node));
+    }
+    #[inline]
+    fn visit_assignment_expression(&mut self, node: Key<'id, AssignmentExpression>) {
+        self.enter_node(NodeKindData::AssignmentExpression(node));
+        <Key<'id, AssignmentExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::AssignmentExpression(node));
+    }
+    #[inline]
+    fn visit_variable_declaration(&mut self, node: Key<'id, VariableDeclaration>) {
+        self.enter_node(NodeKindData::VariableDeclaration(node));
+        <Key<'id, VariableDeclaration> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::VariableDeclaration(node));
+    }
+    #[inline]
+    fn visit_variable_declarator(&mut self, node: Key<'id, VariableDeclarator>) {
+        self.enter_node(NodeKindData::VariableDeclarator(node));
+        <Key<'id, VariableDeclarator> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::VariableDeclarator(node));
+    }
+    #[inline]
+    fn visit_if_statement(&mut self, node: Key<'id, IfStatement>) {
+        self.enter_node(NodeKindData::IfStatement(node));
+        <Key<'id, IfStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::IfStatement(node));
+    }
+    #[inline]
+    fn visit_switch_statement(&mut self, node: Key<'id, SwitchStatement>) {
+        self.enter_node(NodeKindData::SwitchStatement(node));
+        <Key<'id, SwitchStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::SwitchStatement(node));
+    }
+    #[inline]
+    fn visit_switch_case(&mut self, node: Key<'id, SwitchCase>) {
+        self.enter_node(NodeKindData::SwitchCase(node));
+        <Key<'id, SwitchCase> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::SwitchCase(node));
+    }
+    #[inline]
+    fn visit_for_statement(&mut self, node: Key<'id, ForStatement>) {
+        self.enter_node(NodeKindData::ForStatement(node));
+        <Key<'id, ForStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ForStatement(node));
+    }
+    #[inline]
+    fn visit_for_in_statement(&mut self, node: Key<'id, ForInStatement>) {
+        self.enter_node(NodeKindData::ForInStatement(node));
+        <Key<'id, ForInStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ForInStatement(node));
+    }
+    #[inline]
+    fn visit_for_of_statement(&mut self, node: Key<'id, ForOfStatement>) {
+        self.enter_node(NodeKindData::ForOfStatement(node));
+        <Key<'id, ForOfStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ForOfStatement(node));
+    }
+    #[inline]
+    fn visit_try_statement(&mut self, node: Key<'id, TryStatement>) {
+        self.enter_node(NodeKindData::TryStatement(node));
+        <Key<'id, TryStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TryStatement(node));
+    }
+    #[inline]
+    fn visit_catch_clause(&mut self, node: Key<'id, CatchClause>) {
+        self.enter_node(NodeKindData::CatchClause(node));
+        <Key<'id, CatchClause> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::CatchClause(node));
+    }
+    #[inline]
+    fn visit_break_statement(&mut self, node: Key<'id, BreakStatement>) {
+        self.enter_node(NodeKindData::BreakStatement(node));
+        <Key<'id, BreakStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::BreakStatement(node));
+    }
+    #[inline]
+    fn visit_continue_statement(&mut self, node: Key<'id, ContinueStatement>) {
+        self.enter_node(NodeKindData::ContinueStatement(node));
+        <Key<'id, ContinueStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ContinueStatement(node));
+    }
+    #[inline]
+    fn visit_labeled_statement(&mut self, node: Key<'id, LabeledStatement>) {
+        self.enter_node(NodeKindData::LabeledStatement(node));
+        <Key<'id, LabeledStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::LabeledStatement(node));
+    }
+    #[inline]
+    fn visit_expression_statement(&mut self, node: Key<'id, ExpressionStatement>) {
+        self.enter_node(NodeKindData::ExpressionStatement(node));
+        <Key<'id, ExpressionStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::ExpressionStatement(node));
+    }
+    #[inline]
+    fn visit_return_statement(&mut self, node: Key<'id, ReturnStatement>) {
+        self.enter_node(NodeKindData::ReturnStatement(node));
+        <Key<'id, ReturnStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ReturnStatement(node));
+    }
+    #[inline]
+    fn visit_throw_statement(&mut self, node: Key<'id, ThrowStatement>) {
+        self.enter_node(NodeKindData::ThrowStatement(node));
+        <Key<'id, ThrowStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ThrowStatement(node));
+    }
+    #[inline]
+    fn visit_debugger_statement(&mut self, node: Key<'id, DebuggerStatement>) {
+        self.enter_node(NodeKindData::DebuggerStatement(node));
+        <Key<'id, DebuggerStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::DebuggerStatement(node));
+    }
+    #[inline]
+    fn visit_empty_statement(&mut self, node: Key<'id, EmptyStatement>) {
+        self.enter_node(NodeKindData::EmptyStatement(node));
+        <Key<'id, EmptyStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::EmptyStatement(node));
+    }
+    #[inline]
+    fn visit_directive(&mut self, node: Key<'id, Directive>) {
+        self.enter_node(NodeKindData::Directive(node));
+        <Key<'id, Directive> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::Directive(node));
+    }
+    #[inline]
+    fn visit_decorator(&mut self, node: Key<'id, Decorator>) {
+        self.enter_node(NodeKindData::Decorator(node));
+        <Key<'id, Decorator> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::Decorator(node));
+    }
+    #[inline]
+    fn visit_class(&mut self, node: Key<'id, Class>) {
+        self.enter_node(NodeKindData::Class(node));
+        <Key<'id, Class> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::Class(node));
+    }
+    #[inline]
+    fn visit_class_body(&mut self, node: Key<'id, ClassBody>) {
+        self.enter_node(NodeKindData::ClassBody(node));
+        <Key<'id, ClassBody> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ClassBody(node));
+    }
+    #[inline]
+    fn visit_method_definition(&mut self, node: Key<'id, MethodDefinition>) {
+        self.enter_node(NodeKindData::MethodDefinition(node));
+        <Key<'id, MethodDefinition> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::MethodDefinition(node));
+    }
+    #[inline]
+    fn visit_property_definition(&mut self, node: Key<'id, PropertyDefinition>) {
+        self.enter_node(NodeKindData::PropertyDefinition(node));
+        <Key<'id, PropertyDefinition> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::PropertyDefinition(node));
+    }
+    #[inline]
+    fn visit_static_block(&mut self, node: Key<'id, StaticBlock>) {
+        self.enter_node(NodeKindData::StaticBlock(node));
+        <Key<'id, StaticBlock> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::StaticBlock(node));
+    }
+    #[inline]
+    fn visit_function(&mut self, node: Key<'id, Function>) {
+        self.enter_node(NodeKindData::Function(node));
+        <Key<'id, Function> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::Function(node));
+    }
+    #[inline]
+    fn visit_function_body(&mut self, node: Key<'id, FunctionBody>) {
+        self.enter_node(NodeKindData::FunctionBody(node));
+        <Key<'id, FunctionBody> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::FunctionBody(node));
+    }
+    #[inline]
+    fn visit_block_statement(&mut self, node: Key<'id, BlockStatement>) {
+        self.enter_node(NodeKindData::BlockStatement(node));
+        <Key<'id, BlockStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::BlockStatement(node));
+    }
+    #[inline]
+    fn visit_while_statement(&mut self, node: Key<'id, WhileStatement>) {
+        self.enter_node(NodeKindData::WhileStatement(node));
+        <Key<'id, WhileStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::WhileStatement(node));
+    }
+    #[inline]
+    fn visit_do_while_statement(&mut self, node: Key<'id, DoWhileStatement>) {
+        self.enter_node(NodeKindData::DoWhileStatement(node));
+        <Key<'id, DoWhileStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::DoWhileStatement(node));
+    }
+    #[inline]
+    fn visit_with_statement(&mut self, node: Key<'id, WithStatement>) {
+        self.enter_node(NodeKindData::WithStatement(node));
+        <Key<'id, WithStatement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::WithStatement(node));
+    }
+    #[inline]
+    fn visit_formal_parameters(&mut self, node: Key<'id, FormalParameters>) {
+        self.enter_node(NodeKindData::FormalParameters(node));
+        <Key<'id, FormalParameters> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::FormalParameters(node));
+    }
+    #[inline]
+    fn visit_formal_parameter(&mut self, node: Key<'id, FormalParameter>) {
+        self.enter_node(NodeKindData::FormalParameter(node));
+        <Key<'id, FormalParameter> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::FormalParameter(node));
+    }
+    #[inline]
+    fn visit_formal_parameter_rest(&mut self, node: Key<'id, FormalParameterRest>) {
+        self.enter_node(NodeKindData::FormalParameterRest(node));
+        <Key<'id, FormalParameterRest> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::FormalParameterRest(node));
+    }
+    #[inline]
+    fn visit_array_expression(&mut self, node: Key<'id, ArrayExpression>) {
+        self.enter_node(NodeKindData::ArrayExpression(node));
+        <Key<'id, ArrayExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ArrayExpression(node));
+    }
+    #[inline]
+    fn visit_object_expression(&mut self, node: Key<'id, ObjectExpression>) {
+        self.enter_node(NodeKindData::ObjectExpression(node));
+        <Key<'id, ObjectExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ObjectExpression(node));
+    }
+    #[inline]
+    fn visit_spread_element(&mut self, node: Key<'id, SpreadElement>) {
+        self.enter_node(NodeKindData::SpreadElement(node));
+        <Key<'id, SpreadElement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::SpreadElement(node));
+    }
+    #[inline]
+    fn visit_object_property(&mut self, node: Key<'id, ObjectProperty>) {
+        self.enter_node(NodeKindData::ObjectProperty(node));
+        <Key<'id, ObjectProperty> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ObjectProperty(node));
+    }
+    #[inline]
+    fn visit_parenthesized_expression(&mut self, node: Key<'id, ParenthesizedExpression>) {
+        self.enter_node(NodeKindData::ParenthesizedExpression(node));
+        <Key<'id, ParenthesizedExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::ParenthesizedExpression(node));
+    }
+    #[inline]
+    fn visit_arrow_function_expression(&mut self, node: Key<'id, ArrowFunctionExpression>) {
+        self.enter_node(NodeKindData::ArrowFunctionExpression(node));
+        <Key<'id, ArrowFunctionExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::ArrowFunctionExpression(node));
+    }
+    #[inline]
+    fn visit_sequence_expression(&mut self, node: Key<'id, SequenceExpression>) {
+        self.enter_node(NodeKindData::SequenceExpression(node));
+        <Key<'id, SequenceExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::SequenceExpression(node));
+    }
+    #[inline]
+    fn visit_member_expression(&mut self, node: Key<'id, MemberExpression>) {
+        self.enter_node(NodeKindData::MemberExpression(node));
+        <Key<'id, MemberExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::MemberExpression(node));
+    }
+    #[inline]
+    fn visit_call_expression(&mut self, node: Key<'id, CallExpression>) {
+        self.enter_node(NodeKindData::CallExpression(node));
+        <Key<'id, CallExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::CallExpression(node));
+    }
+    #[inline]
+    fn visit_chain_expression(&mut self, node: Key<'id, ChainExpression>) {
+        self.enter_node(NodeKindData::ChainExpression(node));
+        <Key<'id, ChainExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ChainExpression(node));
+    }
+    #[inline]
+    fn visit_tagged_template_expression(&mut self, node: Key<'id, TaggedTemplateExpression>) {
+        self.enter_node(NodeKindData::TaggedTemplateExpression(node));
+        <Key<'id, TaggedTemplateExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TaggedTemplateExpression(node));
+    }
+    #[inline]
+    fn visit_new_expression(&mut self, node: Key<'id, NewExpression>) {
+        self.enter_node(NodeKindData::NewExpression(node));
+        <Key<'id, NewExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::NewExpression(node));
+    }
+    #[inline]
+    fn visit_await_expression(&mut self, node: Key<'id, AwaitExpression>) {
+        self.enter_node(NodeKindData::AwaitExpression(node));
+        <Key<'id, AwaitExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::AwaitExpression(node));
+    }
+    #[inline]
+    fn visit_yield_expression(&mut self, node: Key<'id, YieldExpression>) {
+        self.enter_node(NodeKindData::YieldExpression(node));
+        <Key<'id, YieldExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::YieldExpression(node));
+    }
+    #[inline]
+    fn visit_meta_property(&mut self, node: Key<'id, MetaProperty>) {
+        self.enter_node(NodeKindData::MetaProperty(node));
+        <Key<'id, MetaProperty> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::MetaProperty(node));
+    }
+    #[inline]
+    fn visit_import_expression(&mut self, node: Key<'id, ImportExpression>) {
+        self.enter_node(NodeKindData::ImportExpression(node));
+        <Key<'id, ImportExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ImportExpression(node));
+    }
+    #[inline]
+    fn visit_import_declaration(&mut self, node: Key<'id, ImportDeclaration>) {
+        self.enter_node(NodeKindData::ImportDeclaration(node));
+        <Key<'id, ImportDeclaration> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ImportDeclaration(node));
+    }
+    #[inline]
+    fn visit_import_specifier(&mut self, node: Key<'id, ImportSpecifier>) {
+        self.enter_node(NodeKindData::ImportSpecifier(node));
+        <Key<'id, ImportSpecifier> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ImportSpecifier(node));
+    }
+    #[inline]
+    fn visit_import_default_specifier(&mut self, node: Key<'id, ImportDefaultSpecifier>) {
+        self.enter_node(NodeKindData::ImportDefaultSpecifier(node));
+        <Key<'id, ImportDefaultSpecifier> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::ImportDefaultSpecifier(node));
+    }
+    #[inline]
+    fn visit_import_namespace_specifier(&mut self, node: Key<'id, ImportNamespaceSpecifier>) {
+        self.enter_node(NodeKindData::ImportNamespaceSpecifier(node));
+        <Key<'id, ImportNamespaceSpecifier> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::ImportNamespaceSpecifier(node));
+    }
+    #[inline]
+    fn visit_import_attribute(&mut self, node: Key<'id, ImportAttribute>) {
+        self.enter_node(NodeKindData::ImportAttribute(node));
+        <Key<'id, ImportAttribute> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ImportAttribute(node));
+    }
+    #[inline]
+    fn visit_export_named_declaration(&mut self, node: Key<'id, ExportNamedDeclaration>) {
+        self.enter_node(NodeKindData::ExportNamedDeclaration(node));
+        <Key<'id, ExportNamedDeclaration> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::ExportNamedDeclaration(node));
+    }
+    #[inline]
+    fn visit_export_default_declaration(&mut self, node: Key<'id, ExportDefaultDeclaration>) {
+        self.enter_node(NodeKindData::ExportDefaultDeclaration(node));
+        <Key<'id, ExportDefaultDeclaration> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::ExportDefaultDeclaration(node));
+    }
+    #[inline]
+    fn visit_export_all_declaration(&mut self, node: Key<'id, ExportAllDeclaration>) {
+        self.enter_node(NodeKindData::ExportAllDeclaration(node));
+        <Key<'id, ExportAllDeclaration> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::ExportAllDeclaration(node));
+    }
+    #[inline]
+    fn visit_export_specifier(&mut self, node: Key<'id, ExportSpecifier>) {
+        self.enter_node(NodeKindData::ExportSpecifier(node));
+        <Key<'id, ExportSpecifier> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::ExportSpecifier(node));
+    }
+    #[inline]
+    fn visit_hashbang(&mut self, node: Key<'id, Hashbang>) {
+        self.enter_node(NodeKindData::Hashbang(node));
+        <Key<'id, Hashbang> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::Hashbang(node));
+    }
+    #[inline]
+    fn visit_ts_type(&mut self, node: Key<'id, TsType>) {
+        if Self::VISIT_TS_TYPES {
+            <Key<'id, TsType> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        }
+    }
+    #[inline]
+    fn visit_ts_type_name(&mut self, node: Key<'id, TsTypeName>) {
+        <Key<'id, TsTypeName> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_ts_qualified_name_left(&mut self, node: Key<'id, TsQualifiedNameLeft>) {
+        <Key<'id, TsQualifiedNameLeft> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_ts_import_type_qualifier(&mut self, node: Key<'id, TsImportTypeQualifier>) {
+        <Key<'id, TsImportTypeQualifier> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_ts_type_query_expr_name(&mut self, node: Key<'id, TsTypeQueryExprName>) {
+        <Key<'id, TsTypeQueryExprName> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_ts_literal(&mut self, node: Key<'id, TsLiteral>) {
+        <Key<'id, TsLiteral> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_ts_tuple_element(&mut self, node: Key<'id, TsTupleElement>) {
+        <Key<'id, TsTupleElement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_ts_type_element(&mut self, node: Key<'id, TsTypeElement>) {
+        <Key<'id, TsTypeElement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_ts_type_predicate_name(&mut self, node: Key<'id, TsTypePredicateName>) {
+        <Key<'id, TsTypePredicateName> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_ts_enum_member_name(&mut self, node: Key<'id, TsEnumMemberName>) {
+        <Key<'id, TsEnumMemberName> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_ts_module_name(&mut self, node: Key<'id, TsModuleName>) {
+        <Key<'id, TsModuleName> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_ts_module_body(&mut self, node: Key<'id, TsModuleBody>) {
+        <Key<'id, TsModuleBody> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_ts_module_reference(&mut self, node: Key<'id, TsModuleReference>) {
+        <Key<'id, TsModuleReference> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_ts_function(&mut self, node: Key<'id, TsFunction>) {
+        self.enter_node(NodeKindData::TsFunction(node));
+        <Key<'id, TsFunction> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsFunction(node));
+    }
+    #[inline]
+    fn visit_ts_method_definition(&mut self, node: Key<'id, TsMethodDefinition>) {
+        self.enter_node(NodeKindData::TsMethodDefinition(node));
+        <Key<'id, TsMethodDefinition> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsMethodDefinition(node));
+    }
+    #[inline]
+    fn visit_ts_type_annotation(&mut self, node: Key<'id, TsTypeAnnotation>) {
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsTypeAnnotation(node));
+            <Key<'id, TsTypeAnnotation> as VisitWith<'a, 'id, Self>>::visit_children_with(
+                node, self,
+            );
+            self.leave_node(NodeKindData::TsTypeAnnotation(node));
+        }
+    }
+    #[inline]
+    fn visit_ts_any_keyword(&mut self, node: Key<'id, TsAnyKeyword>) {
+        self.enter_node(NodeKindData::TsAnyKeyword(node));
+        <Key<'id, TsAnyKeyword> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsAnyKeyword(node));
+    }
+    #[inline]
+    fn visit_ts_unknown_keyword(&mut self, node: Key<'id, TsUnknownKeyword>) {
+        self.enter_node(NodeKindData::TsUnknownKeyword(node));
+        <Key<'id, TsUnknownKeyword> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsUnknownKeyword(node));
+    }
+    #[inline]
+    fn visit_ts_never_keyword(&mut self, node: Key<'id, TsNeverKeyword>) {
+        self.enter_node(NodeKindData::TsNeverKeyword(node));
+        <Key<'id, TsNeverKeyword> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsNeverKeyword(node));
+    }
+    #[inline]
+    fn visit_ts_void_keyword(&mut self, node: Key<'id, TsVoidKeyword>) {
+        self.enter_node(NodeKindData::TsVoidKeyword(node));
+        <Key<'id, TsVoidKeyword> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsVoidKeyword(node));
+    }
+    #[inline]
+    fn visit_ts_null_keyword(&mut self, node: Key<'id, TsNullKeyword>) {
+        self.enter_node(NodeKindData::TsNullKeyword(node));
+        <Key<'id, TsNullKeyword> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsNullKeyword(node));
+    }
+    #[inline]
+    fn visit_ts_undefined_keyword(&mut self, node: Key<'id, TsUndefinedKeyword>) {
+        self.enter_node(NodeKindData::TsUndefinedKeyword(node));
+        <Key<'id, TsUndefinedKeyword> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsUndefinedKeyword(node));
+    }
+    #[inline]
+    fn visit_ts_string_keyword(&mut self, node: Key<'id, TsStringKeyword>) {
+        self.enter_node(NodeKindData::TsStringKeyword(node));
+        <Key<'id, TsStringKeyword> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsStringKeyword(node));
+    }
+    #[inline]
+    fn visit_ts_number_keyword(&mut self, node: Key<'id, TsNumberKeyword>) {
+        self.enter_node(NodeKindData::TsNumberKeyword(node));
+        <Key<'id, TsNumberKeyword> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsNumberKeyword(node));
+    }
+    #[inline]
+    fn visit_ts_big_int_keyword(&mut self, node: Key<'id, TsBigIntKeyword>) {
+        self.enter_node(NodeKindData::TsBigIntKeyword(node));
+        <Key<'id, TsBigIntKeyword> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsBigIntKeyword(node));
+    }
+    #[inline]
+    fn visit_ts_boolean_keyword(&mut self, node: Key<'id, TsBooleanKeyword>) {
+        self.enter_node(NodeKindData::TsBooleanKeyword(node));
+        <Key<'id, TsBooleanKeyword> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsBooleanKeyword(node));
+    }
+    #[inline]
+    fn visit_ts_symbol_keyword(&mut self, node: Key<'id, TsSymbolKeyword>) {
+        self.enter_node(NodeKindData::TsSymbolKeyword(node));
+        <Key<'id, TsSymbolKeyword> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsSymbolKeyword(node));
+    }
+    #[inline]
+    fn visit_ts_object_keyword(&mut self, node: Key<'id, TsObjectKeyword>) {
+        self.enter_node(NodeKindData::TsObjectKeyword(node));
+        <Key<'id, TsObjectKeyword> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsObjectKeyword(node));
+    }
+    #[inline]
+    fn visit_ts_intrinsic_keyword(&mut self, node: Key<'id, TsIntrinsicKeyword>) {
+        self.enter_node(NodeKindData::TsIntrinsicKeyword(node));
+        <Key<'id, TsIntrinsicKeyword> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsIntrinsicKeyword(node));
+    }
+    #[inline]
+    fn visit_ts_this_type(&mut self, node: Key<'id, TsThisType>) {
+        self.enter_node(NodeKindData::TsThisType(node));
+        <Key<'id, TsThisType> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsThisType(node));
+    }
+    #[inline]
+    fn visit_ts_type_reference(&mut self, node: Key<'id, TsTypeReference>) {
+        self.enter_node(NodeKindData::TsTypeReference(node));
+        <Key<'id, TsTypeReference> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsTypeReference(node));
+    }
+    #[inline]
+    fn visit_ts_qualified_name(&mut self, node: Key<'id, TsQualifiedName>) {
+        self.enter_node(NodeKindData::TsQualifiedName(node));
+        <Key<'id, TsQualifiedName> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsQualifiedName(node));
+    }
+    #[inline]
+    fn visit_ts_type_query(&mut self, node: Key<'id, TsTypeQuery>) {
+        self.enter_node(NodeKindData::TsTypeQuery(node));
+        <Key<'id, TsTypeQuery> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsTypeQuery(node));
+    }
+    #[inline]
+    fn visit_ts_import_type(&mut self, node: Key<'id, TsImportType>) {
+        self.enter_node(NodeKindData::TsImportType(node));
+        <Key<'id, TsImportType> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsImportType(node));
+    }
+    #[inline]
+    fn visit_ts_type_parameter(&mut self, node: Key<'id, TsTypeParameter>) {
+        self.enter_node(NodeKindData::TsTypeParameter(node));
+        <Key<'id, TsTypeParameter> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsTypeParameter(node));
+    }
+    #[inline]
+    fn visit_ts_type_parameter_declaration(&mut self, node: Key<'id, TsTypeParameterDeclaration>) {
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsTypeParameterDeclaration(node));
+            <Key<'id, TsTypeParameterDeclaration> as VisitWith<'a, 'id, Self>>::visit_children_with(
+                node, self,
+            );
+            self.leave_node(NodeKindData::TsTypeParameterDeclaration(node));
+        }
+    }
+    #[inline]
+    fn visit_ts_type_parameter_instantiation(
+        &mut self,
+        node: Key<'id, TsTypeParameterInstantiation>,
+    ) {
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsTypeParameterInstantiation(node));
+            <Key<
+                'id,
+                TsTypeParameterInstantiation,
+            > as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+            self.leave_node(NodeKindData::TsTypeParameterInstantiation(node));
+        }
+    }
+    #[inline]
+    fn visit_ts_literal_type(&mut self, node: Key<'id, TsLiteralType>) {
+        self.enter_node(NodeKindData::TsLiteralType(node));
+        <Key<'id, TsLiteralType> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsLiteralType(node));
+    }
+    #[inline]
+    fn visit_ts_template_literal_type(&mut self, node: Key<'id, TsTemplateLiteralType>) {
+        self.enter_node(NodeKindData::TsTemplateLiteralType(node));
+        <Key<'id, TsTemplateLiteralType> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TsTemplateLiteralType(node));
+    }
+    #[inline]
+    fn visit_ts_array_type(&mut self, node: Key<'id, TsArrayType>) {
+        self.enter_node(NodeKindData::TsArrayType(node));
+        <Key<'id, TsArrayType> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsArrayType(node));
+    }
+    #[inline]
+    fn visit_ts_indexed_access_type(&mut self, node: Key<'id, TsIndexedAccessType>) {
+        self.enter_node(NodeKindData::TsIndexedAccessType(node));
+        <Key<'id, TsIndexedAccessType> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TsIndexedAccessType(node));
+    }
+    #[inline]
+    fn visit_ts_tuple_type(&mut self, node: Key<'id, TsTupleType>) {
+        self.enter_node(NodeKindData::TsTupleType(node));
+        <Key<'id, TsTupleType> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsTupleType(node));
+    }
+    #[inline]
+    fn visit_ts_named_tuple_member(&mut self, node: Key<'id, TsNamedTupleMember>) {
+        self.enter_node(NodeKindData::TsNamedTupleMember(node));
+        <Key<'id, TsNamedTupleMember> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsNamedTupleMember(node));
+    }
+    #[inline]
+    fn visit_ts_optional_type(&mut self, node: Key<'id, TsOptionalType>) {
+        self.enter_node(NodeKindData::TsOptionalType(node));
+        <Key<'id, TsOptionalType> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsOptionalType(node));
+    }
+    #[inline]
+    fn visit_ts_rest_type(&mut self, node: Key<'id, TsRestType>) {
+        self.enter_node(NodeKindData::TsRestType(node));
+        <Key<'id, TsRestType> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsRestType(node));
+    }
+    #[inline]
+    fn visit_ts_js_doc_nullable_type(&mut self, node: Key<'id, TsJsDocNullableType>) {
+        self.enter_node(NodeKindData::TsJsDocNullableType(node));
+        <Key<'id, TsJsDocNullableType> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TsJsDocNullableType(node));
+    }
+    #[inline]
+    fn visit_ts_js_doc_non_nullable_type(&mut self, node: Key<'id, TsJsDocNonNullableType>) {
+        self.enter_node(NodeKindData::TsJsDocNonNullableType(node));
+        <Key<'id, TsJsDocNonNullableType> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TsJsDocNonNullableType(node));
+    }
+    #[inline]
+    fn visit_ts_js_doc_unknown_type(&mut self, node: Key<'id, TsJsDocUnknownType>) {
+        self.enter_node(NodeKindData::TsJsDocUnknownType(node));
+        <Key<'id, TsJsDocUnknownType> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsJsDocUnknownType(node));
+    }
+    #[inline]
+    fn visit_ts_union_type(&mut self, node: Key<'id, TsUnionType>) {
+        self.enter_node(NodeKindData::TsUnionType(node));
+        <Key<'id, TsUnionType> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsUnionType(node));
+    }
+    #[inline]
+    fn visit_ts_intersection_type(&mut self, node: Key<'id, TsIntersectionType>) {
+        self.enter_node(NodeKindData::TsIntersectionType(node));
+        <Key<'id, TsIntersectionType> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsIntersectionType(node));
+    }
+    #[inline]
+    fn visit_ts_conditional_type(&mut self, node: Key<'id, TsConditionalType>) {
+        self.enter_node(NodeKindData::TsConditionalType(node));
+        <Key<'id, TsConditionalType> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsConditionalType(node));
+    }
+    #[inline]
+    fn visit_ts_infer_type(&mut self, node: Key<'id, TsInferType>) {
+        self.enter_node(NodeKindData::TsInferType(node));
+        <Key<'id, TsInferType> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsInferType(node));
+    }
+    #[inline]
+    fn visit_ts_type_operator(&mut self, node: Key<'id, TsTypeOperator>) {
+        self.enter_node(NodeKindData::TsTypeOperator(node));
+        <Key<'id, TsTypeOperator> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsTypeOperator(node));
+    }
+    #[inline]
+    fn visit_ts_parenthesized_type(&mut self, node: Key<'id, TsParenthesizedType>) {
+        self.enter_node(NodeKindData::TsParenthesizedType(node));
+        <Key<'id, TsParenthesizedType> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TsParenthesizedType(node));
+    }
+    #[inline]
+    fn visit_ts_function_type(&mut self, node: Key<'id, TsFunctionType>) {
+        self.enter_node(NodeKindData::TsFunctionType(node));
+        <Key<'id, TsFunctionType> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsFunctionType(node));
+    }
+    #[inline]
+    fn visit_ts_constructor_type(&mut self, node: Key<'id, TsConstructorType>) {
+        self.enter_node(NodeKindData::TsConstructorType(node));
+        <Key<'id, TsConstructorType> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsConstructorType(node));
+    }
+    #[inline]
+    fn visit_ts_type_predicate(&mut self, node: Key<'id, TsTypePredicate>) {
+        self.enter_node(NodeKindData::TsTypePredicate(node));
+        <Key<'id, TsTypePredicate> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsTypePredicate(node));
+    }
+    #[inline]
+    fn visit_ts_type_literal(&mut self, node: Key<'id, TsTypeLiteral>) {
+        self.enter_node(NodeKindData::TsTypeLiteral(node));
+        <Key<'id, TsTypeLiteral> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsTypeLiteral(node));
+    }
+    #[inline]
+    fn visit_ts_mapped_type(&mut self, node: Key<'id, TsMappedType>) {
+        self.enter_node(NodeKindData::TsMappedType(node));
+        <Key<'id, TsMappedType> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsMappedType(node));
+    }
+    #[inline]
+    fn visit_ts_property_signature(&mut self, node: Key<'id, TsPropertySignature>) {
+        self.enter_node(NodeKindData::TsPropertySignature(node));
+        <Key<'id, TsPropertySignature> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TsPropertySignature(node));
+    }
+    #[inline]
+    fn visit_ts_method_signature(&mut self, node: Key<'id, TsMethodSignature>) {
+        self.enter_node(NodeKindData::TsMethodSignature(node));
+        <Key<'id, TsMethodSignature> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsMethodSignature(node));
+    }
+    #[inline]
+    fn visit_ts_call_signature_declaration(&mut self, node: Key<'id, TsCallSignatureDeclaration>) {
+        self.enter_node(NodeKindData::TsCallSignatureDeclaration(node));
+        <Key<'id, TsCallSignatureDeclaration> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TsCallSignatureDeclaration(node));
+    }
+    #[inline]
+    fn visit_ts_construct_signature_declaration(
+        &mut self,
+        node: Key<'id, TsConstructSignatureDeclaration>,
+    ) {
+        self.enter_node(NodeKindData::TsConstructSignatureDeclaration(node));
+        <Key<
+            'id,
+            TsConstructSignatureDeclaration,
+        > as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsConstructSignatureDeclaration(node));
+    }
+    #[inline]
+    fn visit_ts_index_signature(&mut self, node: Key<'id, TsIndexSignature>) {
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsIndexSignature(node));
+            <Key<'id, TsIndexSignature> as VisitWith<'a, 'id, Self>>::visit_children_with(
+                node, self,
+            );
+            self.leave_node(NodeKindData::TsIndexSignature(node));
+        }
+    }
+    #[inline]
+    fn visit_ts_type_alias_declaration(&mut self, node: Key<'id, TsTypeAliasDeclaration>) {
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsTypeAliasDeclaration(node));
+            <Key<'id, TsTypeAliasDeclaration> as VisitWith<'a, 'id, Self>>::visit_children_with(
+                node, self,
+            );
+            self.leave_node(NodeKindData::TsTypeAliasDeclaration(node));
+        }
+    }
+    #[inline]
+    fn visit_ts_interface_declaration(&mut self, node: Key<'id, TsInterfaceDeclaration>) {
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsInterfaceDeclaration(node));
+            <Key<'id, TsInterfaceDeclaration> as VisitWith<'a, 'id, Self>>::visit_children_with(
+                node, self,
+            );
+            self.leave_node(NodeKindData::TsInterfaceDeclaration(node));
+        }
+    }
+    #[inline]
+    fn visit_ts_interface_body(&mut self, node: Key<'id, TsInterfaceBody>) {
+        self.enter_node(NodeKindData::TsInterfaceBody(node));
+        <Key<'id, TsInterfaceBody> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsInterfaceBody(node));
+    }
+    #[inline]
+    fn visit_ts_interface_heritage(&mut self, node: Key<'id, TsInterfaceHeritage>) {
+        self.enter_node(NodeKindData::TsInterfaceHeritage(node));
+        <Key<'id, TsInterfaceHeritage> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TsInterfaceHeritage(node));
+    }
+    #[inline]
+    fn visit_ts_class_implements(&mut self, node: Key<'id, TsClassImplements>) {
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsClassImplements(node));
+            <Key<'id, TsClassImplements> as VisitWith<'a, 'id, Self>>::visit_children_with(
+                node, self,
+            );
+            self.leave_node(NodeKindData::TsClassImplements(node));
+        }
+    }
+    #[inline]
+    fn visit_ts_enum_declaration(&mut self, node: Key<'id, TsEnumDeclaration>) {
+        self.enter_node(NodeKindData::TsEnumDeclaration(node));
+        <Key<'id, TsEnumDeclaration> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsEnumDeclaration(node));
+    }
+    #[inline]
+    fn visit_ts_enum_body(&mut self, node: Key<'id, TsEnumBody>) {
+        self.enter_node(NodeKindData::TsEnumBody(node));
+        <Key<'id, TsEnumBody> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsEnumBody(node));
+    }
+    #[inline]
+    fn visit_ts_enum_member(&mut self, node: Key<'id, TsEnumMember>) {
+        self.enter_node(NodeKindData::TsEnumMember(node));
+        <Key<'id, TsEnumMember> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsEnumMember(node));
+    }
+    #[inline]
+    fn visit_ts_module_declaration(&mut self, node: Key<'id, TsModuleDeclaration>) {
+        self.enter_node(NodeKindData::TsModuleDeclaration(node));
+        <Key<'id, TsModuleDeclaration> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TsModuleDeclaration(node));
+    }
+    #[inline]
+    fn visit_ts_module_block(&mut self, node: Key<'id, TsModuleBlock>) {
+        self.enter_node(NodeKindData::TsModuleBlock(node));
+        <Key<'id, TsModuleBlock> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsModuleBlock(node));
+    }
+    #[inline]
+    fn visit_ts_global_declaration(&mut self, node: Key<'id, TsGlobalDeclaration>) {
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsGlobalDeclaration(node));
+            <Key<'id, TsGlobalDeclaration> as VisitWith<'a, 'id, Self>>::visit_children_with(
+                node, self,
+            );
+            self.leave_node(NodeKindData::TsGlobalDeclaration(node));
+        }
+    }
+    #[inline]
+    fn visit_ts_parameter_property(&mut self, node: Key<'id, TsParameterProperty>) {
+        self.enter_node(NodeKindData::TsParameterProperty(node));
+        <Key<'id, TsParameterProperty> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TsParameterProperty(node));
+    }
+    #[inline]
+    fn visit_ts_this_parameter(&mut self, node: Key<'id, TsThisParameter>) {
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsThisParameter(node));
+            <Key<'id, TsThisParameter> as VisitWith<'a, 'id, Self>>::visit_children_with(
+                node, self,
+            );
+            self.leave_node(NodeKindData::TsThisParameter(node));
+        }
+    }
+    #[inline]
+    fn visit_ts_as_expression(&mut self, node: Key<'id, TsAsExpression>) {
+        self.enter_node(NodeKindData::TsAsExpression(node));
+        <Key<'id, TsAsExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsAsExpression(node));
+    }
+    #[inline]
+    fn visit_ts_satisfies_expression(&mut self, node: Key<'id, TsSatisfiesExpression>) {
+        self.enter_node(NodeKindData::TsSatisfiesExpression(node));
+        <Key<'id, TsSatisfiesExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TsSatisfiesExpression(node));
+    }
+    #[inline]
+    fn visit_ts_type_assertion(&mut self, node: Key<'id, TsTypeAssertion>) {
+        self.enter_node(NodeKindData::TsTypeAssertion(node));
+        <Key<'id, TsTypeAssertion> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsTypeAssertion(node));
+    }
+    #[inline]
+    fn visit_ts_non_null_expression(&mut self, node: Key<'id, TsNonNullExpression>) {
+        self.enter_node(NodeKindData::TsNonNullExpression(node));
+        <Key<'id, TsNonNullExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TsNonNullExpression(node));
+    }
+    #[inline]
+    fn visit_ts_instantiation_expression(&mut self, node: Key<'id, TsInstantiationExpression>) {
+        self.enter_node(NodeKindData::TsInstantiationExpression(node));
+        <Key<'id, TsInstantiationExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TsInstantiationExpression(node));
+    }
+    #[inline]
+    fn visit_ts_export_assignment(&mut self, node: Key<'id, TsExportAssignment>) {
+        self.enter_node(NodeKindData::TsExportAssignment(node));
+        <Key<'id, TsExportAssignment> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::TsExportAssignment(node));
+    }
+    #[inline]
+    fn visit_ts_namespace_export_declaration(
+        &mut self,
+        node: Key<'id, TsNamespaceExportDeclaration>,
+    ) {
+        if Self::VISIT_TS_TYPES {
+            self.enter_node(NodeKindData::TsNamespaceExportDeclaration(node));
+            <Key<
+                'id,
+                TsNamespaceExportDeclaration,
+            > as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+            self.leave_node(NodeKindData::TsNamespaceExportDeclaration(node));
+        }
+    }
+    #[inline]
+    fn visit_ts_import_equals_declaration(&mut self, node: Key<'id, TsImportEqualsDeclaration>) {
+        self.enter_node(NodeKindData::TsImportEqualsDeclaration(node));
+        <Key<'id, TsImportEqualsDeclaration> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TsImportEqualsDeclaration(node));
+    }
+    #[inline]
+    fn visit_ts_external_module_reference(&mut self, node: Key<'id, TsExternalModuleReference>) {
+        self.enter_node(NodeKindData::TsExternalModuleReference(node));
+        <Key<'id, TsExternalModuleReference> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TsExternalModuleReference(node));
+    }
+    #[inline]
+    fn visit_ts_index_signature_parameter(&mut self, node: Key<'id, TsIndexSignatureParameter>) {
+        self.enter_node(NodeKindData::TsIndexSignatureParameter(node));
+        <Key<'id, TsIndexSignatureParameter> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::TsIndexSignatureParameter(node));
+    }
+    #[inline]
+    fn visit_jsx_element_name(&mut self, node: Key<'id, JsxElementName>) {
+        <Key<'id, JsxElementName> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_jsx_member_expression_object(&mut self, node: Key<'id, JsxMemberExpressionObject>) {
+        <Key<'id, JsxMemberExpressionObject> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_jsx_attribute_name(&mut self, node: Key<'id, JsxAttributeName>) {
+        <Key<'id, JsxAttributeName> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_jsx_attribute_item(&mut self, node: Key<'id, JsxAttributeItem>) {
+        <Key<'id, JsxAttributeItem> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_jsx_attribute_value(&mut self, node: Key<'id, JsxAttributeValue>) {
+        <Key<'id, JsxAttributeValue> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_jsx_expression(&mut self, node: Key<'id, JsxExpression>) {
+        <Key<'id, JsxExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_jsx_child(&mut self, node: Key<'id, JsxChild>) {
+        <Key<'id, JsxChild> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_jsx_element(&mut self, node: Key<'id, JsxElement>) {
+        self.enter_node(NodeKindData::JsxElement(node));
+        <Key<'id, JsxElement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::JsxElement(node));
+    }
+    #[inline]
+    fn visit_jsx_opening_element(&mut self, node: Key<'id, JsxOpeningElement>) {
+        self.enter_node(NodeKindData::JsxOpeningElement(node));
+        <Key<'id, JsxOpeningElement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::JsxOpeningElement(node));
+    }
+    #[inline]
+    fn visit_jsx_closing_element(&mut self, node: Key<'id, JsxClosingElement>) {
+        self.enter_node(NodeKindData::JsxClosingElement(node));
+        <Key<'id, JsxClosingElement> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::JsxClosingElement(node));
+    }
+    #[inline]
+    fn visit_jsx_fragment(&mut self, node: Key<'id, JsxFragment>) {
+        self.enter_node(NodeKindData::JsxFragment(node));
+        <Key<'id, JsxFragment> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::JsxFragment(node));
+    }
+    #[inline]
+    fn visit_jsx_opening_fragment(&mut self, node: Key<'id, JsxOpeningFragment>) {
+        self.enter_node(NodeKindData::JsxOpeningFragment(node));
+        <Key<'id, JsxOpeningFragment> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::JsxOpeningFragment(node));
+    }
+    #[inline]
+    fn visit_jsx_closing_fragment(&mut self, node: Key<'id, JsxClosingFragment>) {
+        self.enter_node(NodeKindData::JsxClosingFragment(node));
+        <Key<'id, JsxClosingFragment> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::JsxClosingFragment(node));
+    }
+    #[inline]
+    fn visit_jsx_identifier(&mut self, node: Key<'id, JsxIdentifier>) {
+        self.enter_node(NodeKindData::JsxIdentifier(node));
+        <Key<'id, JsxIdentifier> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::JsxIdentifier(node));
+    }
+    #[inline]
+    fn visit_jsx_namespaced_name(&mut self, node: Key<'id, JsxNamespacedName>) {
+        self.enter_node(NodeKindData::JsxNamespacedName(node));
+        <Key<'id, JsxNamespacedName> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::JsxNamespacedName(node));
+    }
+    #[inline]
+    fn visit_jsx_member_expression(&mut self, node: Key<'id, JsxMemberExpression>) {
+        self.enter_node(NodeKindData::JsxMemberExpression(node));
+        <Key<'id, JsxMemberExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::JsxMemberExpression(node));
+    }
+    #[inline]
+    fn visit_jsx_attribute(&mut self, node: Key<'id, JsxAttribute>) {
+        self.enter_node(NodeKindData::JsxAttribute(node));
+        <Key<'id, JsxAttribute> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::JsxAttribute(node));
+    }
+    #[inline]
+    fn visit_jsx_spread_attribute(&mut self, node: Key<'id, JsxSpreadAttribute>) {
+        self.enter_node(NodeKindData::JsxSpreadAttribute(node));
+        <Key<'id, JsxSpreadAttribute> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::JsxSpreadAttribute(node));
+    }
+    #[inline]
+    fn visit_jsx_expression_container(&mut self, node: Key<'id, JsxExpressionContainer>) {
+        self.enter_node(NodeKindData::JsxExpressionContainer(node));
+        <Key<'id, JsxExpressionContainer> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+        self.leave_node(NodeKindData::JsxExpressionContainer(node));
+    }
+    #[inline]
+    fn visit_jsx_empty_expression(&mut self, node: Key<'id, JsxEmptyExpression>) {
+        self.enter_node(NodeKindData::JsxEmptyExpression(node));
+        <Key<'id, JsxEmptyExpression> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::JsxEmptyExpression(node));
+    }
+    #[inline]
+    fn visit_jsx_text(&mut self, node: Key<'id, JsxText>) {
+        self.enter_node(NodeKindData::JsxText(node));
+        <Key<'id, JsxText> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::JsxText(node));
+    }
+    #[inline]
+    fn visit_jsx_spread_child(&mut self, node: Key<'id, JsxSpreadChild>) {
+        self.enter_node(NodeKindData::JsxSpreadChild(node));
+        <Key<'id, JsxSpreadChild> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+        self.leave_node(NodeKindData::JsxSpreadChild(node));
+    }
+    #[inline]
+    fn visit_directives(&mut self, node: Key<'id, SubRange<Directive>>) {
+        <Key<'id, SubRange<Directive>> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_stmts(&mut self, node: Key<'id, SubRange<Stmt>>) {
+        <Key<'id, SubRange<Stmt>> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_opt_hashbang(&mut self, node: Option<Key<'id, Hashbang>>) {
+        <Option<Key<'id, Hashbang>> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+    }
+    #[inline]
+    fn visit_template_elements(&mut self, node: Key<'id, SubRange<TemplateElement>>) {
+        <Key<'id, SubRange<TemplateElement>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_exprs(&mut self, node: Key<'id, SubRange<Expr>>) {
+        <Key<'id, SubRange<Expr>> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_opt_binding_pattern(&mut self, node: Option<Key<'id, BindingPattern>>) {
+        <Option<Key<'id, BindingPattern>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+    #[inline]
+    fn visit_opt_vec_binding_patterns(&mut self, node: Key<'id, SubRange<Option<BindingPattern>>>) {
+        <Key<
+            'id,
+            SubRange<Option<BindingPattern>>,
+        > as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_opt_binding_rest_element(&mut self, node: Option<Key<'id, BindingRestElement>>) {
+        <Option<Key<'id, BindingRestElement>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+    #[inline]
+    fn visit_binding_propertys(&mut self, node: Key<'id, SubRange<BindingProperty>>) {
+        <Key<'id, SubRange<BindingProperty>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_variable_declarators(&mut self, node: Key<'id, SubRange<VariableDeclarator>>) {
+        <Key<'id, SubRange<VariableDeclarator>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_opt_ts_type_annotation(&mut self, node: Option<Key<'id, TsTypeAnnotation>>) {
+        <Option<Key<'id, TsTypeAnnotation>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+    #[inline]
+    fn visit_opt_expr(&mut self, node: Option<Key<'id, Expr>>) {
+        <Option<Key<'id, Expr>> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+    }
+    #[inline]
+    fn visit_opt_stmt(&mut self, node: Option<Key<'id, Stmt>>) {
+        <Option<Key<'id, Stmt>> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+    }
+    #[inline]
+    fn visit_switch_cases(&mut self, node: Key<'id, SubRange<SwitchCase>>) {
+        <Key<'id, SubRange<SwitchCase>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_opt_for_statement_init(&mut self, node: Option<Key<'id, ForStatementInit>>) {
+        <Option<Key<'id, ForStatementInit>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+    #[inline]
+    fn visit_opt_catch_clause(&mut self, node: Option<Key<'id, CatchClause>>) {
+        <Option<Key<'id, CatchClause>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+    #[inline]
+    fn visit_opt_block_statement(&mut self, node: Option<Key<'id, BlockStatement>>) {
+        <Option<Key<'id, BlockStatement>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+    #[inline]
+    fn visit_opt_label_identifier(&mut self, node: Option<Key<'id, LabelIdentifier>>) {
+        <Option<Key<'id, LabelIdentifier>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+    #[inline]
+    fn visit_decorators(&mut self, node: Key<'id, SubRange<Decorator>>) {
+        <Key<'id, SubRange<Decorator>> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_opt_binding_identifier(&mut self, node: Option<Key<'id, BindingIdentifier>>) {
+        <Option<Key<'id, BindingIdentifier>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+    #[inline]
+    fn visit_opt_ts_type_parameter_declaration(
+        &mut self,
+        node: Option<Key<'id, TsTypeParameterDeclaration>>,
+    ) {
+        <Option<
+            Key<'id, TsTypeParameterDeclaration>,
+        > as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+    }
+    #[inline]
+    fn visit_opt_ts_type_parameter_instantiation(
+        &mut self,
+        node: Option<Key<'id, TsTypeParameterInstantiation>>,
+    ) {
+        <Option<
+            Key<'id, TsTypeParameterInstantiation>,
+        > as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+    }
+    #[inline]
+    fn visit_ts_class_implementss(&mut self, node: Key<'id, SubRange<TsClassImplements>>) {
+        <Key<'id, SubRange<TsClassImplements>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_class_elements(&mut self, node: Key<'id, SubRange<ClassElement>>) {
+        <Key<'id, SubRange<ClassElement>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_opt_ts_this_parameter(&mut self, node: Option<Key<'id, TsThisParameter>>) {
+        <Option<Key<'id, TsThisParameter>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+    #[inline]
+    fn visit_formal_parameter_items(&mut self, node: Key<'id, SubRange<FormalParameterItem>>) {
+        <Key<'id, SubRange<FormalParameterItem>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_opt_formal_parameter_rest(&mut self, node: Option<Key<'id, FormalParameterRest>>) {
+        <Option<Key<'id, FormalParameterRest>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+    #[inline]
+    fn visit_opt_argument(&mut self, node: Option<Key<'id, Argument>>) {
+        <Option<Key<'id, Argument>> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+    }
+    #[inline]
+    fn visit_opt_vec_arguments(&mut self, node: Key<'id, SubRange<Option<Argument>>>) {
+        <Key<'id, SubRange<Option<Argument>>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_object_property_kinds(&mut self, node: Key<'id, SubRange<ObjectPropertyKind>>) {
+        <Key<'id, SubRange<ObjectPropertyKind>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_arguments(&mut self, node: Key<'id, SubRange<Argument>>) {
+        <Key<'id, SubRange<Argument>> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_import_declaration_specifiers(
+        &mut self,
+        node: Key<'id, SubRange<ImportDeclarationSpecifier>>,
+    ) {
+        <Key<
+            'id,
+            SubRange<ImportDeclarationSpecifier>,
+        > as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_import_attributes(&mut self, node: Key<'id, SubRange<ImportAttribute>>) {
+        <Key<'id, SubRange<ImportAttribute>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_opt_decl(&mut self, node: Option<Key<'id, Decl>>) {
+        <Option<Key<'id, Decl>> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+    }
+    #[inline]
+    fn visit_export_specifiers(&mut self, node: Key<'id, SubRange<ExportSpecifier>>) {
+        <Key<'id, SubRange<ExportSpecifier>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_opt_string_literal(&mut self, node: Option<Key<'id, StringLiteral>>) {
+        <Option<Key<'id, StringLiteral>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+    #[inline]
+    fn visit_opt_module_export_name(&mut self, node: Option<Key<'id, ModuleExportName>>) {
+        <Option<Key<'id, ModuleExportName>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+    #[inline]
+    fn visit_opt_ts_import_type_qualifier(
+        &mut self,
+        node: Option<Key<'id, TsImportTypeQualifier>>,
+    ) {
+        <Option<Key<'id, TsImportTypeQualifier>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+    #[inline]
+    fn visit_opt_ts_type(&mut self, node: Option<Key<'id, TsType>>) {
+        <Option<Key<'id, TsType>> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+    }
+    #[inline]
+    fn visit_ts_type_parameters(&mut self, node: Key<'id, SubRange<TsTypeParameter>>) {
+        <Key<'id, SubRange<TsTypeParameter>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_ts_types(&mut self, node: Key<'id, SubRange<TsType>>) {
+        <Key<'id, SubRange<TsType>> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_ts_tuple_elements(&mut self, node: Key<'id, SubRange<TsTupleElement>>) {
+        <Key<'id, SubRange<TsTupleElement>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_ts_type_elements(&mut self, node: Key<'id, SubRange<TsTypeElement>>) {
+        <Key<'id, SubRange<TsTypeElement>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_ts_index_signature_parameters(
+        &mut self,
+        node: Key<'id, SubRange<TsIndexSignatureParameter>>,
+    ) {
+        <Key<
+            'id,
+            SubRange<TsIndexSignatureParameter>,
+        > as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_ts_interface_heritages(&mut self, node: Key<'id, SubRange<TsInterfaceHeritage>>) {
+        <Key<'id, SubRange<TsInterfaceHeritage>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_ts_enum_members(&mut self, node: Key<'id, SubRange<TsEnumMember>>) {
+        <Key<'id, SubRange<TsEnumMember>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_opt_ts_type_literal(&mut self, node: Option<Key<'id, TsTypeLiteral>>) {
+        <Option<Key<'id, TsTypeLiteral>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+    #[inline]
+    fn visit_opt_ts_module_body(&mut self, node: Option<Key<'id, TsModuleBody>>) {
+        <Option<Key<'id, TsModuleBody>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+    #[inline]
+    fn visit_jsx_childs(&mut self, node: Key<'id, SubRange<JsxChild>>) {
+        <Key<'id, SubRange<JsxChild>> as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+    }
+    #[inline]
+    fn visit_opt_jsx_closing_element(&mut self, node: Option<Key<'id, JsxClosingElement>>) {
+        <Option<Key<'id, JsxClosingElement>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+    #[inline]
+    fn visit_jsx_attribute_items(&mut self, node: Key<'id, SubRange<JsxAttributeItem>>) {
+        <Key<'id, SubRange<JsxAttributeItem>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_opt_jsx_attribute_value(&mut self, node: Option<Key<'id, JsxAttributeValue>>) {
+        <Option<Key<'id, JsxAttributeValue>> as VisitWith<'a, 'id, Self>>::visit_children_with(
+            node, self,
+        );
+    }
+}
+pub trait VisitWith<'a, 'id, V: ?Sized + Visit<'a, 'id>> {
+    fn visit_with(self, visitor: &mut V);
+    fn visit_children_with(self, visitor: &mut V);
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, Program> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_program(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.directives(visitor.ast());
+        let field_value_1 = self.body(visitor.ast());
+        let field_value_2 = self.hashbang(visitor.ast());
+        <Key<'id, SubRange<Directive>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, SubRange<Stmt>> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Option<Key<'id, Hashbang>> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, Stmt> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_stmt(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::BlockStatement => {
+                let it = Key::new(BlockStatement(self.raw.node_id()));
+                <Key<'id, BlockStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::BreakStatement => {
+                let it = Key::new(BreakStatement(self.raw.node_id()));
+                <Key<'id, BreakStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ContinueStatement => {
+                let it = Key::new(ContinueStatement(self.raw.node_id()));
+                <Key<'id, ContinueStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::DebuggerStatement => {
+                let it = Key::new(DebuggerStatement(self.raw.node_id()));
+                <Key<'id, DebuggerStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::DoWhileStatement => {
+                let it = Key::new(DoWhileStatement(self.raw.node_id()));
+                <Key<'id, DoWhileStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::EmptyStatement => {
+                let it = Key::new(EmptyStatement(self.raw.node_id()));
+                <Key<'id, EmptyStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ExpressionStatement => {
+                let it = Key::new(ExpressionStatement(self.raw.node_id()));
+                <Key<'id, ExpressionStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ForInStatement => {
+                let it = Key::new(ForInStatement(self.raw.node_id()));
+                <Key<'id, ForInStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ForOfStatement => {
+                let it = Key::new(ForOfStatement(self.raw.node_id()));
+                <Key<'id, ForOfStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ForStatement => {
+                let it = Key::new(ForStatement(self.raw.node_id()));
+                <Key<'id, ForStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::IfStatement => {
+                let it = Key::new(IfStatement(self.raw.node_id()));
+                <Key<'id, IfStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::LabeledStatement => {
+                let it = Key::new(LabeledStatement(self.raw.node_id()));
+                <Key<'id, LabeledStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ReturnStatement => {
+                let it = Key::new(ReturnStatement(self.raw.node_id()));
+                <Key<'id, ReturnStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::SwitchStatement => {
+                let it = Key::new(SwitchStatement(self.raw.node_id()));
+                <Key<'id, SwitchStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ThrowStatement => {
+                let it = Key::new(ThrowStatement(self.raw.node_id()));
+                <Key<'id, ThrowStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TryStatement => {
+                let it = Key::new(TryStatement(self.raw.node_id()));
+                <Key<'id, TryStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::WhileStatement => {
+                let it = Key::new(WhileStatement(self.raw.node_id()));
+                <Key<'id, WhileStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::WithStatement => {
+                let it = Key::new(WithStatement(self.raw.node_id()));
+                <Key<'id, WithStatement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::VariableDeclaration
+            | NodeKind::Function
+            | NodeKind::Class
+            | NodeKind::TsFunction
+            | NodeKind::TsTypeAliasDeclaration
+            | NodeKind::TsInterfaceDeclaration
+            | NodeKind::TsEnumDeclaration
+            | NodeKind::TsModuleDeclaration
+            | NodeKind::TsGlobalDeclaration
+            | NodeKind::TsImportEqualsDeclaration => {
+                let it = Key::new(Decl(self.raw.node_id()));
+                <Key<'id, Decl> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ImportDeclaration => {
+                let it = Key::new(ImportDeclaration(self.raw.node_id()));
+                <Key<'id, ImportDeclaration> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ExportNamedDeclaration => {
+                let it = Key::new(ExportNamedDeclaration(self.raw.node_id()));
+                <Key<'id, ExportNamedDeclaration> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ExportDefaultDeclaration => {
+                let it = Key::new(ExportDefaultDeclaration(self.raw.node_id()));
+                <Key<'id, ExportDefaultDeclaration> as VisitWith<'a, 'id, V>>::visit_with(
+                    it, visitor,
+                )
+            }
+            NodeKind::ExportAllDeclaration => {
+                let it = Key::new(ExportAllDeclaration(self.raw.node_id()));
+                <Key<'id, ExportAllDeclaration> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsExportAssignment => {
+                let it = Key::new(TsExportAssignment(self.raw.node_id()));
+                <Key<'id, TsExportAssignment> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsNamespaceExportDeclaration => {
+                let it = Key::new(TsNamespaceExportDeclaration(self.raw.node_id()));
+                <Key<'id, TsNamespaceExportDeclaration> as VisitWith<'a, 'id, V>>::visit_with(
+                    it, visitor,
+                )
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, Decl> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_decl(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::VariableDeclaration => {
+                let it = Key::new(VariableDeclaration(self.raw.node_id()));
+                <Key<'id, VariableDeclaration> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::Function => {
+                let it = Key::new(Function(self.raw.node_id()));
+                <Key<'id, Function> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::Class => {
+                let it = Key::new(Class(self.raw.node_id()));
+                <Key<'id, Class> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsFunction => {
+                let it = Key::new(TsFunction(self.raw.node_id()));
+                <Key<'id, TsFunction> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsTypeAliasDeclaration => {
+                let it = Key::new(TsTypeAliasDeclaration(self.raw.node_id()));
+                <Key<'id, TsTypeAliasDeclaration> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsInterfaceDeclaration => {
+                let it = Key::new(TsInterfaceDeclaration(self.raw.node_id()));
+                <Key<'id, TsInterfaceDeclaration> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsEnumDeclaration => {
+                let it = Key::new(TsEnumDeclaration(self.raw.node_id()));
+                <Key<'id, TsEnumDeclaration> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsModuleDeclaration => {
+                let it = Key::new(TsModuleDeclaration(self.raw.node_id()));
+                <Key<'id, TsModuleDeclaration> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsGlobalDeclaration => {
+                let it = Key::new(TsGlobalDeclaration(self.raw.node_id()));
+                <Key<'id, TsGlobalDeclaration> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsImportEqualsDeclaration => {
+                let it = Key::new(TsImportEqualsDeclaration(self.raw.node_id()));
+                <Key<'id, TsImportEqualsDeclaration> as VisitWith<'a, 'id, V>>::visit_with(
+                    it, visitor,
+                )
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, Expr> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_expr(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference => {
+                let it = Key::new(IdentifierReference(self.raw.node_id()));
+                <Key<'id, IdentifierReference> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ThisExpression => {
+                let it = Key::new(ThisExpression(self.raw.node_id()));
+                <Key<'id, ThisExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::Super => {
+                let it = Key::new(Super(self.raw.node_id()));
+                <Key<'id, Super> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::MetaProperty => {
+                let it = Key::new(MetaProperty(self.raw.node_id()));
+                <Key<'id, MetaProperty> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::StringLiteral => {
+                let it = Key::new(StringLiteral(self.raw.node_id()));
+                <Key<'id, StringLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::NumericLiteral => {
+                let it = Key::new(NumericLiteral(self.raw.node_id()));
+                <Key<'id, NumericLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::BigIntLiteral => {
+                let it = Key::new(BigIntLiteral(self.raw.node_id()));
+                <Key<'id, BigIntLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::BooleanLiteral => {
+                let it = Key::new(BooleanLiteral(self.raw.node_id()));
+                <Key<'id, BooleanLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::NullLiteral => {
+                let it = Key::new(NullLiteral(self.raw.node_id()));
+                <Key<'id, NullLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::RegExpLiteral => {
+                let it = Key::new(RegExpLiteral(self.raw.node_id()));
+                <Key<'id, RegExpLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TemplateLiteral => {
+                let it = Key::new(TemplateLiteral(self.raw.node_id()));
+                <Key<'id, TemplateLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::BinaryExpression => {
+                let it = Key::new(BinaryExpression(self.raw.node_id()));
+                <Key<'id, BinaryExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::LogicalExpression => {
+                let it = Key::new(LogicalExpression(self.raw.node_id()));
+                <Key<'id, LogicalExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::UnaryExpression => {
+                let it = Key::new(UnaryExpression(self.raw.node_id()));
+                <Key<'id, UnaryExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::UpdateExpression => {
+                let it = Key::new(UpdateExpression(self.raw.node_id()));
+                <Key<'id, UpdateExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::AssignmentExpression => {
+                let it = Key::new(AssignmentExpression(self.raw.node_id()));
+                <Key<'id, AssignmentExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ConditionalExpression => {
+                let it = Key::new(ConditionalExpression(self.raw.node_id()));
+                <Key<'id, ConditionalExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::SequenceExpression => {
+                let it = Key::new(SequenceExpression(self.raw.node_id()));
+                <Key<'id, SequenceExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::MemberExpression => {
+                let it = Key::new(MemberExpression(self.raw.node_id()));
+                <Key<'id, MemberExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::CallExpression => {
+                let it = Key::new(CallExpression(self.raw.node_id()));
+                <Key<'id, CallExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ChainExpression => {
+                let it = Key::new(ChainExpression(self.raw.node_id()));
+                <Key<'id, ChainExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::NewExpression => {
+                let it = Key::new(NewExpression(self.raw.node_id()));
+                <Key<'id, NewExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TaggedTemplateExpression => {
+                let it = Key::new(TaggedTemplateExpression(self.raw.node_id()));
+                <Key<'id, TaggedTemplateExpression> as VisitWith<'a, 'id, V>>::visit_with(
+                    it, visitor,
+                )
+            }
+            NodeKind::ArrowFunctionExpression => {
+                let it = Key::new(ArrowFunctionExpression(self.raw.node_id()));
+                <Key<'id, ArrowFunctionExpression> as VisitWith<'a, 'id, V>>::visit_with(
+                    it, visitor,
+                )
+            }
+            NodeKind::ArrayExpression => {
+                let it = Key::new(ArrayExpression(self.raw.node_id()));
+                <Key<'id, ArrayExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ObjectExpression => {
+                let it = Key::new(ObjectExpression(self.raw.node_id()));
+                <Key<'id, ObjectExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ParenthesizedExpression => {
+                let it = Key::new(ParenthesizedExpression(self.raw.node_id()));
+                <Key<'id, ParenthesizedExpression> as VisitWith<'a, 'id, V>>::visit_with(
+                    it, visitor,
+                )
+            }
+            NodeKind::Function => {
+                let it = Key::new(Function(self.raw.node_id()));
+                <Key<'id, Function> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::Class => {
+                let it = Key::new(Class(self.raw.node_id()));
+                <Key<'id, Class> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ImportExpression => {
+                let it = Key::new(ImportExpression(self.raw.node_id()));
+                <Key<'id, ImportExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::AwaitExpression => {
+                let it = Key::new(AwaitExpression(self.raw.node_id()));
+                <Key<'id, AwaitExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::YieldExpression => {
+                let it = Key::new(YieldExpression(self.raw.node_id()));
+                <Key<'id, YieldExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::PrivateIdentifier => {
+                let it = Key::new(PrivateIdentifier(self.raw.node_id()));
+                <Key<'id, PrivateIdentifier> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsAsExpression => {
+                let it = Key::new(TsAsExpression(self.raw.node_id()));
+                <Key<'id, TsAsExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsSatisfiesExpression => {
+                let it = Key::new(TsSatisfiesExpression(self.raw.node_id()));
+                <Key<'id, TsSatisfiesExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsTypeAssertion => {
+                let it = Key::new(TsTypeAssertion(self.raw.node_id()));
+                <Key<'id, TsTypeAssertion> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsNonNullExpression => {
+                let it = Key::new(TsNonNullExpression(self.raw.node_id()));
+                <Key<'id, TsNonNullExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsInstantiationExpression => {
+                let it = Key::new(TsInstantiationExpression(self.raw.node_id()));
+                <Key<'id, TsInstantiationExpression> as VisitWith<'a, 'id, V>>::visit_with(
+                    it, visitor,
+                )
+            }
+            NodeKind::JsxElement => {
+                let it = Key::new(JsxElement(self.raw.node_id()));
+                <Key<'id, JsxElement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::JsxFragment => {
+                let it = Key::new(JsxFragment(self.raw.node_id()));
+                <Key<'id, JsxFragment> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, BindingPattern> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_binding_pattern(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::BindingIdentifier => {
+                let it = Key::new(BindingIdentifier(self.raw.node_id()));
+                <Key<'id, BindingIdentifier> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::IdentifierReference
+            | NodeKind::MemberExpression
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression => {
+                let it = Key::new(SimpleAssignmentTarget(self.raw.node_id()));
+                <Key<'id, SimpleAssignmentTarget> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::AssignmentPattern => {
+                let it = Key::new(AssignmentPattern(self.raw.node_id()));
+                <Key<'id, AssignmentPattern> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::BindingRestElement => {
+                let it = Key::new(BindingRestElement(self.raw.node_id()));
+                <Key<'id, BindingRestElement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ArrayPattern => {
+                let it = Key::new(ArrayPattern(self.raw.node_id()));
+                <Key<'id, ArrayPattern> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ObjectPattern => {
+                let it = Key::new(ObjectPattern(self.raw.node_id()));
+                <Key<'id, ObjectPattern> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, AssignmentTarget> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_assignment_target(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference
+            | NodeKind::MemberExpression
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression => {
+                let it = Key::new(SimpleAssignmentTarget(self.raw.node_id()));
+                <Key<'id, SimpleAssignmentTarget> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ArrayPattern => {
+                let it = Key::new(ArrayPattern(self.raw.node_id()));
+                <Key<'id, ArrayPattern> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ObjectPattern => {
+                let it = Key::new(ObjectPattern(self.raw.node_id()));
+                <Key<'id, ObjectPattern> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SimpleAssignmentTarget>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_simple_assignment_target(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference => {
+                let it = Key::new(IdentifierReference(self.raw.node_id()));
+                <Key<'id, IdentifierReference> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::MemberExpression => {
+                let it = Key::new(MemberExpression(self.raw.node_id()));
+                <Key<'id, MemberExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsAsExpression => {
+                let it = Key::new(TsAsExpression(self.raw.node_id()));
+                <Key<'id, TsAsExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsSatisfiesExpression => {
+                let it = Key::new(TsSatisfiesExpression(self.raw.node_id()));
+                <Key<'id, TsSatisfiesExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsTypeAssertion => {
+                let it = Key::new(TsTypeAssertion(self.raw.node_id()));
+                <Key<'id, TsTypeAssertion> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsNonNullExpression => {
+                let it = Key::new(TsNonNullExpression(self.raw.node_id()));
+                <Key<'id, TsNonNullExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, PropertyKey> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_property_key(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierName => {
+                let it = Key::new(IdentifierName(self.raw.node_id()));
+                <Key<'id, IdentifierName> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::IdentifierReference
+            | NodeKind::ThisExpression
+            | NodeKind::Super
+            | NodeKind::MetaProperty
+            | NodeKind::StringLiteral
+            | NodeKind::NumericLiteral
+            | NodeKind::BigIntLiteral
+            | NodeKind::BooleanLiteral
+            | NodeKind::NullLiteral
+            | NodeKind::RegExpLiteral
+            | NodeKind::TemplateLiteral
+            | NodeKind::BinaryExpression
+            | NodeKind::LogicalExpression
+            | NodeKind::UnaryExpression
+            | NodeKind::UpdateExpression
+            | NodeKind::AssignmentExpression
+            | NodeKind::ConditionalExpression
+            | NodeKind::SequenceExpression
+            | NodeKind::MemberExpression
+            | NodeKind::CallExpression
+            | NodeKind::ChainExpression
+            | NodeKind::NewExpression
+            | NodeKind::TaggedTemplateExpression
+            | NodeKind::ArrowFunctionExpression
+            | NodeKind::ArrayExpression
+            | NodeKind::ObjectExpression
+            | NodeKind::ParenthesizedExpression
+            | NodeKind::Function
+            | NodeKind::Class
+            | NodeKind::ImportExpression
+            | NodeKind::AwaitExpression
+            | NodeKind::YieldExpression
+            | NodeKind::PrivateIdentifier
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression
+            | NodeKind::TsInstantiationExpression
+            | NodeKind::JsxElement
+            | NodeKind::JsxFragment => {
+                let it = Key::new(Expr(self.raw.node_id()));
+                <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ModuleExportName> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_module_export_name(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierName => {
+                let it = Key::new(IdentifierName(self.raw.node_id()));
+                <Key<'id, IdentifierName> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::StringLiteral => {
+                let it = Key::new(StringLiteral(self.raw.node_id()));
+                <Key<'id, StringLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, Argument> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_argument(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference
+            | NodeKind::ThisExpression
+            | NodeKind::Super
+            | NodeKind::MetaProperty
+            | NodeKind::StringLiteral
+            | NodeKind::NumericLiteral
+            | NodeKind::BigIntLiteral
+            | NodeKind::BooleanLiteral
+            | NodeKind::NullLiteral
+            | NodeKind::RegExpLiteral
+            | NodeKind::TemplateLiteral
+            | NodeKind::BinaryExpression
+            | NodeKind::LogicalExpression
+            | NodeKind::UnaryExpression
+            | NodeKind::UpdateExpression
+            | NodeKind::AssignmentExpression
+            | NodeKind::ConditionalExpression
+            | NodeKind::SequenceExpression
+            | NodeKind::MemberExpression
+            | NodeKind::CallExpression
+            | NodeKind::ChainExpression
+            | NodeKind::NewExpression
+            | NodeKind::TaggedTemplateExpression
+            | NodeKind::ArrowFunctionExpression
+            | NodeKind::ArrayExpression
+            | NodeKind::ObjectExpression
+            | NodeKind::ParenthesizedExpression
+            | NodeKind::Function
+            | NodeKind::Class
+            | NodeKind::ImportExpression
+            | NodeKind::AwaitExpression
+            | NodeKind::YieldExpression
+            | NodeKind::PrivateIdentifier
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression
+            | NodeKind::TsInstantiationExpression
+            | NodeKind::JsxElement
+            | NodeKind::JsxFragment => {
+                let it = Key::new(Expr(self.raw.node_id()));
+                <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::SpreadElement => {
+                let it = Key::new(SpreadElement(self.raw.node_id()));
+                <Key<'id, SpreadElement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ObjectPropertyKind> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_object_property_kind(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::ObjectProperty => {
+                let it = Key::new(ObjectProperty(self.raw.node_id()));
+                <Key<'id, ObjectProperty> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::SpreadElement => {
+                let it = Key::new(SpreadElement(self.raw.node_id()));
+                <Key<'id, SpreadElement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ForStatementInit> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_for_statement_init(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::VariableDeclaration => {
+                let it = Key::new(VariableDeclaration(self.raw.node_id()));
+                <Key<'id, VariableDeclaration> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::IdentifierReference
+            | NodeKind::ThisExpression
+            | NodeKind::Super
+            | NodeKind::MetaProperty
+            | NodeKind::StringLiteral
+            | NodeKind::NumericLiteral
+            | NodeKind::BigIntLiteral
+            | NodeKind::BooleanLiteral
+            | NodeKind::NullLiteral
+            | NodeKind::RegExpLiteral
+            | NodeKind::TemplateLiteral
+            | NodeKind::BinaryExpression
+            | NodeKind::LogicalExpression
+            | NodeKind::UnaryExpression
+            | NodeKind::UpdateExpression
+            | NodeKind::AssignmentExpression
+            | NodeKind::ConditionalExpression
+            | NodeKind::SequenceExpression
+            | NodeKind::MemberExpression
+            | NodeKind::CallExpression
+            | NodeKind::ChainExpression
+            | NodeKind::NewExpression
+            | NodeKind::TaggedTemplateExpression
+            | NodeKind::ArrowFunctionExpression
+            | NodeKind::ArrayExpression
+            | NodeKind::ObjectExpression
+            | NodeKind::ParenthesizedExpression
+            | NodeKind::Function
+            | NodeKind::Class
+            | NodeKind::ImportExpression
+            | NodeKind::AwaitExpression
+            | NodeKind::YieldExpression
+            | NodeKind::PrivateIdentifier
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression
+            | NodeKind::TsInstantiationExpression
+            | NodeKind::JsxElement
+            | NodeKind::JsxFragment => {
+                let it = Key::new(Expr(self.raw.node_id()));
+                <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ForStatementLeft> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_for_statement_left(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::VariableDeclaration => {
+                let it = Key::new(VariableDeclaration(self.raw.node_id()));
+                <Key<'id, VariableDeclaration> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::IdentifierReference
+            | NodeKind::MemberExpression
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression
+            | NodeKind::ArrayPattern
+            | NodeKind::ObjectPattern => {
+                let it = Key::new(AssignmentTarget(self.raw.node_id()));
+                <Key<'id, AssignmentTarget> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ArrowFunctionBody> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_arrow_function_body(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::FunctionBody => {
+                let it = Key::new(FunctionBody(self.raw.node_id()));
+                <Key<'id, FunctionBody> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::IdentifierReference
+            | NodeKind::ThisExpression
+            | NodeKind::Super
+            | NodeKind::MetaProperty
+            | NodeKind::StringLiteral
+            | NodeKind::NumericLiteral
+            | NodeKind::BigIntLiteral
+            | NodeKind::BooleanLiteral
+            | NodeKind::NullLiteral
+            | NodeKind::RegExpLiteral
+            | NodeKind::TemplateLiteral
+            | NodeKind::BinaryExpression
+            | NodeKind::LogicalExpression
+            | NodeKind::UnaryExpression
+            | NodeKind::UpdateExpression
+            | NodeKind::AssignmentExpression
+            | NodeKind::ConditionalExpression
+            | NodeKind::SequenceExpression
+            | NodeKind::MemberExpression
+            | NodeKind::CallExpression
+            | NodeKind::ChainExpression
+            | NodeKind::NewExpression
+            | NodeKind::TaggedTemplateExpression
+            | NodeKind::ArrowFunctionExpression
+            | NodeKind::ArrayExpression
+            | NodeKind::ObjectExpression
+            | NodeKind::ParenthesizedExpression
+            | NodeKind::Function
+            | NodeKind::Class
+            | NodeKind::ImportExpression
+            | NodeKind::AwaitExpression
+            | NodeKind::YieldExpression
+            | NodeKind::PrivateIdentifier
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression
+            | NodeKind::TsInstantiationExpression
+            | NodeKind::JsxElement
+            | NodeKind::JsxFragment => {
+                let it = Key::new(Expr(self.raw.node_id()));
+                <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, FormalParameterItem> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_formal_parameter_item(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::FormalParameter => {
+                let it = Key::new(FormalParameter(self.raw.node_id()));
+                <Key<'id, FormalParameter> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsParameterProperty => {
+                let it = Key::new(TsParameterProperty(self.raw.node_id()));
+                <Key<'id, TsParameterProperty> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, FormalParameterPattern>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_formal_parameter_pattern(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::BindingIdentifier => {
+                let it = Key::new(BindingIdentifier(self.raw.node_id()));
+                <Key<'id, BindingIdentifier> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ArrayPattern => {
+                let it = Key::new(ArrayPattern(self.raw.node_id()));
+                <Key<'id, ArrayPattern> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ObjectPattern => {
+                let it = Key::new(ObjectPattern(self.raw.node_id()));
+                <Key<'id, ObjectPattern> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ClassElement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_class_element(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::MethodDefinition => {
+                let it = Key::new(MethodDefinition(self.raw.node_id()));
+                <Key<'id, MethodDefinition> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::PropertyDefinition => {
+                let it = Key::new(PropertyDefinition(self.raw.node_id()));
+                <Key<'id, PropertyDefinition> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::StaticBlock => {
+                let it = Key::new(StaticBlock(self.raw.node_id()));
+                <Key<'id, StaticBlock> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsMethodDefinition => {
+                let it = Key::new(TsMethodDefinition(self.raw.node_id()));
+                <Key<'id, TsMethodDefinition> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsIndexSignature => {
+                let it = Key::new(TsIndexSignature(self.raw.node_id()));
+                <Key<'id, TsIndexSignature> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, ImportDeclarationSpecifier>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_import_declaration_specifier(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::ImportSpecifier => {
+                let it = Key::new(ImportSpecifier(self.raw.node_id()));
+                <Key<'id, ImportSpecifier> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ImportDefaultSpecifier => {
+                let it = Key::new(ImportDefaultSpecifier(self.raw.node_id()));
+                <Key<'id, ImportDefaultSpecifier> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ImportNamespaceSpecifier => {
+                let it = Key::new(ImportNamespaceSpecifier(self.raw.node_id()));
+                <Key<'id, ImportNamespaceSpecifier> as VisitWith<'a, 'id, V>>::visit_with(
+                    it, visitor,
+                )
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, ExportDefaultDeclarationKind>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_export_default_declaration_kind(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::Function => {
+                let concrete = Key::new(Function(self.raw.node_id()));
+                if concrete.function_type(visitor.ast()) == FunctionType::FunctionDeclaration {
+                    <Key<'id, Function> as VisitWith<'a, 'id, V>>::visit_with(concrete, visitor)
+                } else {
+                    let nested = Key::new(Expr(self.raw.node_id()));
+                    <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(nested, visitor)
+                }
+            }
+            NodeKind::Class => {
+                let concrete = Key::new(Class(self.raw.node_id()));
+                if concrete.class_type(visitor.ast()) == ClassType::ClassDeclaration {
+                    <Key<'id, Class> as VisitWith<'a, 'id, V>>::visit_with(concrete, visitor)
+                } else {
+                    let nested = Key::new(Expr(self.raw.node_id()));
+                    <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(nested, visitor)
+                }
+            }
+            NodeKind::IdentifierReference
+            | NodeKind::ThisExpression
+            | NodeKind::Super
+            | NodeKind::MetaProperty
+            | NodeKind::StringLiteral
+            | NodeKind::NumericLiteral
+            | NodeKind::BigIntLiteral
+            | NodeKind::BooleanLiteral
+            | NodeKind::NullLiteral
+            | NodeKind::RegExpLiteral
+            | NodeKind::TemplateLiteral
+            | NodeKind::BinaryExpression
+            | NodeKind::LogicalExpression
+            | NodeKind::UnaryExpression
+            | NodeKind::UpdateExpression
+            | NodeKind::AssignmentExpression
+            | NodeKind::ConditionalExpression
+            | NodeKind::SequenceExpression
+            | NodeKind::MemberExpression
+            | NodeKind::CallExpression
+            | NodeKind::ChainExpression
+            | NodeKind::NewExpression
+            | NodeKind::TaggedTemplateExpression
+            | NodeKind::ArrowFunctionExpression
+            | NodeKind::ArrayExpression
+            | NodeKind::ObjectExpression
+            | NodeKind::ParenthesizedExpression
+            | NodeKind::ImportExpression
+            | NodeKind::AwaitExpression
+            | NodeKind::YieldExpression
+            | NodeKind::PrivateIdentifier
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression
+            | NodeKind::TsInstantiationExpression
+            | NodeKind::JsxElement
+            | NodeKind::JsxFragment => {
+                let it = Key::new(Expr(self.raw.node_id()));
+                <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsFunction => {
+                let it = Key::new(TsFunction(self.raw.node_id()));
+                <Key<'id, TsFunction> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsInterfaceDeclaration => {
+                let it = Key::new(TsInterfaceDeclaration(self.raw.node_id()));
+                <Key<'id, TsInterfaceDeclaration> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, Super> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_super(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ThisExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_this_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, StringLiteral> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_string_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, NumericLiteral> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_numeric_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, BigIntLiteral> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_big_int_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, BooleanLiteral> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_boolean_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, NullLiteral> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_null_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, RegExpLiteral> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_reg_exp_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TemplateLiteral> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_template_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.quasis(visitor.ast());
+        let field_value_1 = self.expressions(visitor.ast());
+        <Key<'id, SubRange<TemplateElement>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, SubRange<Expr>> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TemplateElement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_template_element(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, IdentifierReference> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_identifier_reference(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, PrivateIdentifier> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_private_identifier(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, BindingIdentifier> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_binding_identifier(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, IdentifierName> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_identifier_name(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, LabelIdentifier> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_label_identifier(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, AssignmentPattern> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_assignment_pattern(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.left(visitor.ast());
+        let field_value_1 = self.right(visitor.ast());
+        <Key<'id, BindingPattern> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, BindingRestElement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_binding_rest_element(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.argument(visitor.ast());
+        <Key<'id, BindingPattern> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ArrayPattern> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_array_pattern(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.elements(visitor.ast());
+        let field_value_1 = self.rest(visitor.ast());
+        <Key<'id, SubRange<Option<BindingPattern>>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Option<Key<'id, BindingRestElement>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ObjectPattern> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_object_pattern(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.properties(visitor.ast());
+        let field_value_1 = self.rest(visitor.ast());
+        <Key<'id, SubRange<BindingProperty>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Option<Key<'id, BindingRestElement>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, BindingProperty> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_binding_property(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.key(visitor.ast());
+        let field_value_1 = self.value(visitor.ast());
+        <Key<'id, PropertyKey> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, BindingPattern> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, BinaryExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_binary_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.left(visitor.ast());
+        let field_value_1 = self.right(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, LogicalExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_logical_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.left(visitor.ast());
+        let field_value_1 = self.right(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, ConditionalExpression>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_conditional_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.test(visitor.ast());
+        let field_value_1 = self.consequent(visitor.ast());
+        let field_value_2 = self.alternate(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, UnaryExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_unary_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.argument(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, UpdateExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_update_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.argument(visitor.ast());
+        <Key<'id, SimpleAssignmentTarget> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, AssignmentExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_assignment_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.left(visitor.ast());
+        let field_value_1 = self.right(visitor.ast());
+        <Key<'id, AssignmentTarget> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, VariableDeclaration> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_variable_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_1 = self.declarators(visitor.ast());
+        <Key<'id, SubRange<VariableDeclarator>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, VariableDeclarator> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_variable_declarator(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.id(visitor.ast());
+        let field_value_1 = self.type_annotation(visitor.ast());
+        let field_value_2 = self.init(visitor.ast());
+        <Key<'id, BindingPattern> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, TsTypeAnnotation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Option<Key<'id, Expr>> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, IfStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_if_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.test(visitor.ast());
+        let field_value_1 = self.consequent(visitor.ast());
+        let field_value_2 = self.alternate(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, Stmt> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Option<Key<'id, Stmt>> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, SwitchStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_switch_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.discriminant(visitor.ast());
+        let field_value_1 = self.cases(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, SubRange<SwitchCase>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, SwitchCase> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_switch_case(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.test(visitor.ast());
+        let field_value_1 = self.consequent(visitor.ast());
+        <Option<Key<'id, Expr>> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, SubRange<Stmt>> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ForStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_for_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.init(visitor.ast());
+        let field_value_1 = self.test(visitor.ast());
+        let field_value_2 = self.update(visitor.ast());
+        let field_value_3 = self.body(visitor.ast());
+        <Option<Key<'id, ForStatementInit>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Option<Key<'id, Expr>> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Option<Key<'id, Expr>> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+        <Key<'id, Stmt> as VisitWith<'a, 'id, V>>::visit_with(field_value_3, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ForInStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_for_in_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.left(visitor.ast());
+        let field_value_1 = self.right(visitor.ast());
+        let field_value_2 = self.body(visitor.ast());
+        <Key<'id, ForStatementLeft> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Key<'id, Stmt> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ForOfStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_for_of_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.left(visitor.ast());
+        let field_value_1 = self.right(visitor.ast());
+        let field_value_2 = self.body(visitor.ast());
+        <Key<'id, ForStatementLeft> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Key<'id, Stmt> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TryStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_try_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.block(visitor.ast());
+        let field_value_1 = self.handler(visitor.ast());
+        let field_value_2 = self.finalizer(visitor.ast());
+        <Key<'id, BlockStatement> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, CatchClause>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Option<Key<'id, BlockStatement>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, CatchClause> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_catch_clause(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.param(visitor.ast());
+        let field_value_1 = self.type_annotation(visitor.ast());
+        let field_value_2 = self.body(visitor.ast());
+        <Option<Key<'id, BindingPattern>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Option<Key<'id, TsTypeAnnotation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Key<'id, BlockStatement> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, BreakStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_break_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.label(visitor.ast());
+        <Option<Key<'id, LabelIdentifier>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ContinueStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_continue_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.label(visitor.ast());
+        <Option<Key<'id, LabelIdentifier>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, LabeledStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_labeled_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.label(visitor.ast());
+        let field_value_1 = self.body(visitor.ast());
+        <Key<'id, LabelIdentifier> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, Stmt> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ExpressionStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_expression_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expression(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ReturnStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_return_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.argument(visitor.ast());
+        <Option<Key<'id, Expr>> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ThrowStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_throw_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.argument(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, DebuggerStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_debugger_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, EmptyStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_empty_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, Directive> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_directive(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expression(visitor.ast());
+        <Key<'id, StringLiteral> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, Decorator> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_decorator(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expression(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, Class> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_class(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_1 = self.decorators(visitor.ast());
+        let field_value_2 = self.id(visitor.ast());
+        let field_value_3 = self.type_parameters(visitor.ast());
+        let field_value_4 = self.super_class(visitor.ast());
+        let field_value_5 = self.super_type_arguments(visitor.ast());
+        let field_value_6 = self.implements(visitor.ast());
+        let field_value_7 = self.body(visitor.ast());
+        <Key<'id, SubRange<Decorator>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Option<Key<'id, BindingIdentifier>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+        <Option<Key<'id, TsTypeParameterDeclaration>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_3,
+            visitor,
+        );
+        <Option<Key<'id, Expr>> as VisitWith<'a, 'id, V>>::visit_with(field_value_4, visitor);
+        <Option<Key<'id, TsTypeParameterInstantiation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_5,
+            visitor,
+        );
+        <Key<'id, SubRange<TsClassImplements>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_6,
+            visitor,
+        );
+        <Key<'id, ClassBody> as VisitWith<'a, 'id, V>>::visit_with(field_value_7, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ClassBody> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_class_body(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.body(visitor.ast());
+        <Key<'id, SubRange<ClassElement>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, MethodDefinition> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_method_definition(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.decorators(visitor.ast());
+        let field_value_1 = self.key(visitor.ast());
+        let field_value_2 = self.value(visitor.ast());
+        <Key<'id, SubRange<Decorator>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, PropertyKey> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Key<'id, Function> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, PropertyDefinition> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_property_definition(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.decorators(visitor.ast());
+        let field_value_1 = self.key(visitor.ast());
+        let field_value_2 = self.type_annotation(visitor.ast());
+        let field_value_3 = self.value(visitor.ast());
+        <Key<'id, SubRange<Decorator>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, PropertyKey> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Option<Key<'id, TsTypeAnnotation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+        <Option<Key<'id, Expr>> as VisitWith<'a, 'id, V>>::visit_with(field_value_3, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, StaticBlock> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_static_block(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.body(visitor.ast());
+        <Key<'id, SubRange<Stmt>> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, Function> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_function(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_1 = self.id(visitor.ast());
+        let field_value_2 = self.type_parameters(visitor.ast());
+        let field_value_3 = self.this_param(visitor.ast());
+        let field_value_4 = self.params(visitor.ast());
+        let field_value_5 = self.return_type(visitor.ast());
+        let field_value_6 = self.body(visitor.ast());
+        <Option<Key<'id, BindingIdentifier>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Option<Key<'id, TsTypeParameterDeclaration>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+        <Option<Key<'id, TsThisParameter>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_3,
+            visitor,
+        );
+        <Key<'id, FormalParameters> as VisitWith<'a, 'id, V>>::visit_with(field_value_4, visitor);
+        <Option<Key<'id, TsTypeAnnotation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_5,
+            visitor,
+        );
+        <Key<'id, FunctionBody> as VisitWith<'a, 'id, V>>::visit_with(field_value_6, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, FunctionBody> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_function_body(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.directives(visitor.ast());
+        let field_value_1 = self.body(visitor.ast());
+        <Key<'id, SubRange<Directive>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, SubRange<Stmt>> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, BlockStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_block_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.body(visitor.ast());
+        <Key<'id, SubRange<Stmt>> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, WhileStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_while_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.test(visitor.ast());
+        let field_value_1 = self.body(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, Stmt> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, DoWhileStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_do_while_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.body(visitor.ast());
+        let field_value_1 = self.test(visitor.ast());
+        <Key<'id, Stmt> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, WithStatement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_with_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.object(visitor.ast());
+        let field_value_1 = self.body(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, Stmt> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, FormalParameters> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_formal_parameters(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.items(visitor.ast());
+        let field_value_1 = self.rest(visitor.ast());
+        <Key<'id, SubRange<FormalParameterItem>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Option<Key<'id, FormalParameterRest>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, FormalParameter> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_formal_parameter(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.decorators(visitor.ast());
+        let field_value_1 = self.pattern(visitor.ast());
+        let field_value_2 = self.type_annotation(visitor.ast());
+        let field_value_3 = self.initializer(visitor.ast());
+        <Key<'id, SubRange<Decorator>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, FormalParameterPattern> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Option<Key<'id, TsTypeAnnotation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+        <Option<Key<'id, Expr>> as VisitWith<'a, 'id, V>>::visit_with(field_value_3, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, FormalParameterRest> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_formal_parameter_rest(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.decorators(visitor.ast());
+        let field_value_1 = self.argument(visitor.ast());
+        let field_value_2 = self.type_annotation(visitor.ast());
+        <Key<'id, SubRange<Decorator>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, FormalParameterPattern> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Option<Key<'id, TsTypeAnnotation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ArrayExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_array_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.elements(visitor.ast());
+        <Key<'id, SubRange<Option<Argument>>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ObjectExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_object_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.properties(visitor.ast());
+        <Key<'id, SubRange<ObjectPropertyKind>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, SpreadElement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_spread_element(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.argument(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ObjectProperty> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_object_property(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.key(visitor.ast());
+        let field_value_1 = self.value(visitor.ast());
+        <Key<'id, PropertyKey> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, ParenthesizedExpression>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_parenthesized_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expression(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, ArrowFunctionExpression>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_arrow_function_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_2 = self.type_parameters(visitor.ast());
+        let field_value_3 = self.params(visitor.ast());
+        let field_value_4 = self.return_type(visitor.ast());
+        let field_value_5 = self.body(visitor.ast());
+        <Option<Key<'id, TsTypeParameterDeclaration>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+        <Key<'id, FormalParameters> as VisitWith<'a, 'id, V>>::visit_with(field_value_3, visitor);
+        <Option<Key<'id, TsTypeAnnotation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_4,
+            visitor,
+        );
+        <Key<'id, ArrowFunctionBody> as VisitWith<'a, 'id, V>>::visit_with(field_value_5, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, SequenceExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_sequence_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expressions(visitor.ast());
+        <Key<'id, SubRange<Expr>> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, MemberExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_member_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.object(visitor.ast());
+        let field_value_1 = self.property(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, PropertyKey> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, CallExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_call_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.callee(visitor.ast());
+        let field_value_1 = self.type_arguments(visitor.ast());
+        let field_value_2 = self.arguments(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, TsTypeParameterInstantiation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Key<'id, SubRange<Argument>> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ChainExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_chain_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expression(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, TaggedTemplateExpression>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_tagged_template_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.tag(visitor.ast());
+        let field_value_1 = self.type_arguments(visitor.ast());
+        let field_value_2 = self.quasi(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, TsTypeParameterInstantiation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Key<'id, TemplateLiteral> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, NewExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_new_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.callee(visitor.ast());
+        let field_value_1 = self.type_arguments(visitor.ast());
+        let field_value_2 = self.arguments(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, TsTypeParameterInstantiation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Key<'id, SubRange<Argument>> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, AwaitExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_await_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.argument(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, YieldExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_yield_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.argument(visitor.ast());
+        <Option<Key<'id, Expr>> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, MetaProperty> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_meta_property(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.meta(visitor.ast());
+        let field_value_1 = self.property(visitor.ast());
+        <Key<'id, IdentifierName> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, IdentifierName> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ImportExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_import_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.source(visitor.ast());
+        let field_value_1 = self.options(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, Expr>> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ImportDeclaration> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_import_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.specifiers(visitor.ast());
+        let field_value_1 = self.source(visitor.ast());
+        let field_value_2 = self.attributes(visitor.ast());
+        <Key<'id, SubRange<ImportDeclarationSpecifier>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, StringLiteral> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Key<'id, SubRange<ImportAttribute>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ImportSpecifier> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_import_specifier(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.imported(visitor.ast());
+        let field_value_1 = self.local(visitor.ast());
+        <Key<'id, ModuleExportName> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, BindingIdentifier> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, ImportDefaultSpecifier>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_import_default_specifier(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.local(visitor.ast());
+        <Key<'id, BindingIdentifier> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, ImportNamespaceSpecifier>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_import_namespace_specifier(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.local(visitor.ast());
+        <Key<'id, BindingIdentifier> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ImportAttribute> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_import_attribute(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.key(visitor.ast());
+        let field_value_1 = self.value(visitor.ast());
+        <Key<'id, ModuleExportName> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, StringLiteral> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, ExportNamedDeclaration>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_export_named_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.declaration(visitor.ast());
+        let field_value_1 = self.specifiers(visitor.ast());
+        let field_value_2 = self.source(visitor.ast());
+        let field_value_3 = self.attributes(visitor.ast());
+        <Option<Key<'id, Decl>> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, SubRange<ExportSpecifier>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Option<Key<'id, StringLiteral>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+        <Key<'id, SubRange<ImportAttribute>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_3,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, ExportDefaultDeclaration>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_export_default_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.declaration(visitor.ast());
+        <Key<'id, ExportDefaultDeclarationKind> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ExportAllDeclaration> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_export_all_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.exported(visitor.ast());
+        let field_value_1 = self.source(visitor.ast());
+        let field_value_2 = self.attributes(visitor.ast());
+        <Option<Key<'id, ModuleExportName>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, StringLiteral> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Key<'id, SubRange<ImportAttribute>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, ExportSpecifier> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_export_specifier(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.local(visitor.ast());
+        let field_value_1 = self.exported(visitor.ast());
+        <Key<'id, ModuleExportName> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, ModuleExportName> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, Hashbang> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_hashbang(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::TsAnyKeyword => {
+                let it = Key::new(TsAnyKeyword(self.raw.node_id()));
+                <Key<'id, TsAnyKeyword> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsUnknownKeyword => {
+                let it = Key::new(TsUnknownKeyword(self.raw.node_id()));
+                <Key<'id, TsUnknownKeyword> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsNeverKeyword => {
+                let it = Key::new(TsNeverKeyword(self.raw.node_id()));
+                <Key<'id, TsNeverKeyword> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsVoidKeyword => {
+                let it = Key::new(TsVoidKeyword(self.raw.node_id()));
+                <Key<'id, TsVoidKeyword> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsNullKeyword => {
+                let it = Key::new(TsNullKeyword(self.raw.node_id()));
+                <Key<'id, TsNullKeyword> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsUndefinedKeyword => {
+                let it = Key::new(TsUndefinedKeyword(self.raw.node_id()));
+                <Key<'id, TsUndefinedKeyword> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsStringKeyword => {
+                let it = Key::new(TsStringKeyword(self.raw.node_id()));
+                <Key<'id, TsStringKeyword> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsNumberKeyword => {
+                let it = Key::new(TsNumberKeyword(self.raw.node_id()));
+                <Key<'id, TsNumberKeyword> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsBigIntKeyword => {
+                let it = Key::new(TsBigIntKeyword(self.raw.node_id()));
+                <Key<'id, TsBigIntKeyword> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsBooleanKeyword => {
+                let it = Key::new(TsBooleanKeyword(self.raw.node_id()));
+                <Key<'id, TsBooleanKeyword> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsSymbolKeyword => {
+                let it = Key::new(TsSymbolKeyword(self.raw.node_id()));
+                <Key<'id, TsSymbolKeyword> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsObjectKeyword => {
+                let it = Key::new(TsObjectKeyword(self.raw.node_id()));
+                <Key<'id, TsObjectKeyword> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsIntrinsicKeyword => {
+                let it = Key::new(TsIntrinsicKeyword(self.raw.node_id()));
+                <Key<'id, TsIntrinsicKeyword> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsThisType => {
+                let it = Key::new(TsThisType(self.raw.node_id()));
+                <Key<'id, TsThisType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsTypeReference => {
+                let it = Key::new(TsTypeReference(self.raw.node_id()));
+                <Key<'id, TsTypeReference> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsTypeQuery => {
+                let it = Key::new(TsTypeQuery(self.raw.node_id()));
+                <Key<'id, TsTypeQuery> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsImportType => {
+                let it = Key::new(TsImportType(self.raw.node_id()));
+                <Key<'id, TsImportType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsLiteralType => {
+                let it = Key::new(TsLiteralType(self.raw.node_id()));
+                <Key<'id, TsLiteralType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsTemplateLiteralType => {
+                let it = Key::new(TsTemplateLiteralType(self.raw.node_id()));
+                <Key<'id, TsTemplateLiteralType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsArrayType => {
+                let it = Key::new(TsArrayType(self.raw.node_id()));
+                <Key<'id, TsArrayType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsIndexedAccessType => {
+                let it = Key::new(TsIndexedAccessType(self.raw.node_id()));
+                <Key<'id, TsIndexedAccessType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsTupleType => {
+                let it = Key::new(TsTupleType(self.raw.node_id()));
+                <Key<'id, TsTupleType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsOptionalType => {
+                let it = Key::new(TsOptionalType(self.raw.node_id()));
+                <Key<'id, TsOptionalType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsRestType => {
+                let it = Key::new(TsRestType(self.raw.node_id()));
+                <Key<'id, TsRestType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsJsDocNullableType => {
+                let it = Key::new(TsJsDocNullableType(self.raw.node_id()));
+                <Key<'id, TsJsDocNullableType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsJsDocNonNullableType => {
+                let it = Key::new(TsJsDocNonNullableType(self.raw.node_id()));
+                <Key<'id, TsJsDocNonNullableType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsJsDocUnknownType => {
+                let it = Key::new(TsJsDocUnknownType(self.raw.node_id()));
+                <Key<'id, TsJsDocUnknownType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsUnionType => {
+                let it = Key::new(TsUnionType(self.raw.node_id()));
+                <Key<'id, TsUnionType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsIntersectionType => {
+                let it = Key::new(TsIntersectionType(self.raw.node_id()));
+                <Key<'id, TsIntersectionType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsConditionalType => {
+                let it = Key::new(TsConditionalType(self.raw.node_id()));
+                <Key<'id, TsConditionalType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsInferType => {
+                let it = Key::new(TsInferType(self.raw.node_id()));
+                <Key<'id, TsInferType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsTypeOperator => {
+                let it = Key::new(TsTypeOperator(self.raw.node_id()));
+                <Key<'id, TsTypeOperator> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsParenthesizedType => {
+                let it = Key::new(TsParenthesizedType(self.raw.node_id()));
+                <Key<'id, TsParenthesizedType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsFunctionType => {
+                let it = Key::new(TsFunctionType(self.raw.node_id()));
+                <Key<'id, TsFunctionType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsConstructorType => {
+                let it = Key::new(TsConstructorType(self.raw.node_id()));
+                <Key<'id, TsConstructorType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsTypePredicate => {
+                let it = Key::new(TsTypePredicate(self.raw.node_id()));
+                <Key<'id, TsTypePredicate> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsTypeLiteral => {
+                let it = Key::new(TsTypeLiteral(self.raw.node_id()));
+                <Key<'id, TsTypeLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsMappedType => {
+                let it = Key::new(TsMappedType(self.raw.node_id()));
+                <Key<'id, TsMappedType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsTypeName> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_name(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference => {
+                let it = Key::new(IdentifierReference(self.raw.node_id()));
+                <Key<'id, IdentifierReference> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsQualifiedName => {
+                let it = Key::new(TsQualifiedName(self.raw.node_id()));
+                <Key<'id, TsQualifiedName> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsQualifiedNameLeft> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_qualified_name_left(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference => {
+                let it = Key::new(IdentifierReference(self.raw.node_id()));
+                <Key<'id, IdentifierReference> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::IdentifierName => {
+                let it = Key::new(IdentifierName(self.raw.node_id()));
+                <Key<'id, IdentifierName> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::BindingIdentifier => {
+                let it = Key::new(BindingIdentifier(self.raw.node_id()));
+                <Key<'id, BindingIdentifier> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ThisExpression => {
+                let it = Key::new(ThisExpression(self.raw.node_id()));
+                <Key<'id, ThisExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsQualifiedName => {
+                let it = Key::new(TsQualifiedName(self.raw.node_id()));
+                <Key<'id, TsQualifiedName> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, TsImportTypeQualifier>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_import_type_qualifier(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierName => {
+                let it = Key::new(IdentifierName(self.raw.node_id()));
+                <Key<'id, IdentifierName> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsQualifiedName => {
+                let it = Key::new(TsQualifiedName(self.raw.node_id()));
+                <Key<'id, TsQualifiedName> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsTypeQueryExprName> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_query_expr_name(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
+                let it = Key::new(TsTypeName(self.raw.node_id()));
+                <Key<'id, TsTypeName> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::ThisExpression => {
+                let it = Key::new(ThisExpression(self.raw.node_id()));
+                <Key<'id, ThisExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsImportType => {
+                let it = Key::new(TsImportType(self.raw.node_id()));
+                <Key<'id, TsImportType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsLiteral> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::StringLiteral => {
+                let it = Key::new(StringLiteral(self.raw.node_id()));
+                <Key<'id, StringLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::NumericLiteral => {
+                let it = Key::new(NumericLiteral(self.raw.node_id()));
+                <Key<'id, NumericLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::BigIntLiteral => {
+                let it = Key::new(BigIntLiteral(self.raw.node_id()));
+                <Key<'id, BigIntLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::BooleanLiteral => {
+                let it = Key::new(BooleanLiteral(self.raw.node_id()));
+                <Key<'id, BooleanLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TemplateLiteral => {
+                let it = Key::new(TemplateLiteral(self.raw.node_id()));
+                <Key<'id, TemplateLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::UnaryExpression => {
+                let it = Key::new(UnaryExpression(self.raw.node_id()));
+                <Key<'id, UnaryExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsTupleElement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_tuple_element(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::TsAnyKeyword
+            | NodeKind::TsUnknownKeyword
+            | NodeKind::TsNeverKeyword
+            | NodeKind::TsVoidKeyword
+            | NodeKind::TsNullKeyword
+            | NodeKind::TsUndefinedKeyword
+            | NodeKind::TsStringKeyword
+            | NodeKind::TsNumberKeyword
+            | NodeKind::TsBigIntKeyword
+            | NodeKind::TsBooleanKeyword
+            | NodeKind::TsSymbolKeyword
+            | NodeKind::TsObjectKeyword
+            | NodeKind::TsIntrinsicKeyword
+            | NodeKind::TsThisType
+            | NodeKind::TsTypeReference
+            | NodeKind::TsTypeQuery
+            | NodeKind::TsImportType
+            | NodeKind::TsLiteralType
+            | NodeKind::TsTemplateLiteralType
+            | NodeKind::TsArrayType
+            | NodeKind::TsIndexedAccessType
+            | NodeKind::TsTupleType
+            | NodeKind::TsOptionalType
+            | NodeKind::TsRestType
+            | NodeKind::TsJsDocNullableType
+            | NodeKind::TsJsDocNonNullableType
+            | NodeKind::TsJsDocUnknownType
+            | NodeKind::TsUnionType
+            | NodeKind::TsIntersectionType
+            | NodeKind::TsConditionalType
+            | NodeKind::TsInferType
+            | NodeKind::TsTypeOperator
+            | NodeKind::TsParenthesizedType
+            | NodeKind::TsFunctionType
+            | NodeKind::TsConstructorType
+            | NodeKind::TsTypePredicate
+            | NodeKind::TsTypeLiteral
+            | NodeKind::TsMappedType => {
+                let it = Key::new(TsType(self.raw.node_id()));
+                <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsNamedTupleMember => {
+                let it = Key::new(TsNamedTupleMember(self.raw.node_id()));
+                <Key<'id, TsNamedTupleMember> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsTypeElement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_element(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::TsPropertySignature => {
+                let it = Key::new(TsPropertySignature(self.raw.node_id()));
+                <Key<'id, TsPropertySignature> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsMethodSignature => {
+                let it = Key::new(TsMethodSignature(self.raw.node_id()));
+                <Key<'id, TsMethodSignature> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsCallSignatureDeclaration => {
+                let it = Key::new(TsCallSignatureDeclaration(self.raw.node_id()));
+                <Key<'id, TsCallSignatureDeclaration> as VisitWith<'a, 'id, V>>::visit_with(
+                    it, visitor,
+                )
+            }
+            NodeKind::TsConstructSignatureDeclaration => {
+                let it = Key::new(TsConstructSignatureDeclaration(self.raw.node_id()));
+                <Key<'id, TsConstructSignatureDeclaration> as VisitWith<'a, 'id, V>>::visit_with(
+                    it, visitor,
+                )
+            }
+            NodeKind::TsIndexSignature => {
+                let it = Key::new(TsIndexSignature(self.raw.node_id()));
+                <Key<'id, TsIndexSignature> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsTypePredicateName> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_predicate_name(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierName => {
+                let it = Key::new(IdentifierName(self.raw.node_id()));
+                <Key<'id, IdentifierName> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsThisType => {
+                let it = Key::new(TsThisType(self.raw.node_id()));
+                <Key<'id, TsThisType> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsEnumMemberName> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_enum_member_name(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierName => {
+                let it = Key::new(IdentifierName(self.raw.node_id()));
+                <Key<'id, IdentifierName> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::StringLiteral => {
+                let it = Key::new(StringLiteral(self.raw.node_id()));
+                <Key<'id, StringLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TemplateLiteral => {
+                let it = Key::new(TemplateLiteral(self.raw.node_id()));
+                <Key<'id, TemplateLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsModuleName> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_module_name(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::BindingIdentifier => {
+                let it = Key::new(BindingIdentifier(self.raw.node_id()));
+                <Key<'id, BindingIdentifier> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::StringLiteral => {
+                let it = Key::new(StringLiteral(self.raw.node_id()));
+                <Key<'id, StringLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsQualifiedName => {
+                let it = Key::new(TsQualifiedName(self.raw.node_id()));
+                <Key<'id, TsQualifiedName> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsModuleBody> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_module_body(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::TsModuleBlock => {
+                let it = Key::new(TsModuleBlock(self.raw.node_id()));
+                <Key<'id, TsModuleBlock> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsModuleDeclaration => {
+                let it = Key::new(TsModuleDeclaration(self.raw.node_id()));
+                <Key<'id, TsModuleDeclaration> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsModuleReference> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_module_reference(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
+                let it = Key::new(TsTypeName(self.raw.node_id()));
+                <Key<'id, TsTypeName> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::TsExternalModuleReference => {
+                let it = Key::new(TsExternalModuleReference(self.raw.node_id()));
+                <Key<'id, TsExternalModuleReference> as VisitWith<'a, 'id, V>>::visit_with(
+                    it, visitor,
+                )
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsFunction> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_function(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.id(visitor.ast());
+        let field_value_1 = self.type_parameters(visitor.ast());
+        let field_value_2 = self.this_param(visitor.ast());
+        let field_value_3 = self.params(visitor.ast());
+        let field_value_4 = self.return_type(visitor.ast());
+        <Option<Key<'id, BindingIdentifier>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Option<Key<'id, TsTypeParameterDeclaration>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Option<Key<'id, TsThisParameter>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+        <Key<'id, FormalParameters> as VisitWith<'a, 'id, V>>::visit_with(field_value_3, visitor);
+        <Option<Key<'id, TsTypeAnnotation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_4,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsMethodDefinition> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_method_definition(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.decorators(visitor.ast());
+        let field_value_1 = self.key(visitor.ast());
+        let field_value_2 = self.value(visitor.ast());
+        <Key<'id, SubRange<Decorator>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, PropertyKey> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Key<'id, TsFunction> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsTypeAnnotation> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_annotation(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.type_annotation(visitor.ast());
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsAnyKeyword> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_any_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsUnknownKeyword> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_unknown_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsNeverKeyword> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_never_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsVoidKeyword> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_void_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsNullKeyword> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_null_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsUndefinedKeyword> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_undefined_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsStringKeyword> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_string_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsNumberKeyword> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_number_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsBigIntKeyword> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_big_int_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsBooleanKeyword> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_boolean_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsSymbolKeyword> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_symbol_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsObjectKeyword> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_object_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsIntrinsicKeyword> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_intrinsic_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsThisType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_this_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsTypeReference> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_reference(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.type_name(visitor.ast());
+        let field_value_1 = self.type_arguments(visitor.ast());
+        <Key<'id, TsTypeName> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, TsTypeParameterInstantiation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsQualifiedName> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_qualified_name(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.left(visitor.ast());
+        let field_value_1 = self.right(visitor.ast());
+        <Key<'id, TsQualifiedNameLeft> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, IdentifierName> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsTypeQuery> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_query(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expr_name(visitor.ast());
+        let field_value_1 = self.type_arguments(visitor.ast());
+        <Key<'id, TsTypeQueryExprName> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Option<Key<'id, TsTypeParameterInstantiation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsImportType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_import_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.source(visitor.ast());
+        let field_value_1 = self.options(visitor.ast());
+        let field_value_2 = self.qualifier(visitor.ast());
+        let field_value_3 = self.type_arguments(visitor.ast());
+        <Key<'id, StringLiteral> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, Expr>> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Option<Key<'id, TsImportTypeQualifier>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+        <Option<Key<'id, TsTypeParameterInstantiation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_3,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsTypeParameter> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_parameter(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.name(visitor.ast());
+        let field_value_1 = self.constraint(visitor.ast());
+        let field_value_2 = self.default(visitor.ast());
+        <Key<'id, BindingIdentifier> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, TsType>> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Option<Key<'id, TsType>> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, TsTypeParameterDeclaration>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_parameter_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.params(visitor.ast());
+        <Key<'id, SubRange<TsTypeParameter>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, TsTypeParameterInstantiation>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_parameter_instantiation(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.params(visitor.ast());
+        <Key<'id, SubRange<TsType>> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsLiteralType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_literal_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.literal(visitor.ast());
+        <Key<'id, TsLiteral> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, TsTemplateLiteralType>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_template_literal_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.quasis(visitor.ast());
+        let field_value_1 = self.types(visitor.ast());
+        <Key<'id, SubRange<TemplateElement>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, SubRange<TsType>> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsArrayType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_array_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.element_type(visitor.ast());
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsIndexedAccessType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_indexed_access_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.object_type(visitor.ast());
+        let field_value_1 = self.index_type(visitor.ast());
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsTupleType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_tuple_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.element_types(visitor.ast());
+        <Key<'id, SubRange<TsTupleElement>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsNamedTupleMember> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_named_tuple_member(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.label(visitor.ast());
+        let field_value_1 = self.element_type(visitor.ast());
+        <Key<'id, IdentifierName> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsOptionalType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_optional_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.type_annotation(visitor.ast());
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsRestType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_rest_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.type_annotation(visitor.ast());
+        <Key<'id, TsTupleElement> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsJsDocNullableType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_js_doc_nullable_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.type_annotation(visitor.ast());
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, TsJsDocNonNullableType>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_js_doc_non_nullable_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.type_annotation(visitor.ast());
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsJsDocUnknownType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_js_doc_unknown_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsUnionType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_union_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.types(visitor.ast());
+        <Key<'id, SubRange<TsType>> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsIntersectionType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_intersection_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.types(visitor.ast());
+        <Key<'id, SubRange<TsType>> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsConditionalType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_conditional_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.check_type(visitor.ast());
+        let field_value_1 = self.extends_type(visitor.ast());
+        let field_value_2 = self.true_type(visitor.ast());
+        let field_value_3 = self.false_type(visitor.ast());
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_3, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsInferType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_infer_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.type_parameter(visitor.ast());
+        <Key<'id, TsTypeParameter> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsTypeOperator> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_operator(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_1 = self.type_annotation(visitor.ast());
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsParenthesizedType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_parenthesized_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.type_annotation(visitor.ast());
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsFunctionType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_function_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.type_parameters(visitor.ast());
+        let field_value_1 = self.this_param(visitor.ast());
+        let field_value_2 = self.params(visitor.ast());
+        let field_value_3 = self.return_type(visitor.ast());
+        <Option<Key<'id, TsTypeParameterDeclaration>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Option<Key<'id, TsThisParameter>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Key<'id, FormalParameters> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+        <Key<'id, TsTypeAnnotation> as VisitWith<'a, 'id, V>>::visit_with(field_value_3, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsConstructorType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_constructor_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.type_parameters(visitor.ast());
+        let field_value_1 = self.params(visitor.ast());
+        let field_value_2 = self.return_type(visitor.ast());
+        <Option<Key<'id, TsTypeParameterDeclaration>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, FormalParameters> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Key<'id, TsTypeAnnotation> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsTypePredicate> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_predicate(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.parameter_name(visitor.ast());
+        let field_value_1 = self.type_annotation(visitor.ast());
+        <Key<'id, TsTypePredicateName> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Option<Key<'id, TsTypeAnnotation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsTypeLiteral> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.members(visitor.ast());
+        <Key<'id, SubRange<TsTypeElement>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsMappedType> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_mapped_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.key(visitor.ast());
+        let field_value_1 = self.constraint(visitor.ast());
+        let field_value_2 = self.name_type(visitor.ast());
+        let field_value_3 = self.type_annotation(visitor.ast());
+        <Key<'id, BindingIdentifier> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Option<Key<'id, TsType>> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+        <Option<Key<'id, TsType>> as VisitWith<'a, 'id, V>>::visit_with(field_value_3, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsPropertySignature> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_property_signature(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.key(visitor.ast());
+        let field_value_1 = self.type_annotation(visitor.ast());
+        <Key<'id, PropertyKey> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, TsTypeAnnotation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsMethodSignature> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_method_signature(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.key(visitor.ast());
+        let field_value_1 = self.type_parameters(visitor.ast());
+        let field_value_2 = self.this_param(visitor.ast());
+        let field_value_3 = self.params(visitor.ast());
+        let field_value_4 = self.return_type(visitor.ast());
+        <Key<'id, PropertyKey> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, TsTypeParameterDeclaration>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Option<Key<'id, TsThisParameter>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+        <Key<'id, FormalParameters> as VisitWith<'a, 'id, V>>::visit_with(field_value_3, visitor);
+        <Option<Key<'id, TsTypeAnnotation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_4,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, TsCallSignatureDeclaration>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_call_signature_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.type_parameters(visitor.ast());
+        let field_value_1 = self.this_param(visitor.ast());
+        let field_value_2 = self.params(visitor.ast());
+        let field_value_3 = self.return_type(visitor.ast());
+        <Option<Key<'id, TsTypeParameterDeclaration>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Option<Key<'id, TsThisParameter>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Key<'id, FormalParameters> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+        <Option<Key<'id, TsTypeAnnotation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_3,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, TsConstructSignatureDeclaration>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_construct_signature_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.type_parameters(visitor.ast());
+        let field_value_1 = self.params(visitor.ast());
+        let field_value_2 = self.return_type(visitor.ast());
+        <Option<Key<'id, TsTypeParameterDeclaration>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, FormalParameters> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Option<Key<'id, TsTypeAnnotation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsIndexSignature> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_index_signature(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.parameters(visitor.ast());
+        let field_value_1 = self.type_annotation(visitor.ast());
+        <Key<'id, SubRange<TsIndexSignatureParameter>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, TsTypeAnnotation> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, TsTypeAliasDeclaration>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_alias_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.id(visitor.ast());
+        let field_value_1 = self.type_parameters(visitor.ast());
+        let field_value_2 = self.type_annotation(visitor.ast());
+        <Key<'id, BindingIdentifier> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, TsTypeParameterDeclaration>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, TsInterfaceDeclaration>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_interface_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.id(visitor.ast());
+        let field_value_1 = self.type_parameters(visitor.ast());
+        let field_value_2 = self.extends(visitor.ast());
+        let field_value_3 = self.body(visitor.ast());
+        <Key<'id, BindingIdentifier> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, TsTypeParameterDeclaration>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Key<'id, SubRange<TsInterfaceHeritage>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+        <Key<'id, TsInterfaceBody> as VisitWith<'a, 'id, V>>::visit_with(field_value_3, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsInterfaceBody> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_interface_body(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.body(visitor.ast());
+        <Key<'id, SubRange<TsTypeElement>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsInterfaceHeritage> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_interface_heritage(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expression(visitor.ast());
+        let field_value_1 = self.type_arguments(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, TsTypeParameterInstantiation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsClassImplements> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_class_implements(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expression(visitor.ast());
+        let field_value_1 = self.type_arguments(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, TsTypeParameterInstantiation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsEnumDeclaration> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_enum_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.id(visitor.ast());
+        let field_value_1 = self.body(visitor.ast());
+        <Key<'id, BindingIdentifier> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, TsEnumBody> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsEnumBody> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_enum_body(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.members(visitor.ast());
+        <Key<'id, SubRange<TsEnumMember>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsEnumMember> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_enum_member(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.id(visitor.ast());
+        let field_value_1 = self.initializer(visitor.ast());
+        <Key<'id, TsEnumMemberName> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, Expr>> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsModuleDeclaration> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_module_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.id(visitor.ast());
+        let field_value_1 = self.attributes(visitor.ast());
+        let field_value_2 = self.body(visitor.ast());
+        <Key<'id, TsModuleName> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, TsTypeLiteral>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Option<Key<'id, TsModuleBody>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsModuleBlock> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_module_block(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.directives(visitor.ast());
+        let field_value_1 = self.body(visitor.ast());
+        <Key<'id, SubRange<Directive>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, SubRange<Stmt>> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsGlobalDeclaration> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_global_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.id(visitor.ast());
+        let field_value_1 = self.body(visitor.ast());
+        <Key<'id, IdentifierName> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, TsModuleBlock> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsParameterProperty> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_parameter_property(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.decorators(visitor.ast());
+        let field_value_1 = self.parameter(visitor.ast());
+        <Key<'id, SubRange<Decorator>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, FormalParameter> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsThisParameter> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_this_parameter(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.type_annotation(visitor.ast());
+        <Option<Key<'id, TsTypeAnnotation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsAsExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_as_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expression(visitor.ast());
+        let field_value_1 = self.type_annotation(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, TsSatisfiesExpression>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_satisfies_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expression(visitor.ast());
+        let field_value_1 = self.type_annotation(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsTypeAssertion> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_assertion(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.type_annotation(visitor.ast());
+        let field_value_1 = self.expression(visitor.ast());
+        <Key<'id, TsType> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsNonNullExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_non_null_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expression(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, TsInstantiationExpression>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_instantiation_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expression(visitor.ast());
+        let field_value_1 = self.type_arguments(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, TsTypeParameterInstantiation> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, TsExportAssignment> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_export_assignment(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expression(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, TsNamespaceExportDeclaration>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_namespace_export_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.id(visitor.ast());
+        <Key<'id, IdentifierName> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, TsImportEqualsDeclaration>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_import_equals_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.id(visitor.ast());
+        let field_value_1 = self.module_reference(visitor.ast());
+        <Key<'id, BindingIdentifier> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, TsModuleReference> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, TsExternalModuleReference>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_external_module_reference(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expression(visitor.ast());
+        <Key<'id, StringLiteral> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, TsIndexSignatureParameter>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_index_signature_parameter(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.name(visitor.ast());
+        let field_value_1 = self.type_annotation(visitor.ast());
+        <Key<'id, BindingIdentifier> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, TsTypeAnnotation> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxElementName> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_element_name(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::JsxIdentifier => {
+                let it = Key::new(JsxIdentifier(self.raw.node_id()));
+                <Key<'id, JsxIdentifier> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::JsxNamespacedName => {
+                let it = Key::new(JsxNamespacedName(self.raw.node_id()));
+                <Key<'id, JsxNamespacedName> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::JsxMemberExpression => {
+                let it = Key::new(JsxMemberExpression(self.raw.node_id()));
+                <Key<'id, JsxMemberExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, JsxMemberExpressionObject>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_member_expression_object(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::JsxIdentifier => {
+                let it = Key::new(JsxIdentifier(self.raw.node_id()));
+                <Key<'id, JsxIdentifier> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::JsxMemberExpression => {
+                let it = Key::new(JsxMemberExpression(self.raw.node_id()));
+                <Key<'id, JsxMemberExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxAttributeName> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_attribute_name(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::JsxIdentifier => {
+                let it = Key::new(JsxIdentifier(self.raw.node_id()));
+                <Key<'id, JsxIdentifier> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::JsxNamespacedName => {
+                let it = Key::new(JsxNamespacedName(self.raw.node_id()));
+                <Key<'id, JsxNamespacedName> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxAttributeItem> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_attribute_item(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::JsxAttribute => {
+                let it = Key::new(JsxAttribute(self.raw.node_id()));
+                <Key<'id, JsxAttribute> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::JsxSpreadAttribute => {
+                let it = Key::new(JsxSpreadAttribute(self.raw.node_id()));
+                <Key<'id, JsxSpreadAttribute> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxAttributeValue> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_attribute_value(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::StringLiteral => {
+                let it = Key::new(StringLiteral(self.raw.node_id()));
+                <Key<'id, StringLiteral> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::JsxExpressionContainer => {
+                let it = Key::new(JsxExpressionContainer(self.raw.node_id()));
+                <Key<'id, JsxExpressionContainer> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::JsxElement => {
+                let it = Key::new(JsxElement(self.raw.node_id()));
+                <Key<'id, JsxElement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::JsxFragment => {
+                let it = Key::new(JsxFragment(self.raw.node_id()));
+                <Key<'id, JsxFragment> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference
+            | NodeKind::ThisExpression
+            | NodeKind::Super
+            | NodeKind::MetaProperty
+            | NodeKind::StringLiteral
+            | NodeKind::NumericLiteral
+            | NodeKind::BigIntLiteral
+            | NodeKind::BooleanLiteral
+            | NodeKind::NullLiteral
+            | NodeKind::RegExpLiteral
+            | NodeKind::TemplateLiteral
+            | NodeKind::BinaryExpression
+            | NodeKind::LogicalExpression
+            | NodeKind::UnaryExpression
+            | NodeKind::UpdateExpression
+            | NodeKind::AssignmentExpression
+            | NodeKind::ConditionalExpression
+            | NodeKind::SequenceExpression
+            | NodeKind::MemberExpression
+            | NodeKind::CallExpression
+            | NodeKind::ChainExpression
+            | NodeKind::NewExpression
+            | NodeKind::TaggedTemplateExpression
+            | NodeKind::ArrowFunctionExpression
+            | NodeKind::ArrayExpression
+            | NodeKind::ObjectExpression
+            | NodeKind::ParenthesizedExpression
+            | NodeKind::Function
+            | NodeKind::Class
+            | NodeKind::ImportExpression
+            | NodeKind::AwaitExpression
+            | NodeKind::YieldExpression
+            | NodeKind::PrivateIdentifier
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression
+            | NodeKind::TsInstantiationExpression
+            | NodeKind::JsxElement
+            | NodeKind::JsxFragment => {
+                let it = Key::new(Expr(self.raw.node_id()));
+                <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::JsxEmptyExpression => {
+                let it = Key::new(JsxEmptyExpression(self.raw.node_id()));
+                <Key<'id, JsxEmptyExpression> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxChild> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_child(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::JsxText => {
+                let it = Key::new(JsxText(self.raw.node_id()));
+                <Key<'id, JsxText> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::JsxExpressionContainer => {
+                let it = Key::new(JsxExpressionContainer(self.raw.node_id()));
+                <Key<'id, JsxExpressionContainer> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::JsxSpreadChild => {
+                let it = Key::new(JsxSpreadChild(self.raw.node_id()));
+                <Key<'id, JsxSpreadChild> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::JsxElement => {
+                let it = Key::new(JsxElement(self.raw.node_id()));
+                <Key<'id, JsxElement> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            NodeKind::JsxFragment => {
+                let it = Key::new(JsxFragment(self.raw.node_id()));
+                <Key<'id, JsxFragment> as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxElement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_element(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.opening_element(visitor.ast());
+        let field_value_1 = self.children(visitor.ast());
+        let field_value_2 = self.closing_element(visitor.ast());
+        <Key<'id, JsxOpeningElement> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, SubRange<JsxChild>> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Option<Key<'id, JsxClosingElement>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxOpeningElement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_opening_element(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.name(visitor.ast());
+        let field_value_1 = self.type_arguments(visitor.ast());
+        let field_value_2 = self.attributes(visitor.ast());
+        <Key<'id, JsxElementName> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, TsTypeParameterInstantiation>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+        <Key<'id, SubRange<JsxAttributeItem>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_2,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxClosingElement> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_closing_element(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.name(visitor.ast());
+        <Key<'id, JsxElementName> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxFragment> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_fragment(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.opening_fragment(visitor.ast());
+        let field_value_1 = self.children(visitor.ast());
+        let field_value_2 = self.closing_fragment(visitor.ast());
+        <Key<'id, JsxOpeningFragment> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, SubRange<JsxChild>> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+        <Key<'id, JsxClosingFragment> as VisitWith<'a, 'id, V>>::visit_with(field_value_2, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxOpeningFragment> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_opening_fragment(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxClosingFragment> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_closing_fragment(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxIdentifier> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_identifier(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxNamespacedName> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_namespaced_name(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.namespace(visitor.ast());
+        let field_value_1 = self.name(visitor.ast());
+        <Key<'id, JsxIdentifier> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Key<'id, JsxIdentifier> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxMemberExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_member_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.object(visitor.ast());
+        let field_value_1 = self.property(visitor.ast());
+        <Key<'id, JsxMemberExpressionObject> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_0,
+            visitor,
+        );
+        <Key<'id, JsxIdentifier> as VisitWith<'a, 'id, V>>::visit_with(field_value_1, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxAttribute> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_attribute(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.name(visitor.ast());
+        let field_value_1 = self.value(visitor.ast());
+        <Key<'id, JsxAttributeName> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+        <Option<Key<'id, JsxAttributeValue>> as VisitWith<'a, 'id, V>>::visit_with(
+            field_value_1,
+            visitor,
+        );
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxSpreadAttribute> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_spread_attribute(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.argument(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, JsxExpressionContainer>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_expression_container(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expression(visitor.ast());
+        <Key<'id, JsxExpression> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxEmptyExpression> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_empty_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxText> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_text(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {}
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, JsxSpreadChild> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_spread_child(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        let field_value_0 = self.expression(visitor.ast());
+        <Key<'id, Expr> as VisitWith<'a, 'id, V>>::visit_with(field_value_0, visitor);
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, SubRange<Directive>> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_directives(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, SubRange<Stmt>> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_stmts(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Option<Key<'id, Hashbang>> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_hashbang(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<TemplateElement>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_template_elements(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, SubRange<Expr>> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_exprs(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, BindingPattern>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_binding_pattern(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<Option<BindingPattern>>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_vec_binding_patterns(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, BindingRestElement>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_binding_rest_element(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<BindingProperty>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_binding_propertys(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<VariableDeclarator>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_variable_declarators(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, TsTypeAnnotation>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_ts_type_annotation(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Option<Key<'id, Expr>> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_expr(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Option<Key<'id, Stmt>> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_stmt(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, SubRange<SwitchCase>> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_switch_cases(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, ForStatementInit>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_for_statement_init(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Option<Key<'id, CatchClause>> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_catch_clause(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, BlockStatement>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_block_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, LabelIdentifier>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_label_identifier(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, SubRange<Decorator>> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_decorators(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, BindingIdentifier>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_binding_identifier(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, TsTypeParameterDeclaration>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_ts_type_parameter_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, TsTypeParameterInstantiation>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_ts_type_parameter_instantiation(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<TsClassImplements>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_class_implementss(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<ClassElement>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_class_elements(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, TsThisParameter>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_ts_this_parameter(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<FormalParameterItem>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_formal_parameter_items(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, FormalParameterRest>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_formal_parameter_rest(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Option<Key<'id, Argument>> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_argument(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<Option<Argument>>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_vec_arguments(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<ObjectPropertyKind>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_object_property_kinds(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, SubRange<Argument>> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_arguments(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<ImportDeclarationSpecifier>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_import_declaration_specifiers(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<ImportAttribute>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_import_attributes(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Option<Key<'id, Decl>> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_decl(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<ExportSpecifier>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_export_specifiers(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, StringLiteral>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_string_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, ModuleExportName>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_module_export_name(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, TsImportTypeQualifier>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_ts_import_type_qualifier(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Option<Key<'id, TsType>> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_ts_type(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<TsTypeParameter>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_parameters(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, SubRange<TsType>> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_types(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<TsTupleElement>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_tuple_elements(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<TsTypeElement>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_type_elements(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<TsIndexSignatureParameter>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_index_signature_parameters(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<TsInterfaceHeritage>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_interface_heritages(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<TsEnumMember>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_ts_enum_members(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, TsTypeLiteral>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_ts_type_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Option<Key<'id, TsModuleBody>> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_ts_module_body(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for Key<'id, SubRange<JsxChild>> {
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_childs(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, JsxClosingElement>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_jsx_closing_element(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Key<'id, SubRange<JsxAttributeItem>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_jsx_attribute_items(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            child.visit_with(visitor);
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V>
+    for Option<Key<'id, JsxAttributeValue>>
+{
+    #[inline]
+    fn visit_with(self, visitor: &mut V) {
+        <V as Visit<'a, 'id>>::visit_opt_jsx_attribute_value(visitor, self)
+    }
+    #[inline]
+    fn visit_children_with(self, visitor: &mut V) {
+        if let Some(it) = self {
+            it.visit_with(visitor);
+        }
+    }
+}
+/// Mutably visits branded AST nodes.
+pub trait VisitMut<'a, 'id> {
+    /// Whether default visitor methods traverse pure TypeScript type subtrees.
+    const VISIT_TS_TYPES: bool = true;
+    fn ast(&mut self) -> &mut Ast<'a, 'id>;
+    #[inline]
+    fn visit_mut_program(&mut self, node: Key<'id, Program>) -> Option<Key<'id, Program>> {
+        <Key<'id, Program> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_stmt(&mut self, node: Key<'id, Stmt>) -> Option<Key<'id, Stmt>> {
+        <Key<'id, Stmt> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_decl(&mut self, node: Key<'id, Decl>) -> Option<Key<'id, Decl>> {
+        <Key<'id, Decl> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_expr(&mut self, node: Key<'id, Expr>) -> Option<Key<'id, Expr>> {
+        <Key<'id, Expr> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_binding_pattern(
+        &mut self,
+        node: Key<'id, BindingPattern>,
+    ) -> Option<Key<'id, BindingPattern>> {
+        <Key<'id, BindingPattern> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_assignment_target(
+        &mut self,
+        node: Key<'id, AssignmentTarget>,
+    ) -> Option<Key<'id, AssignmentTarget>> {
+        <Key<'id, AssignmentTarget> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_simple_assignment_target(
+        &mut self,
+        node: Key<'id, SimpleAssignmentTarget>,
+    ) -> Option<Key<'id, SimpleAssignmentTarget>> {
+        <Key<'id, SimpleAssignmentTarget> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_property_key(
+        &mut self,
+        node: Key<'id, PropertyKey>,
+    ) -> Option<Key<'id, PropertyKey>> {
+        <Key<'id, PropertyKey> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_module_export_name(
+        &mut self,
+        node: Key<'id, ModuleExportName>,
+    ) -> Option<Key<'id, ModuleExportName>> {
+        <Key<'id, ModuleExportName> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_argument(&mut self, node: Key<'id, Argument>) -> Option<Key<'id, Argument>> {
+        <Key<'id, Argument> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_object_property_kind(
+        &mut self,
+        node: Key<'id, ObjectPropertyKind>,
+    ) -> Option<Key<'id, ObjectPropertyKind>> {
+        <Key<'id, ObjectPropertyKind> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_for_statement_init(
+        &mut self,
+        node: Key<'id, ForStatementInit>,
+    ) -> Option<Key<'id, ForStatementInit>> {
+        <Key<'id, ForStatementInit> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_for_statement_left(
+        &mut self,
+        node: Key<'id, ForStatementLeft>,
+    ) -> Option<Key<'id, ForStatementLeft>> {
+        <Key<'id, ForStatementLeft> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_arrow_function_body(
+        &mut self,
+        node: Key<'id, ArrowFunctionBody>,
+    ) -> Option<Key<'id, ArrowFunctionBody>> {
+        <Key<'id, ArrowFunctionBody> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_formal_parameter_item(
+        &mut self,
+        node: Key<'id, FormalParameterItem>,
+    ) -> Option<Key<'id, FormalParameterItem>> {
+        <Key<'id, FormalParameterItem> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_formal_parameter_pattern(
+        &mut self,
+        node: Key<'id, FormalParameterPattern>,
+    ) -> Option<Key<'id, FormalParameterPattern>> {
+        <Key<'id, FormalParameterPattern> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_class_element(
+        &mut self,
+        node: Key<'id, ClassElement>,
+    ) -> Option<Key<'id, ClassElement>> {
+        <Key<'id, ClassElement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_import_declaration_specifier(
+        &mut self,
+        node: Key<'id, ImportDeclarationSpecifier>,
+    ) -> Option<Key<'id, ImportDeclarationSpecifier>> {
+        <Key<
+            'id,
+            ImportDeclarationSpecifier,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_export_default_declaration_kind(
+        &mut self,
+        node: Key<'id, ExportDefaultDeclarationKind>,
+    ) -> Option<Key<'id, ExportDefaultDeclarationKind>> {
+        <Key<
+            'id,
+            ExportDefaultDeclarationKind,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_super(&mut self, node: Key<'id, Super>) -> Option<Key<'id, Super>> {
+        <Key<'id, Super> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_this_expression(
+        &mut self,
+        node: Key<'id, ThisExpression>,
+    ) -> Option<Key<'id, ThisExpression>> {
+        <Key<'id, ThisExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_string_literal(
+        &mut self,
+        node: Key<'id, StringLiteral>,
+    ) -> Option<Key<'id, StringLiteral>> {
+        <Key<'id, StringLiteral> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_numeric_literal(
+        &mut self,
+        node: Key<'id, NumericLiteral>,
+    ) -> Option<Key<'id, NumericLiteral>> {
+        <Key<'id, NumericLiteral> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_big_int_literal(
+        &mut self,
+        node: Key<'id, BigIntLiteral>,
+    ) -> Option<Key<'id, BigIntLiteral>> {
+        <Key<'id, BigIntLiteral> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_boolean_literal(
+        &mut self,
+        node: Key<'id, BooleanLiteral>,
+    ) -> Option<Key<'id, BooleanLiteral>> {
+        <Key<'id, BooleanLiteral> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_null_literal(
+        &mut self,
+        node: Key<'id, NullLiteral>,
+    ) -> Option<Key<'id, NullLiteral>> {
+        <Key<'id, NullLiteral> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_reg_exp_literal(
+        &mut self,
+        node: Key<'id, RegExpLiteral>,
+    ) -> Option<Key<'id, RegExpLiteral>> {
+        <Key<'id, RegExpLiteral> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_template_literal(
+        &mut self,
+        node: Key<'id, TemplateLiteral>,
+    ) -> Option<Key<'id, TemplateLiteral>> {
+        <Key<'id, TemplateLiteral> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_template_element(
+        &mut self,
+        node: Key<'id, TemplateElement>,
+    ) -> Option<Key<'id, TemplateElement>> {
+        <Key<'id, TemplateElement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_identifier_reference(
+        &mut self,
+        node: Key<'id, IdentifierReference>,
+    ) -> Option<Key<'id, IdentifierReference>> {
+        <Key<'id, IdentifierReference> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_private_identifier(
+        &mut self,
+        node: Key<'id, PrivateIdentifier>,
+    ) -> Option<Key<'id, PrivateIdentifier>> {
+        <Key<'id, PrivateIdentifier> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_binding_identifier(
+        &mut self,
+        node: Key<'id, BindingIdentifier>,
+    ) -> Option<Key<'id, BindingIdentifier>> {
+        <Key<'id, BindingIdentifier> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_identifier_name(
+        &mut self,
+        node: Key<'id, IdentifierName>,
+    ) -> Option<Key<'id, IdentifierName>> {
+        <Key<'id, IdentifierName> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_label_identifier(
+        &mut self,
+        node: Key<'id, LabelIdentifier>,
+    ) -> Option<Key<'id, LabelIdentifier>> {
+        <Key<'id, LabelIdentifier> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_assignment_pattern(
+        &mut self,
+        node: Key<'id, AssignmentPattern>,
+    ) -> Option<Key<'id, AssignmentPattern>> {
+        <Key<'id, AssignmentPattern> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_binding_rest_element(
+        &mut self,
+        node: Key<'id, BindingRestElement>,
+    ) -> Option<Key<'id, BindingRestElement>> {
+        <Key<'id, BindingRestElement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_array_pattern(
+        &mut self,
+        node: Key<'id, ArrayPattern>,
+    ) -> Option<Key<'id, ArrayPattern>> {
+        <Key<'id, ArrayPattern> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_object_pattern(
+        &mut self,
+        node: Key<'id, ObjectPattern>,
+    ) -> Option<Key<'id, ObjectPattern>> {
+        <Key<'id, ObjectPattern> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_binding_property(
+        &mut self,
+        node: Key<'id, BindingProperty>,
+    ) -> Option<Key<'id, BindingProperty>> {
+        <Key<'id, BindingProperty> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_binary_expression(
+        &mut self,
+        node: Key<'id, BinaryExpression>,
+    ) -> Option<Key<'id, BinaryExpression>> {
+        <Key<'id, BinaryExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_logical_expression(
+        &mut self,
+        node: Key<'id, LogicalExpression>,
+    ) -> Option<Key<'id, LogicalExpression>> {
+        <Key<'id, LogicalExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_conditional_expression(
+        &mut self,
+        node: Key<'id, ConditionalExpression>,
+    ) -> Option<Key<'id, ConditionalExpression>> {
+        <Key<'id, ConditionalExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_unary_expression(
+        &mut self,
+        node: Key<'id, UnaryExpression>,
+    ) -> Option<Key<'id, UnaryExpression>> {
+        <Key<'id, UnaryExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_update_expression(
+        &mut self,
+        node: Key<'id, UpdateExpression>,
+    ) -> Option<Key<'id, UpdateExpression>> {
+        <Key<'id, UpdateExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_assignment_expression(
+        &mut self,
+        node: Key<'id, AssignmentExpression>,
+    ) -> Option<Key<'id, AssignmentExpression>> {
+        <Key<'id, AssignmentExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_variable_declaration(
+        &mut self,
+        node: Key<'id, VariableDeclaration>,
+    ) -> Option<Key<'id, VariableDeclaration>> {
+        <Key<'id, VariableDeclaration> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_variable_declarator(
+        &mut self,
+        node: Key<'id, VariableDeclarator>,
+    ) -> Option<Key<'id, VariableDeclarator>> {
+        <Key<'id, VariableDeclarator> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_if_statement(
+        &mut self,
+        node: Key<'id, IfStatement>,
+    ) -> Option<Key<'id, IfStatement>> {
+        <Key<'id, IfStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_switch_statement(
+        &mut self,
+        node: Key<'id, SwitchStatement>,
+    ) -> Option<Key<'id, SwitchStatement>> {
+        <Key<'id, SwitchStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_switch_case(
+        &mut self,
+        node: Key<'id, SwitchCase>,
+    ) -> Option<Key<'id, SwitchCase>> {
+        <Key<'id, SwitchCase> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_for_statement(
+        &mut self,
+        node: Key<'id, ForStatement>,
+    ) -> Option<Key<'id, ForStatement>> {
+        <Key<'id, ForStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_for_in_statement(
+        &mut self,
+        node: Key<'id, ForInStatement>,
+    ) -> Option<Key<'id, ForInStatement>> {
+        <Key<'id, ForInStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_for_of_statement(
+        &mut self,
+        node: Key<'id, ForOfStatement>,
+    ) -> Option<Key<'id, ForOfStatement>> {
+        <Key<'id, ForOfStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_try_statement(
+        &mut self,
+        node: Key<'id, TryStatement>,
+    ) -> Option<Key<'id, TryStatement>> {
+        <Key<'id, TryStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_catch_clause(
+        &mut self,
+        node: Key<'id, CatchClause>,
+    ) -> Option<Key<'id, CatchClause>> {
+        <Key<'id, CatchClause> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_break_statement(
+        &mut self,
+        node: Key<'id, BreakStatement>,
+    ) -> Option<Key<'id, BreakStatement>> {
+        <Key<'id, BreakStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_continue_statement(
+        &mut self,
+        node: Key<'id, ContinueStatement>,
+    ) -> Option<Key<'id, ContinueStatement>> {
+        <Key<'id, ContinueStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_labeled_statement(
+        &mut self,
+        node: Key<'id, LabeledStatement>,
+    ) -> Option<Key<'id, LabeledStatement>> {
+        <Key<'id, LabeledStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_expression_statement(
+        &mut self,
+        node: Key<'id, ExpressionStatement>,
+    ) -> Option<Key<'id, ExpressionStatement>> {
+        <Key<'id, ExpressionStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_return_statement(
+        &mut self,
+        node: Key<'id, ReturnStatement>,
+    ) -> Option<Key<'id, ReturnStatement>> {
+        <Key<'id, ReturnStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_throw_statement(
+        &mut self,
+        node: Key<'id, ThrowStatement>,
+    ) -> Option<Key<'id, ThrowStatement>> {
+        <Key<'id, ThrowStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_debugger_statement(
+        &mut self,
+        node: Key<'id, DebuggerStatement>,
+    ) -> Option<Key<'id, DebuggerStatement>> {
+        <Key<'id, DebuggerStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_empty_statement(
+        &mut self,
+        node: Key<'id, EmptyStatement>,
+    ) -> Option<Key<'id, EmptyStatement>> {
+        <Key<'id, EmptyStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_directive(&mut self, node: Key<'id, Directive>) -> Option<Key<'id, Directive>> {
+        <Key<'id, Directive> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_decorator(&mut self, node: Key<'id, Decorator>) -> Option<Key<'id, Decorator>> {
+        <Key<'id, Decorator> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_class(&mut self, node: Key<'id, Class>) -> Option<Key<'id, Class>> {
+        <Key<'id, Class> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_class_body(&mut self, node: Key<'id, ClassBody>) -> Option<Key<'id, ClassBody>> {
+        <Key<'id, ClassBody> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_method_definition(
+        &mut self,
+        node: Key<'id, MethodDefinition>,
+    ) -> Option<Key<'id, MethodDefinition>> {
+        <Key<'id, MethodDefinition> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_property_definition(
+        &mut self,
+        node: Key<'id, PropertyDefinition>,
+    ) -> Option<Key<'id, PropertyDefinition>> {
+        <Key<'id, PropertyDefinition> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_static_block(
+        &mut self,
+        node: Key<'id, StaticBlock>,
+    ) -> Option<Key<'id, StaticBlock>> {
+        <Key<'id, StaticBlock> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_function(&mut self, node: Key<'id, Function>) -> Option<Key<'id, Function>> {
+        <Key<'id, Function> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_function_body(
+        &mut self,
+        node: Key<'id, FunctionBody>,
+    ) -> Option<Key<'id, FunctionBody>> {
+        <Key<'id, FunctionBody> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_block_statement(
+        &mut self,
+        node: Key<'id, BlockStatement>,
+    ) -> Option<Key<'id, BlockStatement>> {
+        <Key<'id, BlockStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_while_statement(
+        &mut self,
+        node: Key<'id, WhileStatement>,
+    ) -> Option<Key<'id, WhileStatement>> {
+        <Key<'id, WhileStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_do_while_statement(
+        &mut self,
+        node: Key<'id, DoWhileStatement>,
+    ) -> Option<Key<'id, DoWhileStatement>> {
+        <Key<'id, DoWhileStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_with_statement(
+        &mut self,
+        node: Key<'id, WithStatement>,
+    ) -> Option<Key<'id, WithStatement>> {
+        <Key<'id, WithStatement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_formal_parameters(
+        &mut self,
+        node: Key<'id, FormalParameters>,
+    ) -> Option<Key<'id, FormalParameters>> {
+        <Key<'id, FormalParameters> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_formal_parameter(
+        &mut self,
+        node: Key<'id, FormalParameter>,
+    ) -> Option<Key<'id, FormalParameter>> {
+        <Key<'id, FormalParameter> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_formal_parameter_rest(
+        &mut self,
+        node: Key<'id, FormalParameterRest>,
+    ) -> Option<Key<'id, FormalParameterRest>> {
+        <Key<'id, FormalParameterRest> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_array_expression(
+        &mut self,
+        node: Key<'id, ArrayExpression>,
+    ) -> Option<Key<'id, ArrayExpression>> {
+        <Key<'id, ArrayExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_object_expression(
+        &mut self,
+        node: Key<'id, ObjectExpression>,
+    ) -> Option<Key<'id, ObjectExpression>> {
+        <Key<'id, ObjectExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_spread_element(
+        &mut self,
+        node: Key<'id, SpreadElement>,
+    ) -> Option<Key<'id, SpreadElement>> {
+        <Key<'id, SpreadElement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_object_property(
+        &mut self,
+        node: Key<'id, ObjectProperty>,
+    ) -> Option<Key<'id, ObjectProperty>> {
+        <Key<'id, ObjectProperty> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_parenthesized_expression(
+        &mut self,
+        node: Key<'id, ParenthesizedExpression>,
+    ) -> Option<Key<'id, ParenthesizedExpression>> {
+        <Key<'id, ParenthesizedExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_arrow_function_expression(
+        &mut self,
+        node: Key<'id, ArrowFunctionExpression>,
+    ) -> Option<Key<'id, ArrowFunctionExpression>> {
+        <Key<'id, ArrowFunctionExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_sequence_expression(
+        &mut self,
+        node: Key<'id, SequenceExpression>,
+    ) -> Option<Key<'id, SequenceExpression>> {
+        <Key<'id, SequenceExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_member_expression(
+        &mut self,
+        node: Key<'id, MemberExpression>,
+    ) -> Option<Key<'id, MemberExpression>> {
+        <Key<'id, MemberExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_call_expression(
+        &mut self,
+        node: Key<'id, CallExpression>,
+    ) -> Option<Key<'id, CallExpression>> {
+        <Key<'id, CallExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_chain_expression(
+        &mut self,
+        node: Key<'id, ChainExpression>,
+    ) -> Option<Key<'id, ChainExpression>> {
+        <Key<'id, ChainExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_tagged_template_expression(
+        &mut self,
+        node: Key<'id, TaggedTemplateExpression>,
+    ) -> Option<Key<'id, TaggedTemplateExpression>> {
+        <Key<'id, TaggedTemplateExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_new_expression(
+        &mut self,
+        node: Key<'id, NewExpression>,
+    ) -> Option<Key<'id, NewExpression>> {
+        <Key<'id, NewExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_await_expression(
+        &mut self,
+        node: Key<'id, AwaitExpression>,
+    ) -> Option<Key<'id, AwaitExpression>> {
+        <Key<'id, AwaitExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_yield_expression(
+        &mut self,
+        node: Key<'id, YieldExpression>,
+    ) -> Option<Key<'id, YieldExpression>> {
+        <Key<'id, YieldExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_meta_property(
+        &mut self,
+        node: Key<'id, MetaProperty>,
+    ) -> Option<Key<'id, MetaProperty>> {
+        <Key<'id, MetaProperty> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_import_expression(
+        &mut self,
+        node: Key<'id, ImportExpression>,
+    ) -> Option<Key<'id, ImportExpression>> {
+        <Key<'id, ImportExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_import_declaration(
+        &mut self,
+        node: Key<'id, ImportDeclaration>,
+    ) -> Option<Key<'id, ImportDeclaration>> {
+        <Key<'id, ImportDeclaration> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_import_specifier(
+        &mut self,
+        node: Key<'id, ImportSpecifier>,
+    ) -> Option<Key<'id, ImportSpecifier>> {
+        <Key<'id, ImportSpecifier> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_import_default_specifier(
+        &mut self,
+        node: Key<'id, ImportDefaultSpecifier>,
+    ) -> Option<Key<'id, ImportDefaultSpecifier>> {
+        <Key<'id, ImportDefaultSpecifier> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_import_namespace_specifier(
+        &mut self,
+        node: Key<'id, ImportNamespaceSpecifier>,
+    ) -> Option<Key<'id, ImportNamespaceSpecifier>> {
+        <Key<'id, ImportNamespaceSpecifier> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_import_attribute(
+        &mut self,
+        node: Key<'id, ImportAttribute>,
+    ) -> Option<Key<'id, ImportAttribute>> {
+        <Key<'id, ImportAttribute> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_export_named_declaration(
+        &mut self,
+        node: Key<'id, ExportNamedDeclaration>,
+    ) -> Option<Key<'id, ExportNamedDeclaration>> {
+        <Key<'id, ExportNamedDeclaration> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_export_default_declaration(
+        &mut self,
+        node: Key<'id, ExportDefaultDeclaration>,
+    ) -> Option<Key<'id, ExportDefaultDeclaration>> {
+        <Key<'id, ExportDefaultDeclaration> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_export_all_declaration(
+        &mut self,
+        node: Key<'id, ExportAllDeclaration>,
+    ) -> Option<Key<'id, ExportAllDeclaration>> {
+        <Key<'id, ExportAllDeclaration> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_export_specifier(
+        &mut self,
+        node: Key<'id, ExportSpecifier>,
+    ) -> Option<Key<'id, ExportSpecifier>> {
+        <Key<'id, ExportSpecifier> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_hashbang(&mut self, node: Key<'id, Hashbang>) -> Option<Key<'id, Hashbang>> {
+        <Key<'id, Hashbang> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_type(&mut self, node: Key<'id, TsType>) -> Option<Key<'id, TsType>> {
+        if Self::VISIT_TS_TYPES {
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+        } else {
+            None
+        }
+    }
+    #[inline]
+    fn visit_mut_ts_type_name(
+        &mut self,
+        node: Key<'id, TsTypeName>,
+    ) -> Option<Key<'id, TsTypeName>> {
+        <Key<'id, TsTypeName> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_qualified_name_left(
+        &mut self,
+        node: Key<'id, TsQualifiedNameLeft>,
+    ) -> Option<Key<'id, TsQualifiedNameLeft>> {
+        <Key<'id, TsQualifiedNameLeft> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_import_type_qualifier(
+        &mut self,
+        node: Key<'id, TsImportTypeQualifier>,
+    ) -> Option<Key<'id, TsImportTypeQualifier>> {
+        <Key<'id, TsImportTypeQualifier> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_type_query_expr_name(
+        &mut self,
+        node: Key<'id, TsTypeQueryExprName>,
+    ) -> Option<Key<'id, TsTypeQueryExprName>> {
+        <Key<'id, TsTypeQueryExprName> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_literal(&mut self, node: Key<'id, TsLiteral>) -> Option<Key<'id, TsLiteral>> {
+        <Key<'id, TsLiteral> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_tuple_element(
+        &mut self,
+        node: Key<'id, TsTupleElement>,
+    ) -> Option<Key<'id, TsTupleElement>> {
+        <Key<'id, TsTupleElement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_type_element(
+        &mut self,
+        node: Key<'id, TsTypeElement>,
+    ) -> Option<Key<'id, TsTypeElement>> {
+        <Key<'id, TsTypeElement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_type_predicate_name(
+        &mut self,
+        node: Key<'id, TsTypePredicateName>,
+    ) -> Option<Key<'id, TsTypePredicateName>> {
+        <Key<'id, TsTypePredicateName> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_enum_member_name(
+        &mut self,
+        node: Key<'id, TsEnumMemberName>,
+    ) -> Option<Key<'id, TsEnumMemberName>> {
+        <Key<'id, TsEnumMemberName> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_module_name(
+        &mut self,
+        node: Key<'id, TsModuleName>,
+    ) -> Option<Key<'id, TsModuleName>> {
+        <Key<'id, TsModuleName> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_module_body(
+        &mut self,
+        node: Key<'id, TsModuleBody>,
+    ) -> Option<Key<'id, TsModuleBody>> {
+        <Key<'id, TsModuleBody> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_module_reference(
+        &mut self,
+        node: Key<'id, TsModuleReference>,
+    ) -> Option<Key<'id, TsModuleReference>> {
+        <Key<'id, TsModuleReference> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_function(
+        &mut self,
+        node: Key<'id, TsFunction>,
+    ) -> Option<Key<'id, TsFunction>> {
+        <Key<'id, TsFunction> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_method_definition(
+        &mut self,
+        node: Key<'id, TsMethodDefinition>,
+    ) -> Option<Key<'id, TsMethodDefinition>> {
+        <Key<'id, TsMethodDefinition> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_type_annotation(
+        &mut self,
+        node: Key<'id, TsTypeAnnotation>,
+    ) -> Option<Key<'id, TsTypeAnnotation>> {
+        if Self::VISIT_TS_TYPES {
+            <Key<'id, TsTypeAnnotation> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+                node, self,
+            )
+        } else {
+            None
+        }
+    }
+    #[inline]
+    fn visit_mut_ts_any_keyword(
+        &mut self,
+        node: Key<'id, TsAnyKeyword>,
+    ) -> Option<Key<'id, TsAnyKeyword>> {
+        <Key<'id, TsAnyKeyword> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_unknown_keyword(
+        &mut self,
+        node: Key<'id, TsUnknownKeyword>,
+    ) -> Option<Key<'id, TsUnknownKeyword>> {
+        <Key<'id, TsUnknownKeyword> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_never_keyword(
+        &mut self,
+        node: Key<'id, TsNeverKeyword>,
+    ) -> Option<Key<'id, TsNeverKeyword>> {
+        <Key<'id, TsNeverKeyword> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_void_keyword(
+        &mut self,
+        node: Key<'id, TsVoidKeyword>,
+    ) -> Option<Key<'id, TsVoidKeyword>> {
+        <Key<'id, TsVoidKeyword> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_null_keyword(
+        &mut self,
+        node: Key<'id, TsNullKeyword>,
+    ) -> Option<Key<'id, TsNullKeyword>> {
+        <Key<'id, TsNullKeyword> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_undefined_keyword(
+        &mut self,
+        node: Key<'id, TsUndefinedKeyword>,
+    ) -> Option<Key<'id, TsUndefinedKeyword>> {
+        <Key<'id, TsUndefinedKeyword> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_string_keyword(
+        &mut self,
+        node: Key<'id, TsStringKeyword>,
+    ) -> Option<Key<'id, TsStringKeyword>> {
+        <Key<'id, TsStringKeyword> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_number_keyword(
+        &mut self,
+        node: Key<'id, TsNumberKeyword>,
+    ) -> Option<Key<'id, TsNumberKeyword>> {
+        <Key<'id, TsNumberKeyword> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_big_int_keyword(
+        &mut self,
+        node: Key<'id, TsBigIntKeyword>,
+    ) -> Option<Key<'id, TsBigIntKeyword>> {
+        <Key<'id, TsBigIntKeyword> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_boolean_keyword(
+        &mut self,
+        node: Key<'id, TsBooleanKeyword>,
+    ) -> Option<Key<'id, TsBooleanKeyword>> {
+        <Key<'id, TsBooleanKeyword> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_symbol_keyword(
+        &mut self,
+        node: Key<'id, TsSymbolKeyword>,
+    ) -> Option<Key<'id, TsSymbolKeyword>> {
+        <Key<'id, TsSymbolKeyword> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_object_keyword(
+        &mut self,
+        node: Key<'id, TsObjectKeyword>,
+    ) -> Option<Key<'id, TsObjectKeyword>> {
+        <Key<'id, TsObjectKeyword> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_intrinsic_keyword(
+        &mut self,
+        node: Key<'id, TsIntrinsicKeyword>,
+    ) -> Option<Key<'id, TsIntrinsicKeyword>> {
+        <Key<'id, TsIntrinsicKeyword> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_this_type(
+        &mut self,
+        node: Key<'id, TsThisType>,
+    ) -> Option<Key<'id, TsThisType>> {
+        <Key<'id, TsThisType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_type_reference(
+        &mut self,
+        node: Key<'id, TsTypeReference>,
+    ) -> Option<Key<'id, TsTypeReference>> {
+        <Key<'id, TsTypeReference> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_qualified_name(
+        &mut self,
+        node: Key<'id, TsQualifiedName>,
+    ) -> Option<Key<'id, TsQualifiedName>> {
+        <Key<'id, TsQualifiedName> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_type_query(
+        &mut self,
+        node: Key<'id, TsTypeQuery>,
+    ) -> Option<Key<'id, TsTypeQuery>> {
+        <Key<'id, TsTypeQuery> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_import_type(
+        &mut self,
+        node: Key<'id, TsImportType>,
+    ) -> Option<Key<'id, TsImportType>> {
+        <Key<'id, TsImportType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_type_parameter(
+        &mut self,
+        node: Key<'id, TsTypeParameter>,
+    ) -> Option<Key<'id, TsTypeParameter>> {
+        <Key<'id, TsTypeParameter> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_type_parameter_declaration(
+        &mut self,
+        node: Key<'id, TsTypeParameterDeclaration>,
+    ) -> Option<Key<'id, TsTypeParameterDeclaration>> {
+        if Self::VISIT_TS_TYPES {
+            <Key<
+                'id,
+                TsTypeParameterDeclaration,
+            > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+        } else {
+            None
+        }
+    }
+    #[inline]
+    fn visit_mut_ts_type_parameter_instantiation(
+        &mut self,
+        node: Key<'id, TsTypeParameterInstantiation>,
+    ) -> Option<Key<'id, TsTypeParameterInstantiation>> {
+        if Self::VISIT_TS_TYPES {
+            <Key<
+                'id,
+                TsTypeParameterInstantiation,
+            > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+        } else {
+            None
+        }
+    }
+    #[inline]
+    fn visit_mut_ts_literal_type(
+        &mut self,
+        node: Key<'id, TsLiteralType>,
+    ) -> Option<Key<'id, TsLiteralType>> {
+        <Key<'id, TsLiteralType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_template_literal_type(
+        &mut self,
+        node: Key<'id, TsTemplateLiteralType>,
+    ) -> Option<Key<'id, TsTemplateLiteralType>> {
+        <Key<'id, TsTemplateLiteralType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_array_type(
+        &mut self,
+        node: Key<'id, TsArrayType>,
+    ) -> Option<Key<'id, TsArrayType>> {
+        <Key<'id, TsArrayType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_indexed_access_type(
+        &mut self,
+        node: Key<'id, TsIndexedAccessType>,
+    ) -> Option<Key<'id, TsIndexedAccessType>> {
+        <Key<'id, TsIndexedAccessType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_tuple_type(
+        &mut self,
+        node: Key<'id, TsTupleType>,
+    ) -> Option<Key<'id, TsTupleType>> {
+        <Key<'id, TsTupleType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_named_tuple_member(
+        &mut self,
+        node: Key<'id, TsNamedTupleMember>,
+    ) -> Option<Key<'id, TsNamedTupleMember>> {
+        <Key<'id, TsNamedTupleMember> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_optional_type(
+        &mut self,
+        node: Key<'id, TsOptionalType>,
+    ) -> Option<Key<'id, TsOptionalType>> {
+        <Key<'id, TsOptionalType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_rest_type(
+        &mut self,
+        node: Key<'id, TsRestType>,
+    ) -> Option<Key<'id, TsRestType>> {
+        <Key<'id, TsRestType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_js_doc_nullable_type(
+        &mut self,
+        node: Key<'id, TsJsDocNullableType>,
+    ) -> Option<Key<'id, TsJsDocNullableType>> {
+        <Key<'id, TsJsDocNullableType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_js_doc_non_nullable_type(
+        &mut self,
+        node: Key<'id, TsJsDocNonNullableType>,
+    ) -> Option<Key<'id, TsJsDocNonNullableType>> {
+        <Key<'id, TsJsDocNonNullableType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_js_doc_unknown_type(
+        &mut self,
+        node: Key<'id, TsJsDocUnknownType>,
+    ) -> Option<Key<'id, TsJsDocUnknownType>> {
+        <Key<'id, TsJsDocUnknownType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_union_type(
+        &mut self,
+        node: Key<'id, TsUnionType>,
+    ) -> Option<Key<'id, TsUnionType>> {
+        <Key<'id, TsUnionType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_intersection_type(
+        &mut self,
+        node: Key<'id, TsIntersectionType>,
+    ) -> Option<Key<'id, TsIntersectionType>> {
+        <Key<'id, TsIntersectionType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_conditional_type(
+        &mut self,
+        node: Key<'id, TsConditionalType>,
+    ) -> Option<Key<'id, TsConditionalType>> {
+        <Key<'id, TsConditionalType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_infer_type(
+        &mut self,
+        node: Key<'id, TsInferType>,
+    ) -> Option<Key<'id, TsInferType>> {
+        <Key<'id, TsInferType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_type_operator(
+        &mut self,
+        node: Key<'id, TsTypeOperator>,
+    ) -> Option<Key<'id, TsTypeOperator>> {
+        <Key<'id, TsTypeOperator> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_parenthesized_type(
+        &mut self,
+        node: Key<'id, TsParenthesizedType>,
+    ) -> Option<Key<'id, TsParenthesizedType>> {
+        <Key<'id, TsParenthesizedType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_function_type(
+        &mut self,
+        node: Key<'id, TsFunctionType>,
+    ) -> Option<Key<'id, TsFunctionType>> {
+        <Key<'id, TsFunctionType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_constructor_type(
+        &mut self,
+        node: Key<'id, TsConstructorType>,
+    ) -> Option<Key<'id, TsConstructorType>> {
+        <Key<'id, TsConstructorType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_type_predicate(
+        &mut self,
+        node: Key<'id, TsTypePredicate>,
+    ) -> Option<Key<'id, TsTypePredicate>> {
+        <Key<'id, TsTypePredicate> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_type_literal(
+        &mut self,
+        node: Key<'id, TsTypeLiteral>,
+    ) -> Option<Key<'id, TsTypeLiteral>> {
+        <Key<'id, TsTypeLiteral> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_mapped_type(
+        &mut self,
+        node: Key<'id, TsMappedType>,
+    ) -> Option<Key<'id, TsMappedType>> {
+        <Key<'id, TsMappedType> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_property_signature(
+        &mut self,
+        node: Key<'id, TsPropertySignature>,
+    ) -> Option<Key<'id, TsPropertySignature>> {
+        <Key<'id, TsPropertySignature> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_method_signature(
+        &mut self,
+        node: Key<'id, TsMethodSignature>,
+    ) -> Option<Key<'id, TsMethodSignature>> {
+        <Key<'id, TsMethodSignature> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_call_signature_declaration(
+        &mut self,
+        node: Key<'id, TsCallSignatureDeclaration>,
+    ) -> Option<Key<'id, TsCallSignatureDeclaration>> {
+        <Key<
+            'id,
+            TsCallSignatureDeclaration,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_construct_signature_declaration(
+        &mut self,
+        node: Key<'id, TsConstructSignatureDeclaration>,
+    ) -> Option<Key<'id, TsConstructSignatureDeclaration>> {
+        <Key<
+            'id,
+            TsConstructSignatureDeclaration,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_index_signature(
+        &mut self,
+        node: Key<'id, TsIndexSignature>,
+    ) -> Option<Key<'id, TsIndexSignature>> {
+        if Self::VISIT_TS_TYPES {
+            <Key<'id, TsIndexSignature> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+                node, self,
+            )
+        } else {
+            None
+        }
+    }
+    #[inline]
+    fn visit_mut_ts_type_alias_declaration(
+        &mut self,
+        node: Key<'id, TsTypeAliasDeclaration>,
+    ) -> Option<Key<'id, TsTypeAliasDeclaration>> {
+        if Self::VISIT_TS_TYPES {
+            <Key<
+                'id,
+                TsTypeAliasDeclaration,
+            > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+        } else {
+            None
+        }
+    }
+    #[inline]
+    fn visit_mut_ts_interface_declaration(
+        &mut self,
+        node: Key<'id, TsInterfaceDeclaration>,
+    ) -> Option<Key<'id, TsInterfaceDeclaration>> {
+        if Self::VISIT_TS_TYPES {
+            <Key<
+                'id,
+                TsInterfaceDeclaration,
+            > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+        } else {
+            None
+        }
+    }
+    #[inline]
+    fn visit_mut_ts_interface_body(
+        &mut self,
+        node: Key<'id, TsInterfaceBody>,
+    ) -> Option<Key<'id, TsInterfaceBody>> {
+        <Key<'id, TsInterfaceBody> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_interface_heritage(
+        &mut self,
+        node: Key<'id, TsInterfaceHeritage>,
+    ) -> Option<Key<'id, TsInterfaceHeritage>> {
+        <Key<'id, TsInterfaceHeritage> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_class_implements(
+        &mut self,
+        node: Key<'id, TsClassImplements>,
+    ) -> Option<Key<'id, TsClassImplements>> {
+        if Self::VISIT_TS_TYPES {
+            <Key<'id, TsClassImplements> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+                node, self,
+            )
+        } else {
+            None
+        }
+    }
+    #[inline]
+    fn visit_mut_ts_enum_declaration(
+        &mut self,
+        node: Key<'id, TsEnumDeclaration>,
+    ) -> Option<Key<'id, TsEnumDeclaration>> {
+        <Key<'id, TsEnumDeclaration> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_enum_body(
+        &mut self,
+        node: Key<'id, TsEnumBody>,
+    ) -> Option<Key<'id, TsEnumBody>> {
+        <Key<'id, TsEnumBody> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_enum_member(
+        &mut self,
+        node: Key<'id, TsEnumMember>,
+    ) -> Option<Key<'id, TsEnumMember>> {
+        <Key<'id, TsEnumMember> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_module_declaration(
+        &mut self,
+        node: Key<'id, TsModuleDeclaration>,
+    ) -> Option<Key<'id, TsModuleDeclaration>> {
+        <Key<'id, TsModuleDeclaration> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_module_block(
+        &mut self,
+        node: Key<'id, TsModuleBlock>,
+    ) -> Option<Key<'id, TsModuleBlock>> {
+        <Key<'id, TsModuleBlock> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_global_declaration(
+        &mut self,
+        node: Key<'id, TsGlobalDeclaration>,
+    ) -> Option<Key<'id, TsGlobalDeclaration>> {
+        if Self::VISIT_TS_TYPES {
+            <Key<'id, TsGlobalDeclaration> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+                node, self,
+            )
+        } else {
+            None
+        }
+    }
+    #[inline]
+    fn visit_mut_ts_parameter_property(
+        &mut self,
+        node: Key<'id, TsParameterProperty>,
+    ) -> Option<Key<'id, TsParameterProperty>> {
+        <Key<'id, TsParameterProperty> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_this_parameter(
+        &mut self,
+        node: Key<'id, TsThisParameter>,
+    ) -> Option<Key<'id, TsThisParameter>> {
+        if Self::VISIT_TS_TYPES {
+            <Key<'id, TsThisParameter> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+                node, self,
+            )
+        } else {
+            None
+        }
+    }
+    #[inline]
+    fn visit_mut_ts_as_expression(
+        &mut self,
+        node: Key<'id, TsAsExpression>,
+    ) -> Option<Key<'id, TsAsExpression>> {
+        <Key<'id, TsAsExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_satisfies_expression(
+        &mut self,
+        node: Key<'id, TsSatisfiesExpression>,
+    ) -> Option<Key<'id, TsSatisfiesExpression>> {
+        <Key<'id, TsSatisfiesExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_type_assertion(
+        &mut self,
+        node: Key<'id, TsTypeAssertion>,
+    ) -> Option<Key<'id, TsTypeAssertion>> {
+        <Key<'id, TsTypeAssertion> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_non_null_expression(
+        &mut self,
+        node: Key<'id, TsNonNullExpression>,
+    ) -> Option<Key<'id, TsNonNullExpression>> {
+        <Key<'id, TsNonNullExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_instantiation_expression(
+        &mut self,
+        node: Key<'id, TsInstantiationExpression>,
+    ) -> Option<Key<'id, TsInstantiationExpression>> {
+        <Key<
+            'id,
+            TsInstantiationExpression,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_export_assignment(
+        &mut self,
+        node: Key<'id, TsExportAssignment>,
+    ) -> Option<Key<'id, TsExportAssignment>> {
+        <Key<'id, TsExportAssignment> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_namespace_export_declaration(
+        &mut self,
+        node: Key<'id, TsNamespaceExportDeclaration>,
+    ) -> Option<Key<'id, TsNamespaceExportDeclaration>> {
+        if Self::VISIT_TS_TYPES {
+            <Key<
+                'id,
+                TsNamespaceExportDeclaration,
+            > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+        } else {
+            None
+        }
+    }
+    #[inline]
+    fn visit_mut_ts_import_equals_declaration(
+        &mut self,
+        node: Key<'id, TsImportEqualsDeclaration>,
+    ) -> Option<Key<'id, TsImportEqualsDeclaration>> {
+        <Key<
+            'id,
+            TsImportEqualsDeclaration,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_external_module_reference(
+        &mut self,
+        node: Key<'id, TsExternalModuleReference>,
+    ) -> Option<Key<'id, TsExternalModuleReference>> {
+        <Key<
+            'id,
+            TsExternalModuleReference,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_index_signature_parameter(
+        &mut self,
+        node: Key<'id, TsIndexSignatureParameter>,
+    ) -> Option<Key<'id, TsIndexSignatureParameter>> {
+        <Key<
+            'id,
+            TsIndexSignatureParameter,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_jsx_element_name(
+        &mut self,
+        node: Key<'id, JsxElementName>,
+    ) -> Option<Key<'id, JsxElementName>> {
+        <Key<'id, JsxElementName> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_jsx_member_expression_object(
+        &mut self,
+        node: Key<'id, JsxMemberExpressionObject>,
+    ) -> Option<Key<'id, JsxMemberExpressionObject>> {
+        <Key<
+            'id,
+            JsxMemberExpressionObject,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_jsx_attribute_name(
+        &mut self,
+        node: Key<'id, JsxAttributeName>,
+    ) -> Option<Key<'id, JsxAttributeName>> {
+        <Key<'id, JsxAttributeName> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_jsx_attribute_item(
+        &mut self,
+        node: Key<'id, JsxAttributeItem>,
+    ) -> Option<Key<'id, JsxAttributeItem>> {
+        <Key<'id, JsxAttributeItem> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_jsx_attribute_value(
+        &mut self,
+        node: Key<'id, JsxAttributeValue>,
+    ) -> Option<Key<'id, JsxAttributeValue>> {
+        <Key<'id, JsxAttributeValue> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_jsx_expression(
+        &mut self,
+        node: Key<'id, JsxExpression>,
+    ) -> Option<Key<'id, JsxExpression>> {
+        <Key<'id, JsxExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_jsx_child(&mut self, node: Key<'id, JsxChild>) -> Option<Key<'id, JsxChild>> {
+        <Key<'id, JsxChild> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_jsx_element(
+        &mut self,
+        node: Key<'id, JsxElement>,
+    ) -> Option<Key<'id, JsxElement>> {
+        <Key<'id, JsxElement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_jsx_opening_element(
+        &mut self,
+        node: Key<'id, JsxOpeningElement>,
+    ) -> Option<Key<'id, JsxOpeningElement>> {
+        <Key<'id, JsxOpeningElement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_jsx_closing_element(
+        &mut self,
+        node: Key<'id, JsxClosingElement>,
+    ) -> Option<Key<'id, JsxClosingElement>> {
+        <Key<'id, JsxClosingElement> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_jsx_fragment(
+        &mut self,
+        node: Key<'id, JsxFragment>,
+    ) -> Option<Key<'id, JsxFragment>> {
+        <Key<'id, JsxFragment> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_jsx_opening_fragment(
+        &mut self,
+        node: Key<'id, JsxOpeningFragment>,
+    ) -> Option<Key<'id, JsxOpeningFragment>> {
+        <Key<'id, JsxOpeningFragment> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_jsx_closing_fragment(
+        &mut self,
+        node: Key<'id, JsxClosingFragment>,
+    ) -> Option<Key<'id, JsxClosingFragment>> {
+        <Key<'id, JsxClosingFragment> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_jsx_identifier(
+        &mut self,
+        node: Key<'id, JsxIdentifier>,
+    ) -> Option<Key<'id, JsxIdentifier>> {
+        <Key<'id, JsxIdentifier> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_jsx_namespaced_name(
+        &mut self,
+        node: Key<'id, JsxNamespacedName>,
+    ) -> Option<Key<'id, JsxNamespacedName>> {
+        <Key<'id, JsxNamespacedName> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_jsx_member_expression(
+        &mut self,
+        node: Key<'id, JsxMemberExpression>,
+    ) -> Option<Key<'id, JsxMemberExpression>> {
+        <Key<'id, JsxMemberExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_jsx_attribute(
+        &mut self,
+        node: Key<'id, JsxAttribute>,
+    ) -> Option<Key<'id, JsxAttribute>> {
+        <Key<'id, JsxAttribute> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_jsx_spread_attribute(
+        &mut self,
+        node: Key<'id, JsxSpreadAttribute>,
+    ) -> Option<Key<'id, JsxSpreadAttribute>> {
+        <Key<'id, JsxSpreadAttribute> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_jsx_expression_container(
+        &mut self,
+        node: Key<'id, JsxExpressionContainer>,
+    ) -> Option<Key<'id, JsxExpressionContainer>> {
+        <Key<'id, JsxExpressionContainer> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_jsx_empty_expression(
+        &mut self,
+        node: Key<'id, JsxEmptyExpression>,
+    ) -> Option<Key<'id, JsxEmptyExpression>> {
+        <Key<'id, JsxEmptyExpression> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_jsx_text(&mut self, node: Key<'id, JsxText>) -> Option<Key<'id, JsxText>> {
+        <Key<'id, JsxText> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_jsx_spread_child(
+        &mut self,
+        node: Key<'id, JsxSpreadChild>,
+    ) -> Option<Key<'id, JsxSpreadChild>> {
+        <Key<'id, JsxSpreadChild> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_directives(
+        &mut self,
+        node: Key<'id, SubRange<Directive>>,
+    ) -> Option<Key<'id, SubRange<Directive>>> {
+        <Key<'id, SubRange<Directive>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_stmts(
+        &mut self,
+        node: Key<'id, SubRange<Stmt>>,
+    ) -> Option<Key<'id, SubRange<Stmt>>> {
+        <Key<'id, SubRange<Stmt>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_opt_hashbang(
+        &mut self,
+        node: Option<Key<'id, Hashbang>>,
+    ) -> Option<Option<Key<'id, Hashbang>>> {
+        <Option<Key<'id, Hashbang>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_template_elements(
+        &mut self,
+        node: Key<'id, SubRange<TemplateElement>>,
+    ) -> Option<Key<'id, SubRange<TemplateElement>>> {
+        <Key<
+            'id,
+            SubRange<TemplateElement>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_exprs(
+        &mut self,
+        node: Key<'id, SubRange<Expr>>,
+    ) -> Option<Key<'id, SubRange<Expr>>> {
+        <Key<'id, SubRange<Expr>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_opt_binding_pattern(
+        &mut self,
+        node: Option<Key<'id, BindingPattern>>,
+    ) -> Option<Option<Key<'id, BindingPattern>>> {
+        <Option<Key<'id, BindingPattern>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_opt_vec_binding_patterns(
+        &mut self,
+        node: Key<'id, SubRange<Option<BindingPattern>>>,
+    ) -> Option<Key<'id, SubRange<Option<BindingPattern>>>> {
+        <Key<
+            'id,
+            SubRange<Option<BindingPattern>>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_opt_binding_rest_element(
+        &mut self,
+        node: Option<Key<'id, BindingRestElement>>,
+    ) -> Option<Option<Key<'id, BindingRestElement>>> {
+        <Option<
+            Key<'id, BindingRestElement>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_binding_propertys(
+        &mut self,
+        node: Key<'id, SubRange<BindingProperty>>,
+    ) -> Option<Key<'id, SubRange<BindingProperty>>> {
+        <Key<
+            'id,
+            SubRange<BindingProperty>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_variable_declarators(
+        &mut self,
+        node: Key<'id, SubRange<VariableDeclarator>>,
+    ) -> Option<Key<'id, SubRange<VariableDeclarator>>> {
+        <Key<
+            'id,
+            SubRange<VariableDeclarator>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_opt_ts_type_annotation(
+        &mut self,
+        node: Option<Key<'id, TsTypeAnnotation>>,
+    ) -> Option<Option<Key<'id, TsTypeAnnotation>>> {
+        <Option<Key<'id, TsTypeAnnotation>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_opt_expr(
+        &mut self,
+        node: Option<Key<'id, Expr>>,
+    ) -> Option<Option<Key<'id, Expr>>> {
+        <Option<Key<'id, Expr>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_opt_stmt(
+        &mut self,
+        node: Option<Key<'id, Stmt>>,
+    ) -> Option<Option<Key<'id, Stmt>>> {
+        <Option<Key<'id, Stmt>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_switch_cases(
+        &mut self,
+        node: Key<'id, SubRange<SwitchCase>>,
+    ) -> Option<Key<'id, SubRange<SwitchCase>>> {
+        <Key<'id, SubRange<SwitchCase>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_opt_for_statement_init(
+        &mut self,
+        node: Option<Key<'id, ForStatementInit>>,
+    ) -> Option<Option<Key<'id, ForStatementInit>>> {
+        <Option<Key<'id, ForStatementInit>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_opt_catch_clause(
+        &mut self,
+        node: Option<Key<'id, CatchClause>>,
+    ) -> Option<Option<Key<'id, CatchClause>>> {
+        <Option<Key<'id, CatchClause>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_opt_block_statement(
+        &mut self,
+        node: Option<Key<'id, BlockStatement>>,
+    ) -> Option<Option<Key<'id, BlockStatement>>> {
+        <Option<Key<'id, BlockStatement>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_opt_label_identifier(
+        &mut self,
+        node: Option<Key<'id, LabelIdentifier>>,
+    ) -> Option<Option<Key<'id, LabelIdentifier>>> {
+        <Option<Key<'id, LabelIdentifier>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_decorators(
+        &mut self,
+        node: Key<'id, SubRange<Decorator>>,
+    ) -> Option<Key<'id, SubRange<Decorator>>> {
+        <Key<'id, SubRange<Decorator>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_opt_binding_identifier(
+        &mut self,
+        node: Option<Key<'id, BindingIdentifier>>,
+    ) -> Option<Option<Key<'id, BindingIdentifier>>> {
+        <Option<
+            Key<'id, BindingIdentifier>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_opt_ts_type_parameter_declaration(
+        &mut self,
+        node: Option<Key<'id, TsTypeParameterDeclaration>>,
+    ) -> Option<Option<Key<'id, TsTypeParameterDeclaration>>> {
+        <Option<
+            Key<'id, TsTypeParameterDeclaration>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_opt_ts_type_parameter_instantiation(
+        &mut self,
+        node: Option<Key<'id, TsTypeParameterInstantiation>>,
+    ) -> Option<Option<Key<'id, TsTypeParameterInstantiation>>> {
+        <Option<
+            Key<'id, TsTypeParameterInstantiation>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_class_implementss(
+        &mut self,
+        node: Key<'id, SubRange<TsClassImplements>>,
+    ) -> Option<Key<'id, SubRange<TsClassImplements>>> {
+        <Key<
+            'id,
+            SubRange<TsClassImplements>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_class_elements(
+        &mut self,
+        node: Key<'id, SubRange<ClassElement>>,
+    ) -> Option<Key<'id, SubRange<ClassElement>>> {
+        <Key<'id, SubRange<ClassElement>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_opt_ts_this_parameter(
+        &mut self,
+        node: Option<Key<'id, TsThisParameter>>,
+    ) -> Option<Option<Key<'id, TsThisParameter>>> {
+        <Option<Key<'id, TsThisParameter>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_formal_parameter_items(
+        &mut self,
+        node: Key<'id, SubRange<FormalParameterItem>>,
+    ) -> Option<Key<'id, SubRange<FormalParameterItem>>> {
+        <Key<
+            'id,
+            SubRange<FormalParameterItem>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_opt_formal_parameter_rest(
+        &mut self,
+        node: Option<Key<'id, FormalParameterRest>>,
+    ) -> Option<Option<Key<'id, FormalParameterRest>>> {
+        <Option<
+            Key<'id, FormalParameterRest>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_opt_argument(
+        &mut self,
+        node: Option<Key<'id, Argument>>,
+    ) -> Option<Option<Key<'id, Argument>>> {
+        <Option<Key<'id, Argument>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_opt_vec_arguments(
+        &mut self,
+        node: Key<'id, SubRange<Option<Argument>>>,
+    ) -> Option<Key<'id, SubRange<Option<Argument>>>> {
+        <Key<
+            'id,
+            SubRange<Option<Argument>>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_object_property_kinds(
+        &mut self,
+        node: Key<'id, SubRange<ObjectPropertyKind>>,
+    ) -> Option<Key<'id, SubRange<ObjectPropertyKind>>> {
+        <Key<
+            'id,
+            SubRange<ObjectPropertyKind>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_arguments(
+        &mut self,
+        node: Key<'id, SubRange<Argument>>,
+    ) -> Option<Key<'id, SubRange<Argument>>> {
+        <Key<'id, SubRange<Argument>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_import_declaration_specifiers(
+        &mut self,
+        node: Key<'id, SubRange<ImportDeclarationSpecifier>>,
+    ) -> Option<Key<'id, SubRange<ImportDeclarationSpecifier>>> {
+        <Key<
+            'id,
+            SubRange<ImportDeclarationSpecifier>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_import_attributes(
+        &mut self,
+        node: Key<'id, SubRange<ImportAttribute>>,
+    ) -> Option<Key<'id, SubRange<ImportAttribute>>> {
+        <Key<
+            'id,
+            SubRange<ImportAttribute>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_opt_decl(
+        &mut self,
+        node: Option<Key<'id, Decl>>,
+    ) -> Option<Option<Key<'id, Decl>>> {
+        <Option<Key<'id, Decl>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_export_specifiers(
+        &mut self,
+        node: Key<'id, SubRange<ExportSpecifier>>,
+    ) -> Option<Key<'id, SubRange<ExportSpecifier>>> {
+        <Key<
+            'id,
+            SubRange<ExportSpecifier>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_opt_string_literal(
+        &mut self,
+        node: Option<Key<'id, StringLiteral>>,
+    ) -> Option<Option<Key<'id, StringLiteral>>> {
+        <Option<Key<'id, StringLiteral>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_opt_module_export_name(
+        &mut self,
+        node: Option<Key<'id, ModuleExportName>>,
+    ) -> Option<Option<Key<'id, ModuleExportName>>> {
+        <Option<Key<'id, ModuleExportName>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_opt_ts_import_type_qualifier(
+        &mut self,
+        node: Option<Key<'id, TsImportTypeQualifier>>,
+    ) -> Option<Option<Key<'id, TsImportTypeQualifier>>> {
+        <Option<
+            Key<'id, TsImportTypeQualifier>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_opt_ts_type(
+        &mut self,
+        node: Option<Key<'id, TsType>>,
+    ) -> Option<Option<Key<'id, TsType>>> {
+        <Option<Key<'id, TsType>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_type_parameters(
+        &mut self,
+        node: Key<'id, SubRange<TsTypeParameter>>,
+    ) -> Option<Key<'id, SubRange<TsTypeParameter>>> {
+        <Key<
+            'id,
+            SubRange<TsTypeParameter>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_types(
+        &mut self,
+        node: Key<'id, SubRange<TsType>>,
+    ) -> Option<Key<'id, SubRange<TsType>>> {
+        <Key<'id, SubRange<TsType>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_tuple_elements(
+        &mut self,
+        node: Key<'id, SubRange<TsTupleElement>>,
+    ) -> Option<Key<'id, SubRange<TsTupleElement>>> {
+        <Key<'id, SubRange<TsTupleElement>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_type_elements(
+        &mut self,
+        node: Key<'id, SubRange<TsTypeElement>>,
+    ) -> Option<Key<'id, SubRange<TsTypeElement>>> {
+        <Key<'id, SubRange<TsTypeElement>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_ts_index_signature_parameters(
+        &mut self,
+        node: Key<'id, SubRange<TsIndexSignatureParameter>>,
+    ) -> Option<Key<'id, SubRange<TsIndexSignatureParameter>>> {
+        <Key<
+            'id,
+            SubRange<TsIndexSignatureParameter>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_interface_heritages(
+        &mut self,
+        node: Key<'id, SubRange<TsInterfaceHeritage>>,
+    ) -> Option<Key<'id, SubRange<TsInterfaceHeritage>>> {
+        <Key<
+            'id,
+            SubRange<TsInterfaceHeritage>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_ts_enum_members(
+        &mut self,
+        node: Key<'id, SubRange<TsEnumMember>>,
+    ) -> Option<Key<'id, SubRange<TsEnumMember>>> {
+        <Key<'id, SubRange<TsEnumMember>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_opt_ts_type_literal(
+        &mut self,
+        node: Option<Key<'id, TsTypeLiteral>>,
+    ) -> Option<Option<Key<'id, TsTypeLiteral>>> {
+        <Option<Key<'id, TsTypeLiteral>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_opt_ts_module_body(
+        &mut self,
+        node: Option<Key<'id, TsModuleBody>>,
+    ) -> Option<Option<Key<'id, TsModuleBody>>> {
+        <Option<Key<'id, TsModuleBody>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_jsx_childs(
+        &mut self,
+        node: Key<'id, SubRange<JsxChild>>,
+    ) -> Option<Key<'id, SubRange<JsxChild>>> {
+        <Key<'id, SubRange<JsxChild>> as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(
+            node, self,
+        )
+    }
+    #[inline]
+    fn visit_mut_opt_jsx_closing_element(
+        &mut self,
+        node: Option<Key<'id, JsxClosingElement>>,
+    ) -> Option<Option<Key<'id, JsxClosingElement>>> {
+        <Option<
+            Key<'id, JsxClosingElement>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_jsx_attribute_items(
+        &mut self,
+        node: Key<'id, SubRange<JsxAttributeItem>>,
+    ) -> Option<Key<'id, SubRange<JsxAttributeItem>>> {
+        <Key<
+            'id,
+            SubRange<JsxAttributeItem>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+    #[inline]
+    fn visit_mut_opt_jsx_attribute_value(
+        &mut self,
+        node: Option<Key<'id, JsxAttributeValue>>,
+    ) -> Option<Option<Key<'id, JsxAttributeValue>>> {
+        <Option<
+            Key<'id, JsxAttributeValue>,
+        > as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+    }
+}
+/// Dispatches mutable visits and reports an optional replacement for `self`.
+pub trait VisitMutWith<'a, 'id, V: ?Sized + VisitMut<'a, 'id>>: Sized {
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self>;
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self>;
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, Program> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_program(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.directives(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Directive>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_directives(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Stmt>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        let field_value = self.hashbang(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, Hashbang>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_hashbang(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, Stmt> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_stmt(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::BlockStatement => {
+                let it = Key::new(BlockStatement(self.raw.node_id()));
+                <Key<'id, BlockStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::BlockStatement)
+            }
+            NodeKind::BreakStatement => {
+                let it = Key::new(BreakStatement(self.raw.node_id()));
+                <Key<'id, BreakStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::BreakStatement)
+            }
+            NodeKind::ContinueStatement => {
+                let it = Key::new(ContinueStatement(self.raw.node_id()));
+                <Key<'id, ContinueStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::ContinueStatement)
+            }
+            NodeKind::DebuggerStatement => {
+                let it = Key::new(DebuggerStatement(self.raw.node_id()));
+                <Key<'id, DebuggerStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::DebuggerStatement)
+            }
+            NodeKind::DoWhileStatement => {
+                let it = Key::new(DoWhileStatement(self.raw.node_id()));
+                <Key<'id, DoWhileStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::DoWhileStatement)
+            }
+            NodeKind::EmptyStatement => {
+                let it = Key::new(EmptyStatement(self.raw.node_id()));
+                <Key<'id, EmptyStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::EmptyStatement)
+            }
+            NodeKind::ExpressionStatement => {
+                let it = Key::new(ExpressionStatement(self.raw.node_id()));
+                <Key<'id, ExpressionStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::ExpressionStatement)
+            }
+            NodeKind::ForInStatement => {
+                let it = Key::new(ForInStatement(self.raw.node_id()));
+                <Key<'id, ForInStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ForInStatement)
+            }
+            NodeKind::ForOfStatement => {
+                let it = Key::new(ForOfStatement(self.raw.node_id()));
+                <Key<'id, ForOfStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ForOfStatement)
+            }
+            NodeKind::ForStatement => {
+                let it = Key::new(ForStatement(self.raw.node_id()));
+                <Key<'id, ForStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ForStatement)
+            }
+            NodeKind::IfStatement => {
+                let it = Key::new(IfStatement(self.raw.node_id()));
+                <Key<'id, IfStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::IfStatement)
+            }
+            NodeKind::LabeledStatement => {
+                let it = Key::new(LabeledStatement(self.raw.node_id()));
+                <Key<'id, LabeledStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::LabeledStatement)
+            }
+            NodeKind::ReturnStatement => {
+                let it = Key::new(ReturnStatement(self.raw.node_id()));
+                <Key<'id, ReturnStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ReturnStatement)
+            }
+            NodeKind::SwitchStatement => {
+                let it = Key::new(SwitchStatement(self.raw.node_id()));
+                <Key<'id, SwitchStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::SwitchStatement)
+            }
+            NodeKind::ThrowStatement => {
+                let it = Key::new(ThrowStatement(self.raw.node_id()));
+                <Key<'id, ThrowStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ThrowStatement)
+            }
+            NodeKind::TryStatement => {
+                let it = Key::new(TryStatement(self.raw.node_id()));
+                <Key<'id, TryStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TryStatement)
+            }
+            NodeKind::WhileStatement => {
+                let it = Key::new(WhileStatement(self.raw.node_id()));
+                <Key<'id, WhileStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::WhileStatement)
+            }
+            NodeKind::WithStatement => {
+                let it = Key::new(WithStatement(self.raw.node_id()));
+                <Key<'id, WithStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::WithStatement)
+            }
+            NodeKind::VariableDeclaration
+            | NodeKind::Function
+            | NodeKind::Class
+            | NodeKind::TsFunction
+            | NodeKind::TsTypeAliasDeclaration
+            | NodeKind::TsInterfaceDeclaration
+            | NodeKind::TsEnumDeclaration
+            | NodeKind::TsModuleDeclaration
+            | NodeKind::TsGlobalDeclaration
+            | NodeKind::TsImportEqualsDeclaration => {
+                let it = Key::new(Decl(self.raw.node_id()));
+                <Key<'id, Decl> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::Declaration)
+            }
+            NodeKind::ImportDeclaration => {
+                let it = Key::new(ImportDeclaration(self.raw.node_id()));
+                <Key<'id, ImportDeclaration> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::ImportDeclaration)
+            }
+            NodeKind::ExportNamedDeclaration => {
+                let it = Key::new(ExportNamedDeclaration(self.raw.node_id()));
+                <Key<'id, ExportNamedDeclaration> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::ExportNamedDeclaration)
+            }
+            NodeKind::ExportDefaultDeclaration => {
+                let it = Key::new(ExportDefaultDeclaration(self.raw.node_id()));
+                <Key<'id, ExportDefaultDeclaration> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::ExportDefaultDeclaration)
+            }
+            NodeKind::ExportAllDeclaration => {
+                let it = Key::new(ExportAllDeclaration(self.raw.node_id()));
+                <Key<'id, ExportAllDeclaration> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::ExportAllDeclaration)
+            }
+            NodeKind::TsExportAssignment => {
+                let it = Key::new(TsExportAssignment(self.raw.node_id()));
+                <Key<'id, TsExportAssignment> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsExportAssignment)
+            }
+            NodeKind::TsNamespaceExportDeclaration => {
+                let it = Key::new(TsNamespaceExportDeclaration(self.raw.node_id()));
+                <Key<
+                    'id,
+                    TsNamespaceExportDeclaration,
+                > as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsNamespaceExportDeclaration)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, Decl> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_decl(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::VariableDeclaration => {
+                let it = Key::new(VariableDeclaration(self.raw.node_id()));
+                <Key<'id, VariableDeclaration> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::VariableDeclaration)
+            }
+            NodeKind::Function => {
+                let it = Key::new(Function(self.raw.node_id()));
+                <Key<'id, Function> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::Function)
+            }
+            NodeKind::Class => {
+                let it = Key::new(Class(self.raw.node_id()));
+                <Key<'id, Class> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::Class)
+            }
+            NodeKind::TsFunction => {
+                let it = Key::new(TsFunction(self.raw.node_id()));
+                <Key<'id, TsFunction> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsFunction)
+            }
+            NodeKind::TsTypeAliasDeclaration => {
+                let it = Key::new(TsTypeAliasDeclaration(self.raw.node_id()));
+                <Key<'id, TsTypeAliasDeclaration> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsTypeAliasDeclaration)
+            }
+            NodeKind::TsInterfaceDeclaration => {
+                let it = Key::new(TsInterfaceDeclaration(self.raw.node_id()));
+                <Key<'id, TsInterfaceDeclaration> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsInterfaceDeclaration)
+            }
+            NodeKind::TsEnumDeclaration => {
+                let it = Key::new(TsEnumDeclaration(self.raw.node_id()));
+                <Key<'id, TsEnumDeclaration> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsEnumDeclaration)
+            }
+            NodeKind::TsModuleDeclaration => {
+                let it = Key::new(TsModuleDeclaration(self.raw.node_id()));
+                <Key<'id, TsModuleDeclaration> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsModuleDeclaration)
+            }
+            NodeKind::TsGlobalDeclaration => {
+                let it = Key::new(TsGlobalDeclaration(self.raw.node_id()));
+                <Key<'id, TsGlobalDeclaration> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsGlobalDeclaration)
+            }
+            NodeKind::TsImportEqualsDeclaration => {
+                let it = Key::new(TsImportEqualsDeclaration(self.raw.node_id()));
+                <Key<'id, TsImportEqualsDeclaration> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsImportEqualsDeclaration)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, Expr> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_expr(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference => {
+                let it = Key::new(IdentifierReference(self.raw.node_id()));
+                <Key<'id, IdentifierReference> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::IdentifierReference)
+            }
+            NodeKind::ThisExpression => {
+                let it = Key::new(ThisExpression(self.raw.node_id()));
+                <Key<'id, ThisExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ThisExpression)
+            }
+            NodeKind::Super => {
+                let it = Key::new(Super(self.raw.node_id()));
+                <Key<'id, Super> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::Super)
+            }
+            NodeKind::MetaProperty => {
+                let it = Key::new(MetaProperty(self.raw.node_id()));
+                <Key<'id, MetaProperty> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::MetaProperty)
+            }
+            NodeKind::StringLiteral => {
+                let it = Key::new(StringLiteral(self.raw.node_id()));
+                <Key<'id, StringLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::StringLiteral)
+            }
+            NodeKind::NumericLiteral => {
+                let it = Key::new(NumericLiteral(self.raw.node_id()));
+                <Key<'id, NumericLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::NumericLiteral)
+            }
+            NodeKind::BigIntLiteral => {
+                let it = Key::new(BigIntLiteral(self.raw.node_id()));
+                <Key<'id, BigIntLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::BigIntLiteral)
+            }
+            NodeKind::BooleanLiteral => {
+                let it = Key::new(BooleanLiteral(self.raw.node_id()));
+                <Key<'id, BooleanLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::BooleanLiteral)
+            }
+            NodeKind::NullLiteral => {
+                let it = Key::new(NullLiteral(self.raw.node_id()));
+                <Key<'id, NullLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::NullLiteral)
+            }
+            NodeKind::RegExpLiteral => {
+                let it = Key::new(RegExpLiteral(self.raw.node_id()));
+                <Key<'id, RegExpLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::RegExpLiteral)
+            }
+            NodeKind::TemplateLiteral => {
+                let it = Key::new(TemplateLiteral(self.raw.node_id()));
+                <Key<'id, TemplateLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TemplateLiteral)
+            }
+            NodeKind::BinaryExpression => {
+                let it = Key::new(BinaryExpression(self.raw.node_id()));
+                <Key<'id, BinaryExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::BinaryExpression)
+            }
+            NodeKind::LogicalExpression => {
+                let it = Key::new(LogicalExpression(self.raw.node_id()));
+                <Key<'id, LogicalExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::LogicalExpression)
+            }
+            NodeKind::UnaryExpression => {
+                let it = Key::new(UnaryExpression(self.raw.node_id()));
+                <Key<'id, UnaryExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::UnaryExpression)
+            }
+            NodeKind::UpdateExpression => {
+                let it = Key::new(UpdateExpression(self.raw.node_id()));
+                <Key<'id, UpdateExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::UpdateExpression)
+            }
+            NodeKind::AssignmentExpression => {
+                let it = Key::new(AssignmentExpression(self.raw.node_id()));
+                <Key<'id, AssignmentExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::AssignmentExpression)
+            }
+            NodeKind::ConditionalExpression => {
+                let it = Key::new(ConditionalExpression(self.raw.node_id()));
+                <Key<'id, ConditionalExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::ConditionalExpression)
+            }
+            NodeKind::SequenceExpression => {
+                let it = Key::new(SequenceExpression(self.raw.node_id()));
+                <Key<'id, SequenceExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::SequenceExpression)
+            }
+            NodeKind::MemberExpression => {
+                let it = Key::new(MemberExpression(self.raw.node_id()));
+                <Key<'id, MemberExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::MemberExpression)
+            }
+            NodeKind::CallExpression => {
+                let it = Key::new(CallExpression(self.raw.node_id()));
+                <Key<'id, CallExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::CallExpression)
+            }
+            NodeKind::ChainExpression => {
+                let it = Key::new(ChainExpression(self.raw.node_id()));
+                <Key<'id, ChainExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ChainExpression)
+            }
+            NodeKind::NewExpression => {
+                let it = Key::new(NewExpression(self.raw.node_id()));
+                <Key<'id, NewExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::NewExpression)
+            }
+            NodeKind::TaggedTemplateExpression => {
+                let it = Key::new(TaggedTemplateExpression(self.raw.node_id()));
+                <Key<'id, TaggedTemplateExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TaggedTemplateExpression)
+            }
+            NodeKind::ArrowFunctionExpression => {
+                let it = Key::new(ArrowFunctionExpression(self.raw.node_id()));
+                <Key<'id, ArrowFunctionExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::ArrowFunctionExpression)
+            }
+            NodeKind::ArrayExpression => {
+                let it = Key::new(ArrayExpression(self.raw.node_id()));
+                <Key<'id, ArrayExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ArrayExpression)
+            }
+            NodeKind::ObjectExpression => {
+                let it = Key::new(ObjectExpression(self.raw.node_id()));
+                <Key<'id, ObjectExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::ObjectExpression)
+            }
+            NodeKind::ParenthesizedExpression => {
+                let it = Key::new(ParenthesizedExpression(self.raw.node_id()));
+                <Key<'id, ParenthesizedExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::ParenthesizedExpression)
+            }
+            NodeKind::Function => {
+                let it = Key::new(Function(self.raw.node_id()));
+                <Key<'id, Function> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::Function)
+            }
+            NodeKind::Class => {
+                let it = Key::new(Class(self.raw.node_id()));
+                <Key<'id, Class> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::Class)
+            }
+            NodeKind::ImportExpression => {
+                let it = Key::new(ImportExpression(self.raw.node_id()));
+                <Key<'id, ImportExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::ImportExpression)
+            }
+            NodeKind::AwaitExpression => {
+                let it = Key::new(AwaitExpression(self.raw.node_id()));
+                <Key<'id, AwaitExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::AwaitExpression)
+            }
+            NodeKind::YieldExpression => {
+                let it = Key::new(YieldExpression(self.raw.node_id()));
+                <Key<'id, YieldExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::YieldExpression)
+            }
+            NodeKind::PrivateIdentifier => {
+                let it = Key::new(PrivateIdentifier(self.raw.node_id()));
+                <Key<'id, PrivateIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::PrivateIdentifier)
+            }
+            NodeKind::TsAsExpression => {
+                let it = Key::new(TsAsExpression(self.raw.node_id()));
+                <Key<'id, TsAsExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsAsExpression)
+            }
+            NodeKind::TsSatisfiesExpression => {
+                let it = Key::new(TsSatisfiesExpression(self.raw.node_id()));
+                <Key<'id, TsSatisfiesExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsSatisfiesExpression)
+            }
+            NodeKind::TsTypeAssertion => {
+                let it = Key::new(TsTypeAssertion(self.raw.node_id()));
+                <Key<'id, TsTypeAssertion> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsTypeAssertion)
+            }
+            NodeKind::TsNonNullExpression => {
+                let it = Key::new(TsNonNullExpression(self.raw.node_id()));
+                <Key<'id, TsNonNullExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsNonNullExpression)
+            }
+            NodeKind::TsInstantiationExpression => {
+                let it = Key::new(TsInstantiationExpression(self.raw.node_id()));
+                <Key<'id, TsInstantiationExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsInstantiationExpression)
+            }
+            NodeKind::JsxElement => {
+                let it = Key::new(JsxElement(self.raw.node_id()));
+                <Key<'id, JsxElement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::JsxElement)
+            }
+            NodeKind::JsxFragment => {
+                let it = Key::new(JsxFragment(self.raw.node_id()));
+                <Key<'id, JsxFragment> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::JsxFragment)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, BindingPattern> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_binding_pattern(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::BindingIdentifier => {
+                let it = Key::new(BindingIdentifier(self.raw.node_id()));
+                <Key<'id, BindingIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::BindingIdentifier)
+            }
+            NodeKind::IdentifierReference
+            | NodeKind::MemberExpression
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression => {
+                let it = Key::new(SimpleAssignmentTarget(self.raw.node_id()));
+                <Key<'id, SimpleAssignmentTarget> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::SimpleAssignmentTarget)
+            }
+            NodeKind::AssignmentPattern => {
+                let it = Key::new(AssignmentPattern(self.raw.node_id()));
+                <Key<'id, AssignmentPattern> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::AssignmentPattern)
+            }
+            NodeKind::BindingRestElement => {
+                let it = Key::new(BindingRestElement(self.raw.node_id()));
+                <Key<'id, BindingRestElement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::BindingRestElement)
+            }
+            NodeKind::ArrayPattern => {
+                let it = Key::new(ArrayPattern(self.raw.node_id()));
+                <Key<'id, ArrayPattern> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ArrayPattern)
+            }
+            NodeKind::ObjectPattern => {
+                let it = Key::new(ObjectPattern(self.raw.node_id()));
+                <Key<'id, ObjectPattern> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ObjectPattern)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, AssignmentTarget>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_assignment_target(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference
+            | NodeKind::MemberExpression
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression => {
+                let it = Key::new(SimpleAssignmentTarget(self.raw.node_id()));
+                <Key<'id, SimpleAssignmentTarget> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::SimpleAssignmentTarget)
+            }
+            NodeKind::ArrayPattern => {
+                let it = Key::new(ArrayPattern(self.raw.node_id()));
+                <Key<'id, ArrayPattern> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ArrayAssignmentTarget)
+            }
+            NodeKind::ObjectPattern => {
+                let it = Key::new(ObjectPattern(self.raw.node_id()));
+                <Key<'id, ObjectPattern> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ObjectAssignmentTarget)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SimpleAssignmentTarget>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_simple_assignment_target(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference => {
+                let it = Key::new(IdentifierReference(self.raw.node_id()));
+                <Key<'id, IdentifierReference> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::IdentifierReference)
+            }
+            NodeKind::MemberExpression => {
+                let it = Key::new(MemberExpression(self.raw.node_id()));
+                <Key<'id, MemberExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::MemberExpression)
+            }
+            NodeKind::TsAsExpression => {
+                let it = Key::new(TsAsExpression(self.raw.node_id()));
+                <Key<'id, TsAsExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsAsExpression)
+            }
+            NodeKind::TsSatisfiesExpression => {
+                let it = Key::new(TsSatisfiesExpression(self.raw.node_id()));
+                <Key<'id, TsSatisfiesExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsSatisfiesExpression)
+            }
+            NodeKind::TsTypeAssertion => {
+                let it = Key::new(TsTypeAssertion(self.raw.node_id()));
+                <Key<'id, TsTypeAssertion> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsTypeAssertion)
+            }
+            NodeKind::TsNonNullExpression => {
+                let it = Key::new(TsNonNullExpression(self.raw.node_id()));
+                <Key<'id, TsNonNullExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsNonNullExpression)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, PropertyKey> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_property_key(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierName => {
+                let it = Key::new(IdentifierName(self.raw.node_id()));
+                <Key<'id, IdentifierName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::IdentifierName)
+            }
+            NodeKind::IdentifierReference
+            | NodeKind::ThisExpression
+            | NodeKind::Super
+            | NodeKind::MetaProperty
+            | NodeKind::StringLiteral
+            | NodeKind::NumericLiteral
+            | NodeKind::BigIntLiteral
+            | NodeKind::BooleanLiteral
+            | NodeKind::NullLiteral
+            | NodeKind::RegExpLiteral
+            | NodeKind::TemplateLiteral
+            | NodeKind::BinaryExpression
+            | NodeKind::LogicalExpression
+            | NodeKind::UnaryExpression
+            | NodeKind::UpdateExpression
+            | NodeKind::AssignmentExpression
+            | NodeKind::ConditionalExpression
+            | NodeKind::SequenceExpression
+            | NodeKind::MemberExpression
+            | NodeKind::CallExpression
+            | NodeKind::ChainExpression
+            | NodeKind::NewExpression
+            | NodeKind::TaggedTemplateExpression
+            | NodeKind::ArrowFunctionExpression
+            | NodeKind::ArrayExpression
+            | NodeKind::ObjectExpression
+            | NodeKind::ParenthesizedExpression
+            | NodeKind::Function
+            | NodeKind::Class
+            | NodeKind::ImportExpression
+            | NodeKind::AwaitExpression
+            | NodeKind::YieldExpression
+            | NodeKind::PrivateIdentifier
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression
+            | NodeKind::TsInstantiationExpression
+            | NodeKind::JsxElement
+            | NodeKind::JsxFragment => {
+                let it = Key::new(Expr(self.raw.node_id()));
+                <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::Expr)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ModuleExportName>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_module_export_name(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierName => {
+                let it = Key::new(IdentifierName(self.raw.node_id()));
+                <Key<'id, IdentifierName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::IdentifierName)
+            }
+            NodeKind::StringLiteral => {
+                let it = Key::new(StringLiteral(self.raw.node_id()));
+                <Key<'id, StringLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::StringLiteral)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, Argument> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_argument(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference
+            | NodeKind::ThisExpression
+            | NodeKind::Super
+            | NodeKind::MetaProperty
+            | NodeKind::StringLiteral
+            | NodeKind::NumericLiteral
+            | NodeKind::BigIntLiteral
+            | NodeKind::BooleanLiteral
+            | NodeKind::NullLiteral
+            | NodeKind::RegExpLiteral
+            | NodeKind::TemplateLiteral
+            | NodeKind::BinaryExpression
+            | NodeKind::LogicalExpression
+            | NodeKind::UnaryExpression
+            | NodeKind::UpdateExpression
+            | NodeKind::AssignmentExpression
+            | NodeKind::ConditionalExpression
+            | NodeKind::SequenceExpression
+            | NodeKind::MemberExpression
+            | NodeKind::CallExpression
+            | NodeKind::ChainExpression
+            | NodeKind::NewExpression
+            | NodeKind::TaggedTemplateExpression
+            | NodeKind::ArrowFunctionExpression
+            | NodeKind::ArrayExpression
+            | NodeKind::ObjectExpression
+            | NodeKind::ParenthesizedExpression
+            | NodeKind::Function
+            | NodeKind::Class
+            | NodeKind::ImportExpression
+            | NodeKind::AwaitExpression
+            | NodeKind::YieldExpression
+            | NodeKind::PrivateIdentifier
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression
+            | NodeKind::TsInstantiationExpression
+            | NodeKind::JsxElement
+            | NodeKind::JsxFragment => {
+                let it = Key::new(Expr(self.raw.node_id()));
+                <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::Expr)
+            }
+            NodeKind::SpreadElement => {
+                let it = Key::new(SpreadElement(self.raw.node_id()));
+                <Key<'id, SpreadElement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::SpreadElement)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ObjectPropertyKind>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_object_property_kind(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::ObjectProperty => {
+                let it = Key::new(ObjectProperty(self.raw.node_id()));
+                <Key<'id, ObjectProperty> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ObjectProperty)
+            }
+            NodeKind::SpreadElement => {
+                let it = Key::new(SpreadElement(self.raw.node_id()));
+                <Key<'id, SpreadElement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::SpreadElement)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ForStatementInit>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_for_statement_init(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::VariableDeclaration => {
+                let it = Key::new(VariableDeclaration(self.raw.node_id()));
+                <Key<'id, VariableDeclaration> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::VariableDeclaration)
+            }
+            NodeKind::IdentifierReference
+            | NodeKind::ThisExpression
+            | NodeKind::Super
+            | NodeKind::MetaProperty
+            | NodeKind::StringLiteral
+            | NodeKind::NumericLiteral
+            | NodeKind::BigIntLiteral
+            | NodeKind::BooleanLiteral
+            | NodeKind::NullLiteral
+            | NodeKind::RegExpLiteral
+            | NodeKind::TemplateLiteral
+            | NodeKind::BinaryExpression
+            | NodeKind::LogicalExpression
+            | NodeKind::UnaryExpression
+            | NodeKind::UpdateExpression
+            | NodeKind::AssignmentExpression
+            | NodeKind::ConditionalExpression
+            | NodeKind::SequenceExpression
+            | NodeKind::MemberExpression
+            | NodeKind::CallExpression
+            | NodeKind::ChainExpression
+            | NodeKind::NewExpression
+            | NodeKind::TaggedTemplateExpression
+            | NodeKind::ArrowFunctionExpression
+            | NodeKind::ArrayExpression
+            | NodeKind::ObjectExpression
+            | NodeKind::ParenthesizedExpression
+            | NodeKind::Function
+            | NodeKind::Class
+            | NodeKind::ImportExpression
+            | NodeKind::AwaitExpression
+            | NodeKind::YieldExpression
+            | NodeKind::PrivateIdentifier
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression
+            | NodeKind::TsInstantiationExpression
+            | NodeKind::JsxElement
+            | NodeKind::JsxFragment => {
+                let it = Key::new(Expr(self.raw.node_id()));
+                <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::Expr)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ForStatementLeft>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_for_statement_left(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::VariableDeclaration => {
+                let it = Key::new(VariableDeclaration(self.raw.node_id()));
+                <Key<'id, VariableDeclaration> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::VariableDeclaration)
+            }
+            NodeKind::IdentifierReference
+            | NodeKind::MemberExpression
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression
+            | NodeKind::ArrayPattern
+            | NodeKind::ObjectPattern => {
+                let it = Key::new(AssignmentTarget(self.raw.node_id()));
+                <Key<'id, AssignmentTarget> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::AssignmentTarget)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ArrowFunctionBody>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_arrow_function_body(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::FunctionBody => {
+                let it = Key::new(FunctionBody(self.raw.node_id()));
+                <Key<'id, FunctionBody> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::FunctionBody)
+            }
+            NodeKind::IdentifierReference
+            | NodeKind::ThisExpression
+            | NodeKind::Super
+            | NodeKind::MetaProperty
+            | NodeKind::StringLiteral
+            | NodeKind::NumericLiteral
+            | NodeKind::BigIntLiteral
+            | NodeKind::BooleanLiteral
+            | NodeKind::NullLiteral
+            | NodeKind::RegExpLiteral
+            | NodeKind::TemplateLiteral
+            | NodeKind::BinaryExpression
+            | NodeKind::LogicalExpression
+            | NodeKind::UnaryExpression
+            | NodeKind::UpdateExpression
+            | NodeKind::AssignmentExpression
+            | NodeKind::ConditionalExpression
+            | NodeKind::SequenceExpression
+            | NodeKind::MemberExpression
+            | NodeKind::CallExpression
+            | NodeKind::ChainExpression
+            | NodeKind::NewExpression
+            | NodeKind::TaggedTemplateExpression
+            | NodeKind::ArrowFunctionExpression
+            | NodeKind::ArrayExpression
+            | NodeKind::ObjectExpression
+            | NodeKind::ParenthesizedExpression
+            | NodeKind::Function
+            | NodeKind::Class
+            | NodeKind::ImportExpression
+            | NodeKind::AwaitExpression
+            | NodeKind::YieldExpression
+            | NodeKind::PrivateIdentifier
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression
+            | NodeKind::TsInstantiationExpression
+            | NodeKind::JsxElement
+            | NodeKind::JsxFragment => {
+                let it = Key::new(Expr(self.raw.node_id()));
+                <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::Expr)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, FormalParameterItem>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_formal_parameter_item(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::FormalParameter => {
+                let it = Key::new(FormalParameter(self.raw.node_id()));
+                <Key<'id, FormalParameter> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::FormalParameter)
+            }
+            NodeKind::TsParameterProperty => {
+                let it = Key::new(TsParameterProperty(self.raw.node_id()));
+                <Key<'id, TsParameterProperty> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsParameterProperty)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, FormalParameterPattern>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_formal_parameter_pattern(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::BindingIdentifier => {
+                let it = Key::new(BindingIdentifier(self.raw.node_id()));
+                <Key<'id, BindingIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::BindingIdentifier)
+            }
+            NodeKind::ArrayPattern => {
+                let it = Key::new(ArrayPattern(self.raw.node_id()));
+                <Key<'id, ArrayPattern> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ArrayPattern)
+            }
+            NodeKind::ObjectPattern => {
+                let it = Key::new(ObjectPattern(self.raw.node_id()));
+                <Key<'id, ObjectPattern> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ObjectPattern)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, ClassElement> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_class_element(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::MethodDefinition => {
+                let it = Key::new(MethodDefinition(self.raw.node_id()));
+                <Key<'id, MethodDefinition> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::MethodDefinition)
+            }
+            NodeKind::PropertyDefinition => {
+                let it = Key::new(PropertyDefinition(self.raw.node_id()));
+                <Key<'id, PropertyDefinition> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::PropertyDefinition)
+            }
+            NodeKind::StaticBlock => {
+                let it = Key::new(StaticBlock(self.raw.node_id()));
+                <Key<'id, StaticBlock> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::StaticBlock)
+            }
+            NodeKind::TsMethodDefinition => {
+                let it = Key::new(TsMethodDefinition(self.raw.node_id()));
+                <Key<'id, TsMethodDefinition> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsMethodDefinition)
+            }
+            NodeKind::TsIndexSignature => {
+                let it = Key::new(TsIndexSignature(self.raw.node_id()));
+                <Key<'id, TsIndexSignature> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsIndexSignature)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ImportDeclarationSpecifier>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_import_declaration_specifier(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::ImportSpecifier => {
+                let it = Key::new(ImportSpecifier(self.raw.node_id()));
+                <Key<'id, ImportSpecifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ImportSpecifier)
+            }
+            NodeKind::ImportDefaultSpecifier => {
+                let it = Key::new(ImportDefaultSpecifier(self.raw.node_id()));
+                <Key<'id, ImportDefaultSpecifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::ImportDefaultSpecifier)
+            }
+            NodeKind::ImportNamespaceSpecifier => {
+                let it = Key::new(ImportNamespaceSpecifier(self.raw.node_id()));
+                <Key<'id, ImportNamespaceSpecifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::ImportNamespaceSpecifier)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ExportDefaultDeclarationKind>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_export_default_declaration_kind(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::Function => {
+                let concrete = Key::new(Function(self.raw.node_id()));
+                if concrete.function_type(visitor.ast()) == FunctionType::FunctionDeclaration {
+                    <Key<'id, Function> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                        concrete, visitor,
+                    )
+                    .map(Self::Function)
+                } else {
+                    let nested = Key::new(Expr(self.raw.node_id()));
+                    <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(nested, visitor)
+                        .map(Self::Expr)
+                }
+            }
+            NodeKind::Class => {
+                let concrete = Key::new(Class(self.raw.node_id()));
+                if concrete.class_type(visitor.ast()) == ClassType::ClassDeclaration {
+                    <Key<'id, Class> as VisitMutWith<'a, 'id, V>>::visit_mut_with(concrete, visitor)
+                        .map(Self::Class)
+                } else {
+                    let nested = Key::new(Expr(self.raw.node_id()));
+                    <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(nested, visitor)
+                        .map(Self::Expr)
+                }
+            }
+            NodeKind::IdentifierReference
+            | NodeKind::ThisExpression
+            | NodeKind::Super
+            | NodeKind::MetaProperty
+            | NodeKind::StringLiteral
+            | NodeKind::NumericLiteral
+            | NodeKind::BigIntLiteral
+            | NodeKind::BooleanLiteral
+            | NodeKind::NullLiteral
+            | NodeKind::RegExpLiteral
+            | NodeKind::TemplateLiteral
+            | NodeKind::BinaryExpression
+            | NodeKind::LogicalExpression
+            | NodeKind::UnaryExpression
+            | NodeKind::UpdateExpression
+            | NodeKind::AssignmentExpression
+            | NodeKind::ConditionalExpression
+            | NodeKind::SequenceExpression
+            | NodeKind::MemberExpression
+            | NodeKind::CallExpression
+            | NodeKind::ChainExpression
+            | NodeKind::NewExpression
+            | NodeKind::TaggedTemplateExpression
+            | NodeKind::ArrowFunctionExpression
+            | NodeKind::ArrayExpression
+            | NodeKind::ObjectExpression
+            | NodeKind::ParenthesizedExpression
+            | NodeKind::ImportExpression
+            | NodeKind::AwaitExpression
+            | NodeKind::YieldExpression
+            | NodeKind::PrivateIdentifier
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression
+            | NodeKind::TsInstantiationExpression
+            | NodeKind::JsxElement
+            | NodeKind::JsxFragment => {
+                let it = Key::new(Expr(self.raw.node_id()));
+                <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::Expr)
+            }
+            NodeKind::TsFunction => {
+                let it = Key::new(TsFunction(self.raw.node_id()));
+                <Key<'id, TsFunction> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsFunction)
+            }
+            NodeKind::TsInterfaceDeclaration => {
+                let it = Key::new(TsInterfaceDeclaration(self.raw.node_id()));
+                <Key<'id, TsInterfaceDeclaration> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsInterfaceDeclaration)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, Super> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_super(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, ThisExpression> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_this_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, StringLiteral> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_string_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, NumericLiteral> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_numeric_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, BigIntLiteral> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_big_int_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, BooleanLiteral> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_boolean_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, NullLiteral> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_null_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, RegExpLiteral> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_reg_exp_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TemplateLiteral>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_template_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.quasis(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<TemplateElement>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_quasis(visitor.ast(), field_value);
+        }
+        let field_value = self.expressions(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Expr>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_expressions(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TemplateElement>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_template_element(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, IdentifierReference>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_identifier_reference(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, PrivateIdentifier>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_private_identifier(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, BindingIdentifier>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_binding_identifier(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, IdentifierName> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_identifier_name(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, LabelIdentifier>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_label_identifier(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, AssignmentPattern>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_assignment_pattern(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.left(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, BindingPattern> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_left(visitor.ast(), field_value);
+        }
+        let field_value = self.right(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_right(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, BindingRestElement>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_binding_rest_element(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.argument(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, BindingPattern> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_argument(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, ArrayPattern> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_array_pattern(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.elements(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<Option<BindingPattern>>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_elements(visitor.ast(), field_value);
+        }
+        let field_value = self.rest(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, BindingRestElement>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_rest(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, ObjectPattern> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_object_pattern(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.properties(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<BindingProperty>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_properties(visitor.ast(), field_value);
+        }
+        let field_value = self.rest(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, BindingRestElement>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_rest(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, BindingProperty>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_binding_property(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.key(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, PropertyKey> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_key(visitor.ast(), field_value);
+        }
+        let field_value = self.value(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, BindingPattern> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_value(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, BinaryExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_binary_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.left(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_left(visitor.ast(), field_value);
+        }
+        let field_value = self.right(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_right(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, LogicalExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_logical_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.left(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_left(visitor.ast(), field_value);
+        }
+        let field_value = self.right(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_right(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ConditionalExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_conditional_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.test(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_test(visitor.ast(), field_value);
+        }
+        let field_value = self.consequent(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_consequent(visitor.ast(), field_value);
+        }
+        let field_value = self.alternate(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_alternate(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, UnaryExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_unary_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.argument(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_argument(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, UpdateExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_update_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.argument(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SimpleAssignmentTarget> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_argument(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, AssignmentExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_assignment_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.left(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, AssignmentTarget> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_left(visitor.ast(), field_value);
+        }
+        let field_value = self.right(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_right(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, VariableDeclaration>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_variable_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.declarators(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<VariableDeclarator>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_declarators(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, VariableDeclarator>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_variable_declarator(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.id(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, BindingPattern> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_id(visitor.ast(), field_value);
+        }
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeAnnotation>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        let field_value = self.init(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, Expr>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_init(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, IfStatement> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_if_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.test(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_test(visitor.ast(), field_value);
+        }
+        let field_value = self.consequent(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Stmt> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_consequent(visitor.ast(), field_value);
+        }
+        let field_value = self.alternate(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, Stmt>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_alternate(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SwitchStatement>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_switch_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.discriminant(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_discriminant(visitor.ast(), field_value);
+        }
+        let field_value = self.cases(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<SwitchCase>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_cases(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, SwitchCase> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_switch_case(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.test(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, Expr>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_test(visitor.ast(), field_value);
+        }
+        let field_value = self.consequent(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Stmt>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_consequent(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, ForStatement> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_for_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.init(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, ForStatementInit>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_init(visitor.ast(), field_value);
+        }
+        let field_value = self.test(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, Expr>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_test(visitor.ast(), field_value);
+        }
+        let field_value = self.update(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, Expr>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_update(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Stmt> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, ForInStatement> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_for_in_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.left(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, ForStatementLeft> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_left(visitor.ast(), field_value);
+        }
+        let field_value = self.right(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_right(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Stmt> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, ForOfStatement> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_for_of_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.left(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, ForStatementLeft> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_left(visitor.ast(), field_value);
+        }
+        let field_value = self.right(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_right(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Stmt> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TryStatement> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_try_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.block(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, BlockStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_block(visitor.ast(), field_value);
+        }
+        let field_value = self.handler(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, CatchClause>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_handler(visitor.ast(), field_value);
+        }
+        let field_value = self.finalizer(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, BlockStatement>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_finalizer(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, CatchClause> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_catch_clause(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.param(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, BindingPattern>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_param(visitor.ast(), field_value);
+        }
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeAnnotation>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, BlockStatement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, BreakStatement> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_break_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.label(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, LabelIdentifier>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_label(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ContinueStatement>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_continue_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.label(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, LabelIdentifier>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_label(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, LabeledStatement>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_labeled_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.label(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, LabelIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_label(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Stmt> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ExpressionStatement>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_expression_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expression(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_expression(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ReturnStatement>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_return_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.argument(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, Expr>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_argument(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, ThrowStatement> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_throw_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.argument(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_argument(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, DebuggerStatement>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_debugger_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, EmptyStatement> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_empty_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, Directive> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_directive(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expression(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, StringLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_expression(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, Decorator> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_decorator(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expression(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_expression(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, Class> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_class(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.decorators(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Decorator>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_decorators(visitor.ast(), field_value);
+        }
+        let field_value = self.id(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, BindingIdentifier>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_id(visitor.ast(), field_value);
+        }
+        let field_value = self.type_parameters(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeParameterDeclaration>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_parameters(visitor.ast(), field_value);
+        }
+        let field_value = self.super_class(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, Expr>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_super_class(visitor.ast(), field_value);
+        }
+        let field_value = self.super_type_arguments(visitor.ast());
+        if let Some(field_value) = <Option<
+            Key<'id, TsTypeParameterInstantiation>,
+        > as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor) {
+            self.set_super_type_arguments(visitor.ast(), field_value);
+        }
+        let field_value = self.implements(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<TsClassImplements>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_implements(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, ClassBody> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, ClassBody> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_class_body(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<ClassElement>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, MethodDefinition>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_method_definition(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.decorators(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Decorator>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_decorators(visitor.ast(), field_value);
+        }
+        let field_value = self.key(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, PropertyKey> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_key(visitor.ast(), field_value);
+        }
+        let field_value = self.value(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Function> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_value(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, PropertyDefinition>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_property_definition(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.decorators(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Decorator>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_decorators(visitor.ast(), field_value);
+        }
+        let field_value = self.key(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, PropertyKey> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_key(visitor.ast(), field_value);
+        }
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeAnnotation>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        let field_value = self.value(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, Expr>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_value(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, StaticBlock> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_static_block(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Stmt>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, Function> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_function(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.id(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, BindingIdentifier>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_id(visitor.ast(), field_value);
+        }
+        let field_value = self.type_parameters(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeParameterDeclaration>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_parameters(visitor.ast(), field_value);
+        }
+        let field_value = self.this_param(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, TsThisParameter>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_this_param(visitor.ast(), field_value);
+        }
+        let field_value = self.params(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, FormalParameters> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_params(visitor.ast(), field_value);
+        }
+        let field_value = self.return_type(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeAnnotation>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_return_type(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, FunctionBody> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, FunctionBody> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_function_body(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.directives(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Directive>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_directives(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Stmt>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, BlockStatement> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_block_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Stmt>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, WhileStatement> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_while_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.test(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_test(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Stmt> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, DoWhileStatement>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_do_while_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Stmt> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        let field_value = self.test(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_test(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, WithStatement> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_with_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.object(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_object(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Stmt> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, FormalParameters>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_formal_parameters(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.items(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<FormalParameterItem>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_items(visitor.ast(), field_value);
+        }
+        let field_value = self.rest(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, FormalParameterRest>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_rest(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, FormalParameter>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_formal_parameter(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.decorators(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Decorator>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_decorators(visitor.ast(), field_value);
+        }
+        let field_value = self.pattern(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, FormalParameterPattern> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_pattern(visitor.ast(), field_value);
+        }
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeAnnotation>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        let field_value = self.initializer(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, Expr>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_initializer(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, FormalParameterRest>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_formal_parameter_rest(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.decorators(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Decorator>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_decorators(visitor.ast(), field_value);
+        }
+        let field_value = self.argument(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, FormalParameterPattern> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_argument(visitor.ast(), field_value);
+        }
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeAnnotation>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ArrayExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_array_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.elements(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<Option<Argument>>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_elements(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ObjectExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_object_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.properties(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<ObjectPropertyKind>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_properties(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, SpreadElement> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_spread_element(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.argument(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_argument(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, ObjectProperty> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_object_property(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.key(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, PropertyKey> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_key(visitor.ast(), field_value);
+        }
+        let field_value = self.value(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_value(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ParenthesizedExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_parenthesized_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expression(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_expression(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ArrowFunctionExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_arrow_function_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.type_parameters(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeParameterDeclaration>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_parameters(visitor.ast(), field_value);
+        }
+        let field_value = self.params(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, FormalParameters> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_params(visitor.ast(), field_value);
+        }
+        let field_value = self.return_type(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeAnnotation>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_return_type(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, ArrowFunctionBody> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SequenceExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_sequence_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expressions(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Expr>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_expressions(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, MemberExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_member_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.object(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_object(visitor.ast(), field_value);
+        }
+        let field_value = self.property(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, PropertyKey> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_property(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, CallExpression> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_call_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.callee(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_callee(visitor.ast(), field_value);
+        }
+        let field_value = self.type_arguments(visitor.ast());
+        if let Some(field_value) = <Option<
+            Key<'id, TsTypeParameterInstantiation>,
+        > as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor) {
+            self.set_type_arguments(visitor.ast(), field_value);
+        }
+        let field_value = self.arguments(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Argument>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_arguments(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ChainExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_chain_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expression(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_expression(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TaggedTemplateExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_tagged_template_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.tag(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_tag(visitor.ast(), field_value);
+        }
+        let field_value = self.type_arguments(visitor.ast());
+        if let Some(field_value) = <Option<
+            Key<'id, TsTypeParameterInstantiation>,
+        > as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor) {
+            self.set_type_arguments(visitor.ast(), field_value);
+        }
+        let field_value = self.quasi(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TemplateLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_quasi(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, NewExpression> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_new_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.callee(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_callee(visitor.ast(), field_value);
+        }
+        let field_value = self.type_arguments(visitor.ast());
+        if let Some(field_value) = <Option<
+            Key<'id, TsTypeParameterInstantiation>,
+        > as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor) {
+            self.set_type_arguments(visitor.ast(), field_value);
+        }
+        let field_value = self.arguments(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Argument>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_arguments(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, AwaitExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_await_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.argument(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_argument(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, YieldExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_yield_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.argument(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, Expr>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_argument(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, MetaProperty> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_meta_property(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.meta(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, IdentifierName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_meta(visitor.ast(), field_value);
+        }
+        let field_value = self.property(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, IdentifierName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_property(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ImportExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_import_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.source(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_source(visitor.ast(), field_value);
+        }
+        let field_value = self.options(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, Expr>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_options(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ImportDeclaration>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_import_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.specifiers(visitor.ast());
+        if let Some(field_value) = <Key<
+            'id,
+            SubRange<ImportDeclarationSpecifier>,
+        > as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor) {
+            self.set_specifiers(visitor.ast(), field_value);
+        }
+        let field_value = self.source(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, StringLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_source(visitor.ast(), field_value);
+        }
+        let field_value = self.attributes(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<ImportAttribute>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_attributes(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ImportSpecifier>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_import_specifier(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.imported(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, ModuleExportName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_imported(visitor.ast(), field_value);
+        }
+        let field_value = self.local(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, BindingIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_local(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ImportDefaultSpecifier>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_import_default_specifier(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.local(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, BindingIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_local(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ImportNamespaceSpecifier>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_import_namespace_specifier(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.local(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, BindingIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_local(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ImportAttribute>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_import_attribute(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.key(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, ModuleExportName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_key(visitor.ast(), field_value);
+        }
+        let field_value = self.value(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, StringLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_value(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ExportNamedDeclaration>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_export_named_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.declaration(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, Decl>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_declaration(visitor.ast(), field_value);
+        }
+        let field_value = self.specifiers(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<ExportSpecifier>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_specifiers(visitor.ast(), field_value);
+        }
+        let field_value = self.source(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, StringLiteral>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_source(visitor.ast(), field_value);
+        }
+        let field_value = self.attributes(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<ImportAttribute>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_attributes(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ExportDefaultDeclaration>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_export_default_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.declaration(visitor.ast());
+        if let Some(field_value) = <Key<'id, ExportDefaultDeclarationKind> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_declaration(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ExportAllDeclaration>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_export_all_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.exported(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, ModuleExportName>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_exported(visitor.ast(), field_value);
+        }
+        let field_value = self.source(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, StringLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_source(visitor.ast(), field_value);
+        }
+        let field_value = self.attributes(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<ImportAttribute>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_attributes(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, ExportSpecifier>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_export_specifier(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.local(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, ModuleExportName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_local(visitor.ast(), field_value);
+        }
+        let field_value = self.exported(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, ModuleExportName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_exported(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, Hashbang> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_hashbang(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsType> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::TsAnyKeyword => {
+                let it = Key::new(TsAnyKeyword(self.raw.node_id()));
+                <Key<'id, TsAnyKeyword> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsAnyKeyword)
+            }
+            NodeKind::TsUnknownKeyword => {
+                let it = Key::new(TsUnknownKeyword(self.raw.node_id()));
+                <Key<'id, TsUnknownKeyword> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsUnknownKeyword)
+            }
+            NodeKind::TsNeverKeyword => {
+                let it = Key::new(TsNeverKeyword(self.raw.node_id()));
+                <Key<'id, TsNeverKeyword> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsNeverKeyword)
+            }
+            NodeKind::TsVoidKeyword => {
+                let it = Key::new(TsVoidKeyword(self.raw.node_id()));
+                <Key<'id, TsVoidKeyword> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsVoidKeyword)
+            }
+            NodeKind::TsNullKeyword => {
+                let it = Key::new(TsNullKeyword(self.raw.node_id()));
+                <Key<'id, TsNullKeyword> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsNullKeyword)
+            }
+            NodeKind::TsUndefinedKeyword => {
+                let it = Key::new(TsUndefinedKeyword(self.raw.node_id()));
+                <Key<'id, TsUndefinedKeyword> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsUndefinedKeyword)
+            }
+            NodeKind::TsStringKeyword => {
+                let it = Key::new(TsStringKeyword(self.raw.node_id()));
+                <Key<'id, TsStringKeyword> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsStringKeyword)
+            }
+            NodeKind::TsNumberKeyword => {
+                let it = Key::new(TsNumberKeyword(self.raw.node_id()));
+                <Key<'id, TsNumberKeyword> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsNumberKeyword)
+            }
+            NodeKind::TsBigIntKeyword => {
+                let it = Key::new(TsBigIntKeyword(self.raw.node_id()));
+                <Key<'id, TsBigIntKeyword> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsBigIntKeyword)
+            }
+            NodeKind::TsBooleanKeyword => {
+                let it = Key::new(TsBooleanKeyword(self.raw.node_id()));
+                <Key<'id, TsBooleanKeyword> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsBooleanKeyword)
+            }
+            NodeKind::TsSymbolKeyword => {
+                let it = Key::new(TsSymbolKeyword(self.raw.node_id()));
+                <Key<'id, TsSymbolKeyword> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsSymbolKeyword)
+            }
+            NodeKind::TsObjectKeyword => {
+                let it = Key::new(TsObjectKeyword(self.raw.node_id()));
+                <Key<'id, TsObjectKeyword> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsObjectKeyword)
+            }
+            NodeKind::TsIntrinsicKeyword => {
+                let it = Key::new(TsIntrinsicKeyword(self.raw.node_id()));
+                <Key<'id, TsIntrinsicKeyword> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsIntrinsicKeyword)
+            }
+            NodeKind::TsThisType => {
+                let it = Key::new(TsThisType(self.raw.node_id()));
+                <Key<'id, TsThisType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsThisType)
+            }
+            NodeKind::TsTypeReference => {
+                let it = Key::new(TsTypeReference(self.raw.node_id()));
+                <Key<'id, TsTypeReference> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsTypeReference)
+            }
+            NodeKind::TsTypeQuery => {
+                let it = Key::new(TsTypeQuery(self.raw.node_id()));
+                <Key<'id, TsTypeQuery> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsTypeQuery)
+            }
+            NodeKind::TsImportType => {
+                let it = Key::new(TsImportType(self.raw.node_id()));
+                <Key<'id, TsImportType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsImportType)
+            }
+            NodeKind::TsLiteralType => {
+                let it = Key::new(TsLiteralType(self.raw.node_id()));
+                <Key<'id, TsLiteralType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsLiteralType)
+            }
+            NodeKind::TsTemplateLiteralType => {
+                let it = Key::new(TsTemplateLiteralType(self.raw.node_id()));
+                <Key<'id, TsTemplateLiteralType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsTemplateLiteralType)
+            }
+            NodeKind::TsArrayType => {
+                let it = Key::new(TsArrayType(self.raw.node_id()));
+                <Key<'id, TsArrayType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsArrayType)
+            }
+            NodeKind::TsIndexedAccessType => {
+                let it = Key::new(TsIndexedAccessType(self.raw.node_id()));
+                <Key<'id, TsIndexedAccessType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsIndexedAccessType)
+            }
+            NodeKind::TsTupleType => {
+                let it = Key::new(TsTupleType(self.raw.node_id()));
+                <Key<'id, TsTupleType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsTupleType)
+            }
+            NodeKind::TsOptionalType => {
+                let it = Key::new(TsOptionalType(self.raw.node_id()));
+                <Key<'id, TsOptionalType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsOptionalType)
+            }
+            NodeKind::TsRestType => {
+                let it = Key::new(TsRestType(self.raw.node_id()));
+                <Key<'id, TsRestType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsRestType)
+            }
+            NodeKind::TsJsDocNullableType => {
+                let it = Key::new(TsJsDocNullableType(self.raw.node_id()));
+                <Key<'id, TsJsDocNullableType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsJsDocNullableType)
+            }
+            NodeKind::TsJsDocNonNullableType => {
+                let it = Key::new(TsJsDocNonNullableType(self.raw.node_id()));
+                <Key<'id, TsJsDocNonNullableType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsJsDocNonNullableType)
+            }
+            NodeKind::TsJsDocUnknownType => {
+                let it = Key::new(TsJsDocUnknownType(self.raw.node_id()));
+                <Key<'id, TsJsDocUnknownType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsJsDocUnknownType)
+            }
+            NodeKind::TsUnionType => {
+                let it = Key::new(TsUnionType(self.raw.node_id()));
+                <Key<'id, TsUnionType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsUnionType)
+            }
+            NodeKind::TsIntersectionType => {
+                let it = Key::new(TsIntersectionType(self.raw.node_id()));
+                <Key<'id, TsIntersectionType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsIntersectionType)
+            }
+            NodeKind::TsConditionalType => {
+                let it = Key::new(TsConditionalType(self.raw.node_id()));
+                <Key<'id, TsConditionalType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsConditionalType)
+            }
+            NodeKind::TsInferType => {
+                let it = Key::new(TsInferType(self.raw.node_id()));
+                <Key<'id, TsInferType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsInferType)
+            }
+            NodeKind::TsTypeOperator => {
+                let it = Key::new(TsTypeOperator(self.raw.node_id()));
+                <Key<'id, TsTypeOperator> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsTypeOperator)
+            }
+            NodeKind::TsParenthesizedType => {
+                let it = Key::new(TsParenthesizedType(self.raw.node_id()));
+                <Key<'id, TsParenthesizedType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsParenthesizedType)
+            }
+            NodeKind::TsFunctionType => {
+                let it = Key::new(TsFunctionType(self.raw.node_id()));
+                <Key<'id, TsFunctionType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsFunctionType)
+            }
+            NodeKind::TsConstructorType => {
+                let it = Key::new(TsConstructorType(self.raw.node_id()));
+                <Key<'id, TsConstructorType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsConstructorType)
+            }
+            NodeKind::TsTypePredicate => {
+                let it = Key::new(TsTypePredicate(self.raw.node_id()));
+                <Key<'id, TsTypePredicate> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsTypePredicate)
+            }
+            NodeKind::TsTypeLiteral => {
+                let it = Key::new(TsTypeLiteral(self.raw.node_id()));
+                <Key<'id, TsTypeLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsTypeLiteral)
+            }
+            NodeKind::TsMappedType => {
+                let it = Key::new(TsMappedType(self.raw.node_id()));
+                <Key<'id, TsMappedType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsMappedType)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsTypeName> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_name(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference => {
+                let it = Key::new(IdentifierReference(self.raw.node_id()));
+                <Key<'id, IdentifierReference> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::IdentifierReference)
+            }
+            NodeKind::TsQualifiedName => {
+                let it = Key::new(TsQualifiedName(self.raw.node_id()));
+                <Key<'id, TsQualifiedName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsQualifiedName)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsQualifiedNameLeft>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_qualified_name_left(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference => {
+                let it = Key::new(IdentifierReference(self.raw.node_id()));
+                <Key<'id, IdentifierReference> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::IdentifierReference)
+            }
+            NodeKind::IdentifierName => {
+                let it = Key::new(IdentifierName(self.raw.node_id()));
+                <Key<'id, IdentifierName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::IdentifierName)
+            }
+            NodeKind::BindingIdentifier => {
+                let it = Key::new(BindingIdentifier(self.raw.node_id()));
+                <Key<'id, BindingIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::BindingIdentifier)
+            }
+            NodeKind::ThisExpression => {
+                let it = Key::new(ThisExpression(self.raw.node_id()));
+                <Key<'id, ThisExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ThisExpression)
+            }
+            NodeKind::TsQualifiedName => {
+                let it = Key::new(TsQualifiedName(self.raw.node_id()));
+                <Key<'id, TsQualifiedName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsQualifiedName)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsImportTypeQualifier>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_import_type_qualifier(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierName => {
+                let it = Key::new(IdentifierName(self.raw.node_id()));
+                <Key<'id, IdentifierName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::IdentifierName)
+            }
+            NodeKind::TsQualifiedName => {
+                let it = Key::new(TsQualifiedName(self.raw.node_id()));
+                <Key<'id, TsQualifiedName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsQualifiedName)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsTypeQueryExprName>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_query_expr_name(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
+                let it = Key::new(TsTypeName(self.raw.node_id()));
+                <Key<'id, TsTypeName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsTypeName)
+            }
+            NodeKind::ThisExpression => {
+                let it = Key::new(ThisExpression(self.raw.node_id()));
+                <Key<'id, ThisExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::ThisExpression)
+            }
+            NodeKind::TsImportType => {
+                let it = Key::new(TsImportType(self.raw.node_id()));
+                <Key<'id, TsImportType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsImportType)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsLiteral> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::StringLiteral => {
+                let it = Key::new(StringLiteral(self.raw.node_id()));
+                <Key<'id, StringLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::StringLiteral)
+            }
+            NodeKind::NumericLiteral => {
+                let it = Key::new(NumericLiteral(self.raw.node_id()));
+                <Key<'id, NumericLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::NumericLiteral)
+            }
+            NodeKind::BigIntLiteral => {
+                let it = Key::new(BigIntLiteral(self.raw.node_id()));
+                <Key<'id, BigIntLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::BigIntLiteral)
+            }
+            NodeKind::BooleanLiteral => {
+                let it = Key::new(BooleanLiteral(self.raw.node_id()));
+                <Key<'id, BooleanLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::BooleanLiteral)
+            }
+            NodeKind::TemplateLiteral => {
+                let it = Key::new(TemplateLiteral(self.raw.node_id()));
+                <Key<'id, TemplateLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TemplateLiteral)
+            }
+            NodeKind::UnaryExpression => {
+                let it = Key::new(UnaryExpression(self.raw.node_id()));
+                <Key<'id, UnaryExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::UnaryExpression)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsTupleElement> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_tuple_element(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::TsAnyKeyword
+            | NodeKind::TsUnknownKeyword
+            | NodeKind::TsNeverKeyword
+            | NodeKind::TsVoidKeyword
+            | NodeKind::TsNullKeyword
+            | NodeKind::TsUndefinedKeyword
+            | NodeKind::TsStringKeyword
+            | NodeKind::TsNumberKeyword
+            | NodeKind::TsBigIntKeyword
+            | NodeKind::TsBooleanKeyword
+            | NodeKind::TsSymbolKeyword
+            | NodeKind::TsObjectKeyword
+            | NodeKind::TsIntrinsicKeyword
+            | NodeKind::TsThisType
+            | NodeKind::TsTypeReference
+            | NodeKind::TsTypeQuery
+            | NodeKind::TsImportType
+            | NodeKind::TsLiteralType
+            | NodeKind::TsTemplateLiteralType
+            | NodeKind::TsArrayType
+            | NodeKind::TsIndexedAccessType
+            | NodeKind::TsTupleType
+            | NodeKind::TsOptionalType
+            | NodeKind::TsRestType
+            | NodeKind::TsJsDocNullableType
+            | NodeKind::TsJsDocNonNullableType
+            | NodeKind::TsJsDocUnknownType
+            | NodeKind::TsUnionType
+            | NodeKind::TsIntersectionType
+            | NodeKind::TsConditionalType
+            | NodeKind::TsInferType
+            | NodeKind::TsTypeOperator
+            | NodeKind::TsParenthesizedType
+            | NodeKind::TsFunctionType
+            | NodeKind::TsConstructorType
+            | NodeKind::TsTypePredicate
+            | NodeKind::TsTypeLiteral
+            | NodeKind::TsMappedType => {
+                let it = Key::new(TsType(self.raw.node_id()));
+                <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsType)
+            }
+            NodeKind::TsNamedTupleMember => {
+                let it = Key::new(TsNamedTupleMember(self.raw.node_id()));
+                <Key<'id, TsNamedTupleMember> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsNamedTupleMember)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsTypeElement> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_element(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::TsPropertySignature => {
+                let it = Key::new(TsPropertySignature(self.raw.node_id()));
+                <Key<'id, TsPropertySignature> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsPropertySignature)
+            }
+            NodeKind::TsMethodSignature => {
+                let it = Key::new(TsMethodSignature(self.raw.node_id()));
+                <Key<'id, TsMethodSignature> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsMethodSignature)
+            }
+            NodeKind::TsCallSignatureDeclaration => {
+                let it = Key::new(TsCallSignatureDeclaration(self.raw.node_id()));
+                <Key<'id, TsCallSignatureDeclaration> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsCallSignatureDeclaration)
+            }
+            NodeKind::TsConstructSignatureDeclaration => {
+                let it = Key::new(TsConstructSignatureDeclaration(self.raw.node_id()));
+                <Key<
+                    'id,
+                    TsConstructSignatureDeclaration,
+                > as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsConstructSignatureDeclaration)
+            }
+            NodeKind::TsIndexSignature => {
+                let it = Key::new(TsIndexSignature(self.raw.node_id()));
+                <Key<'id, TsIndexSignature> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsIndexSignature)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsTypePredicateName>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_predicate_name(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierName => {
+                let it = Key::new(IdentifierName(self.raw.node_id()));
+                <Key<'id, IdentifierName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::IdentifierName)
+            }
+            NodeKind::TsThisType => {
+                let it = Key::new(TsThisType(self.raw.node_id()));
+                <Key<'id, TsThisType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsThisType)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsEnumMemberName>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_enum_member_name(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierName => {
+                let it = Key::new(IdentifierName(self.raw.node_id()));
+                <Key<'id, IdentifierName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::IdentifierName)
+            }
+            NodeKind::StringLiteral => {
+                let it = Key::new(StringLiteral(self.raw.node_id()));
+                <Key<'id, StringLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::StringLiteral)
+            }
+            NodeKind::TemplateLiteral => {
+                let it = Key::new(TemplateLiteral(self.raw.node_id()));
+                <Key<'id, TemplateLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TemplateLiteral)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsModuleName> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_module_name(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::BindingIdentifier => {
+                let it = Key::new(BindingIdentifier(self.raw.node_id()));
+                <Key<'id, BindingIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::BindingIdentifier)
+            }
+            NodeKind::StringLiteral => {
+                let it = Key::new(StringLiteral(self.raw.node_id()));
+                <Key<'id, StringLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::StringLiteral)
+            }
+            NodeKind::TsQualifiedName => {
+                let it = Key::new(TsQualifiedName(self.raw.node_id()));
+                <Key<'id, TsQualifiedName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsQualifiedName)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsModuleBody> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_module_body(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::TsModuleBlock => {
+                let it = Key::new(TsModuleBlock(self.raw.node_id()));
+                <Key<'id, TsModuleBlock> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsModuleBlock)
+            }
+            NodeKind::TsModuleDeclaration => {
+                let it = Key::new(TsModuleDeclaration(self.raw.node_id()));
+                <Key<'id, TsModuleDeclaration> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsModuleDeclaration)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsModuleReference>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_module_reference(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
+                let it = Key::new(TsTypeName(self.raw.node_id()));
+                <Key<'id, TsTypeName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::TsTypeName)
+            }
+            NodeKind::TsExternalModuleReference => {
+                let it = Key::new(TsExternalModuleReference(self.raw.node_id()));
+                <Key<'id, TsExternalModuleReference> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::TsExternalModuleReference)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsFunction> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_function(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.id(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, BindingIdentifier>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_id(visitor.ast(), field_value);
+        }
+        let field_value = self.type_parameters(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeParameterDeclaration>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_parameters(visitor.ast(), field_value);
+        }
+        let field_value = self.this_param(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, TsThisParameter>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_this_param(visitor.ast(), field_value);
+        }
+        let field_value = self.params(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, FormalParameters> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_params(visitor.ast(), field_value);
+        }
+        let field_value = self.return_type(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeAnnotation>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_return_type(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsMethodDefinition>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_method_definition(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.decorators(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Decorator>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_decorators(visitor.ast(), field_value);
+        }
+        let field_value = self.key(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, PropertyKey> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_key(visitor.ast(), field_value);
+        }
+        let field_value = self.value(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsFunction> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_value(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsTypeAnnotation>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_annotation(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsAnyKeyword> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_any_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsUnknownKeyword>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_unknown_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsNeverKeyword> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_never_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsVoidKeyword> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_void_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsNullKeyword> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_null_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsUndefinedKeyword>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_undefined_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsStringKeyword>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_string_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsNumberKeyword>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_number_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsBigIntKeyword>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_big_int_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsBooleanKeyword>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_boolean_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsSymbolKeyword>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_symbol_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsObjectKeyword>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_object_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsIntrinsicKeyword>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_intrinsic_keyword(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsThisType> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_this_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsTypeReference>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_reference(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.type_name(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsTypeName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_name(visitor.ast(), field_value);
+        }
+        let field_value = self.type_arguments(visitor.ast());
+        if let Some(field_value) = <Option<
+            Key<'id, TsTypeParameterInstantiation>,
+        > as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor) {
+            self.set_type_arguments(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsQualifiedName>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_qualified_name(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.left(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsQualifiedNameLeft> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_left(visitor.ast(), field_value);
+        }
+        let field_value = self.right(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, IdentifierName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_right(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsTypeQuery> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_query(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expr_name(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsTypeQueryExprName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_expr_name(visitor.ast(), field_value);
+        }
+        let field_value = self.type_arguments(visitor.ast());
+        if let Some(field_value) = <Option<
+            Key<'id, TsTypeParameterInstantiation>,
+        > as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor) {
+            self.set_type_arguments(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsImportType> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_import_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.source(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, StringLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_source(visitor.ast(), field_value);
+        }
+        let field_value = self.options(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, Expr>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_options(visitor.ast(), field_value);
+        }
+        let field_value = self.qualifier(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsImportTypeQualifier>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_qualifier(visitor.ast(), field_value);
+        }
+        let field_value = self.type_arguments(visitor.ast());
+        if let Some(field_value) = <Option<
+            Key<'id, TsTypeParameterInstantiation>,
+        > as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor) {
+            self.set_type_arguments(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsTypeParameter>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_parameter(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.name(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, BindingIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_name(visitor.ast(), field_value);
+        }
+        let field_value = self.constraint(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, TsType>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_constraint(visitor.ast(), field_value);
+        }
+        let field_value = self.default(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, TsType>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_default(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsTypeParameterDeclaration>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_parameter_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.params(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<TsTypeParameter>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_params(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsTypeParameterInstantiation>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_parameter_instantiation(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.params(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<TsType>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_params(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsLiteralType> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_literal_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.literal(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_literal(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsTemplateLiteralType>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_template_literal_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.quasis(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<TemplateElement>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_quasis(visitor.ast(), field_value);
+        }
+        let field_value = self.types(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<TsType>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_types(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsArrayType> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_array_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.element_type(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_element_type(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsIndexedAccessType>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_indexed_access_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.object_type(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_object_type(visitor.ast(), field_value);
+        }
+        let field_value = self.index_type(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_index_type(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsTupleType> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_tuple_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.element_types(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<TsTupleElement>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_element_types(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsNamedTupleMember>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_named_tuple_member(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.label(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, IdentifierName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_label(visitor.ast(), field_value);
+        }
+        let field_value = self.element_type(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_element_type(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsOptionalType> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_optional_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsRestType> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_rest_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsTupleElement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsJsDocNullableType>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_js_doc_nullable_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsJsDocNonNullableType>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_js_doc_non_nullable_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsJsDocUnknownType>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_js_doc_unknown_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsUnionType> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_union_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.types(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<TsType>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_types(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsIntersectionType>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_intersection_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.types(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<TsType>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_types(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsConditionalType>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_conditional_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.check_type(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_check_type(visitor.ast(), field_value);
+        }
+        let field_value = self.extends_type(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_extends_type(visitor.ast(), field_value);
+        }
+        let field_value = self.true_type(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_true_type(visitor.ast(), field_value);
+        }
+        let field_value = self.false_type(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_false_type(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsInferType> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_infer_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.type_parameter(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsTypeParameter> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_type_parameter(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsTypeOperator> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_operator(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsParenthesizedType>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_parenthesized_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsFunctionType> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_function_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.type_parameters(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeParameterDeclaration>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_parameters(visitor.ast(), field_value);
+        }
+        let field_value = self.this_param(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, TsThisParameter>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_this_param(visitor.ast(), field_value);
+        }
+        let field_value = self.params(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, FormalParameters> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_params(visitor.ast(), field_value);
+        }
+        let field_value = self.return_type(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsTypeAnnotation> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_return_type(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsConstructorType>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_constructor_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.type_parameters(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeParameterDeclaration>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_parameters(visitor.ast(), field_value);
+        }
+        let field_value = self.params(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, FormalParameters> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_params(visitor.ast(), field_value);
+        }
+        let field_value = self.return_type(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsTypeAnnotation> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_return_type(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsTypePredicate>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_predicate(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.parameter_name(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsTypePredicateName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_parameter_name(visitor.ast(), field_value);
+        }
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeAnnotation>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsTypeLiteral> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.members(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<TsTypeElement>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_members(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsMappedType> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_mapped_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.key(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, BindingIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_key(visitor.ast(), field_value);
+        }
+        let field_value = self.constraint(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_constraint(visitor.ast(), field_value);
+        }
+        let field_value = self.name_type(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, TsType>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_name_type(visitor.ast(), field_value);
+        }
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, TsType>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsPropertySignature>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_property_signature(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.key(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, PropertyKey> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_key(visitor.ast(), field_value);
+        }
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeAnnotation>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsMethodSignature>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_method_signature(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.key(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, PropertyKey> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_key(visitor.ast(), field_value);
+        }
+        let field_value = self.type_parameters(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeParameterDeclaration>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_parameters(visitor.ast(), field_value);
+        }
+        let field_value = self.this_param(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, TsThisParameter>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_this_param(visitor.ast(), field_value);
+        }
+        let field_value = self.params(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, FormalParameters> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_params(visitor.ast(), field_value);
+        }
+        let field_value = self.return_type(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeAnnotation>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_return_type(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsCallSignatureDeclaration>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_call_signature_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.type_parameters(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeParameterDeclaration>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_parameters(visitor.ast(), field_value);
+        }
+        let field_value = self.this_param(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, TsThisParameter>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_this_param(visitor.ast(), field_value);
+        }
+        let field_value = self.params(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, FormalParameters> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_params(visitor.ast(), field_value);
+        }
+        let field_value = self.return_type(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeAnnotation>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_return_type(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsConstructSignatureDeclaration>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_construct_signature_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.type_parameters(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeParameterDeclaration>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_parameters(visitor.ast(), field_value);
+        }
+        let field_value = self.params(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, FormalParameters> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_params(visitor.ast(), field_value);
+        }
+        let field_value = self.return_type(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeAnnotation>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_return_type(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsIndexSignature>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_index_signature(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.parameters(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<TsIndexSignatureParameter>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_parameters(visitor.ast(), field_value);
+        }
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsTypeAnnotation> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsTypeAliasDeclaration>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_alias_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.id(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, BindingIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_id(visitor.ast(), field_value);
+        }
+        let field_value = self.type_parameters(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeParameterDeclaration>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_parameters(visitor.ast(), field_value);
+        }
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsInterfaceDeclaration>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_interface_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.id(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, BindingIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_id(visitor.ast(), field_value);
+        }
+        let field_value = self.type_parameters(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeParameterDeclaration>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_parameters(visitor.ast(), field_value);
+        }
+        let field_value = self.extends(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<TsInterfaceHeritage>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_extends(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsInterfaceBody> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsInterfaceBody>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_interface_body(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<TsTypeElement>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsInterfaceHeritage>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_interface_heritage(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expression(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_expression(visitor.ast(), field_value);
+        }
+        let field_value = self.type_arguments(visitor.ast());
+        if let Some(field_value) = <Option<
+            Key<'id, TsTypeParameterInstantiation>,
+        > as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor) {
+            self.set_type_arguments(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsClassImplements>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_class_implements(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expression(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_expression(visitor.ast(), field_value);
+        }
+        let field_value = self.type_arguments(visitor.ast());
+        if let Some(field_value) = <Option<
+            Key<'id, TsTypeParameterInstantiation>,
+        > as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor) {
+            self.set_type_arguments(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsEnumDeclaration>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_enum_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.id(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, BindingIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_id(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsEnumBody> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsEnumBody> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_enum_body(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.members(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<TsEnumMember>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_members(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsEnumMember> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_enum_member(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.id(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsEnumMemberName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_id(visitor.ast(), field_value);
+        }
+        let field_value = self.initializer(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, Expr>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_initializer(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsModuleDeclaration>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_module_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.id(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsModuleName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_id(visitor.ast(), field_value);
+        }
+        let field_value = self.attributes(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, TsTypeLiteral>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_attributes(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Option<Key<'id, TsModuleBody>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsModuleBlock> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_module_block(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.directives(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Directive>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_directives(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Stmt>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsGlobalDeclaration>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_global_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.id(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, IdentifierName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_id(visitor.ast(), field_value);
+        }
+        let field_value = self.body(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsModuleBlock> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_body(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsParameterProperty>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_parameter_property(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.decorators(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<Decorator>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_decorators(visitor.ast(), field_value);
+        }
+        let field_value = self.parameter(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, FormalParameter> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_parameter(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsThisParameter>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_this_parameter(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, TsTypeAnnotation>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, TsAsExpression> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_as_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expression(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_expression(visitor.ast(), field_value);
+        }
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsSatisfiesExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_satisfies_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expression(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_expression(visitor.ast(), field_value);
+        }
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsTypeAssertion>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_assertion(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsType> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        let field_value = self.expression(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_expression(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsNonNullExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_non_null_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expression(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_expression(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsInstantiationExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_instantiation_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expression(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_expression(visitor.ast(), field_value);
+        }
+        let field_value = self.type_arguments(visitor.ast());
+        if let Some(field_value) = <Key<'id, TsTypeParameterInstantiation> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_type_arguments(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsExportAssignment>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_export_assignment(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expression(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_expression(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsNamespaceExportDeclaration>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_namespace_export_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.id(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, IdentifierName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_id(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsImportEqualsDeclaration>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_import_equals_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.id(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, BindingIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_id(visitor.ast(), field_value);
+        }
+        let field_value = self.module_reference(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsModuleReference> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_module_reference(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsExternalModuleReference>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_external_module_reference(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expression(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, StringLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_expression(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, TsIndexSignatureParameter>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_index_signature_parameter(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.name(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, BindingIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_name(visitor.ast(), field_value);
+        }
+        let field_value = self.type_annotation(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, TsTypeAnnotation> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_type_annotation(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, JsxElementName> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_element_name(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::JsxIdentifier => {
+                let it = Key::new(JsxIdentifier(self.raw.node_id()));
+                <Key<'id, JsxIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::JsxIdentifier)
+            }
+            NodeKind::JsxNamespacedName => {
+                let it = Key::new(JsxNamespacedName(self.raw.node_id()));
+                <Key<'id, JsxNamespacedName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::JsxNamespacedName)
+            }
+            NodeKind::JsxMemberExpression => {
+                let it = Key::new(JsxMemberExpression(self.raw.node_id()));
+                <Key<'id, JsxMemberExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::JsxMemberExpression)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, JsxMemberExpressionObject>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_member_expression_object(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::JsxIdentifier => {
+                let it = Key::new(JsxIdentifier(self.raw.node_id()));
+                <Key<'id, JsxIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::JsxIdentifier)
+            }
+            NodeKind::JsxMemberExpression => {
+                let it = Key::new(JsxMemberExpression(self.raw.node_id()));
+                <Key<'id, JsxMemberExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::JsxMemberExpression)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, JsxAttributeName>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_attribute_name(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::JsxIdentifier => {
+                let it = Key::new(JsxIdentifier(self.raw.node_id()));
+                <Key<'id, JsxIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::JsxIdentifier)
+            }
+            NodeKind::JsxNamespacedName => {
+                let it = Key::new(JsxNamespacedName(self.raw.node_id()));
+                <Key<'id, JsxNamespacedName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::JsxNamespacedName)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, JsxAttributeItem>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_attribute_item(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::JsxAttribute => {
+                let it = Key::new(JsxAttribute(self.raw.node_id()));
+                <Key<'id, JsxAttribute> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::JsxAttribute)
+            }
+            NodeKind::JsxSpreadAttribute => {
+                let it = Key::new(JsxSpreadAttribute(self.raw.node_id()));
+                <Key<'id, JsxSpreadAttribute> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::JsxSpreadAttribute)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, JsxAttributeValue>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_attribute_value(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::StringLiteral => {
+                let it = Key::new(StringLiteral(self.raw.node_id()));
+                <Key<'id, StringLiteral> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::StringLiteral)
+            }
+            NodeKind::JsxExpressionContainer => {
+                let it = Key::new(JsxExpressionContainer(self.raw.node_id()));
+                <Key<'id, JsxExpressionContainer> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::JsxExpressionContainer)
+            }
+            NodeKind::JsxElement => {
+                let it = Key::new(JsxElement(self.raw.node_id()));
+                <Key<'id, JsxElement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::JsxElement)
+            }
+            NodeKind::JsxFragment => {
+                let it = Key::new(JsxFragment(self.raw.node_id()));
+                <Key<'id, JsxFragment> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::JsxFragment)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, JsxExpression> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::IdentifierReference
+            | NodeKind::ThisExpression
+            | NodeKind::Super
+            | NodeKind::MetaProperty
+            | NodeKind::StringLiteral
+            | NodeKind::NumericLiteral
+            | NodeKind::BigIntLiteral
+            | NodeKind::BooleanLiteral
+            | NodeKind::NullLiteral
+            | NodeKind::RegExpLiteral
+            | NodeKind::TemplateLiteral
+            | NodeKind::BinaryExpression
+            | NodeKind::LogicalExpression
+            | NodeKind::UnaryExpression
+            | NodeKind::UpdateExpression
+            | NodeKind::AssignmentExpression
+            | NodeKind::ConditionalExpression
+            | NodeKind::SequenceExpression
+            | NodeKind::MemberExpression
+            | NodeKind::CallExpression
+            | NodeKind::ChainExpression
+            | NodeKind::NewExpression
+            | NodeKind::TaggedTemplateExpression
+            | NodeKind::ArrowFunctionExpression
+            | NodeKind::ArrayExpression
+            | NodeKind::ObjectExpression
+            | NodeKind::ParenthesizedExpression
+            | NodeKind::Function
+            | NodeKind::Class
+            | NodeKind::ImportExpression
+            | NodeKind::AwaitExpression
+            | NodeKind::YieldExpression
+            | NodeKind::PrivateIdentifier
+            | NodeKind::TsAsExpression
+            | NodeKind::TsSatisfiesExpression
+            | NodeKind::TsTypeAssertion
+            | NodeKind::TsNonNullExpression
+            | NodeKind::TsInstantiationExpression
+            | NodeKind::JsxElement
+            | NodeKind::JsxFragment => {
+                let it = Key::new(Expr(self.raw.node_id()));
+                <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::Expr)
+            }
+            NodeKind::JsxEmptyExpression => {
+                let it = Key::new(JsxEmptyExpression(self.raw.node_id()));
+                <Key<'id, JsxEmptyExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::JsxEmptyExpression)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, JsxChild> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_child(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let kind = visitor.ast().node_kind(self.node_id());
+        match kind {
+            NodeKind::JsxText => {
+                let it = Key::new(JsxText(self.raw.node_id()));
+                <Key<'id, JsxText> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::JsxText)
+            }
+            NodeKind::JsxExpressionContainer => {
+                let it = Key::new(JsxExpressionContainer(self.raw.node_id()));
+                <Key<'id, JsxExpressionContainer> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                    it, visitor,
+                )
+                .map(Self::JsxExpressionContainer)
+            }
+            NodeKind::JsxSpreadChild => {
+                let it = Key::new(JsxSpreadChild(self.raw.node_id()));
+                <Key<'id, JsxSpreadChild> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::JsxSpreadChild)
+            }
+            NodeKind::JsxElement => {
+                let it = Key::new(JsxElement(self.raw.node_id()));
+                <Key<'id, JsxElement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::JsxElement)
+            }
+            NodeKind::JsxFragment => {
+                let it = Key::new(JsxFragment(self.raw.node_id()));
+                <Key<'id, JsxFragment> as VisitMutWith<'a, 'id, V>>::visit_mut_with(it, visitor)
+                    .map(Self::JsxFragment)
+            }
+            _ => unsafe { std::hint::unreachable_unchecked() },
+        }
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, JsxElement> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_element(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.opening_element(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, JsxOpeningElement> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_opening_element(visitor.ast(), field_value);
+        }
+        let field_value = self.children(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<JsxChild>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_children(visitor.ast(), field_value);
+        }
+        let field_value = self.closing_element(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, JsxClosingElement>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_closing_element(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, JsxOpeningElement>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_opening_element(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.name(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, JsxElementName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_name(visitor.ast(), field_value);
+        }
+        let field_value = self.type_arguments(visitor.ast());
+        if let Some(field_value) = <Option<
+            Key<'id, TsTypeParameterInstantiation>,
+        > as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor) {
+            self.set_type_arguments(visitor.ast(), field_value);
+        }
+        let field_value = self.attributes(visitor.ast());
+        if let Some(field_value) = <Key<'id, SubRange<JsxAttributeItem>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_attributes(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, JsxClosingElement>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_closing_element(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.name(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, JsxElementName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_name(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, JsxFragment> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_fragment(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.opening_fragment(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, JsxOpeningFragment> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_opening_fragment(visitor.ast(), field_value);
+        }
+        let field_value = self.children(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, SubRange<JsxChild>> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_children(visitor.ast(), field_value);
+        }
+        let field_value = self.closing_fragment(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, JsxClosingFragment> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_closing_fragment(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, JsxOpeningFragment>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_opening_fragment(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, JsxClosingFragment>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_closing_fragment(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, JsxIdentifier> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_identifier(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, JsxNamespacedName>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_namespaced_name(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.namespace(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, JsxIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_namespace(visitor.ast(), field_value);
+        }
+        let field_value = self.name(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, JsxIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_name(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, JsxMemberExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_member_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.object(visitor.ast());
+        if let Some(field_value) = <Key<'id, JsxMemberExpressionObject> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_object(visitor.ast(), field_value);
+        }
+        let field_value = self.property(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, JsxIdentifier> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_property(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, JsxAttribute> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_attribute(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.name(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, JsxAttributeName> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_name(visitor.ast(), field_value);
+        }
+        let field_value = self.value(visitor.ast());
+        if let Some(field_value) = <Option<Key<'id, JsxAttributeValue>> as VisitMutWith<
+            'a,
+            'id,
+            V,
+        >>::visit_mut_with(field_value, visitor)
+        {
+            self.set_value(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, JsxSpreadAttribute>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_spread_attribute(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.argument(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_argument(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, JsxExpressionContainer>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_expression_container(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expression(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, JsxExpression> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                field_value,
+                visitor,
+            )
+        {
+            self.set_expression(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, JsxEmptyExpression>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_empty_expression(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, JsxText> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_text(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, JsxSpreadChild> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_spread_child(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        let field_value = self.expression(visitor.ast());
+        if let Some(field_value) =
+            <Key<'id, Expr> as VisitMutWith<'a, 'id, V>>::visit_mut_with(field_value, visitor)
+        {
+            self.set_expression(visitor.ast(), field_value);
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<Directive>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_directives(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, SubRange<Stmt>> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_stmts(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, Hashbang>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_hashbang(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<TemplateElement>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_template_elements(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Key<'id, SubRange<Expr>> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_exprs(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, BindingPattern>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_binding_pattern(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<Option<BindingPattern>>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_vec_binding_patterns(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, BindingRestElement>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_binding_rest_element(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<BindingProperty>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_binding_propertys(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<VariableDeclarator>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_variable_declarators(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, TsTypeAnnotation>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_ts_type_annotation(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Option<Key<'id, Expr>> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_expr(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Option<Key<'id, Stmt>> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_stmt(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<SwitchCase>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_switch_cases(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, ForStatementInit>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_for_statement_init(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, CatchClause>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_catch_clause(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, BlockStatement>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_block_statement(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, LabelIdentifier>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_label_identifier(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<Decorator>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_decorators(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, BindingIdentifier>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_binding_identifier(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, TsTypeParameterDeclaration>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_ts_type_parameter_declaration(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, TsTypeParameterInstantiation>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_ts_type_parameter_instantiation(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<TsClassImplements>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_class_implementss(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<ClassElement>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_class_elements(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, TsThisParameter>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_ts_this_parameter(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<FormalParameterItem>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_formal_parameter_items(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, FormalParameterRest>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_formal_parameter_rest(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, Argument>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_argument(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<Option<Argument>>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_vec_arguments(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<ObjectPropertyKind>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_object_property_kinds(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<Argument>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_arguments(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<ImportDeclarationSpecifier>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_import_declaration_specifiers(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<ImportAttribute>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_import_attributes(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Option<Key<'id, Decl>> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_decl(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<ExportSpecifier>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_export_specifiers(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, StringLiteral>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_string_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, ModuleExportName>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_module_export_name(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, TsImportTypeQualifier>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_ts_import_type_qualifier(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V> for Option<Key<'id, TsType>> {
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_ts_type(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<TsTypeParameter>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_parameters(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<TsType>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_types(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<TsTupleElement>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_tuple_elements(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<TsTypeElement>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_type_elements(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<TsIndexSignatureParameter>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_index_signature_parameters(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<TsInterfaceHeritage>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_interface_heritages(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<TsEnumMember>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_ts_enum_members(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, TsTypeLiteral>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_ts_type_literal(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, TsModuleBody>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_ts_module_body(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<JsxChild>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_childs(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, JsxClosingElement>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_jsx_closing_element(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Key<'id, SubRange<JsxAttributeItem>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_jsx_attribute_items(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        for child_idx in self.iter() {
+            let child = visitor.ast().get_node_in_sub_range(child_idx);
+            if let Some(replacement) = child.visit_mut_with(visitor) {
+                self.replace_slot(visitor.ast(), child_idx, replacement);
+            }
+        }
+        None
+    }
+}
+impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+    for Option<Key<'id, JsxAttributeValue>>
+{
+    #[inline]
+    fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+        <V as VisitMut<'a, 'id>>::visit_mut_opt_jsx_attribute_value(visitor, self)
+    }
+    #[inline]
+    fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+        self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+    }
+}
 /// Hooks invoked before and after each concrete node, with immutable branded AST access.
 pub trait Traverse<'a, 'id, State = ()> {
     /// Whether traversal enters pure TypeScript type subtrees.

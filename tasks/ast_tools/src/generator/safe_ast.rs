@@ -17,7 +17,7 @@ pub fn safe_ast(schema: &Schema) -> Vec<RawOutput> {
         safe_ast_node(schema),
         safe_ast_property(schema),
         safe_ast_builder(schema),
-        safe_ast_traverse(schema),
+        safe_ast_visitor(schema),
     ]
 }
 
@@ -504,23 +504,516 @@ fn should_visit_type(type_id: TypeId, schema: &Schema) -> bool {
     }
 }
 
-fn safe_ast_traverse(schema: &Schema) -> RawOutput {
+fn safe_ast_visitor(schema: &Schema) -> RawOutput {
+    let visit = generate_safe_visit(schema);
     let traverse = generate_safe_traverse(schema);
     let traverse_mut = generate_safe_traverse_mut(schema);
 
     RustOutput {
-        path: format!("crates/{AST_CRATE_PATH}/src/safe/generated/ast_traverse.rs"),
+        path: format!("crates/{AST_CRATE_PATH}/src/safe/generated/ast_visitor.rs"),
         tokens: quote! {
             #![allow(unused, clippy::useless_conversion, clippy::single_match)]
-            use crate::safe::{Key, TraverseCtx, TraverseMutCtx, traverse_mut_slot};
+            use crate::safe::{
+                Ast, Key, NodeKindData, TraverseCtx, TraverseMutCtx, traverse_mut_slot,
+            };
             use crate::visit::WalkMut;
-            use crate::*;
+            use crate::{AstNode, TraverseAction, ast::*, node_id::*, *};
 
+            #visit
             #traverse
             #traverse_mut
         },
     }
     .into()
+}
+
+fn generate_safe_visit(schema: &Schema) -> TokenStream {
+    let mut visit_functions = TokenStream::new();
+    let mut visit_with_impls = TokenStream::new();
+    let mut visit_mut_functions = TokenStream::new();
+    let mut visit_mut_with_impls = TokenStream::new();
+
+    visit_functions.extend(quote! {
+        /// Whether default visitor methods traverse pure TypeScript type subtrees.
+        const VISIT_TS_TYPES: bool = true;
+
+        fn ast(&self) -> &Ast<'a, 'id>;
+
+        #[inline]
+        fn enter_node(&mut self, node: NodeKindData<'id>) {}
+        #[inline]
+        fn leave_node(&mut self, node: NodeKindData<'id>) {}
+    });
+
+    visit_mut_functions.extend(quote! {
+        /// Whether default visitor methods traverse pure TypeScript type subtrees.
+        const VISIT_TS_TYPES: bool = true;
+
+        fn ast(&mut self) -> &mut Ast<'a, 'id>;
+    });
+
+    for ty in schema.types.iter() {
+        match ty {
+            AstType::Struct(ast) => {
+                let fn_name = format_ident!("visit_{}", &ast.name.to_case(Case::Snake));
+                let fn_mut_name = format_ident!("visit_mut_{}", &ast.name.to_case(Case::Snake));
+                let raw_ident = ty.repr_ident(schema);
+                let ty_ident = branded_ty(ty, schema);
+
+                let visit_body = quote! {
+                    self.enter_node(NodeKindData::#raw_ident(node));
+                    <#ty_ident as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+                    self.leave_node(NodeKindData::#raw_ident(node));
+                };
+                let visit_mut_body = quote! {
+                    <#ty_ident as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+                };
+                if is_ts_type_root(&ast.name) {
+                    visit_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_name(&mut self, node: #ty_ident) {
+                            if Self::VISIT_TS_TYPES {
+                                #visit_body
+                            }
+                        }
+                    });
+                    visit_mut_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
+                            if Self::VISIT_TS_TYPES {
+                                #visit_mut_body
+                            } else {
+                                None
+                            }
+                        }
+                    });
+                } else {
+                    visit_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_name(&mut self, node: #ty_ident) {
+                            #visit_body
+                        }
+                    });
+                    visit_mut_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
+                            #visit_mut_body
+                        }
+                    });
+                }
+
+                let mut field_loads = TokenStream::new();
+                let mut visit_children = TokenStream::new();
+                let mut visit_mut_children = TokenStream::new();
+                for (field_index, field) in ast.fields.iter().enumerate() {
+                    if !should_visit_type(field.type_id, schema) {
+                        continue;
+                    }
+                    let field_ty = &schema.types[field.type_id];
+                    let field_ty_ident = branded_ty(field_ty, schema);
+                    let getter_name = safe_ident(&field.name.to_case(Case::Snake));
+                    let setter_name = format_ident!("set_{}", format_ident!("{}", field.name));
+                    let field_value = format_ident!("field_value_{field_index}");
+
+                    field_loads.extend(quote! {
+                        let #field_value = self.#getter_name(visitor.ast());
+                    });
+                    visit_children.extend(quote! {
+                        <#field_ty_ident as VisitWith<'a, 'id, V>>::visit_with(#field_value, visitor);
+                    });
+                    visit_mut_children.extend(quote! {
+                        let field_value = self.#getter_name(visitor.ast());
+                        if let Some(field_value) =
+                            <#field_ty_ident as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                                field_value,
+                                visitor,
+                            )
+                        {
+                            self.#setter_name(visitor.ast(), field_value);
+                        }
+                    });
+                }
+
+                visit_with_impls.extend(quote! {
+                    impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for #ty_ident {
+                        #[inline]
+                        fn visit_with(self, visitor: &mut V) {
+                            <V as Visit<'a, 'id>>::#fn_name(visitor, self)
+                        }
+
+                        #[inline]
+                        fn visit_children_with(self, visitor: &mut V) {
+                            #field_loads
+                            #visit_children
+                        }
+                    }
+                });
+                visit_mut_with_impls.extend(quote! {
+                    impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+                        for #ty_ident
+                    {
+                        #[inline]
+                        fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+                            <V as VisitMut<'a, 'id>>::#fn_mut_name(visitor, self)
+                        }
+
+                        #[inline]
+                        fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+                            #visit_mut_children
+                            None
+                        }
+                    }
+                });
+            }
+            AstType::Enum(ast) => {
+                let fn_name = format_ident!("visit_{}", &ast.name.to_case(Case::Snake));
+                let fn_mut_name = format_ident!("visit_mut_{}", &ast.name.to_case(Case::Snake));
+                let ty_ident = branded_ty(ty, schema);
+
+                if is_ts_type_root(&ast.name) {
+                    visit_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_name(&mut self, node: #ty_ident) {
+                            if Self::VISIT_TS_TYPES {
+                                <#ty_ident as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+                            }
+                        }
+                    });
+                    visit_mut_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
+                            if Self::VISIT_TS_TYPES {
+                                <#ty_ident as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+                            } else {
+                                None
+                            }
+                        }
+                    });
+                } else {
+                    visit_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_name(&mut self, node: #ty_ident) {
+                            <#ty_ident as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+                        }
+                    });
+                    visit_mut_functions.extend(quote! {
+                        #[inline]
+                        fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
+                            <#ty_ident as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+                        }
+                    });
+                }
+
+                let mut visit_children_arms = TokenStream::new();
+                let mut visit_mut_children_arms = TokenStream::new();
+                let mut seen_node_kinds = HashSet::new();
+
+                for variant in ast.variants.iter() {
+                    let Some(variant_type_id) = variant.type_id else {
+                        continue;
+                    };
+                    let variant_ty = &schema.types[variant_type_id];
+                    let variant_raw_ident = variant_ty.repr_ident(schema);
+                    let variant_ty_ident = branded_ty(variant_ty, schema);
+                    let variant_name = format_ident!("{}", variant.name);
+                    let mut node_kind_names: Vec<_> = concrete_node_kinds(variant_type_id, schema)
+                        .into_iter()
+                        .filter(|node_kind| seen_node_kinds.insert(node_kind.clone()))
+                        .collect();
+
+                    if ast.name == "ExportDefaultDeclarationKind" && variant.name == "Expr" {
+                        for contextual_kind in ["Function", "Class"] {
+                            let Some(index) = node_kind_names
+                                .iter()
+                                .position(|node_kind| node_kind == contextual_kind)
+                            else {
+                                continue;
+                            };
+                            node_kind_names.remove(index);
+
+                            let node_kind = format_ident!("{contextual_kind}");
+                            let concrete_ty = format_ident!("{contextual_kind}");
+                            let (type_getter, declaration_type) = if contextual_kind == "Function" {
+                                (
+                                    format_ident!("function_type"),
+                                    quote!(FunctionType::FunctionDeclaration),
+                                )
+                            } else {
+                                (
+                                    format_ident!("class_type"),
+                                    quote!(ClassType::ClassDeclaration),
+                                )
+                            };
+                            visit_children_arms.extend(quote! {
+                                NodeKind::#node_kind => {
+                                    let concrete = Key::new(#concrete_ty(self.raw.node_id()));
+                                    if concrete.#type_getter(visitor.ast()) == #declaration_type {
+                                        <Key<'id, #concrete_ty> as VisitWith<'a, 'id, V>>::visit_with(concrete, visitor)
+                                    } else {
+                                        let nested = Key::new(#variant_raw_ident(self.raw.node_id()));
+                                        <#variant_ty_ident as VisitWith<'a, 'id, V>>::visit_with(nested, visitor)
+                                    }
+                                }
+                            });
+                            visit_mut_children_arms.extend(quote! {
+                                NodeKind::#node_kind => {
+                                    let concrete = Key::new(#concrete_ty(self.raw.node_id()));
+                                    if concrete.#type_getter(visitor.ast()) == #declaration_type {
+                                        <Key<'id, #concrete_ty> as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                                            concrete,
+                                            visitor,
+                                        ).map(Self::#node_kind)
+                                    } else {
+                                        let nested = Key::new(#variant_raw_ident(self.raw.node_id()));
+                                        <#variant_ty_ident as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                                            nested,
+                                            visitor,
+                                        ).map(Self::#variant_name)
+                                    }
+                                }
+                            });
+                        }
+                    }
+
+                    if node_kind_names.is_empty() {
+                        continue;
+                    }
+                    let node_kinds: Vec<_> = node_kind_names
+                        .iter()
+                        .map(|node_kind| format_ident!("{node_kind}"))
+                        .collect();
+                    visit_children_arms.extend(quote! {
+                        #(NodeKind::#node_kinds)|* => {
+                            let it = Key::new(#variant_raw_ident(self.raw.node_id()));
+                            <#variant_ty_ident as VisitWith<'a, 'id, V>>::visit_with(it, visitor)
+                        }
+                    });
+                    visit_mut_children_arms.extend(quote! {
+                        #(NodeKind::#node_kinds)|* => {
+                            let it = Key::new(#variant_raw_ident(self.raw.node_id()));
+                            <#variant_ty_ident as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                                it,
+                                visitor,
+                            ).map(Self::#variant_name)
+                        }
+                    });
+                }
+
+                visit_with_impls.extend(quote! {
+                    impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for #ty_ident {
+                        #[inline]
+                        fn visit_with(self, visitor: &mut V) {
+                            <V as Visit<'a, 'id>>::#fn_name(visitor, self)
+                        }
+
+                        #[inline]
+                        fn visit_children_with(self, visitor: &mut V) {
+                            let kind = visitor.ast().node_kind(self.node_id());
+                            match kind {
+                                #visit_children_arms
+                                _ => unsafe { std::hint::unreachable_unchecked() },
+                            }
+                        }
+                    }
+                });
+                visit_mut_with_impls.extend(quote! {
+                    impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+                        for #ty_ident
+                    {
+                        #[inline]
+                        fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+                            <V as VisitMut<'a, 'id>>::#fn_mut_name(visitor, self)
+                        }
+
+                        #[inline]
+                        fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+                            let kind = visitor.ast().node_kind(self.node_id());
+                            match kind {
+                                #visit_mut_children_arms
+                                _ => unsafe { std::hint::unreachable_unchecked() },
+                            }
+                        }
+                    }
+                });
+            }
+            AstType::Option(ast) => {
+                if !should_visit_type(ast.inner_type_id, schema) {
+                    continue;
+                }
+                let inner_type = &schema.types[ast.inner_type_id];
+                let (fn_name, fn_mut_name) = match inner_type {
+                    AstType::SubRange(range) => {
+                        let inner_type = &schema.types[range.inner_type_id];
+                        let fn_name =
+                            format_ident!("visit_opt_{}s", &inner_type.name().to_case(Case::Snake));
+                        let fn_mut_name = format_ident!(
+                            "visit_mut_opt_{}s",
+                            &inner_type.name().to_case(Case::Snake)
+                        );
+                        (fn_name, fn_mut_name)
+                    }
+                    _ => {
+                        let fn_name =
+                            format_ident!("visit_opt_{}", &inner_type.name().to_case(Case::Snake));
+                        let fn_mut_name = format_ident!(
+                            "visit_mut_opt_{}",
+                            &inner_type.name().to_case(Case::Snake)
+                        );
+                        (fn_name, fn_mut_name)
+                    }
+                };
+                let ty_ident = branded_ty(ty, schema);
+
+                visit_functions.extend(quote! {
+                    #[inline]
+                    fn #fn_name(&mut self, node: #ty_ident) {
+                        <#ty_ident as VisitWith<'a, 'id, Self>>::visit_children_with(node, self);
+                    }
+                });
+                visit_mut_functions.extend(quote! {
+                    #[inline]
+                    fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
+                        <#ty_ident as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+                    }
+                });
+                visit_with_impls.extend(quote! {
+                    impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for #ty_ident {
+                        #[inline]
+                        fn visit_with(self, visitor: &mut V) {
+                            <V as Visit<'a, 'id>>::#fn_name(visitor, self)
+                        }
+
+                        #[inline]
+                        fn visit_children_with(self, visitor: &mut V) {
+                            if let Some(it) = self {
+                                it.visit_with(visitor);
+                            }
+                        }
+                    }
+                });
+                visit_mut_with_impls.extend(quote! {
+                    impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+                        for #ty_ident
+                    {
+                        #[inline]
+                        fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+                            <V as VisitMut<'a, 'id>>::#fn_mut_name(visitor, self)
+                        }
+
+                        #[inline]
+                        fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+                            self.and_then(|it| it.visit_mut_with(visitor).map(Some))
+                        }
+                    }
+                });
+            }
+            AstType::SubRange(ast) => {
+                if !should_visit_type(ast.inner_type_id, schema) {
+                    continue;
+                }
+                let inner_type = &schema.types[ast.inner_type_id];
+                let (fn_name, fn_mut_name) = match inner_type {
+                    AstType::Option(opt) => {
+                        let inner_type = &schema.types[opt.inner_type_id];
+                        let fn_name = format_ident!(
+                            "visit_opt_vec_{}s",
+                            &inner_type.name().to_case(Case::Snake)
+                        );
+                        let fn_mut_name = format_ident!(
+                            "visit_mut_opt_vec_{}s",
+                            &inner_type.name().to_case(Case::Snake)
+                        );
+                        (fn_name, fn_mut_name)
+                    }
+                    _ => {
+                        let fn_name =
+                            format_ident!("visit_{}s", &inner_type.name().to_case(Case::Snake));
+                        let fn_mut_name =
+                            format_ident!("visit_mut_{}s", &inner_type.name().to_case(Case::Snake));
+                        (fn_name, fn_mut_name)
+                    }
+                };
+                let ty_ident = branded_ty(ty, schema);
+
+                visit_functions.extend(quote! {
+                    #[inline]
+                    fn #fn_name(&mut self, node: #ty_ident) {
+                        <#ty_ident as VisitWith<'a, 'id, Self>>::visit_children_with(node, self)
+                    }
+                });
+                visit_mut_functions.extend(quote! {
+                    #[inline]
+                    fn #fn_mut_name(&mut self, node: #ty_ident) -> Option<#ty_ident> {
+                        <#ty_ident as VisitMutWith<'a, 'id, Self>>::visit_mut_children_with(node, self)
+                    }
+                });
+                visit_with_impls.extend(quote! {
+                    impl<'a, 'id, V: ?Sized + Visit<'a, 'id>> VisitWith<'a, 'id, V> for #ty_ident {
+                        #[inline]
+                        fn visit_with(self, visitor: &mut V) {
+                            <V as Visit<'a, 'id>>::#fn_name(visitor, self)
+                        }
+
+                        #[inline]
+                        fn visit_children_with(self, visitor: &mut V) {
+                            for child_idx in self.iter() {
+                                let child = visitor.ast().get_node_in_sub_range(child_idx);
+                                child.visit_with(visitor);
+                            }
+                        }
+                    }
+                });
+                visit_mut_with_impls.extend(quote! {
+                    impl<'a, 'id, V: ?Sized + VisitMut<'a, 'id>> VisitMutWith<'a, 'id, V>
+                        for #ty_ident
+                    {
+                        #[inline]
+                        fn visit_mut_with(self, visitor: &mut V) -> Option<Self> {
+                            <V as VisitMut<'a, 'id>>::#fn_mut_name(visitor, self)
+                        }
+
+                        #[inline]
+                        fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
+                            for child_idx in self.iter() {
+                                let child = visitor.ast().get_node_in_sub_range(child_idx);
+                                if let Some(replacement) = child.visit_mut_with(visitor) {
+                                    self.replace_slot(visitor.ast(), child_idx, replacement);
+                                }
+                            }
+                            None
+                        }
+                    }
+                });
+            }
+            AstType::Primitive(_) => continue,
+        }
+    }
+
+    quote! {
+        pub trait Visit<'a, 'id> {
+            #visit_functions
+        }
+
+        pub trait VisitWith<'a, 'id, V: ?Sized + Visit<'a, 'id>> {
+            fn visit_with(self, visitor: &mut V);
+            fn visit_children_with(self, visitor: &mut V);
+        }
+
+        #visit_with_impls
+
+        /// Mutably visits branded AST nodes.
+        pub trait VisitMut<'a, 'id> {
+            #visit_mut_functions
+        }
+
+        /// Dispatches mutable visits and reports an optional replacement for `self`.
+        pub trait VisitMutWith<'a, 'id, V: ?Sized + VisitMut<'a, 'id>>: Sized {
+            fn visit_mut_with(self, visitor: &mut V) -> Option<Self>;
+            fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self>;
+        }
+
+        #visit_mut_with_impls
+    }
 }
 
 fn generate_safe_traverse(schema: &Schema) -> TokenStream {
