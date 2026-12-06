@@ -279,6 +279,34 @@ fn range_blocks() {
 }
 
 #[test]
+fn range_static_blocks() {
+    let options = FormatOptions::prettier();
+    let source = "class C{\n  static {\n    let x=1;\n    use( x );\n  }\n  foo( ){return 2}\n}";
+    let open = source.find("static {").unwrap() + "static ".len();
+    let close = source.find("\n  }").unwrap() + "\n  ".len();
+
+    let start = source.find("    use").unwrap();
+    let edit = range_edit(source, start..start + 2, options).unwrap();
+    assert_eq!(edit.source_range, open..close + 1);
+    assert_eq!(
+        apply_edit(source, edit),
+        "class C{\n  static {\n    let x = 1;\n    use(x);\n  }\n  foo( ){return 2}\n}"
+    );
+
+    for brace in [open, close] {
+        let edit = range_edit(source, brace..brace + 1, options).unwrap();
+        assert_eq!(edit.source_range, 0..source.len());
+    }
+
+    let start = source.find("use").unwrap();
+    let edit = range_edit(source, start..start + 3, options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        source.replace("use( x )", "use(x)")
+    );
+}
+
+#[test]
 fn range_indentation() {
     let narrow = FormatOptions {
         indent_width: IndentWidth::try_from(4).unwrap(),

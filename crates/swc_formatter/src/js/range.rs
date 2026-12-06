@@ -16,7 +16,8 @@ use crate::printed_edit;
 /// The edit covers the intersecting statements in the innermost statement list
 /// and their attached comments. A selection within a block expands to its
 /// braces if it touches either brace or covers only whitespace between
-/// statements. Apply it with
+/// statements. Selecting a brace of a class static block expands to the
+/// enclosing statement. Apply it with
 /// `source.replace_range(edit.source_range, &edit.replacement)`. Empty,
 /// unchanged, and wholly ignored selections yield `Ok(None)`. Selecting the
 /// entire source produces the same text as [`super::format`], including its

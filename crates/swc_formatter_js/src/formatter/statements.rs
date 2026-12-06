@@ -35,7 +35,7 @@ use super::expressions::{
 };
 use super::line_layout::{FlatSeparator, LineConstraint};
 use super::literals::StringContext;
-use super::range::{RangeFormatting, StatementRange};
+use super::range::{BlockRangeTrigger, RangeFormatting, StatementRange};
 use super::source::is_source_whitespace;
 use super::suppression::ContentMode;
 use crate::{FormatError, Semicolons, document::Writer};
@@ -245,28 +245,38 @@ enum BodySource<'ast> {
 }
 
 impl BodySource<'_> {
-    /// Function and ordinary statement bodies both represent a JS BlockStatement.
     fn select_block(&mut self, ast: &Ast<'_>, range: &mut RangeFormatting<'_>) -> Option<Span> {
-        let (span, mut items, leading) = match self {
+        let (span, mut items, trigger, leading) = match self {
             Self::Block { node, leading, .. } => (
                 node.span(ast),
                 StatementItems::new(None, node.body(ast)),
-                leading,
+                BlockRangeTrigger::BracesOrWhitespace,
+                Some(leading),
             ),
             Self::Function(node, _, leading, _) => (
                 node.span(ast),
                 StatementItems::new(Some(node.directives(ast)), node.body(ast)),
-                leading,
+                BlockRangeTrigger::BracesOrWhitespace,
+                Some(leading),
             ),
-            Self::Module(_) | Self::Static { .. } => return None,
+            // The enclosing class statement owns selections of the delimiters.
+            Self::Static { body, span, .. } => (
+                *span,
+                StatementItems::new(None, body.body(ast)),
+                BlockRangeTrigger::Whitespace,
+                None,
+            ),
+            Self::Module(_) => return None,
         };
         let children = std::iter::from_fn(|| items.next(ast).map(|item| item.span(ast)));
-        if !range.enter_block(span, children) {
+        if !range.enter_block(span, trigger, children) {
             return None;
         }
         // A header or switch case may transfer comments to the first body item.
         // Those outside the edit are already present in the original source.
-        if !leading.comments.is_empty() {
+        if let Some(leading) = leading
+            && !leading.comments.is_empty()
+        {
             leading.comments = super::comments::comments_in_range(leading.comments, span);
             if let Self::Function(_, _, _, layout) = self {
                 layout.braces = None;

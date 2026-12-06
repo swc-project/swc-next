@@ -17,6 +17,11 @@ pub(super) struct RangeFormatting<'a> {
     preserved: bool,
 }
 
+pub(super) enum BlockRangeTrigger {
+    BracesOrWhitespace,
+    Whitespace,
+}
+
 impl<'ast> RangeFormatting<'ast> {
     pub(super) fn in_sequence(&mut self, sequence: Span) -> Option<StatementRange<'ast>> {
         if !contains(sequence, self.requested) {
@@ -42,15 +47,19 @@ impl<'ast> RangeFormatting<'ast> {
     pub(super) fn enter_block(
         &mut self,
         block: Span,
+        trigger: BlockRangeTrigger,
         mut statements: impl Iterator<Item = Span>,
     ) -> bool {
         if !contains(block, self.requested) {
             return false;
         }
         let touches_brace = self.requested.start == block.start || self.requested.end == block.end;
-        if !touches_brace
-            && (!self.whitespace_only || statements.any(|span| intersects(span, self.requested)))
-        {
+        let selected = if touches_brace {
+            matches!(trigger, BlockRangeTrigger::BracesOrWhitespace)
+        } else {
+            self.whitespace_only && !statements.any(|span| intersects(span, self.requested))
+        };
+        if !selected {
             return false;
         }
         // The whole block now owns both braces and its statement gaps. Its children

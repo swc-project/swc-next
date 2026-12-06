@@ -124,6 +124,20 @@ describe("Prettier plugin range formatting", { skip }, () => {
     );
   });
 
+  test("a whitespace selection in a static block only formats its body", async () => {
+    const source =
+      "class C{\n  static {\n    let x=1;\n    use( x );\n  }\n  foo( ){return 2}\n}";
+    const start = source.indexOf("    use");
+    assert.equal(
+      await prettier.format(source, {
+        ...js,
+        rangeStart: start,
+        rangeEnd: start + 2,
+      }),
+      "class C{\n  static {\n    let x = 1;\n    use(x);\n  }\n  foo( ){return 2}\n}",
+    );
+  });
+
   test("range layout starts at the original column and preserves comment boundaries", async () => {
     const source =
       "before(); call(first,second); // keep  \nconst after=1;  \nend( );";
