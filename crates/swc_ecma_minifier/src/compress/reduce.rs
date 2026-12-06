@@ -1747,7 +1747,6 @@ fn in_nested_code(semantic: &Semantic<'_>, scope: ScopeId, declared: ScopeId) ->
     false
 }
 
-/// Whether `inner` is within `outer`.
 /// Collects the references in skipped code, and records its statements,
 /// expressions, and declarators in `dead`. Code recorded by an earlier walk
 /// is not walked again.
@@ -1798,6 +1797,7 @@ fn in_source_order(ast: &Ast<'_>, list: SubRange<Stmt>) -> bool {
     })
 }
 
+/// Whether `inner` is within `outer`.
 pub(super) fn contains(outer: Span, inner: Span) -> bool {
     outer.start <= inner.start && inner.end <= outer.end
 }
