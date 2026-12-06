@@ -1970,4 +1970,22 @@ mod tests {
         );
         assert!(output.contains("/* #__NO_SIDE_EFFECTS__ */ let "));
     }
+
+    #[test]
+    fn noinline_annotation() {
+        let output = minify_with_comments("function f(){function g(){h()}/*@__NOINLINE__*/g()}");
+        assert_eq!(
+            output,
+            "function f(){function n(){h()}/*@__NOINLINE__*/n()}"
+        );
+
+        let output = minify_with_comments("function f(){function g(){h()}/* #__NOINLINE__ */g()}");
+        assert_eq!(
+            output,
+            "function f(){function n(){h()}/* #__NOINLINE__ */n()}"
+        );
+
+        let output = minify_with_comments("function f(){function g(){h()}/* note */g()}");
+        assert_eq!(output, "function f(){/* note */!function(){h()}()}");
+    }
 }

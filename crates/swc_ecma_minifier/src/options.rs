@@ -168,10 +168,12 @@ pub struct CompressOptions {
     /// binding initialized with a function or an arrow function. A function
     /// used once as a value, as in `a.b = f`, moves only when the use runs
     /// at most once each time the declaration runs, so the function is still
-    /// created once. No function moves into a loop, or to a use that 64
-    /// functions or more would enclose. The moved function loses its name,
-    /// which is otherwise visible only through `.name` and
-    /// `arguments.callee`. Enabled by default.
+    /// created once. No function moves into a loop, to a use that 64
+    /// functions or more would enclose, or to a call annotated with
+    /// `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/`, which is seen only when
+    /// the parser keeps comments. The moved function loses its name, which
+    /// is otherwise visible only through `.name` and `arguments.callee`.
+    /// Enabled by default.
     pub reduce_funcs: bool,
     /// Replace the reads of a local binding that is initialized with a
     /// constant and never assigned with the constant, when the reads run

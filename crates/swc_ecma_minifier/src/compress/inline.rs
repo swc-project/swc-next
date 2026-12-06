@@ -10,7 +10,9 @@
 //! 64 functions or more would enclose, so that a chain of single-use
 //! functions does not nest too deeply for a parser. A binding
 //! initialized with another single-use binding, as in `var a = f; a()`, is
-//! an alias, and the function moves to the alias's use.
+//! an alias, and the function moves to the alias's use. A call annotated
+//! with `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/` keeps its function in
+//! place, when the parser keeps comments.
 //!
 //! The analysis decides every move before the traversal. Only its use can
 //! call a single-use function, so constant inlining treats the code of such a
@@ -23,8 +25,8 @@ use std::cell::Cell;
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, Expr, ExprData, FunctionType, LogicalOperator, NodeId, NodeKind, NodeKindData, ScopeId,
-    Span, SymbolId, VariableKind,
+    Ast, CommentKind, Expr, ExprData, FunctionType, LogicalOperator, NodeId, NodeKind,
+    NodeKindData, ScopeId, Span, SymbolId, VariableKind,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -639,6 +641,35 @@ fn may_name_function(
         })
 }
 
+/// Whether a `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/` comment comes
+/// right before `start`, the start of a call, with only whitespace and other
+/// comments between them.
+fn noinline(ast: &Ast<'_>, start: u32) -> bool {
+    let source = ast.source().as_bytes();
+    let comments = ast.comments();
+    let before = comments.partition_point(|comment| comment.span.end <= start);
+    let mut end = start;
+    for comment in comments[..before].iter().rev() {
+        if !source[comment.span.end as usize..end as usize]
+            .iter()
+            .all(u8::is_ascii_whitespace)
+        {
+            return false;
+        }
+        let value = ast.get_utf8(comment.value(source));
+        if comment.kind == CommentKind::Block
+            && matches!(
+                value.as_bytes().trim_ascii(),
+                b"@__NOINLINE__" | b"#__NOINLINE__"
+            )
+        {
+            return true;
+        }
+        end = comment.span.start;
+    }
+    false
+}
+
 /// Whether a binding names a function that may move to its use.
 enum Found {
     Candidate(Candidate),
@@ -686,6 +717,9 @@ fn candidate(
         return Found::Never;
     }
     let callee = declarations.callees.contains(reference.node);
+    if callee && noinline(ast, use_span.start) {
+        return Found::Never;
+    }
     let arrow = matches!(
         ast.expr_data(function),
         ExprData::ArrowFunctionExpression(_)
