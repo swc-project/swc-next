@@ -652,7 +652,8 @@ impl PropertyRenames {
 
 /// The object `a`, the property name `"b"`, and the index of the name
 /// argument of a call such as `Object.defineProperty(a, "b", c)` or
-/// `Reflect.get(a, "b")`, when `Object` or `Reflect` is the global, of
+/// `Reflect.get(a, "b")`, when `Object` or `Reflect` is the global, also
+/// through `globalThis` or a variable in `aliases`, of
 /// `JSON.stringify(a, ["b"])`, whose array lists the names, or of
 /// `a.hasOwnProperty("b")`, `a.propertyIsEnumerable("b")`,
 /// `a.__lookupGetter__("b")` and the other legacy accessor methods, and
@@ -727,12 +728,8 @@ fn property_name_arguments(
             _ => {}
         }
     }
-    let ExprData::IdentifierReference(object) = ast.expr_data(member.object(ast)) else {
-        return None;
-    };
-    if !names_property(ast.get_utf8(object.name(ast)), function)
-        || !undeclared.contains(object.node_id())
-    {
+    let object = global_name(ast, member.object(ast), undeclared, aliases)?;
+    if !names_property(object, function) {
         return None;
     }
     Some((argument(0)?, argument(1)?, 1, false))
@@ -826,6 +823,9 @@ struct FunctionAliases {
     /// as `has` in `const has = Function.call.bind(hasOwn, a)`, with the
     /// object.
     bound: FxHashMap<NodeId, Expr>,
+    /// Global objects with functions that take a property name, as
+    /// `reflect` in `const reflect = Reflect`, with their names.
+    objects: FxHashMap<NodeId, &'static str>,
 }
 
 /// What a variable in `FunctionAliases` holds.
@@ -835,16 +835,45 @@ enum Alias {
     Method,
     /// A function with the object bound, which is the value.
     Bound(Expr),
+    /// A global object, as `Reflect`.
+    Object(&'static str),
 }
 
-/// The name of a global object, when `expr` reads it.
-fn global_name<'a>(ast: &Ast<'a>, expr: Expr, undeclared: &IdSet<NodeId>) -> Option<&'a str> {
-    match ast.expr_data(expr) {
-        ExprData::IdentifierReference(object) if undeclared.contains(object.node_id()) => {
-            Some(ast.get_utf8(object.name(ast)))
+/// The name of the global object with functions that take a property name,
+/// as `Reflect`, that `expr` reads, also as a property of the global object,
+/// as in `globalThis.Reflect`, and through a variable in `aliases`, as
+/// `reflect` in `const reflect = Reflect`.
+fn global_name(
+    ast: &Ast<'_>,
+    expr: Expr,
+    undeclared: &IdSet<NodeId>,
+    aliases: &FunctionAliases,
+) -> Option<&'static str> {
+    let name = match ast.expr_data(expr) {
+        ExprData::IdentifierReference(object) => {
+            if let Some(&name) = aliases.objects.get(&object.node_id()) {
+                return Some(name);
+            }
+            if !undeclared.contains(object.node_id()) {
+                return None;
+            }
+            ast.get_utf8(object.name(ast))
         }
-        _ => None,
-    }
+        ExprData::MemberExpression(member)
+            if ["globalThis", "window", "self", "global"]
+                .iter()
+                .any(|global| is_global(ast, member.object(ast), global, undeclared)) =>
+        {
+            static_name(ast, member.property(ast))?
+        }
+        ExprData::ParenthesizedExpression(parenthesized) => {
+            return global_name(ast, parenthesized.expression(ast), undeclared, aliases);
+        }
+        _ => return None,
+    };
+    ["Object", "Reflect", "JSON"]
+        .into_iter()
+        .find(|&global| global == name)
 }
 
 /// What `expr` is among the values that `FunctionAliases` tracks.
@@ -854,10 +883,13 @@ fn classify(
     aliases: &FunctionAliases,
     undeclared: &IdSet<NodeId>,
 ) -> Option<Alias> {
+    if let Some(name) = global_name(ast, expr, undeclared, aliases) {
+        return Some(Alias::Object(name));
+    }
     match ast.expr_data(expr) {
         ExprData::MemberExpression(member) => {
             let name = static_name(ast, member.property(ast))?;
-            if global_name(ast, member.object(ast), undeclared)
+            if global_name(ast, member.object(ast), undeclared, aliases)
                 .is_some_and(|object| names_property(object, name))
             {
                 Some(Alias::Function)
@@ -912,12 +944,14 @@ fn function_aliases(
                     Alias::Function => aliases.functions.insert(node),
                     Alias::Method => aliases.methods.insert(node),
                     Alias::Bound(object) => aliases.bound.insert(node, object).is_none(),
+                    Alias::Object(name) => aliases.objects.insert(node, name).is_none(),
                 };
             }
         }
     };
-    // Variables with the values that initialize them, which can depend on
-    // other aliases, as `read` in `const read = get`.
+    // Variables and patterns with the values that initialize them, which
+    // can depend on other aliases, as `read` in `const read = get` and
+    // `get` in `const { get } = reflect`.
     let mut candidates = Vec::new();
     for index in 0..ast.node_count() {
         let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(NodeId::from_usize(index))
@@ -928,19 +962,31 @@ fn function_aliases(
             continue;
         };
         match ast.binding_pattern_data(declarator.id(ast)) {
-            BindingPatternData::BindingIdentifier(binding) => {
+            BindingPatternData::BindingIdentifier(_) => {
                 if matches!(
                     ast.expr_data(init),
                     ExprData::MemberExpression(_)
                         | ExprData::IdentifierReference(_)
                         | ExprData::CallExpression(_)
                 ) {
-                    candidates.push((binding.node_id(), init));
+                    candidates.push((declarator.id(ast), init));
                 }
             }
+            BindingPatternData::ObjectPattern(_) => candidates.push((declarator.id(ast), init)),
+            _ => {}
+        }
+    }
+    // A copy of a copy is an alias too, so the candidates are checked again
+    // until no new alias is found.
+    loop {
+        let count = candidates.len();
+        candidates.retain(|&(pattern, init)| match ast.binding_pattern_data(pattern) {
             BindingPatternData::ObjectPattern(pattern) => {
-                let object = global_name(ast, init, undeclared);
+                let object = global_name(ast, init, undeclared, &aliases);
                 let prototype = is_prototype(ast, init, "Object", undeclared);
+                if object.is_none() && !prototype {
+                    return true;
+                }
                 for id in pattern.properties(ast).iter() {
                     let property = ast.get_node_in_sub_range(id);
                     let (BindingPatternData::BindingIdentifier(binding), Some(name)) = (
@@ -955,23 +1001,19 @@ fn function_aliases(
                         add(&mut aliases, binding.node_id(), Alias::Method);
                     }
                 }
+                false
             }
-            _ => {}
-        }
-    }
-    // A copy of a copy is an alias too, so the candidates are checked again
-    // until no new alias is found.
-    loop {
-        let count = candidates.len();
-        candidates.retain(|&(binding, init)| {
-            let kind = match ast.expr_data(init) {
-                ExprData::CallExpression(call) => bound_alias(ast, call, &aliases, undeclared),
-                _ => classify(ast, init, &aliases, undeclared),
-            };
-            if let Some(kind) = kind {
-                add(&mut aliases, binding, kind);
+            BindingPatternData::BindingIdentifier(binding) => {
+                let kind = match ast.expr_data(init) {
+                    ExprData::CallExpression(call) => bound_alias(ast, call, &aliases, undeclared),
+                    _ => classify(ast, init, &aliases, undeclared),
+                };
+                if let Some(kind) = kind {
+                    add(&mut aliases, binding.node_id(), kind);
+                }
+                kind.is_none()
             }
-            kind.is_none()
+            _ => false,
         });
         if candidates.len() == count {
             break;

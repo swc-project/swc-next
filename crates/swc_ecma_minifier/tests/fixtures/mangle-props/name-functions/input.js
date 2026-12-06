@@ -27,3 +27,6 @@ const sharedKeys = ["shared"];
 export const sharedJson = [JSON.stringify({ shared: 9 }, sharedKeys), sharedKeys[0]];
 const spreadKeys = ["spread"];
 export const spreadJson = JSON.stringify({ spread: 10, unspread: 11 }, [...spreadKeys]);
+const reflect = Reflect;
+export const reflectTarget = { reflected: 12 };
+export const reflectedValues = [reflect.get(reflectTarget, "reflected"), globalThis.Reflect.has(reflectTarget, "reflected")];
