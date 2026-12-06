@@ -82,6 +82,9 @@ struct Occurrences<'a> {
     strings: FxHashSet<&'a str>,
     /// Reads of computed names from external objects.
     external_reads: IdSet<NodeId>,
+    /// The names in arrays that variables hold, which calls such as
+    /// `JSON.stringify(a, keys)` read, as `"b"` in `const keys = ["b"]`.
+    constant_names: Vec<Expr>,
 }
 
 impl<'a> Occurrences<'a> {
@@ -297,8 +300,16 @@ impl PropertyRenames {
         }
         let mut renames = Self::default();
         let functions = function_aliases(ast, semantic, &undeclared);
-        let mut occurrences =
-            renames.scan(ast, options, keep_names, &undeclared, &functions, &external);
+        let constants = constant_arrays(ast, semantic);
+        let mut occurrences = renames.scan(
+            ast,
+            options,
+            keep_names,
+            &undeclared,
+            &functions,
+            &constants,
+            &external,
+        );
         renames.external_reads = std::mem::take(&mut occurrences.external_reads);
         keep_with_names(ast, semantic, &mut occurrences);
 
@@ -332,11 +343,16 @@ impl PropertyRenames {
             let wtf8 = ast.add_wtf8(Wtf8::from_str(&new_name));
             renames.names.insert(name.into(), (utf8, wtf8));
         }
+        let constant_names = std::mem::take(&mut occurrences.constant_names);
+        for name in constant_names {
+            renames.rename_string(ast, name);
+        }
         renames
     }
 
     /// Records the property names of the AST, scanning the arena once without
     /// walking the tree.
+    #[expect(clippy::too_many_arguments)]
     fn scan<'a>(
         &mut self,
         ast: &Ast<'a>,
@@ -344,6 +360,7 @@ impl PropertyRenames {
         (keep_fnames, keep_classnames): (bool, bool),
         undeclared: &IdSet<NodeId>,
         functions: &FunctionAliases,
+        constants: &FxHashMap<NodeId, Expr>,
         external: &IdSet<NodeId>,
     ) -> Occurrences<'a> {
         let mut occurrences = Occurrences::default();
@@ -417,7 +434,7 @@ impl PropertyRenames {
                     {
                         // A method can be defined by name, as in
                         // `Object.defineProperty(a, "hasOwnProperty", b)`.
-                        for_each_name(ast, name, |name| {
+                        for_each_name(ast, name, constants, &mut |name, _| {
                             defines_method |= matches!(ast.expr_data(name),
                                 ExprData::StringLiteral(literal)
                                     if ast.get_wtf8(literal.value(ast)).as_str().is_some_and(is_property_name_method));
@@ -434,8 +451,13 @@ impl PropertyRenames {
                             self.property_name_calls.insert(node, argument);
                         }
                         let kept = options.keep_quoted || external;
-                        for_each_name(ast, name, |name| {
+                        for_each_name(ast, name, constants, &mut |name, constant| {
                             occurrences.strings(ast, name, kept, index);
+                            // The traversal does not reach the array from
+                            // the call, so it is renamed before.
+                            if constant && !external {
+                                occurrences.constant_names.push(name);
+                            }
                         });
                     }
                 }
@@ -613,7 +635,9 @@ impl PropertyRenames {
             return;
         };
         let mut names = Vec::new();
-        for_each_name(ast, argument, |name| names.push(name));
+        for_each_name(ast, argument, &FxHashMap::default(), &mut |name, _| {
+            names.push(name);
+        });
         for name in names {
             self.rename_string(ast, name);
         }
@@ -924,19 +948,90 @@ fn is_bound_call(ast: &Ast<'_>, call: CallExpression, undeclared: &IdSet<NodeId>
 
 /// Calls `f` with `argument`, the name argument of a call such as
 /// `Reflect.get(a, "b")`, or with each element of it when it is an array, as
-/// the replacer of `JSON.stringify(a, ["b", "c"])` is.
-fn for_each_name(ast: &Ast<'_>, argument: Expr, mut f: impl FnMut(Expr)) {
-    let ExprData::ArrayExpression(array) = ast.expr_data(argument) else {
-        f(argument);
-        return;
-    };
-    for id in array.elements(ast).iter() {
-        if let Some(element) = ast.get_node_in_sub_range(id)
-            && let ArgumentData::Expr(element) = ast.argument_data(element)
-        {
-            f(element);
+/// the replacer of `JSON.stringify(a, ["b", "c"])` is, also of each array
+/// that a conditional or logical expression can evaluate to, as in
+/// `JSON.stringify(a, c ? ["b"] : ["d"])`, and of the array that a read in
+/// `constants` reads, as `b` in `const keys = ["b"]` for
+/// `JSON.stringify(a, keys)`. The second argument of `f` tells whether the
+/// name is an element of such a constant.
+fn for_each_name(
+    ast: &Ast<'_>,
+    argument: Expr,
+    constants: &FxHashMap<NodeId, Expr>,
+    f: &mut impl FnMut(Expr, bool),
+) {
+    fn visit(
+        ast: &Ast<'_>,
+        argument: Expr,
+        constants: &FxHashMap<NodeId, Expr>,
+        constant: bool,
+        f: &mut impl FnMut(Expr, bool),
+    ) {
+        match ast.expr_data(argument) {
+            ExprData::ArrayExpression(array) => {
+                for id in array.elements(ast).iter() {
+                    if let Some(element) = ast.get_node_in_sub_range(id)
+                        && let ArgumentData::Expr(element) = ast.argument_data(element)
+                    {
+                        f(element, constant);
+                    }
+                }
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                visit(ast, conditional.consequent(ast), constants, constant, f);
+                visit(ast, conditional.alternate(ast), constants, constant, f);
+            }
+            ExprData::LogicalExpression(logical) => {
+                visit(ast, logical.left(ast), constants, constant, f);
+                visit(ast, logical.right(ast), constants, constant, f);
+            }
+            ExprData::SequenceExpression(sequence) => {
+                if let Some(last) = sequence.expressions(ast).iter().next_back() {
+                    let last = ast.get_node_in_sub_range(last);
+                    visit(ast, last, constants, constant, f);
+                }
+            }
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                visit(ast, parenthesized.expression(ast), constants, constant, f);
+            }
+            ExprData::IdentifierReference(reference) => match constants.get(&reference.node_id()) {
+                Some(&array) => visit(ast, array, constants, true, f),
+                None => f(argument, constant),
+            },
+            _ => f(argument, constant),
         }
     }
+    visit(ast, argument, constants, false, f);
+}
+
+/// The reads of the variables that only an array literal is assigned to,
+/// with the array, as `keys` in `const keys = ["a"]`.
+fn constant_arrays(ast: &Ast<'_>, semantic: &Semantic<'_>) -> FxHashMap<NodeId, Expr> {
+    let mut constants = FxHashMap::default();
+    for index in 0..ast.node_count() {
+        let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(NodeId::from_usize(index))
+        else {
+            continue;
+        };
+        if let Some(init) = declarator.init(ast)
+            && matches!(ast.expr_data(init), ExprData::ArrayExpression(_))
+            && let BindingPatternData::BindingIdentifier(binding) =
+                ast.binding_pattern_data(declarator.id(ast))
+            && let Some(symbol) = semantic.symbol_of(binding.node_id())
+            && semantic.declarations(symbol).len() == 1
+        {
+            let uses = semantic.uses(symbol);
+            if uses
+                .iter()
+                .all(|&id| !semantic.reference(id).flags.is_write())
+            {
+                for &id in uses {
+                    constants.insert(semantic.reference(id).node, init);
+                }
+            }
+        }
+    }
+    constants
 }
 
 /// Whether `key` names a method such as `hasOwnProperty`, which a call such
