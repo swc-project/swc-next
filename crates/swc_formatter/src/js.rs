@@ -441,9 +441,11 @@ pub mod bridge {
     }
 
     /// Host that resolves the selected JavaScript templates.
-    pub enum RangeHost {
+    pub enum RangeHost<'a> {
         Native,
-        Prettier { include_embeds: bool },
+        Prettier {
+            formatted_arguments: Option<&'a [u32]>,
+        },
     }
 
     /// The final metadata record holds the actual UTF-16 range as two little-endian u32s.
@@ -454,7 +456,7 @@ pub mod bridge {
         options: Option<JsFormatterConfig>,
         requested: Range<u32>,
         defaults: FormatOptions,
-        host: RangeHost,
+        host: RangeHost<'_>,
     ) -> Result<FormatDocOutput, String> {
         let options = options
             .unwrap_or_default()
@@ -464,12 +466,14 @@ pub mod bridge {
         let bytes = utf8_range(&source, requested)?;
         let producer = EcmaDocumentProducer::new(parser.unwrap_or_default());
         let selected = match host {
-            RangeHost::Prettier { include_embeds } => producer.produce_range_for_plugin(
+            RangeHost::Prettier {
+                formatted_arguments,
+            } => producer.produce_range_for_plugin(
                 session.context(),
                 &source,
                 bytes,
                 options.into(),
-                include_embeds,
+                formatted_arguments,
             ),
             RangeHost::Native => {
                 let builtins = super::builtins(options);

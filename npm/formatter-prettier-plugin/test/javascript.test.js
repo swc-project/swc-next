@@ -162,6 +162,33 @@ test("single-line interpolations take their layout from the resolved nested temp
   );
 });
 
+test("calls select their layout from the formatted template argument", async () => {
+  await checkAgainstPrettier(
+    "const x = a.d(css`color: red;`).e(css`margin: 0;`);",
+    "const x = a\n  .d(css`\n    color: red;\n  `)\n  .e(css`\n    margin: 0;\n  `);\n",
+  );
+  await checkAgainstPrettier(
+    "foo((css`color:red`));",
+    "foo(css`\n  color: red;\n`);\n",
+  );
+  await checkAgainstPrettier(
+    "foo?.(css`color:red`);",
+    "foo?.(css`\n  color: red;\n`);\n",
+  );
+  const declined = "const x = a.d(css`\n  {\n`).e(css`\n  {\n`);";
+  await check(
+    declined,
+    await format(declined, { embeddedLanguageFormatting: "off" }),
+  );
+
+  const mixed = "const x = a.d(css`color:red`).e(css`\n  {\n`);";
+  const reference = await prettier.format(mixed, {
+    parser: "babel",
+    plugins: guestPlugins,
+  });
+  await check(mixed, reference);
+});
+
 test("fallback keeps raw CSS while JS still owns interpolations", async () => {
   await check("css`color:${a+b};`", "css`color:${a + b};`;\n", {
     embeddedLanguageFormatting: "off",

@@ -574,5 +574,5 @@ if (!nativeBinding) {
   throw new Error(`Failed to load native binding`)
 }
 
-const { formatJsDocBufferSync, formatJsRangeDocBufferSync, formatJsNativeRangeDocBufferSync, formatMarkdownDocBufferSync, formatMarkdownRangeDocBufferSync } = nativeBinding
-export { formatJsDocBufferSync, formatJsRangeDocBufferSync, formatJsNativeRangeDocBufferSync, formatMarkdownDocBufferSync, formatMarkdownRangeDocBufferSync }
+const { formatJsDocBufferSync, formatJsRangeDocBufferSync, formatJsNativeRangeDocBufferSync, formatJsTemplateCallDocBufferSync, formatMarkdownDocBufferSync, formatMarkdownRangeDocBufferSync } = nativeBinding
+export { formatJsDocBufferSync, formatJsRangeDocBufferSync, formatJsNativeRangeDocBufferSync, formatJsTemplateCallDocBufferSync, formatMarkdownDocBufferSync, formatMarkdownRangeDocBufferSync }

@@ -146,15 +146,24 @@ pub fn ast_to_writer<'a>(
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
 ) -> Result<Writer<'a>, FormatError> {
-    let mut formatter = program_formatter(ast, context, syntax, context.embedding_enabled());
+    let mut formatter = program_formatter(
+        ast,
+        context,
+        syntax,
+        context.embedding_enabled().then_some(&[][..]),
+    );
     formatter.template_host = Some(&context);
     let prepared = write_document(formatter)?;
     if let Some(templates) = prepared.templates
         && !templates.is_empty()
     {
-        templates
-            .resolve(prepared.writer.finish(), context)
-            .map_err(FormatError::Embedded)
+        templates.resolve(prepared.writer.finish(), context, |formatted| {
+            let prepared = prepare_document(ast, context, syntax, Some(formatted))?;
+            Ok((
+                prepared.writer.finish(),
+                prepared.templates.expect("collecting embedded templates"),
+            ))
+        })
     } else {
         Ok(prepared.writer)
     }
@@ -219,16 +228,16 @@ pub fn ast_to_doc_with_embeds<'a>(
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
 ) -> Result<PluginDocument<'a>, FormatError> {
-    prepare_document(ast, context, syntax, true)
+    prepare_document(ast, context, syntax, Some(&[]))
 }
 
 fn prepare_document<'a>(
     ast: &'a AstCtx<'_>,
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
-    collect_templates: bool,
+    formatted_arguments: Option<&'a [u32]>,
 ) -> Result<PluginDocument<'a>, FormatError> {
-    write_document(program_formatter(ast, context, syntax, collect_templates))
+    write_document(program_formatter(ast, context, syntax, formatted_arguments))
 }
 
 fn write_document<'a>(mut formatter: Formatter<'a, '_>) -> Result<PluginDocument<'a>, FormatError> {
@@ -244,14 +253,14 @@ fn program_formatter<'a, 'host>(
     ast: &'a AstCtx<'_>,
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
-    collect_templates: bool,
+    formatted_arguments: Option<&'a [u32]>,
 ) -> Formatter<'a, 'host> {
     let options = FormatOptions::from_parts(context.print_options(), syntax);
     // SAFETY: The formatter only reads handles obtained from this AST.
     let mut formatter = Formatter::new(unsafe { ast.ast() }, options, context.allocator());
-    formatter.embedded_templates = (collect_templates
-        && memchr::memchr(b'`', ast.source().as_bytes()).is_some())
-    .then(Box::default);
+    formatter.embedded_templates = formatted_arguments
+        .filter(|_| memchr::memchr(b'`', ast.source().as_bytes()).is_some())
+        .map(EmbeddedTemplates::new);
     formatter
 }
 

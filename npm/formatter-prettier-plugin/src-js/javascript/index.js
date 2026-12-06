@@ -1,7 +1,11 @@
 import { decodeRangeRecord } from "@swc-next/protocol/formatter";
 import { getRangeNodes, printRange, requestedRange } from "../range.js";
 import { decodeDoc } from "../decode.js";
-import { decodeTemplates, substituteTemplates } from "./templates.js";
+import {
+  decodeTemplates,
+  formattedCallArguments,
+  substituteTemplates,
+} from "./templates.js";
 import { embedTemplate } from "./embed.js";
 import { formatDocument, formatJsDoc } from "./format.js";
 import { toFormatterConfig } from "./options.js";
@@ -54,11 +58,31 @@ async function preprocess(node, options) {
     const { doc, labelData, fragments } = decodeDoc(buffer, options);
     const bounds =
       range && decodeRangeRecord(labelData.splice(-1), source.length);
+    const templates = decodeTemplates(labelData, fragments, source);
+    const refineCalls = templates.layouts.some(
+      (layout) => layout.callArgument !== undefined,
+    )
+      ? (offsets) => {
+          const buffer = formatDocument(
+            binding.formatJsTemplateCallDocBufferSync,
+            source,
+            parserOptions,
+            config,
+            range?.start ?? 0,
+            range?.end ?? source.length,
+            offsets,
+          );
+          const { doc, labelData, fragments } = decodeDoc(buffer, options);
+          decodeRangeRecord(labelData.splice(-1), source.length);
+          return { doc, ...decodeTemplates(labelData, fragments, source) };
+        }
+      : undefined;
     return {
       ...node,
       doc,
       bounds,
-      ...decodeTemplates(labelData, fragments, source),
+      ...templates,
+      refineCalls,
     };
   } catch (error) {
     if (
@@ -104,14 +128,27 @@ export const printers = {
     print(path, options, print) {
       const { node } = path;
       if (node.type !== "SWCFMT") return "";
-      const doc = node.embeds.length
-        ? substituteTemplates(
-            node.doc,
-            node.layouts,
-            path.map(print, "embeds"),
-            options,
-          )
-        : node.doc;
+      let doc = node.doc;
+      if (node.embeds.length) {
+        let guests = path.map(print, "embeds");
+        let document = node;
+        if (node.refineCalls) {
+          const offsets = formattedCallArguments(node.layouts, guests);
+          if (offsets.length) {
+            document = node.refineCalls(offsets);
+            const byStart = new Map(
+              node.embeds.map(({ start }, i) => [start, guests[i]]),
+            );
+            guests = document.embeds.map(({ start }) => byStart.get(start));
+          }
+        }
+        doc = substituteTemplates(
+          document.doc,
+          document.layouts,
+          guests,
+          options,
+        );
+      }
       const requested = options[requestedRange];
       return requested
         ? printRange(

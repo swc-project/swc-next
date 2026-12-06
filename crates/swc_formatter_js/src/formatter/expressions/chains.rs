@@ -1072,7 +1072,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     if arguments.has_multiline_template_frame() {
                         // A terminal template call owns its callee layout even
                         // when a bare lookup follows the call.
-                        if matches!(suffix, ChainSuffix::Collecting { .. }) {
+                        if matches!(suffix, ChainSuffix::Collecting { .. })
+                            && self.multiline_argument_owns_callee(&arguments)
+                        {
                             break;
                         }
                         if calls != 0 && self.call_continues_chain(arguments.callee, callee_context)

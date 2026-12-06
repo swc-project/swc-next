@@ -21,11 +21,11 @@ impl<'a> RangeCapture<'a> {
     pub(super) fn begin(
         allocator: &'a Allocator,
         active: &mut Templates<'a>,
-        collect: bool,
+        formatted_arguments: Option<&'a [u32]>,
     ) -> Self {
         Self {
             writer: Writer::new(allocator),
-            outside: std::mem::replace(active, collect.then(Box::default)),
+            outside: std::mem::replace(active, formatted_arguments.map(EmbeddedTemplates::new)),
         }
     }
 
@@ -41,7 +41,7 @@ impl<'a> RangeCapture<'a> {
 }
 
 pub(super) struct RangeFormatting<'a> {
-    pub(super) collect_templates: bool,
+    pub(super) formatted_arguments: Option<&'a [u32]>,
     requested: Span,
     whitespace_only: bool,
     innermost_list: Option<Span>,
@@ -73,7 +73,7 @@ impl<'ast> RangeFormatting<'ast> {
             requested: self.requested,
             select_statements: !self.whitespace_only,
             capture: None,
-            collect_templates: self.collect_templates,
+            formatted_arguments: self.formatted_arguments,
         })
     }
 
@@ -118,7 +118,7 @@ pub(super) struct StatementRange<'a> {
     sequence: Span,
     requested: Span,
     select_statements: bool,
-    collect_templates: bool,
+    formatted_arguments: Option<&'a [u32]>,
     capture: Option<Box<(u32, RangeCapture<'a>)>>,
 }
 
@@ -152,7 +152,7 @@ impl<'ast> StatementRange<'ast> {
     ) {
         self.capture = Some(Box::new((
             start,
-            RangeCapture::begin(allocator, active, self.collect_templates),
+            RangeCapture::begin(allocator, active, self.formatted_arguments),
         )));
     }
 
@@ -224,7 +224,10 @@ impl<'ast> Formatter<'ast, '_> {
         };
         self.range = Some(Box::new(RangeFormatting {
             requested,
-            collect_templates: self.embedded_templates.take().is_some(),
+            formatted_arguments: self
+                .embedded_templates
+                .take()
+                .map(|templates| templates.formatted_arguments),
             whitespace_only,
             innermost_list: None,
             selected: None,

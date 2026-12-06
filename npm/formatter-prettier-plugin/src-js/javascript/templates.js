@@ -46,7 +46,8 @@ export function decodeTemplates(records, fragments, source) {
         separate: offset < bytes.length ? fragment() : undefined,
       };
     }
-    const language = languages[bytes[offset++]];
+    const flags = bytes[offset++];
+    const language = languages[flags & 0x7f];
     const count = word();
     if (bytes[0] !== 0 || !language || !count) throw invalid();
     const ranges = [];
@@ -72,7 +73,12 @@ export function decodeTemplates(records, fragments, source) {
       if (i + 1 < count) holes.push(fragment());
     }
     if (offset !== bytes.length) throw invalid();
-    return { language, ranges, holes };
+    return {
+      language,
+      ranges,
+      holes,
+      callArgument: flags & 0x80 ? ranges[0].start - 1 : undefined,
+    };
   });
   let byte = 0;
   for (let i = 0; i <= source.length;) {
@@ -85,9 +91,10 @@ export function decodeTemplates(records, fragments, source) {
   const byStart = new Map();
   const layouts = templates.map((record) => {
     if (!("ranges" in record)) return record;
-    const { language, ranges, holes } = record;
+    const { language, ranges, holes, callArgument } = record;
     const start = positions.get(ranges[0].start);
-    if (byStart.has(start)) return { site: byStart.get(start), holes };
+    if (byStart.has(start))
+      return { site: byStart.get(start), holes, callArgument };
     const quasis = ranges.map((range) => {
       const a = positions.get(range.start),
         b = positions.get(range.end);
@@ -104,9 +111,30 @@ export function decodeTemplates(records, fragments, source) {
       end: positions.get(ranges.at(-1).end) + 1,
       quasis,
     });
-    return { site, holes };
+    return { site, holes, callArgument };
   });
   return { embeds, layouts };
+}
+
+// A raw multiline argument can own the callee until its guest supplies a valid
+// template Doc. Only these calls need a layout decision from the actual host.
+export function formattedCallArguments(layouts, guests) {
+  const offsets = new Set();
+  for (const { site, holes, callArgument } of layouts) {
+    if (callArgument === undefined || offsets.has(callArgument)) continue;
+    const guest = guests[site];
+    if (
+      guest &&
+      typeof guest !== "string" &&
+      (!holes.length || insertInterpolations(guest, holes))
+    )
+      offsets.add(callArgument);
+  }
+  const bytes = new Uint8Array(offsets.size * 4);
+  const view = new DataView(bytes.buffer);
+  let index = 0;
+  for (const offset of offsets) view.setUint32(index++ * 4, offset, true);
+  return bytes;
 }
 
 export function substituteTemplates(doc, layouts, guests, options) {

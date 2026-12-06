@@ -102,6 +102,23 @@ describe("Prettier plugin range formatting", { skip }, () => {
     );
   });
 
+  test("accepted multiline arguments refine only the selected call chain", async () => {
+    const prefix = '\uFEFFconst first="😀";\n';
+    const chain = "const chain=a.d(css`\ncolor:red\n`).e(css`\nmargin:0\n`);";
+    const suffix = "\nconst last=2;";
+    assert.equal(
+      await prettier.format(prefix + chain + suffix, {
+        ...js,
+        plugins: [plugin, postcss],
+        rangeStart: prefix.length,
+        rangeEnd: prefix.length + chain.length,
+      }),
+      prefix +
+        "const chain = a\n  .d(css`\n    color: red;\n  `)\n  .e(css`\n    margin: 0;\n  `);" +
+        suffix,
+    );
+  });
+
   test("concurrent requests on the same source keep their own ranges", async () => {
     const source = "const first=1;\nconst second=2;\n\n";
     const [first, second, whole] = await Promise.all([

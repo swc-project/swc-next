@@ -87,6 +87,9 @@ export declare function formatJsNativeRangeDocBufferSync(source: string, parser:
 /** Produces a range document for one half-open UTF-16 selection. */
 export declare function formatJsRangeDocBufferSync(source: string, parser: number, options: Uint8Array, start: number, end: number, includeEmbeds: boolean): Uint8Array
 
+/** Resolves call layout for template arguments accepted by the Prettier host. */
+export declare function formatJsTemplateCallDocBufferSync(source: string, parser: number, options: Uint8Array, start: number, end: number, formattedArguments: Uint8Array): Uint8Array
+
 /** Produces a SWCD document with optional records for deferred Markdown blocks. */
 export declare function formatMarkdownDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean): Uint8Array
 

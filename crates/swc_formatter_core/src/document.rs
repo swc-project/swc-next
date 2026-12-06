@@ -544,6 +544,11 @@ impl<'a> Doc<'a> {
         self.root.will_break()
     }
 
+    /// Whether every layout contains exactly these interpolation slots in source order.
+    pub fn has_interpolation_slots(&self, count: usize) -> bool {
+        labels::in_order(self.root, count)
+    }
+
     /// Replaces ordinary lines with spaces and removes soft lines.
     /// Selects the flat branch of IfBreak and retains hard lines and groups.
     pub fn remove_lines(mut self) -> Self {

@@ -48,7 +48,40 @@ pub fn format_js_range_doc_buffer_sync(
         options,
         start..end,
         FormatOptions::default(),
-        RangeHost::Prettier { include_embeds },
+        RangeHost::Prettier {
+            formatted_arguments: include_embeds.then_some(&[]),
+        },
+    )
+}
+
+#[bridge(
+    ts_args_type = "source: string, parser: number, options: Uint8Array, start: number, end: number, formattedArguments: Uint8Array",
+    ts_return_type = "Uint8Array"
+)]
+/// Resolves call layout for template arguments accepted by the Prettier host.
+pub fn format_js_template_call_doc_buffer_sync(
+    source: String,
+    parser: Option<ParserConfig>,
+    options: Option<JsFormatterConfig>,
+    start: u32,
+    end: u32,
+    formatted_arguments: Vec<u8>,
+) -> Result<FormatDocOutput, String> {
+    let (words, rest) = formatted_arguments.as_chunks::<4>();
+    if !rest.is_empty() {
+        return Err("invalid template argument offsets".into());
+    }
+    let mut formatted: Vec<_> = words.iter().copied().map(u32::from_le_bytes).collect();
+    formatted.sort_unstable();
+    format_range_doc(
+        source,
+        parser.map(Into::into),
+        options,
+        start..end,
+        FormatOptions::default(),
+        RangeHost::Prettier {
+            formatted_arguments: Some(&formatted),
+        },
     )
 }
 

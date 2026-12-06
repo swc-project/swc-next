@@ -351,9 +351,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return Ok(false);
         }
-        Ok(self
-            .source_call(call, context)?
-            .has_multiline_template_frame())
+        Ok(self.multiline_argument_owns_callee(&self.source_call(call, context)?))
     }
 
     pub(super) fn format_call(

@@ -1269,7 +1269,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let template = self.embedded_operand(expression)?;
         (list.type_arguments.is_none()
-            && matches!(list.prefix, SourceArgumentPrefix::Direct(_))
             && first.mode == ContentMode::Formatted
             && list.callee_mode == ContentMode::Formatted
             && list.source_opening.is_none()
@@ -1284,6 +1283,20 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && !self.has_line_directive_in(list.delimiters)
             && !self.diagnostic_range_is_sensitive(list.delimiters))
         .then_some((template, span))
+    }
+
+    /// A raw multiline argument owns its callee. A formatted guest leaves the
+    /// callee to the fluent-chain printer. Only that choice needs host feedback.
+    pub(super) fn multiline_argument_owns_callee(&self, list: &SourceArguments<'ast>) -> bool {
+        if !list.has_multiline_template_frame() {
+            return false;
+        }
+        if let Some(records) = self.embedded_templates.as_deref()
+            && let Some((template, _)) = self.embedded_argument(list)
+        {
+            return records.raw_argument_owns_callee(template.span(self.ast).start);
+        }
+        true
     }
 
     fn format_embedded_argument(
@@ -1322,7 +1335,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.template_records()
             .write_parent(template, fallback, writer, |w, value| {
                 let hugged = crate::document::record(w, |w| {
-                    w.text("(");
+                    w.text(match list.access() {
+                        AccessKind::Ordinary => "(",
+                        AccessKind::Optional => "?.(",
+                    });
                     if let Some(head) = head {
                         w.write_fragment(head);
                     }
@@ -1345,7 +1361,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let arguments = list.arguments;
         let end = list.delimiters.end - 1;
         if list.template_argument
-            && matches!(list.frame, CallArgumentFrame::Ordinary)
+            && (matches!(list.frame, CallArgumentFrame::Ordinary)
+                || list.has_multiline_template_frame())
             && tail.is_none()
             && let Some((template, span)) = self.embedded_argument(list)
         {

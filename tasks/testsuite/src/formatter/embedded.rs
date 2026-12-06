@@ -266,6 +266,14 @@ mod tests {
             "css`\n  background: linear-gradient(\n    ${color},\n    blue\n  );\n`;\n"
         );
 
+        let source = "const x = a.d(css`color:red`).e(css`margin:0`);";
+        let output = format(&host, source, 80);
+        assert_eq!(
+            output,
+            "const x = a\n  .d(css`\n    color: red;\n  `)\n  .e(css`\n    margin: 0;\n  `);\n"
+        );
+        assert_eq!(format(&host, &output, 80), output);
+
         let source = "css`background: linear-gradient(${theme.color}, blue);`";
         let output = format(&host, source, 46);
         assert_eq!(

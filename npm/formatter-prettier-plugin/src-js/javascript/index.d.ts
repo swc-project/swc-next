@@ -8,18 +8,22 @@ interface EmbeddedTemplate {
   quasis: { raw: string; cooked: string }[];
 }
 
-interface Root {
+interface TemplateDocument {
+  doc: Doc;
+  embeds: EmbeddedTemplate[];
+  layouts: (
+    | { site: number; holes: Doc[]; callArgument?: number }
+    | { template: number; alternate: Doc; separate?: Doc }
+    | { expression: Doc; multiline: Doc }
+  )[];
+}
+
+interface Root extends Partial<TemplateDocument> {
   type: "SWCFMT";
   source: string;
   lang: "jsx" | "ts" | "tsx";
   bounds?: { start: number; end: number } | null;
-  doc?: Doc;
-  embeds?: EmbeddedTemplate[];
-  layouts?: (
-    | { site: number; holes: Doc[] }
-    | { template: number; alternate: Doc; separate?: Doc }
-    | { expression: Doc; multiline: Doc }
-  )[];
+  refineCalls?: (offsets: Uint8Array) => TemplateDocument;
 }
 
 type Node = Root | EmbeddedTemplate;

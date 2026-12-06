@@ -936,7 +936,7 @@ impl<'a> Writer<'a> {
     /// Imports a guest and fills its [interpolation slots](Self::interpolation_slot).
     /// Each executable layout must use every slot exactly once in source order.
     pub fn interpolate(&mut self, guest: &Doc<'a>, holes: &[Fragment<'a>]) -> Option<Fragment<'a>> {
-        if !super::labels::in_order(guest.root, holes.len()) {
+        if !guest.has_interpolation_slots(holes.len()) {
             return None;
         }
         let guest = self.import_doc(guest);

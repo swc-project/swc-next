@@ -104,9 +104,20 @@ fn selected_document<'a>(
         let writer = ast_to_writer(ast, context, syntax)?;
         return Ok(Some(whole_range(source, context, writer)));
     }
-    prepare_range(ast, span, context, syntax, context.embedding_enabled())?
-        .map(|selected| selected.resolve(context))
-        .transpose()
+    prepare_range(
+        ast,
+        span,
+        context,
+        syntax,
+        context.embedding_enabled().then_some(&[][..]),
+    )?
+    .map(|selected| {
+        selected.resolve(context, |formatted| {
+            Ok(prepare_range(ast, span, context, syntax, Some(formatted))?
+                .expect("the same source range has already been selected"))
+        })
+    })
+    .transpose()
 }
 
 /// The selected source range, its replacement Doc, and any deferred template records.
@@ -138,13 +149,25 @@ impl<'a> PluginRangeDocument<'a> {
         )
     }
 
-    fn resolve(self, context: FormatContext<'a, '_>) -> Result<RangeDocument<'a>, FormatError> {
+    fn resolve(
+        self,
+        context: FormatContext<'a, '_>,
+        with_call_layouts: impl FnOnce(&'a [u32]) -> Result<Self, FormatError>,
+    ) -> Result<RangeDocument<'a>, FormatError> {
         let Some(templates) = self.templates.filter(|templates| !templates.is_empty()) else {
             return Ok(self.selection);
         };
-        self.selection
-            .try_map_document(|doc| templates.resolve(doc, context).map(Writer::finish))
-            .map_err(FormatError::Embedded)
+        self.selection.try_map_document(|doc| {
+            templates
+                .resolve(doc, context, |formatted| {
+                    let selected = with_call_layouts(formatted)?;
+                    Ok((
+                        selected.selection.into_document(),
+                        selected.templates.expect("collecting embedded templates"),
+                    ))
+                })
+                .map(Writer::finish)
+        })
     }
 }
 
@@ -168,17 +191,18 @@ fn prepare_range<'a>(
     span: Span,
     context: FormatContext<'a, '_>,
     syntax: SyntaxOptions,
-    collect: bool,
+    formatted_arguments: Option<&'a [u32]>,
 ) -> Result<Option<PluginRangeDocument<'a>>, FormatError> {
     let source = ast.source();
     if span.start == 0 && span.end as usize == source.len() {
-        let PluginDocument { writer, templates } = prepare_document(ast, context, syntax, collect)?;
+        let PluginDocument { writer, templates } =
+            prepare_document(ast, context, syntax, formatted_arguments)?;
         return Ok(Some(PluginRangeDocument {
             selection: whole_range(source, context, writer),
             templates,
         }));
     }
-    let mut formatter = program_formatter(ast, context, syntax, collect);
+    let mut formatter = program_formatter(ast, context, syntax, formatted_arguments);
     let selected = formatter.format_program_range(span)?;
     Ok(selected.map(|selection| PluginRangeDocument {
         selection,
@@ -188,18 +212,21 @@ fn prepare_range<'a>(
 
 impl EcmaDocumentProducer {
     /// Selects the same range as the native host and exports the templates inside that edit.
+    /// Pass `None` to disable embedding or an empty slice to collect the initial document.
+    /// On a second pass, supply the sorted UTF-8 byte offsets of the opening backticks
+    /// for multiline call arguments whose embedded documents the host accepted.
     pub fn produce_range_for_plugin<'a>(
         &self,
         context: FormatContext<'a, '_>,
         source: &'a str,
         requested: Range<usize>,
         syntax: SyntaxOptions,
-        include_embeds: bool,
+        formatted_arguments: Option<&'a [u32]>,
     ) -> Result<Option<PluginRangeDocument<'a>>, FormatRangeError> {
         let Some(span) = checked_span(source, requested)? else {
             return Ok(None);
         };
         let ast = self.parse_in(context, source)?;
-        prepare_range(ast, span, context, syntax, include_embeds).map_err(Into::into)
+        prepare_range(ast, span, context, syntax, formatted_arguments).map_err(Into::into)
     }
 }

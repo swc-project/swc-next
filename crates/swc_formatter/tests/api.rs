@@ -943,6 +943,19 @@ fn native_template_fallback() {
             source.find("`color").unwrap() as u32
         ]
     );
+
+    let source = "const chain = a.d(css`\n  color: red;\n`).e(md`\n  * one\n`);";
+    let doc = context.produce(&producer, source, &syntax).unwrap();
+    assert!(doc.print(options.into()).contains("- one"));
+    let mut calls = guest.0.take();
+    calls.sort_unstable();
+    assert_eq!(
+        calls,
+        [
+            source.find('`').unwrap() as u32,
+            source.find("md`").unwrap() as u32 + 2
+        ]
+    );
 }
 
 fn format_checked(input: &str, parser: ParserOptions, options: FormatOptions) -> String {

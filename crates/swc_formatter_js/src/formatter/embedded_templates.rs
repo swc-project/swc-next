@@ -2,7 +2,7 @@ mod language;
 
 use std::{
     cell::{OnceCell, RefCell},
-    collections::HashMap,
+    collections::{HashMap, HashSet},
 };
 
 use swc_next_ecma_ast::{Ast, GetSpan, Span, TemplateLiteral};
@@ -22,10 +22,12 @@ type Guests<'a> = HashMap<u32, DispatchOutcome<TemplateDocument<'a>>>;
 
 #[derive(Default)]
 pub(crate) struct EmbeddedTemplates<'a> {
+    pub(super) formatted_arguments: &'a [u32],
     contextual: RefCell<HashMap<u32, TemplateLanguage>>,
     annotated: OnceCell<HashMap<u32, TemplateLanguage>>,
     records: Vec<Record<'a>>,
     guests: Guests<'a>,
+    call_arguments: RefCell<HashSet<u32>>,
     last_template: Option<(TemplateLiteral, LabelId, Fragment<'a>)>,
 }
 
@@ -128,6 +130,21 @@ impl<'a> Formatter<'a, '_> {
 }
 
 impl<'a> EmbeddedTemplates<'a> {
+    pub(crate) fn new(formatted_arguments: &'a [u32]) -> Box<Self> {
+        Box::new(Self {
+            formatted_arguments,
+            ..Default::default()
+        })
+    }
+
+    pub(super) fn raw_argument_owns_callee(&self, start: u32) -> bool {
+        if self.formatted_arguments.binary_search(&start).is_ok() {
+            return false;
+        }
+        self.call_arguments.borrow_mut().insert(start);
+        true
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.records.is_empty()
     }
@@ -198,22 +215,38 @@ impl<'a> EmbeddedTemplates<'a> {
     /// interpolation and alternative fragments retain their named-group IDs.
     pub(crate) fn resolve(
         mut self,
-        root: Doc<'a>,
+        mut root: Doc<'a>,
         context: FormatContext<'a, '_>,
-    ) -> Result<Writer<'a>, EmbeddedError> {
-        let mut writer = Writer::new(context.allocator());
-        let root = writer.import_doc(&root);
+        with_call_layouts: impl FnOnce(&'a [u32]) -> Result<(Doc<'a>, Box<Self>), FormatError>,
+    ) -> Result<Writer<'a>, FormatError> {
         // Range selection is final here. Only its surviving guests may call the
         // host. A declined range keeps every ordinary JS interpolation layout.
         let mut formatted = false;
+        let mut call_arguments = context.allocator().vec();
         for record in &self.records {
-            if let Record::Template { site, .. } = record {
-                formatted |= matches!(
-                    site.dispatch(context, &mut self.guests)?,
-                    DispatchOutcome::Formatted(_)
-                );
+            if let Record::Template { site, holes } = record
+                && let DispatchOutcome::Formatted(guest) = site
+                    .dispatch(context, &mut self.guests)
+                    .map_err(FormatError::Embedded)?
+            {
+                formatted = true;
+                if self.call_arguments.get_mut().remove(&site.span.start)
+                    && guest.layout != TemplateLayout::Ordinary
+                    && guest.doc.has_interpolation_slots(holes.len())
+                {
+                    call_arguments.push(site.span.start);
+                }
             }
         }
+        if !call_arguments.is_empty() {
+            call_arguments.sort_unstable();
+            let (doc, mut records) = with_call_layouts(call_arguments.into_bump_slice())?;
+            records.guests = self.guests;
+            self = *records;
+            root = doc;
+        }
+        let mut writer = Writer::new(context.allocator());
+        let root = writer.import_doc(&root);
         if !formatted {
             let fallback = writer.resolve_labels(root, &[]);
             writer.write_fragment(fallback);
@@ -224,7 +257,9 @@ impl<'a> EmbeddedTemplates<'a> {
         for record in &self.records {
             let (fragment, layout) = match record {
                 Record::Template { site, holes } => {
-                    let guest = &self.guests[&site.span.start];
+                    let guest = site
+                        .dispatch(context, &mut self.guests)
+                        .map_err(FormatError::Embedded)?;
                     if let DispatchOutcome::Formatted(guest) = guest {
                         let holes: Vec<_> = holes
                             .iter()
@@ -287,11 +322,14 @@ impl<'a> EmbeddedTemplates<'a> {
                 Record::Template {
                     site:
                         TemplateSite {
-                            language, quasis, ..
+                            language,
+                            span,
+                            quasis,
                         },
                     holes,
                 } => {
-                    let mut data = vec![0, *language as u8];
+                    let needs_call_layout = self.call_arguments.borrow().contains(&span.start);
+                    let mut data = vec![0, *language as u8 | (u8::from(needs_call_layout) << 7)];
                     data.extend((quasis.len() as u32).to_le_bytes());
                     for (index, quasi) in quasis.iter().enumerate() {
                         data.extend(quasi.start.to_le_bytes());
