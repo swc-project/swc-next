@@ -564,7 +564,8 @@ impl PropertyRenames {
 /// argument of a call such as `Object.defineProperty(a, "b", c)` or
 /// `Reflect.get(a, "b")`, when `Object` or `Reflect` is the global, of
 /// `JSON.stringify(a, ["b"])`, whose array lists the names, or of
-/// `a.hasOwnProperty("b")`, `a.propertyIsEnumerable("b")`, and
+/// `a.hasOwnProperty("b")`, `a.propertyIsEnumerable("b")`,
+/// `a.__lookupGetter__("b")` and the other legacy accessor methods, and
 /// `Object.prototype.hasOwnProperty.call(a, "b")`. The callee may be written
 /// `Object["b"]` too.
 fn property_name_arguments(
@@ -582,12 +583,12 @@ fn property_name_arguments(
         ArgumentData::Expr(expr) => Some(expr),
         ArgumentData::SpreadElement(_) => None,
     };
-    if is_own_property_method(function) {
+    if is_property_name_method(function) {
         return Some((member.object(ast), argument(0)?, 0));
     }
     if function == "call"
         && let ExprData::MemberExpression(method) = ast.expr_data(member.object(ast))
-        && static_name(ast, method.property(ast)).is_some_and(is_own_property_method)
+        && static_name(ast, method.property(ast)).is_some_and(is_property_name_method)
     {
         return Some((argument(0)?, argument(1)?, 1));
     }
@@ -639,7 +640,7 @@ fn for_each_name(ast: &Ast<'_>, argument: Expr, mut f: impl FnMut(Expr)) {
 /// as `a.hasOwnProperty("b")` can call in place of the method of
 /// `Object.prototype`.
 fn is_method_key(ast: &Ast<'_>, key: PropertyKey) -> bool {
-    static_name(ast, key).is_some_and(is_own_property_method)
+    static_name(ast, key).is_some_and(is_property_name_method)
 }
 
 /// Whether `call` calls a method such as `hasOwnProperty` on its receiver,
@@ -649,10 +650,19 @@ fn is_method_call(ast: &Ast<'_>, call: CallExpression) -> bool {
         if is_method_key(ast, member.property(ast)))
 }
 
-/// Whether `name` is a method of `Object.prototype` whose argument names an
-/// own property of the receiver.
-fn is_own_property_method(name: &str) -> bool {
-    matches!(name, "hasOwnProperty" | "propertyIsEnumerable")
+/// Whether `name` is a method of `Object.prototype` whose first argument
+/// names a property of the receiver, as `hasOwnProperty` and
+/// `__lookupGetter__` do.
+fn is_property_name_method(name: &str) -> bool {
+    matches!(
+        name,
+        "hasOwnProperty"
+            | "propertyIsEnumerable"
+            | "__defineGetter__"
+            | "__defineSetter__"
+            | "__lookupGetter__"
+            | "__lookupSetter__"
+    )
 }
 
 /// The name of a property key written as a name or a string.

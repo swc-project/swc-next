@@ -7,3 +7,7 @@ export const own = [
   object.propertyIsEnumerable("owned"),
 ];
 export const json = JSON.stringify({ answered: 3, skipped: 4 }, ["answered"]);
+export const accessors = { get gotten() { return 1; } };
+accessors.__defineGetter__("defined", () => 2);
+export const lookups = [accessors.__lookupGetter__("gotten")(), accessors.defined, globalThis.__lookupSetter__("hostSetter")];
+export const host = { hostSetter: 3 };
