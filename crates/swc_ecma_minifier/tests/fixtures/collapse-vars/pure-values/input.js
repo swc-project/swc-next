@@ -22,3 +22,19 @@ export function refused(f, x) {
   var c = x;
   return f(typeof c, a);
 }
+export function block(f) {
+  const options = [];
+  {
+    const result = {};
+    f(options);
+    return result;
+  }
+}
+export function blockStrict(f, g) {
+  const options = g();
+  {
+    const result = {};
+    f(options);
+    return result;
+  }
+}

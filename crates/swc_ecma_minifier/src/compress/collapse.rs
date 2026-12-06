@@ -17,7 +17,7 @@
 //! runs once. Reads in branches, in loops, and in functions are not
 //! targets.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::Bound};
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
@@ -853,9 +853,20 @@ impl Compressor {
         // in `target`: a read in a value that moved into it was searched in
         // the statement of the value. One walk moves them all.
         let span = ast.span(target.node_id());
+        // A sequence that ends with a value that moved from earlier code has
+        // a span that ends before it starts and does not cover its reads, so
+        // all values are searched.
+        let range = if span.start <= span.end {
+            (
+                Bound::Included((span.start, 0)),
+                Bound::Excluded((span.end, 0)),
+            )
+        } else {
+            (Bound::Unbounded, Bound::Unbounded)
+        };
         let reads: FxHashMap<_, _> = buffers
             .pure
-            .range((span.start, 0)..(span.end, 0))
+            .range(range)
             .filter_map(|(&key, pending)| match pending.search.target {
                 Some(Target::Read(read)) => Some((read, (pending.search, key))),
                 _ => None,
@@ -895,9 +906,11 @@ impl Compressor {
         // cannot move past it.
         while let Some(&pending) = buffers.strict.last() {
             // Moved values come from code before `target`, so a read after
-            // its end is not in it.
+            // its end is not in it, unless the span is inverted as above.
+            let span = ast.span(current.node_id());
             if let Some(Target::Read(read)) = pending.search.target
-                && ast.span(read).start >= ast.span(current.node_id()).end
+                && span.start <= span.end
+                && ast.span(read).start >= span.end
             {
                 break;
             }
