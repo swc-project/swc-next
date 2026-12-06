@@ -7,7 +7,7 @@
 
 use swc_next_ecma_ast::{
     Ast, CallExpression, Expr, ExprData, IdentifierReference, MemberExpression, NodeId,
-    NodeKindData, PropertyKeyData, Span,
+    NodeKindData, PropertyKeyData,
 };
 
 use super::{Compressor, value::skip_parentheses};
@@ -112,10 +112,10 @@ fn is_console_chain(ast: &Ast<'_>, console: &IdSet<NodeId>, mut expr: Expr) -> b
 }
 
 /// Finds the `console` calls, and the chains that hold one, whose roots are
-/// in `console`. Returns each call or chain node with its span.
+/// in `console`. Returns each call or chain node.
 ///
 /// The arena is scanned once, without walking the tree.
-pub(super) fn console_calls(ast: &Ast<'_>, console: &IdSet<NodeId>) -> Vec<(NodeId, Span)> {
+pub(super) fn console_calls(ast: &Ast<'_>, console: &IdSet<NodeId>) -> Vec<NodeId> {
     let mut calls = Vec::new();
     for index in 0..ast.node_count() {
         let node = NodeId::from_usize(index);
@@ -127,7 +127,7 @@ pub(super) fn console_calls(ast: &Ast<'_>, console: &IdSet<NodeId>) -> Vec<(Node
             _ => false,
         };
         if found {
-            calls.push((node, ast.span(node)));
+            calls.push(node);
         }
     }
     calls

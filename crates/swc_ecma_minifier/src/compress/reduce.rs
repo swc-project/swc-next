@@ -12,7 +12,7 @@ use swc_next_ecma_ast::{
     Ast, AstWtf8, BindingPatternData, DeclData, Expr, ExprData, ForStatementInitData,
     ForStatementLeft, ForStatementLeftData, Function, FunctionType, NodeId, NodeKind, NodeKindData,
     ScopeId, Span, Stmt, StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclaration,
-    VariableDeclarator, VariableKind,
+    VariableDeclarator, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -310,7 +310,7 @@ pub(super) struct Context<'s, 'a> {
     pub(super) renames: &'s Renames,
     /// Code that the traversal removes regardless of declarations, such as
     /// the calls that `drop_console` removes.
-    pub(super) removed_code: &'s [Span],
+    pub(super) removed_code: &'s [NodeId],
     /// Calls that the traversal replaces with `undefined`.
     pub(super) dropped_calls: &'s IdSet<NodeId>,
 }
@@ -363,10 +363,24 @@ impl Reduction {
         if options.reduce_vars {
             reduction.collect_inline_candidates(ast, context, &declarations);
         }
-        // The reads in removed code are not uses.
+        // The reads in removed code are not uses. The references are found
+        // in the nodes, because a generated call can have the span of other
+        // code.
         let mut ready = Vec::new();
-        for &span in context.removed_code {
-            reduction.remove_references(ast, context.semantic, span, &mut ready);
+        for &node in context.removed_code {
+            let mut finder = References {
+                ast,
+                semantic: context.semantic,
+                found: Vec::new(),
+            };
+            match ast.kind_data(node) {
+                NodeKindData::CallExpression(call) => call.visit_with(&mut finder),
+                NodeKindData::ChainExpression(chain) => chain.visit_with(&mut finder),
+                _ => {}
+            }
+            for id in finder.found {
+                reduction.remove_reference(ast, context.semantic, id, &mut ready);
+            }
         }
         reduction.ready = ready;
         // Removing code can remove the writes that keep a binding from being
@@ -671,6 +685,20 @@ impl Reduction {
         span: Span,
         worklist: &mut Vec<SymbolId>,
     ) {
+        self.init_removed_references(ast, semantic);
+        let first = self
+            .references
+            .partition_point(|(start, _)| *start < span.start);
+        for index in first..self.references.len() {
+            let (start, id) = self.references[index];
+            if start >= span.end {
+                break;
+            }
+            self.remove_reference(ast, semantic, id, worklist);
+        }
+    }
+
+    fn init_removed_references(&mut self, ast: &Ast<'_>, semantic: &Semantic<'_>) {
         if self.removed_references.is_empty() {
             if self.references.is_empty() {
                 self.references = sorted_references(ast, semantic);
@@ -683,48 +711,51 @@ impl Reduction {
                 .unwrap_or(0);
             self.removed_references = vec![false; count];
         }
-        let first = self
-            .references
-            .partition_point(|(start, _)| *start < span.start);
-        for &(start, id) in &self.references[first..] {
-            if start >= span.end {
-                break;
-            }
-            if self.removed_references[id.index()] {
-                continue;
-            }
-            self.removed_references[id.index()] = true;
-            self.removed_count += 1;
-            let reference = semantic.reference(id);
-            let Some(target) = reference.symbol else {
-                continue;
-            };
-            if self.removed_symbols.contains(target) {
-                continue;
-            }
-            let Some(&container) = self.containers.get(&target) else {
-                continue;
-            };
-            if contains(container, ast.span(reference.node)) {
-                continue;
-            }
-            // The count is taken when a use is first removed, after this
-            // one.
-            let outside = self.outside.entry(target).or_insert_with(|| {
-                semantic
-                    .uses(target)
-                    .iter()
-                    .filter(|id| {
-                        !self.removed_references[id.index()]
-                            && !contains(container, ast.span(semantic.reference(**id).node))
-                    })
-                    .count()
-                    + 1
-            });
-            *outside -= 1;
-            if *outside == 0 {
-                worklist.push(target);
-            }
+    }
+
+    /// Marks reference `id` as removed code, and queues its container when
+    /// it loses its last use outside removed code and itself.
+    fn remove_reference(
+        &mut self,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        id: ReferenceId,
+        worklist: &mut Vec<SymbolId>,
+    ) {
+        self.init_removed_references(ast, semantic);
+        if self.removed_references[id.index()] {
+            return;
+        }
+        self.removed_references[id.index()] = true;
+        self.removed_count += 1;
+        let reference = semantic.reference(id);
+        let Some(target) = reference.symbol else {
+            return;
+        };
+        if self.removed_symbols.contains(target) {
+            return;
+        }
+        let Some(&container) = self.containers.get(&target) else {
+            return;
+        };
+        if contains(container, ast.span(reference.node)) {
+            return;
+        }
+        // The count is taken when a use is first removed, after this one.
+        let outside = self.outside.entry(target).or_insert_with(|| {
+            semantic
+                .uses(target)
+                .iter()
+                .filter(|id| {
+                    !self.removed_references[id.index()]
+                        && !contains(container, ast.span(semantic.reference(**id).node))
+                })
+                .count()
+                + 1
+        });
+        *outside -= 1;
+        if *outside == 0 {
+            worklist.push(target);
         }
     }
 
@@ -923,6 +954,25 @@ impl Reduction {
                 self.constant(ast, context, last)
             }
             _ => Value::of(ast, expr),
+        }
+    }
+}
+
+/// Finds the references in a subtree.
+struct References<'a, 'b> {
+    ast: &'b Ast<'a>,
+    semantic: &'b Semantic<'a>,
+    found: Vec<ReferenceId>,
+}
+
+impl<'a> Visit<'a> for References<'a, '_> {
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        if let Some(id) = self.semantic.reference_of(node.node_id()) {
+            self.found.push(id);
         }
     }
 }

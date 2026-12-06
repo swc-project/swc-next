@@ -322,10 +322,9 @@ impl Candidates {
         } else {
             Vec::new()
         };
-        for &(node, _) in &removed_code {
+        for &node in &removed_code {
             candidates.dropped_calls.insert(node);
         }
-        let removed_spans: Vec<_> = removed_code.iter().map(|&(_, span)| span).collect();
 
         let renames = &candidates.renames;
         let name_length = |ast: &Ast<'_>, node: NodeId| match renames.slot(node) {
@@ -342,7 +341,7 @@ impl Candidates {
             globals: &candidates.globals,
             name_length: &name_length,
             renames,
-            removed_code: &removed_spans,
+            removed_code: &removed_code,
             dropped_calls: &candidates.dropped_calls,
         };
         let mut reduction = Reduction::build(ast, &context);
@@ -2034,7 +2033,10 @@ impl Compressor {
 #[cfg(test)]
 mod tests {
     use swc_next_allocator::Allocator;
-    use swc_next_ecma_ast::{Ast, Expr, ExprData, GetSpan, StmtData, UnaryOperator};
+    use swc_next_ecma_ast::{
+        Ast, CallExpression, Expr, ExprData, GetSpan, NodeId, NodeKindData, SetSpan, StmtData,
+        UnaryOperator,
+    };
     use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
     use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
 
@@ -2212,5 +2214,50 @@ mod tests {
         let output =
             minify_with_comments("function f(g){/*#__NO_SIDE_EFFECTS__*/function h(){i()}g(h)}");
         assert!(output.contains("/* #__NO_SIDE_EFFECTS__ */ function"));
+    }
+
+    /// Minifies `source` with `drop_console` after the `console` call gets
+    /// the span of the first call, as a call that a transform generates can.
+    fn drop_console_spans(source: &str) -> String {
+        let allocator = Allocator::new();
+        let result =
+            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
+        let mut ast = result.ast;
+        // SAFETY: The handles below come from this AST.
+        let tree: &mut Ast<'_> = unsafe { ast.ast_mut() };
+        let mut calls: Vec<_> = (0..tree.node_count())
+            .map(NodeId::from_usize)
+            .filter_map(|node| match tree.kind_data(node) {
+                NodeKindData::CallExpression(call) => Some(call),
+                _ => None,
+            })
+            .collect();
+        calls.sort_by_key(|call| call.span(tree).start);
+        let console = calls
+            .iter()
+            .position(|call| source[call.span(tree).start as usize..].starts_with("console"))
+            .unwrap();
+        let span = calls[0].span(tree);
+        CallExpression::set_span(calls[console], tree, span);
+        let compress = CompressOptions {
+            drop_console: true,
+            ..CompressOptions::default()
+        };
+        let options = MinifierOptions {
+            compress: Some(compress),
+            ..MinifierOptions::default()
+        };
+        Minifier::minify(&mut ast, options);
+        let options = GeneratorOptions {
+            minify: true,
+            ..GeneratorOptions::default()
+        };
+        generate(&ast, options).code
+    }
+
+    #[test]
+    fn drop_console() {
+        let output = drop_console_spans("function f(){const a=\"x\";g(a);console.log(1)}f();");
+        assert_eq!(output, "function f(){g(\"x\")}f();");
     }
 }
