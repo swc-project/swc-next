@@ -6,7 +6,9 @@
 //! becomes `(function(){})()`. A function used once as a value moves to its
 //! use only when the use runs at most once each time the declaration runs,
 //! so each function object is still created once. No function moves into a
-//! loop, where it would be created again in each iteration. A binding
+//! loop, where it would be created again in each iteration, or to a use that
+//! 64 functions or more would enclose, so that a chain of single-use
+//! functions does not nest too deeply for a parser. A binding
 //! initialized with another single-use binding, as in `var a = f; a()`, is
 //! an alias, and the function moves to the alias's use.
 //!
@@ -166,6 +168,7 @@ impl MovedFunctions {
         let semantic = context.semantic;
         let candidates = without_carried_private_names(std::mem::take(&mut self.candidates));
         let candidates = without_moved_await_operators(ast, semantic, candidates);
+        let candidates = without_deep_moves(semantic, candidates);
         // A function that moves leaves its scope, so its name shadows no
         // other function, and its use is replaced, so a binding cannot
         // shadow the use. Only these moves count, so decisions repeat until
@@ -408,6 +411,99 @@ fn moved_awaits(
     );
     results[index].set(Some(result));
     result
+}
+
+/// The most functions that may enclose the use of a function that moves, so
+/// that a long chain of single-use functions does not become function
+/// expressions nested too deeply for a parser.
+const MAX_MOVE_DEPTH: u32 = 64;
+
+/// The candidates without those whose use, after the moves of the
+/// candidates that hold it, is enclosed by `MAX_MOVE_DEPTH` functions or
+/// more. A function that stays in place holds the functions that move into
+/// it at its declaration, so the nesting starts again there. Whether a
+/// candidate moves is not known yet, so every other candidate counts as a
+/// move, which can only overcount the depth, except in functions that hold
+/// each other's uses, which no code reaches.
+fn without_deep_moves(semantic: &Semantic<'_>, candidates: Vec<Candidate>) -> Vec<Candidate> {
+    let mut functions: FxHashMap<NodeId, Vec<usize>> = FxHashMap::default();
+    for (index, candidate) in candidates.iter().enumerate() {
+        functions
+            .entry(candidate.function.node_id())
+            .or_default()
+            .push(index);
+    }
+    // The functions that enclose each use, once found, and whether the
+    // depth of each candidate is being found.
+    let mut depths: Vec<Option<u32>> = vec![None; candidates.len()];
+    let mut finding = vec![false; candidates.len()];
+    let mut stack = Vec::new();
+    for start in 0..candidates.len() {
+        stack.push(start);
+        while let Some(&index) = stack.last() {
+            if depths[index].is_some() {
+                stack.pop();
+                continue;
+            }
+            finding[index] = true;
+            match use_depth(semantic, &candidates[index], &functions, &depths, &finding) {
+                Ok(depth) => {
+                    depths[index] = Some(depth);
+                    stack.pop();
+                }
+                Err(holders) => stack.extend(holders),
+            }
+        }
+    }
+    candidates
+        .into_iter()
+        .zip(depths)
+        .filter_map(|(candidate, depth)| {
+            depth
+                .is_some_and(|depth| depth < MAX_MOVE_DEPTH)
+                .then_some(candidate)
+        })
+        .collect()
+}
+
+/// The number of functions that enclose the use of `candidate` when the
+/// candidates that hold it move, or the candidates whose depth must be found
+/// first. A candidate whose depth is being found does not count.
+fn use_depth(
+    semantic: &Semantic<'_>,
+    candidate: &Candidate,
+    functions: &FxHashMap<NodeId, Vec<usize>>,
+    depths: &[Option<u32>],
+    finding: &[bool],
+) -> Result<u32, Vec<usize>> {
+    let mut depth = 0;
+    let mut scope = Some(semantic.reference(candidate.use_id).scope);
+    while let Some(id) = scope {
+        let data = semantic.scope(id);
+        if data.kind == ScopeKind::Function {
+            if let Some(holders) = functions.get(&data.node) {
+                let pending: Vec<usize> = holders
+                    .iter()
+                    .copied()
+                    .filter(|&holder| depths[holder].is_none() && !finding[holder])
+                    .collect();
+                if !pending.is_empty() {
+                    return Err(pending);
+                }
+                if let Some(outer) = holders
+                    .iter()
+                    .filter_map(|&holder| depths[holder])
+                    .filter(|&outer| outer < MAX_MOVE_DEPTH)
+                    .max()
+                {
+                    return Ok(depth + 1 + outer);
+                }
+            }
+            depth += 1;
+        }
+        scope = data.parent;
+    }
+    Ok(depth)
 }
 
 /// Loop statements, which can run a use more than once. Their spans are
