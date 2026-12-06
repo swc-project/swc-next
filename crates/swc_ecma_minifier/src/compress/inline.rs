@@ -1102,7 +1102,18 @@ fn shadowed(
         for &scope in &candidate.between {
             let names = scopes.entry(scope).or_insert_with(|| {
                 let mut names: FxHashMap<&[u8], Vec<SymbolId>> = FxHashMap::default();
-                for symbol in semantic.bindings(scope) {
+                // The name of a function expression is bound in the
+                // function's scope, but a parameter or a declaration with the
+                // same name hides it from `bindings`.
+                let node = semantic.scope(scope).node;
+                let own_name = match ast.kind_data(node) {
+                    NodeKindData::Function(function) => function
+                        .id(ast)
+                        .and_then(|binding| semantic.symbol_of(binding.node_id()))
+                        .filter(|&symbol| semantic.scope_of_symbol(symbol) == scope),
+                    _ => None,
+                };
+                for symbol in semantic.bindings(scope).chain(own_name) {
                     let original = ast.get_wtf8(semantic.symbol(symbol).name).as_bytes();
                     let name = match semantic.declarations(symbol).next() {
                         Some(declaration) => printed(renames, declaration.node, original),
