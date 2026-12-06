@@ -7,6 +7,7 @@ function f(a) {
   var b = console.error(a);
   console?.warn(a);
   console.info?.(a);
+  console?.trace(a)?.value.length;
   return [b, a];
 }
 console.log(f(1));

@@ -172,7 +172,9 @@ pub struct CompressOptions {
     /// Replace calls of the unshadowed global `console`'s methods, such as
     /// `console.log(a)`, `console[a](b)`, and `console.log.call(console, a)`,
     /// with `void 0`. The arguments and computed method names are not
-    /// evaluated, as in terser and swc. Disabled by default.
+    /// evaluated, as in terser and swc. An optional chain that reads the
+    /// result of such a call only through an optional link, such as
+    /// `console?.log(a)?.b`, is replaced as a whole. Disabled by default.
     pub drop_console: bool,
     /// Remove `debugger` statements. Enabled by default.
     pub drop_debugger: bool,

@@ -87,6 +87,30 @@ fn is_console_call(
             ExprData::IdentifierReference(root) if console.contains(root.node_id()))
 }
 
+/// Whether the chain expression `expr` evaluates to the result of a
+/// `console` call, as in `console?.log(a)`, or to `undefined` because an
+/// optional link follows that call, as in `console?.log(a)?.b.c`.
+fn is_console_chain(ast: &Ast<'_>, console: &IdSet<NodeId>, mut expr: Expr) -> bool {
+    // Whether the link that reads the result of `expr` is optional.
+    let mut optional = true;
+    loop {
+        match ast.expr_data(expr) {
+            ExprData::CallExpression(call) => {
+                if is_console_call(ast, console, call, true) {
+                    return optional;
+                }
+                optional = call.optional(ast);
+                expr = call.callee(ast);
+            }
+            ExprData::MemberExpression(member) => {
+                optional = member.optional(ast);
+                expr = member.object(ast);
+            }
+            _ => return false,
+        }
+    }
+}
+
 /// Finds the `console` calls, and the chains that hold one, whose roots are
 /// in `console`. Returns each call or chain node with its span.
 ///
@@ -98,8 +122,7 @@ pub(super) fn console_calls(ast: &Ast<'_>, console: &IdSet<NodeId>) -> Vec<(Node
         let found = match ast.kind_data(node) {
             NodeKindData::CallExpression(call) => is_console_call(ast, console, call, false),
             NodeKindData::ChainExpression(chain) => {
-                matches!(ast.expr_data(chain.expression(ast)), ExprData::CallExpression(call)
-                    if is_console_call(ast, console, call, true))
+                is_console_chain(ast, console, chain.expression(ast))
             }
             _ => false,
         };
