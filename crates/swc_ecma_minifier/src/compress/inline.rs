@@ -17,6 +17,8 @@
 //! so the function is compressed once, at its new position, before the
 //! enclosing expression's exit hooks run.
 
+use std::cell::Cell;
+
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Ast, Expr, ExprData, FunctionType, LogicalOperator, NodeId, NodeKind, NodeKindData, ScopeId,
@@ -163,6 +165,7 @@ impl MovedFunctions {
     ) {
         let semantic = context.semantic;
         let candidates = without_carried_private_names(std::mem::take(&mut self.candidates));
+        let candidates = without_moved_await_operators(ast, semantic, candidates);
         // A function that moves leaves its scope, so its name shadows no
         // other function, and its use is replaced, so a binding cannot
         // shadow the use. Only these moves count, so decisions repeat until
@@ -321,6 +324,92 @@ fn without_carried_private_names(candidates: Vec<Candidate>) -> Vec<Candidate> {
         .collect()
 }
 
+/// The candidates without arrow functions that name `await` in their
+/// parameters and could move into the parameters of another arrow function
+/// that moves to where `await` is an operator. The parameters of an arrow
+/// function take the context of the enclosing function, so the moved names
+/// would take the context of the new position. Whether the other function
+/// moves is not known yet, so any candidate counts.
+fn without_moved_await_operators(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    candidates: Vec<Candidate>,
+) -> Vec<Candidate> {
+    if !candidates.iter().any(|candidate| candidate.await_params) {
+        return candidates;
+    }
+    let mut arrows: FxHashMap<NodeId, Vec<usize>> = FxHashMap::default();
+    for (index, candidate) in candidates.iter().enumerate() {
+        if matches!(
+            ast.expr_data(candidate.function),
+            ExprData::ArrowFunctionExpression(_)
+        ) {
+            arrows
+                .entry(candidate.function.node_id())
+                .or_default()
+                .push(index);
+        }
+    }
+    let results = vec![Cell::new(None); candidates.len()];
+    let keep: Vec<bool> = candidates
+        .iter()
+        .enumerate()
+        .map(|(index, candidate)| {
+            !candidate.await_params
+                || !moved_awaits(ast, semantic, &candidates, &arrows, &results, index, 0)
+        })
+        .collect();
+    candidates
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(candidate, keep)| keep.then_some(candidate))
+        .collect()
+}
+
+/// Whether `await` is an operator at the use of a candidate, by index, if
+/// the arrow functions that are candidates move. A chain too deep counts as
+/// one.
+fn moved_awaits(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    candidates: &[Candidate],
+    arrows: &FxHashMap<NodeId, Vec<usize>>,
+    results: &[Cell<Option<bool>>],
+    index: usize,
+    depth: u32,
+) -> bool {
+    if let Some(result) = results[index].get() {
+        return result;
+    }
+    if depth >= 32 {
+        return true;
+    }
+    let candidate = &candidates[index];
+    let result = awaits_at(
+        ast,
+        semantic,
+        &candidate.between,
+        candidate.use_span,
+        &|node| {
+            arrows.get(&node).is_some_and(|holders| {
+                holders.iter().any(|&holder| {
+                    moved_awaits(
+                        ast,
+                        semantic,
+                        candidates,
+                        arrows,
+                        results,
+                        holder,
+                        depth + 1,
+                    )
+                })
+            })
+        },
+    );
+    results[index].set(Some(result));
+    result
+}
+
 /// Loop statements, which can run a use more than once. Their spans are
 /// either nested or disjoint.
 #[derive(Default)]
@@ -398,6 +487,9 @@ struct Candidate {
     crosses_class: bool,
     /// Whether the function contains a private name.
     private: bool,
+    /// Whether the function is an arrow function with a name printed as
+    /// `await` in its parameters.
+    await_params: bool,
 }
 
 /// Whether `symbol` is a local binding that is declared once and may name
@@ -522,14 +614,16 @@ fn candidate(
     };
     // `await` in the parameters of an arrow function is an operator when the
     // enclosing function is async.
-    if let ExprData::ArrowFunctionExpression(arrow) = ast.expr_data(function)
-        && awaits_at(ast, semantic, &between, use_span)
-    {
-        let params = ast.span(arrow.params(ast).node_id());
-        let first = awaits.partition_point(|&start| start < params.start);
-        if awaits.get(first).is_some_and(|&start| start < params.end) {
-            return Found::Never;
+    let await_params = match ast.expr_data(function) {
+        ExprData::ArrowFunctionExpression(arrow) => {
+            let params = ast.span(arrow.params(ast).node_id());
+            let first = awaits.partition_point(|&start| start < params.start);
+            awaits.get(first).is_some_and(|&start| start < params.end)
         }
+        _ => false,
+    };
+    if await_params && awaits_at(ast, semantic, &between, use_span, &|_| false) {
+        return Found::Never;
     }
     // A private name resolves to the innermost class that declares it, so
     // the function must not move into another class.
@@ -570,6 +664,7 @@ fn candidate(
         between,
         crosses_class,
         private,
+        await_params,
     })
 }
 
@@ -785,8 +880,16 @@ enum Boundary {
 
 /// Whether `await` is an operator at a use in the innermost of the
 /// `between` scopes, if a function among them decides it. The parameters of
-/// an arrow function take the context of the enclosing function.
-fn awaits_at(ast: &Ast<'_>, semantic: &Semantic<'_>, between: &[ScopeId], use_span: Span) -> bool {
+/// an arrow function take the context of the enclosing function, and
+/// `moved` tells whether an arrow function, by node, moves to where `await`
+/// is an operator, so that its parameters do too.
+fn awaits_at(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    between: &[ScopeId],
+    use_span: Span,
+    moved: &dyn Fn(NodeId) -> bool,
+) -> bool {
     for &scope in between {
         let scope = semantic.scope(scope);
         if scope.kind != ScopeKind::Function {
@@ -799,6 +902,9 @@ fn awaits_at(ast: &Ast<'_>, semantic: &Semantic<'_>, between: &[ScopeId], use_sp
                 }
                 if !contains(ast.span(arrow.params(ast).node_id()), use_span) {
                     return false;
+                }
+                if moved(scope.node) {
+                    return true;
                 }
             }
             NodeKindData::Function(function) => return function.r#async(ast),
