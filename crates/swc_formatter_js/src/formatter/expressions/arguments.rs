@@ -37,11 +37,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ArgumentData::Expr(expression) = self.ast.argument_data(argument) else {
             return None;
         };
-        let content = self.expression_content(expression);
-        if content.has_parentheses_comments() {
-            return None;
-        }
-        Some(content.data)
+        self.uncommented_operand_data(expression)
     }
 
     pub(super) fn prepare_call_argument_item(
@@ -1102,13 +1098,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         content: Span,
     ) -> TemplateArgumentLayout {
         let ast = self.ast;
-        let prepared = self.expression_content(expression);
-        let template = match prepared.data {
-            ExprData::TemplateLiteral(template) => template,
-            ExprData::TaggedTemplateExpression(tagged) => tagged.quasi(ast),
+        let (template, span) = match self.expression_data(expression) {
+            ExprData::TemplateLiteral(template) => (template, template.span(ast)),
+            ExprData::TaggedTemplateExpression(tagged) => (tagged.quasi(ast), tagged.span(ast)),
             _ => return TemplateArgumentLayout::Other,
         };
-        if self.layout_position_starts_line(prepared.expression.span(ast).start) {
+        if self.layout_position_starts_line(span.start) {
             return TemplateArgumentLayout::Ordinary;
         }
         let multiline = self
@@ -1117,7 +1112,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if !multiline || self.diagnostic_range_is_sensitive(content) {
             return TemplateArgumentLayout::Ordinary;
         }
-        let span = prepared.expression.span(ast);
         if self.source_has_comment_in_range(Span::new(content.start, span.start))
             || self.source_has_comment_in_range(Span::new(span.end, content.end))
         {
@@ -1299,6 +1293,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         true
     }
 
+    #[cold]
     fn format_embedded_argument(
         &mut self,
         list: &SourceArguments<'ast>,

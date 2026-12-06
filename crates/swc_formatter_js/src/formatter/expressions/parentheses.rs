@@ -812,6 +812,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.expression_data_for_position(expression, ExpressionPosition::Nested)
     }
 
+    /// Source parentheses with their own comments keep the operand's boundary observable.
+    pub(in crate::formatter) fn uncommented_operand_data(
+        &self,
+        expression: Expr,
+    ) -> Option<ExprData> {
+        match self.ast.expr_data(expression) {
+            ExprData::ParenthesizedExpression(pair) => {
+                let content =
+                    self.parenthesized_content_for_position(pair, ExpressionPosition::Nested);
+                (!content.has_parentheses_comments()).then_some(content.data)
+            }
+            data => Some(data),
+        }
+    }
+
     pub(super) fn expression_data_for_position(
         &self,
         expression: Expr,

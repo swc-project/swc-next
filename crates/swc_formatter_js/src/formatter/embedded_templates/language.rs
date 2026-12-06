@@ -123,11 +123,7 @@ impl<'a> Formatter<'a, '_> {
 
     pub(in crate::formatter) fn embedded_operand(&self, expr: Expr) -> Option<TemplateLiteral> {
         let ast = self.ast;
-        let content = self.expression_content(expr);
-        if content.has_parentheses_comments() {
-            return None;
-        }
-        match content.data {
+        match self.uncommented_operand_data(expr)? {
             ExprData::TemplateLiteral(t) => self.plain_template_language(t).map(|_| t),
             ExprData::TaggedTemplateExpression(t) => self
                 .tagged_template_language(t.tag(ast), t.quasi(ast))

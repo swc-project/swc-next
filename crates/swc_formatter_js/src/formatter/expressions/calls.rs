@@ -452,12 +452,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return Ok(None);
         }
-        let content = self.expression_content(expression);
-        if content.has_parentheses_comments() {
-            return Ok(None);
-        }
-        let data = content.data;
-        let ExprData::MemberExpression(member) = data else {
+        let Some(data @ ExprData::MemberExpression(member)) =
+            self.uncommented_operand_data(expression)
+        else {
             return Ok(None);
         };
         match self.fluent_chain_eligibility(data, context, self.expression_layout(expression)) {
