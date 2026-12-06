@@ -78,8 +78,9 @@ pub struct MangleOptions {
 /// `a.__lookupGetter__("b")` and the other legacy accessor methods, also
 /// through `call` and a variable that holds the method of
 /// `Object.prototype`, as `hasOwn.call(a, "b")` for
-/// `const hasOwn = {}.hasOwnProperty` and `has(a, "b")` for
-/// `const has = Function.call.bind(hasOwn)`, and the replacer array of
+/// `const hasOwn = {}.hasOwnProperty`, `has(a, "b")` for
+/// `const has = Function.call.bind(hasOwn)`, and `has("b")` for
+/// `const has = Function.call.bind(hasOwn, a)`, and the replacer array of
 /// `JSON.stringify(a, ["b"])`, also through a conditional expression, a
 /// spread, as in `[...keys]`, and a variable that only the array is
 /// assigned to, as `keys` in `const keys = ["b"]`. The names of such an array that other code reads

@@ -10,3 +10,6 @@ const ownKey = Function.call.bind({}.hasOwnProperty);
 const ownAlias = Function.prototype.call.bind(hasOwn);
 export const helpers = { _option: 1, _enumerated: 2, _bound: 3, _aliased: 4 };
 export const helped = [hasOwn.call(helpers, "_option"), propertyIsEnumerable.call(helpers, "_enumerated"), ownKey(helpers, "_bound"), ownAlias(helpers, "_aliased")];
+export const boundHelpers = { _receiver: 1, _named: 2, _inline: 3 };
+const ownOf = Function.call.bind(hasOwn, boundHelpers);
+export const boundHelped = [ownOf("_receiver"), Function.call.bind(hasOwn, boundHelpers, "_named")(), Function.call.bind(hasOwn)(boundHelpers, "_inline")];

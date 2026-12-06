@@ -656,7 +656,10 @@ impl PropertyRenames {
 /// `Object.prototype.hasOwnProperty.call(a, "b")`. The callee may be written
 /// `Object["b"]` too, or be a variable in `aliases` that holds such a
 /// function, and the method that `call` calls a variable that holds one, as
-/// `hasOwn` in `const hasOwn = {}.hasOwnProperty`. The last value tells
+/// `hasOwn` in `const hasOwn = {}.hasOwnProperty`. The callee may also be
+/// a function that `Function.call.bind` makes of such a method, with the
+/// object bound or not, and `bind` may bind the object and the name, as
+/// in `Function.call.bind(hasOwn, a, "b")`. The last value tells
 /// whether the call may call a method that
 /// the program defines, as `a.hasOwnProperty("b")` and
 /// `c.hasOwnProperty.call(a, "b")` do, but not
@@ -676,15 +679,36 @@ fn property_name_arguments(
     let member = match ast.expr_data(call.callee(ast)) {
         ExprData::MemberExpression(member) => member,
         // A variable that holds such a function, as `get` in
-        // `const get = Reflect.get`.
-        ExprData::IdentifierReference(callee) if aliases.functions.contains(callee.node_id()) => {
-            return Some((argument(0)?, argument(1)?, 1, false));
+        // `const get = Reflect.get`, or one with the object bound, as `has`
+        // in `const has = Function.call.bind(hasOwn, a)`.
+        ExprData::IdentifierReference(callee) => {
+            if aliases.functions.contains(callee.node_id()) {
+                return Some((argument(0)?, argument(1)?, 1, false));
+            }
+            let &object = aliases.bound.get(&callee.node_id())?;
+            return Some((object, argument(0)?, 0, false));
+        }
+        // Such a function called where `bind` makes it, as in
+        // `Function.call.bind(hasOwn)(a, "b")`.
+        ExprData::CallExpression(bind) => {
+            return match bound_alias(ast, bind, aliases, undeclared)? {
+                Alias::Bound(object) => Some((object, argument(0)?, 0, false)),
+                _ => Some((argument(0)?, argument(1)?, 1, false)),
+            };
         }
         _ => return None,
     };
     let function = static_name(ast, member.property(ast))?;
     if is_property_name_method(function) {
         return Some((member.object(ast), argument(0)?, 0, true));
+    }
+    // A method that `bind` binds the object and the name to, as in
+    // `Function.call.bind(hasOwn, a, "b")`.
+    if function == "bind"
+        && let Some(method) = is_bound_call(ast, call, undeclared)
+        && classify(ast, method, aliases, undeclared) == Some(Alias::Method)
+    {
+        return Some((argument(1)?, argument(2)?, 2, false));
     }
     if function == "call" {
         match ast.expr_data(member.object(ast)) {
@@ -795,6 +819,68 @@ struct FunctionAliases {
     /// in `const hasOwn = Object.prototype.hasOwnProperty`, which
     /// `hasOwn.call(a, "b")` calls.
     methods: IdSet<NodeId>,
+    /// Functions that take a property name of an object that `bind` binds,
+    /// as `has` in `const has = Function.call.bind(hasOwn, a)`, with the
+    /// object.
+    bound: FxHashMap<NodeId, Expr>,
+}
+
+/// What a variable in `FunctionAliases` holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Alias {
+    Function,
+    Method,
+    /// A function with the object bound, which is the value.
+    Bound(Expr),
+}
+
+/// The name of a global object, when `expr` reads it.
+fn global_name<'a>(ast: &Ast<'a>, expr: Expr, undeclared: &IdSet<NodeId>) -> Option<&'a str> {
+    match ast.expr_data(expr) {
+        ExprData::IdentifierReference(object) if undeclared.contains(object.node_id()) => {
+            Some(ast.get_utf8(object.name(ast)))
+        }
+        _ => None,
+    }
+}
+
+/// What `expr` is among the values that `FunctionAliases` tracks.
+fn classify(
+    ast: &Ast<'_>,
+    expr: Expr,
+    aliases: &FunctionAliases,
+    undeclared: &IdSet<NodeId>,
+) -> Option<Alias> {
+    match ast.expr_data(expr) {
+        ExprData::MemberExpression(member) => {
+            let name = static_name(ast, member.property(ast))?;
+            if global_name(ast, member.object(ast), undeclared)
+                .is_some_and(|object| names_property(object, name))
+            {
+                Some(Alias::Function)
+            } else if is_property_name_method(name)
+                && is_prototype(ast, member.object(ast), "Object", undeclared)
+            {
+                Some(Alias::Method)
+            } else {
+                None
+            }
+        }
+        ExprData::IdentifierReference(source) => {
+            if aliases.functions.contains(source.node_id()) {
+                Some(Alias::Function)
+            } else if aliases.methods.contains(source.node_id()) {
+                Some(Alias::Method)
+            } else {
+                aliases
+                    .bound
+                    .get(&source.node_id())
+                    .copied()
+                    .map(Alias::Bound)
+            }
+        }
+        _ => None,
+    }
 }
 
 /// Finds the variables that hold a function that names a property, as `get`
@@ -807,15 +893,8 @@ fn function_aliases(
     semantic: &Semantic<'_>,
     undeclared: &IdSet<NodeId>,
 ) -> FunctionAliases {
-    // The name of a global object, when `expr` reads it.
-    let global = |expr: Expr| match ast.expr_data(expr) {
-        ExprData::IdentifierReference(object) if undeclared.contains(object.node_id()) => {
-            Some(ast.get_utf8(object.name(ast)))
-        }
-        _ => None,
-    };
     let mut aliases = FunctionAliases::default();
-    let add = |aliases: &mut IdSet<NodeId>, binding: NodeId| {
+    let add = |aliases: &mut FunctionAliases, binding: NodeId, alias: Alias| {
         let Some(symbol) = semantic.symbol_of(binding) else {
             return;
         };
@@ -825,7 +904,12 @@ fn function_aliases(
             .all(|&id| !semantic.reference(id).flags.is_write())
         {
             for &id in uses {
-                aliases.insert(semantic.reference(id).node);
+                let node = semantic.reference(id).node;
+                match alias {
+                    Alias::Function => aliases.functions.insert(node),
+                    Alias::Method => aliases.methods.insert(node),
+                    Alias::Bound(object) => aliases.bound.insert(node, object).is_none(),
+                };
             }
         }
     };
@@ -852,7 +936,7 @@ fn function_aliases(
                 }
             }
             BindingPatternData::ObjectPattern(pattern) => {
-                let object = global(init);
+                let object = global_name(ast, init, undeclared);
                 let prototype = is_prototype(ast, init, "Object", undeclared);
                 for id in pattern.properties(ast).iter() {
                     let property = ast.get_node_in_sub_range(id);
@@ -863,59 +947,26 @@ fn function_aliases(
                         continue;
                     };
                     if object.is_some_and(|object| names_property(object, name)) {
-                        add(&mut aliases.functions, binding.node_id());
+                        add(&mut aliases, binding.node_id(), Alias::Function);
                     } else if prototype && is_property_name_method(name) {
-                        add(&mut aliases.methods, binding.node_id());
+                        add(&mut aliases, binding.node_id(), Alias::Method);
                     }
                 }
             }
             _ => {}
         }
     }
-    // Whether `expr` is such a function, `Some(true)`, or such a method,
-    // `Some(false)`.
-    let classify = |expr: Expr, aliases: &FunctionAliases| match ast.expr_data(expr) {
-        ExprData::MemberExpression(member) => {
-            let name = static_name(ast, member.property(ast))?;
-            if global(member.object(ast)).is_some_and(|object| names_property(object, name)) {
-                Some(true)
-            } else if is_property_name_method(name)
-                && is_prototype(ast, member.object(ast), "Object", undeclared)
-            {
-                Some(false)
-            } else {
-                None
-            }
-        }
-        ExprData::IdentifierReference(source) => {
-            if aliases.functions.contains(source.node_id()) {
-                Some(true)
-            } else if aliases.methods.contains(source.node_id()) {
-                Some(false)
-            } else {
-                None
-            }
-        }
-        _ => None,
-    };
     // A copy of a copy is an alias too, so the candidates are checked again
     // until no new alias is found.
     loop {
         let count = candidates.len();
         candidates.retain(|&(binding, init)| {
             let kind = match ast.expr_data(init) {
-                // A method that `bind` makes a function of the object and
-                // the name, as in
-                // `Function.call.bind(Object.prototype.hasOwnProperty)`.
-                ExprData::CallExpression(call) => is_bound_call(ast, call, undeclared)
-                    .filter(|&method| classify(method, &aliases) == Some(false))
-                    .map(|_| true),
-                _ => classify(init, &aliases),
+                ExprData::CallExpression(call) => bound_alias(ast, call, &aliases, undeclared),
+                _ => classify(ast, init, &aliases, undeclared),
             };
-            match kind {
-                Some(true) => add(&mut aliases.functions, binding),
-                Some(false) => add(&mut aliases.methods, binding),
-                None => {}
+            if let Some(kind) = kind {
+                add(&mut aliases, binding, kind);
             }
             kind.is_none()
         });
@@ -924,6 +975,31 @@ fn function_aliases(
         }
     }
     aliases
+}
+
+/// What `Function.call.bind(a)` makes of a method `a` that takes a property
+/// name: a function of the object and the name, or, when `bind` binds the
+/// object too, as in `Function.call.bind(a, b)`, a function of the name.
+/// When `bind` binds the name too, the function takes no name.
+fn bound_alias(
+    ast: &Ast<'_>,
+    call: CallExpression,
+    aliases: &FunctionAliases,
+    undeclared: &IdSet<NodeId>,
+) -> Option<Alias> {
+    let method = is_bound_call(ast, call, undeclared)?;
+    if classify(ast, method, aliases, undeclared) != Some(Alias::Method) {
+        return None;
+    }
+    let mut arguments = call.arguments(ast).iter();
+    arguments.next();
+    let Some(object) = arguments.next() else {
+        return Some(Alias::Function);
+    };
+    match ast.argument_data(ast.get_node_in_sub_range(object)) {
+        ArgumentData::Expr(object) if arguments.next().is_none() => Some(Alias::Bound(object)),
+        _ => None,
+    }
 }
 
 /// The method `a` of `Function.call.bind(a)` or
