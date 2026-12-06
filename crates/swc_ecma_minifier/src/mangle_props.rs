@@ -27,8 +27,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::{Idx, wtf8::Wtf8};
 use swc_next_ecma_ast::{
     ArgumentData, ArrayPattern, AssignmentTargetData, Ast, AstUtf8, AstWtf8, BinaryOperator,
-    BindingPattern, BindingPatternData, CallExpression, Expr, ExprData, NodeId, NodeKindData,
-    ObjectPattern, PropertyKey, PropertyKeyData, ScopeId,
+    BindingPattern, BindingPatternData, CallExpression, Expr, ExprData, ForStatementLeftData,
+    NodeId, NodeKindData, ObjectPattern, PropertyKey, PropertyKeyData, ScopeId,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags, scope::ScopeKind};
 
@@ -378,6 +378,31 @@ impl PropertyRenames {
                         occurrences.keep_pattern(ast, options, declarator.id(ast));
                     }
                 }
+                // The keys of a pattern that destructures the elements of an
+                // external iterable, as in `for (const { a } of window.b)`.
+                NodeKindData::ForOfStatement(statement) => {
+                    if kept_object(statement.right(ast)) {
+                        match ast.for_statement_left_data(statement.left(ast)) {
+                            ForStatementLeftData::VariableDeclaration(declaration) => {
+                                for id in declaration.declarators(ast).iter() {
+                                    let declarator = ast.get_node_in_sub_range(id);
+                                    occurrences.keep_pattern(ast, options, declarator.id(ast));
+                                }
+                            }
+                            ForStatementLeftData::AssignmentTarget(target) => {
+                                match ast.assignment_target_data(target) {
+                                    AssignmentTargetData::ObjectAssignmentTarget(pattern) => {
+                                        occurrences.keep_object_pattern(ast, options, pattern);
+                                    }
+                                    AssignmentTargetData::ArrayAssignmentTarget(pattern) => {
+                                        occurrences.keep_array_pattern(ast, options, pattern);
+                                    }
+                                    AssignmentTargetData::SimpleAssignmentTarget(_) => {}
+                                }
+                            }
+                        }
+                    }
+                }
                 NodeKindData::AssignmentPattern(pattern) => {
                     if kept_object(pattern.right(ast)) {
                         occurrences.keep_pattern(ast, options, pattern.left(ast));
@@ -613,25 +638,41 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// Adds to `external` the reads of the variables that a declarator
 /// initializes or destructures from an external chain, as `ns` in
 /// `const ns = await import("a")` and `app` in
-/// `const { app } = require("electron")`. An alias of an alias is external too, as
+/// `const { app } = require("electron")`, and the variables that a `for-of`
+/// statement declares for the elements of an external iterable. An alias of an alias is external too, as
 /// `io` in `const fs = require("fs"), io = fs.promises`, so the aliases are
 /// found again until no new one is found.
 fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
     let mut candidates = Vec::new();
+    let mut add = |pattern: BindingPattern, init: Expr| {
+        let mut bindings = Vec::new();
+        pattern_bindings(ast, pattern, &mut bindings);
+        candidates.extend(
+            bindings
+                .into_iter()
+                .filter_map(|binding| semantic.symbol_of(binding))
+                .map(|symbol| (init, symbol)),
+        );
+    };
     for index in 0..ast.node_count() {
-        let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(NodeId::from_usize(index))
-        else {
-            continue;
-        };
-        if let Some(init) = declarator.init(ast) {
-            let mut bindings = Vec::new();
-            pattern_bindings(ast, declarator.id(ast), &mut bindings);
-            candidates.extend(
-                bindings
-                    .into_iter()
-                    .filter_map(|binding| semantic.symbol_of(binding))
-                    .map(|symbol| (init, symbol)),
-            );
+        match ast.kind_data(NodeId::from_usize(index)) {
+            NodeKindData::VariableDeclarator(declarator) => {
+                if let Some(init) = declarator.init(ast) {
+                    add(declarator.id(ast), init);
+                }
+            }
+            // An element of an external iterable, as `a` in
+            // `for (const a of window.b)`.
+            NodeKindData::ForOfStatement(statement) => {
+                if let ForStatementLeftData::VariableDeclaration(declaration) =
+                    ast.for_statement_left_data(statement.left(ast))
+                {
+                    for id in declaration.declarators(ast).iter() {
+                        add(ast.get_node_in_sub_range(id).id(ast), statement.right(ast));
+                    }
+                }
+            }
+            _ => {}
         }
     }
     loop {

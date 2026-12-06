@@ -108,7 +108,8 @@ pub struct PropertyMangleOptions {
     /// as `b` in `window.b`, `const { b } = window`, and `"b" in window`,
     /// and of `import.meta`, imports, and `import()` results, also through a
     /// variable that one initializes or destructures, as `app` in
-    /// `const { app } = require("electron")`. Disabled by default.
+    /// `const { app } = require("electron")`, and of the elements that
+    /// `for-of` reads from one. Disabled by default.
     pub undeclared: bool,
 }
 
