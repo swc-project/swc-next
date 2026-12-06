@@ -27,3 +27,29 @@ export declare function printDocBufferWithCursorSync(
   buffer: Uint8Array,
   options?: PrintDocOptions | null,
 ): PrintDocResult;
+
+/** Actual replacement bounds in the original JavaScript string, in UTF-16 code units. */
+export interface SourceRange {
+  start: number;
+  /** Exclusive end. */
+  end: number;
+}
+
+export interface RangeDocument extends SourceRange {
+  /** A version-matched native SWCD replacement using no cursor markers. */
+  docBuffer: Uint8Array;
+}
+
+export interface FormatEdit extends SourceRange {
+  replacement: string;
+}
+
+/**
+ * Print the replacement in its original line context. Pass the same source and
+ * layout used for document production. A null or unchanged document yields null.
+ */
+export declare function printRange(
+  source: string,
+  document: RangeDocument | null,
+  options?: PrintDocOptions | null,
+): FormatEdit | null;

@@ -1,6 +1,7 @@
 use std::{
     cell::Cell,
-    collections::{HashMap, hash_map::Entry},
+    collections::{HashMap, HashSet, hash_map::Entry},
+    fmt::Display,
     io::{self, BufRead, BufReader, BufWriter, Write},
     path::Path,
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
@@ -88,16 +89,17 @@ impl Collector {
         }
     }
 
-    pub(super) fn format(
+    pub(super) fn format<E: Display>(
         &mut self,
         source: &str,
         options: &OptionSet,
         filepath: &Path,
         syntax: SyntaxOptions,
-        render: impl Fn(&dyn EmbeddedDispatcher) -> Result<String, EmbeddedError>,
+        is_range: bool,
+        render: impl Fn(&dyn EmbeddedDispatcher) -> Result<String, E>,
     ) -> Result<Rendered, String> {
         let fences = self.fences(source, options, filepath)?;
-        render_fences(fences, syntax, render)
+        render_fences(fences, syntax, is_range, render)
     }
 
     fn fences(
@@ -151,14 +153,15 @@ pub(super) struct Rendered {
     pub(super) alignment: Option<String>,
 }
 
-fn render_fences(
+fn render_fences<E: Display>(
     fences: &[Fence],
     syntax: SyntaxOptions,
-    render: impl Fn(&dyn EmbeddedDispatcher) -> Result<String, EmbeddedError>,
+    is_range: bool,
+    render: impl Fn(&dyn EmbeddedDispatcher) -> Result<String, E>,
 ) -> Result<Rendered, String> {
     let dispatcher = Dispatcher::new(fences, syntax, true)?;
     let mut text = render(&dispatcher).map_err(|error| error.to_string())?;
-    let alignment = dispatcher.alignment_error();
+    let alignment = dispatcher.alignment_error(is_range);
     if alignment.is_some() {
         let preserve = Dispatcher::new(fences, syntax, false)?;
         text = render(&preserve).map_err(|error| error.to_string())?;
@@ -171,6 +174,26 @@ struct FenceGroup<'a> {
     occurrences: Vec<(usize, &'a Fence)>,
     visited: Cell<usize>,
     has_documents: bool,
+}
+
+impl FenceGroup<'_> {
+    fn aligned(&self, partial: bool) -> bool {
+        let visited = self.visited.get();
+        if !self.has_documents || visited == self.occurrences.len() {
+            return true;
+        }
+        if !partial || visited > self.occurrences.len() {
+            return false;
+        }
+        // When only some identical fences are selected, their guest documents must
+        // be interchangeable. Nested Markdown also depends on its child records.
+        let first = self.occurrences[0].1;
+        visited == 0
+            || self
+                .occurrences
+                .iter()
+                .all(|(_, fence)| !fence.markdown && fence.doc == first.doc)
+    }
 }
 
 struct Dispatcher<'a> {
@@ -222,11 +245,27 @@ impl<'a> Dispatcher<'a> {
         })
     }
 
-    fn alignment_error(&self) -> Option<String> {
+    fn alignment_error(&self, is_range: bool) -> Option<String> {
+        // The root selection can omit fences. Each Markdown fence it enters is formatted in full.
+        let mut complete_parents = HashSet::new();
+        if is_range {
+            for group in self.groups.values() {
+                complete_parents.extend(
+                    group
+                        .occurrences
+                        .iter()
+                        .take(group.visited.get())
+                        .filter_map(|(id, fence)| fence.markdown.then_some(*id)),
+                );
+            }
+        }
         let group = self
             .groups
-            .values()
-            .filter(|group| group.has_documents && group.visited.get() != group.occurrences.len())
+            .iter()
+            .filter(|((parent, _, _), group)| {
+                !group.aligned(is_range && !complete_parents.contains(parent))
+            })
+            .map(|(_, group)| group)
             .min_by_key(|group| group.occurrences[0].0)?;
         let (ordinal, fence) = group.occurrences[0];
         Some(format!(
@@ -330,7 +369,7 @@ mod tests {
     }
 
     fn render(source: &str, fences: &[Fence]) -> Result<Rendered, String> {
-        render_fences(fences, SyntaxOptions::default(), |dispatcher| {
+        render_fences(fences, SyntaxOptions::default(), false, |dispatcher| {
             markdown::format_with_dispatcher(source, markdown::FormatOptions::default(), dispatcher)
         })
     }
@@ -405,5 +444,38 @@ mod tests {
         let result = render("# Heading\n", &fences).unwrap();
         assert_eq!(result.text, "# Heading\n");
         assert!(result.alignment.is_none());
+    }
+
+    #[test]
+    fn range_fences() {
+        let source = "```js\none\n```\n\n```js\none\n```\n\n```ts\ntwo\n```\n";
+        let layout = markdown::FormatOptions::default();
+        let render_first = |fences: &[Fence]| {
+            render_fences(fences, layout.syntax, true, |dispatcher| {
+                super::super::format_selection(
+                    source,
+                    Some(0..1),
+                    || markdown::format_with_dispatcher(source, layout, dispatcher),
+                    |range| {
+                        markdown::format_range_with_dispatcher(source, range, layout, dispatcher)
+                    },
+                )
+            })
+            .unwrap()
+        };
+
+        let mut fences = [
+            fence("js", "one", Some(formatted("ONE"))),
+            fence("js", "one", Some(formatted("ONE"))),
+            fence("ts", "two", Some(formatted("TWO"))),
+        ];
+        let result = render_first(&fences);
+        assert_eq!(result.text, source.replacen("one", "ONE", 1));
+        assert!(result.alignment.is_none());
+
+        fences[1].doc = Some(formatted("different"));
+        let result = render_first(&fences);
+        assert_eq!(result.text, source);
+        assert!(result.alignment.is_some());
     }
 }

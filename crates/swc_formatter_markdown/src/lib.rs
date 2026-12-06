@@ -12,8 +12,10 @@ mod fences;
 mod front_matter;
 mod inline;
 mod link_text;
+mod range;
 mod tables;
 
+pub use range::{FormatRangeError, ast_range_to_doc, plugin_range_document};
 use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::{DocumentProducer, EmbeddedError, FormatContext};
 use swc_next_markdown_parser::{Block, BlockKind, Document, RecoveryReason, Span, parse};
@@ -95,7 +97,7 @@ pub fn ast_to_doc<'a>(
     context: FormatContext<'a, '_>,
     options: SyntaxOptions,
 ) -> Result<Doc<'a>, EmbeddedError> {
-    format_document(document, context, options, None)
+    Formatter::new(document, context, options, None).document()
 }
 
 /// Produces a fallback Doc and its replaceable blocks in source and label order.
@@ -105,28 +107,29 @@ pub fn plugin_document<'a>(
     options: SyntaxOptions,
 ) -> Result<(Doc<'a>, Vec<EmbeddedBlock>), EmbeddedError> {
     let mut slots = Vec::new();
-    let doc = format_document(document, context, options, Some(&mut slots))?;
+    let doc = Formatter::new(document, context, options, Some(&mut slots)).document()?;
     Ok((doc, slots))
 }
 
-fn format_document<'a, 'doc>(
-    document: &'doc Document<'a>,
-    context: FormatContext<'a, '_>,
-    options: SyntaxOptions,
-    slots: Option<&'doc mut Vec<EmbeddedBlock>>,
-) -> Result<Doc<'a>, EmbeddedError> {
-    let mut formatter = Formatter {
-        document,
-        context,
-        options,
-        slots,
-        prefix_columns: 0,
-        blank_code_indent: BlankCodeIndent::default(),
-        lists_aligned: true,
-        original_item_widths: true,
-        prose_buffers: inline::ProseBuffers::default(),
-    };
-    formatter.document()
+impl<'a, 'services, 'doc> Formatter<'a, 'services, 'doc> {
+    fn new(
+        document: &'doc Document<'a>,
+        context: FormatContext<'a, 'services>,
+        options: SyntaxOptions,
+        slots: Option<&'doc mut Vec<EmbeddedBlock>>,
+    ) -> Self {
+        Self {
+            document,
+            context,
+            options,
+            slots,
+            prefix_columns: 0,
+            blank_code_indent: BlankCodeIndent::default(),
+            lists_aligned: true,
+            original_item_widths: true,
+            prose_buffers: inline::ProseBuffers::default(),
+        }
+    }
 }
 
 struct Formatter<'a, 'services, 'slots> {
@@ -199,7 +202,9 @@ impl<'a> Formatter<'a, '_, '_> {
         }
         if self.blocks(
             &self.document.blocks,
-            blocks::Container::Document,
+            blocks::Container::Document {
+                keep_front_matter_open: false,
+            },
             &mut writer,
         )? {
             writer.literal_line();

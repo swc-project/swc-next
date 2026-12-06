@@ -32,7 +32,10 @@ pub use options::{
     ObjectWrap, OperatorPosition, QuoteProperties, QuoteStyle, Semicolons, SyntaxOptions,
     TrailingCommas,
 };
-pub use producer::{EcmaDocumentProducer, ast_to_doc, format_to_doc_buffer};
+pub use producer::{
+    EcmaDocumentProducer, FormatRangeError, ast_range_to_doc, ast_to_doc, format_to_doc_buffer,
+};
+pub use swc_next_formatter_host::RangeDocument;
 
 /// Prettier version used as the output oracle for [`FormatOptions::prettier`].
 pub const PRETTIER_COMPATIBILITY_VERSION: &str = "3.10.1";

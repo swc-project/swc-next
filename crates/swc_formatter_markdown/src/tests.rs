@@ -1189,6 +1189,13 @@ fn verbatim() {
         "> <!-- prettier-ignore -->\r\n>   #### keep #  \r\n"
     );
 
+    let source = "<!-- prettier-ignore-start -->\n\n#   first\n\n<!-- prettier-ignore-start -->\n\n#   second\n";
+    let result = format(source, layout, SyntaxOptions::default());
+    assert_eq!(
+        result,
+        "<!-- prettier-ignore-start -->\r\n\r\n# first\r\n\r\n<!-- prettier-ignore-start -->\r\n\r\n# second\r\n"
+    );
+
     let source =
         "> <!-- prettier-ignore-start -->\n>\n> ##   nested #\n>\n> <!-- prettier-ignore-end -->\n";
     let result = format(source, layout, SyntaxOptions::default());

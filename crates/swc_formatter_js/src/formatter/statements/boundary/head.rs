@@ -22,6 +22,20 @@ pub(in crate::formatter::statements) struct StatementStart {
 }
 
 impl StatementStart {
+    pub(in crate::formatter::statements) fn after_unformatted(
+        &mut self,
+        previous: StatementBoundary,
+    ) {
+        if matches!(self.expression, ExpressionStart::StatementBarrier { .. }) {
+            return;
+        }
+        self.expression = if previous.has_terminator() || previous.guards_expression() {
+            ExpressionStart::StatementGuarded
+        } else {
+            ExpressionStart::StatementPending
+        };
+    }
+
     #[inline(always)]
     pub(in crate::formatter::statements) fn resolve(
         formatter: &Formatter<'_, '_>,

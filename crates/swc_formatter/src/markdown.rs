@@ -3,14 +3,19 @@
 //! The native host supplies [`BuiltinFormatters`] by default. Pass an
 //! [`EmbeddedDispatcher`] to choose how to format fenced content.
 
+use std::ops::Range;
+
 use swc_next_formatter_core::PrintOptions;
 use swc_next_formatter_host::{EmbeddedDispatcher, EmbeddedError, EmbeddedOptions, FormatSession};
-pub use swc_next_formatter_markdown::{MarkdownDocumentProducer, ProseWrap, SyntaxOptions};
+pub use swc_next_formatter_markdown::{
+    FormatRangeError, MarkdownDocumentProducer, ProseWrap, SyntaxOptions,
+};
 use swc_next_markdown_parser::Document;
 
-use crate::{BuiltinFormatters, print_source_document};
+pub use crate::FormatEdit;
+use crate::{BuiltinFormatters, print_source_document, printed_edit};
 
-/// Options for whole-document Markdown formatting.
+/// Options for Markdown formatting.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FormatOptions {
     /// Layout shared by the Markdown document and its fences.
@@ -38,6 +43,60 @@ pub fn format(source: &str, options: FormatOptions) -> Result<String, EmbeddedEr
 /// Format a previously parsed document, preserving its file-leading BOM.
 pub fn format_ast(ast: &Document<'_>, options: FormatOptions) -> Result<String, EmbeddedError> {
     format_ast_with_dispatcher(ast, options, &options.builtin_formatters())
+}
+
+/// Format the top-level blocks intersecting one half-open UTF-8 byte range.
+/// Lists, block quotes, tables and fences are formatted as units. Adjacent
+/// lists of the same kind are grouped to preserve their distinct markers.
+/// Empty, wholly ignored and unchanged selections yield no edit. Selecting the
+/// entire file uses the whole-document layout, including its final line ending.
+pub fn format_range(
+    source: &str,
+    requested: Range<usize>,
+    options: FormatOptions,
+) -> Result<Option<FormatEdit>, FormatRangeError> {
+    format_range_with_dispatcher(source, requested, options, &options.builtin_formatters())
+}
+
+/// Format a range using the original source and definitions in a parsed document.
+pub fn format_ast_range(
+    ast: &Document<'_>,
+    requested: Range<usize>,
+    options: FormatOptions,
+) -> Result<Option<FormatEdit>, FormatRangeError> {
+    format_ast_range_with_dispatcher(ast, requested, options, &options.builtin_formatters())
+}
+
+/// Format a source selection with the supplied host for selected embedded blocks.
+pub fn format_range_with_dispatcher(
+    source: &str,
+    requested: Range<usize>,
+    options: FormatOptions,
+    dispatcher: &dyn EmbeddedDispatcher,
+) -> Result<Option<FormatEdit>, FormatRangeError> {
+    let session = FormatSession::new(options.layout);
+    let context = session.context_with_embedded(dispatcher, options.embedded);
+    let doc = context.produce_range(
+        &MarkdownDocumentProducer,
+        source,
+        requested,
+        &options.syntax,
+    )?;
+    Ok(doc.and_then(|doc| printed_edit(source, doc, options.layout)))
+}
+
+/// Format a parsed selection with the supplied host for selected embedded blocks.
+pub fn format_ast_range_with_dispatcher(
+    ast: &Document<'_>,
+    requested: Range<usize>,
+    options: FormatOptions,
+    dispatcher: &dyn EmbeddedDispatcher,
+) -> Result<Option<FormatEdit>, FormatRangeError> {
+    let session = FormatSession::new(options.layout);
+    let context = session.context_with_embedded(dispatcher, options.embedded);
+    let doc =
+        swc_next_formatter_markdown::ast_range_to_doc(ast, requested, context, options.syntax)?;
+    Ok(doc.and_then(|doc| printed_edit(ast.source(), doc, options.layout)))
 }
 
 /// Format source using the supplied host for all embedded documents.

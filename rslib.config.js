@@ -9,7 +9,12 @@ const components = {
   transformer: ["index"],
   "core-browser": ["index"],
   formatter: ["index", "document"],
-  "formatter-prettier-plugin": ["javascript/index", "markdown/index"],
+  "formatter-prettier-plugin": [
+    "javascript/index",
+    "javascript/native",
+    "markdown/index",
+    "markdown/native",
+  ],
 };
 
 const pifeHint = "@swc-next-pife-(start|end)";
@@ -75,7 +80,12 @@ export default mergeRslibConfig(baseConfig, {
     {
       id: "formatter-prettier-plugin",
       output: {
-        externals: ["../binding.js", "prettier/doc", "prettier/plugins/estree"],
+        externals: [
+          "../binding.js",
+          "prettier",
+          "prettier/doc",
+          "prettier/plugins/estree",
+        ],
       },
     },
   ],

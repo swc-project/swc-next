@@ -81,5 +81,14 @@ export declare const enum SourceType {
 /** Internal binding API and binary protocol, not covered by semver. Use a matching SWC Next wrapper. */
 export declare function formatJsDocBufferSync(source: string, parser: number, options: Uint8Array): Uint8Array
 
+/** Produces the native layout and actual bounds of one UTF-16 selection. */
+export declare function formatJsNativeRangeDocBufferSync(source: string, parser: number, options: Uint8Array, start: number, end: number): Uint8Array
+
+/** Produces a range document for one half-open UTF-16 selection. */
+export declare function formatJsRangeDocBufferSync(source: string, parser: number, options: Uint8Array, start: number, end: number): Uint8Array
+
 /** Produces a SWCD document with optional records for deferred Markdown blocks. */
 export declare function formatMarkdownDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean): Uint8Array
+
+/** Produces a selected Markdown Doc with any deferred block records followed by its actual UTF-16 bounds. */
+export declare function formatMarkdownRangeDocBufferSync(source: string, proseWrap: number, singleQuote: boolean, lineWidth: number, indentWidth: number, useTabs: boolean, lineEnding: number, includeEmbeds: boolean, start: number, end: number, deferEmbeds: boolean): Uint8Array

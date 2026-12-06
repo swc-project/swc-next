@@ -1,3 +1,5 @@
+import { decodeRangeRecord } from "@swc-next/protocol/formatter";
+import { getRangeNodes, printRange, requestedRange } from "../range.js";
 import { decodeDoc } from "../decode.js";
 import { formatJsDoc } from "./format.js";
 import { toFormatterConfig } from "./options.js";
@@ -9,66 +11,74 @@ function sourceTypeForPath(path) {
   return "unambiguous";
 }
 
+function print({ node }, options) {
+  if (
+    options.requirePragma ||
+    options.insertPragma ||
+    options.checkIgnorePragma
+  ) {
+    throw new Error("SWCFMT does not yet support pragma options");
+  }
+  const { source: printableSource, lang, binding } = node;
+  const range = options[requestedRange];
+  const source = range?.root.source ?? printableSource;
+  const path = options.filepath ?? "";
+  const declaration = lang === "ts" && /\.d\.(?:ts|mts|cts)$/iu.test(path);
+  const parserOptions = {
+    lang: declaration ? "dts" : lang,
+    sourceType: sourceTypeForPath(path),
+  };
+  const config = toFormatterConfig(options);
+  try {
+    const buffer = range
+      ? formatJsDoc(
+          binding.formatJsRangeDocBufferSync,
+          source,
+          parserOptions,
+          config,
+          range.start,
+          range.end,
+        )
+      : formatJsDoc(
+          binding.formatJsDocBufferSync,
+          source,
+          parserOptions,
+          config,
+        );
+    const { doc, labelData } = decodeDoc(buffer, options);
+    return range
+      ? printRange(
+          source,
+          printableSource.length,
+          doc,
+          decodeRangeRecord(labelData, source.length),
+          options,
+        )
+      : doc;
+  } catch (error) {
+    if (
+      error instanceof SyntaxError &&
+      Number.isInteger(error.start) &&
+      Number.isInteger(error.end)
+    ) {
+      const location = (offset) => {
+        const lines = source.slice(0, offset).split(/\r\n|[\n\r\u2028\u2029]/u);
+        return { line: lines.length, column: lines.at(-1).length + 1 };
+      };
+      error.loc = { start: location(error.start), end: location(error.end) };
+      const { line, column } = error.loc.start;
+      error.message += ` (${line}:${column})`;
+    }
+    throw error;
+  }
+}
+
 function parser(lang) {
   return {
     astFormat: "SWCFMT",
-    locStart: (root) => root.start,
-    locEnd: (root) => root.end,
-    async parse(source, options) {
-      if (
-        (options.rangeStart ?? 0) > 0 ||
-        (options.rangeEnd ?? Infinity) < source.length
-      ) {
-        throw new Error("SWCFMT currently supports whole-file formatting only");
-      }
-      if (
-        options.requirePragma ||
-        options.insertPragma ||
-        options.checkIgnorePragma
-      ) {
-        throw new Error("SWCFMT does not yet support pragma options");
-      }
-      const formatOptions = toFormatterConfig(options);
-      const { formatJsDocBufferSync } = await import("../binding.js");
-      const path = options.filepath ?? "";
-      const declaration = lang === "ts" && /\.d\.(?:ts|mts|cts)$/iu.test(path);
-      const language = declaration ? "dts" : lang;
-      const sourceType = sourceTypeForPath(path);
-      const parserOptions = { lang: language, sourceType };
-      let buffer;
-      try {
-        buffer = formatJsDoc(
-          formatJsDocBufferSync,
-          source,
-          parserOptions,
-          formatOptions,
-        );
-      } catch (error) {
-        if (
-          error instanceof SyntaxError &&
-          Number.isInteger(error.start) &&
-          Number.isInteger(error.end)
-        ) {
-          const location = (offset) => {
-            const lines = source
-              .slice(0, offset)
-              .split(/\r\n|[\n\r\u2028\u2029]/u);
-            return { line: lines.length, column: lines.at(-1).length + 1 };
-          };
-          error.loc = {
-            start: location(error.start),
-            end: location(error.end),
-          };
-        }
-        throw error;
-      }
-      return {
-        type: "SWCFMT",
-        start: 0,
-        end: source.length,
-        doc: decodeDoc(buffer, options).doc,
-      };
-    },
+    locStart: () => 0,
+    locEnd: (node) => node.source.length,
+    parse: (source) => ({ type: "SWCFMT", source, lang }),
   };
 }
 
@@ -80,8 +90,16 @@ export const parsers = {
 
 export const printers = {
   SWCFMT: {
-    print: ({ node }) => node.doc,
+    async preprocess(root) {
+      // Load the binding lazily. Prettier can wrap the synchronous print result in cursor markers.
+      root.binding = await import("../binding.js");
+      return root;
+    },
+    print,
     getVisitorKeys: () => [],
+    // TODO: Return a normalized ESTree program for Prettier's --debug-check.
+    massageAstNode: () => true,
+    getRangeNodes,
   },
 };
 

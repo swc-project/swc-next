@@ -61,7 +61,14 @@ export function parseConformanceHeader(snapshot: string, header: string): Confor
     if (suite !== "markdown") outcomes.push(...["Format errors", "Panicked", "Parse errors"].map(count));
     if (fields.has("Unparsable output")) outcomes.push(count("Unparsable output"));
     const notIdempotent = count("Not idempotent");
-    if (outcomes.some((outcome) => outcome.total !== passed.total) || outcomes.reduce((total, outcome) => total + outcome.passed, 0) !== passed.total || passed.passed > outcomes[0].passed || notIdempotent.total !== passed.total) throw new Error(`Inconsistent formatter counts: ${snapshot}`);
+    const rangeCases = fields.has("Range snapshots matched") ? count("Range snapshots matched").total : 0;
+    // Only whole-file cases that produced output can run a second pass.
+    if (
+      outcomes.some((outcome) => outcome.total !== passed.total) ||
+      outcomes.reduce((total, outcome) => total + outcome.passed, 0) !== passed.total ||
+      passed.passed > outcomes[0].passed ||
+      notIdempotent.total > passed.total - rangeCases
+    ) throw new Error(`Inconsistent formatter counts: ${snapshot}`);
     return { kind, suite: `prettier_${suite}`, snapshot, total: passed.total, passed: passed.passed, failed: passed.total - passed.passed };
   }
   if (kind === "codec") {

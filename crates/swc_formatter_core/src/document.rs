@@ -619,6 +619,47 @@ impl<'a> Doc<'a> {
             .text
     }
 
+    /// Print a replacement at its original column, aligning continuation lines to
+    /// `indent`. Returns only the replacement, including deferred line comments.
+    /// An emitted cursor in the supplied document conflicts with its range markers.
+    pub fn print_with_line_prefix(
+        self,
+        line_prefix: &'a str,
+        indent: &'a str,
+        options: PrintOptions,
+    ) -> Result<String, CursorError> {
+        let mut writer = Writer::new(self.allocator);
+        if line_prefix.contains('\t') {
+            let tab_width = usize::from(options.indent_width.value());
+            let width = |text: &str| {
+                let mut parts = text.split('\t');
+                let mut column = crate::measure_text_width(parts.next().unwrap());
+                for part in parts {
+                    if tab_width != 0 {
+                        column += tab_width - column % tab_width;
+                    }
+                    column += crate::measure_text_width(part);
+                }
+                column
+            };
+            // Only the measured prefix is discarded. The source before the edit
+            // keeps its tabs, and new lines use the configured indentation.
+            writer.text(" ".repeat(width(line_prefix)));
+            writer.cursor();
+            writer.absolute_indent(width(indent), |writer| writer.write_doc(&self));
+        } else {
+            writer.text(line_prefix);
+            writer.cursor();
+            writer.align_text(indent, |writer| writer.write_doc(&self));
+        }
+        writer.line_suffix(|writer| writer.cursor());
+        let mut printed = writer.finish().print_with_cursor(options)?;
+        let range = printed.cursor_range.ok_or(CursorError)?;
+        printed.text.truncate(range.end);
+        printed.text.drain(..range.start);
+        Ok(printed.text)
+    }
+
     /// Prints the Doc and returns the UTF-8 byte range between two emitted cursors.
     /// Zero or one cursor produces no range. More than two produces an error.
     pub fn print_with_cursor(self, options: PrintOptions) -> Result<PrintResult, CursorError> {

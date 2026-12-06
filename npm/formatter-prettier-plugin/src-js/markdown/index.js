@@ -1,10 +1,105 @@
-import { utils } from "prettier/doc";
+import { decodeRangeRecord } from "@swc-next/protocol/formatter";
+import { printer, utils } from "prettier/doc";
+import { getRangeNodes, printRange, requestedRange } from "../range.js";
 import { decodeDoc } from "../decode.js";
 import { decodeEmbeddedBlocks, formatMarkdownDocBuffer } from "./format.js";
 import { embedBlock } from "./fences.js";
 
 const astFormat = "SWCFMT_MARKDOWN";
 const maxEmbedDepth = 8;
+
+async function loadBinding(root) {
+  root.binding = await import("../binding.js");
+  return root;
+}
+
+function documentFor(node, options, requested = options[requestedRange]) {
+  // Both print and embed use the same Doc. A range also spans two parser roots.
+  const owner = requested ?? node;
+  if (owner.document) return owner.document;
+  const { binding } = node;
+  const source = requested?.root.source ?? node.source;
+  if (
+    options.requirePragma ||
+    options.insertPragma ||
+    options.checkIgnorePragma
+  ) {
+    throw new Error("SWC Markdown does not yet support pragma options");
+  }
+  const config = {
+    proseWrap: options.proseWrap,
+    singleQuote: options.singleQuote,
+    lineWidth: options.printWidth,
+    indentWidth: options.tabWidth,
+    indentStyle: options.useTabs ? "tab" : "space",
+    lineEnding: requested ? "lf" : options.endOfLine,
+    includeEmbeds:
+      options.embeddedLanguageFormatting !== "off" &&
+      (options.__swcMarkdownEmbedDepth ?? 0) < maxEmbedDepth,
+  };
+  const buffer = requested
+    ? formatMarkdownDocBuffer(
+        binding.formatMarkdownRangeDocBufferSync,
+        source,
+        config,
+        requested.start,
+        requested.end,
+        true,
+      )
+    : formatMarkdownDocBuffer(
+        binding.formatMarkdownDocBufferSync,
+        source,
+        config,
+      );
+  const { doc, labelData } = decodeDoc(buffer, options);
+  // Range buffers append the bounds after the embed labels.
+  const range =
+    requested && decodeRangeRecord(labelData.splice(-1), source.length);
+  const embeds = decodeEmbeddedBlocks(labelData, source);
+  owner.document = { doc, range, embeds };
+  return owner.document;
+}
+
+function printableRangeEnd(requested, options) {
+  const { binding, source } = requested.root;
+  if (!binding) return;
+  const { doc, range } = documentFor(requested.root, options, requested);
+  const trimmed = source.trimEnd().length;
+  if (!range || range.end <= trimmed) return trimmed;
+
+  // Markdown treats Unicode spaces as content. Prettier can splice them
+  // back at EOF only if the formatted block still ends with those spaces.
+  // A table or an unclosed fence can print a closing delimiter after them.
+  const { formatted } = printer.printDocToString(doc, {
+    ...options,
+    endOfLine: "lf",
+  });
+  let end = range.end;
+  let i = formatted.length;
+  const printedEnd = formatted.trimEnd().length;
+  while (end > trimmed && i > printedEnd) {
+    if (source[end - 1] === formatted[i - 1]) {
+      end--;
+      i--;
+    } else if (/[ \t\r\n]/u.test(source[end - 1])) {
+      // Prettier can restore only a source suffix. Keep the original spacing
+      // between significant characters when Markdown has reflowed it.
+      end--;
+    } else if (/[ \t\r\n]/u.test(formatted[i - 1])) {
+      i--;
+    } else {
+      break;
+    }
+  }
+  return end;
+}
+
+function printDocument(node, options, doc, range) {
+  const requested = options[requestedRange];
+  return requested
+    ? printRange(requested.root.source, node.source.length, doc, range, options)
+    : doc;
+}
 
 export const languages = [
   {
@@ -27,66 +122,49 @@ export const languages = [
 export const parsers = {
   "swc-markdown": {
     astFormat,
-    locStart: (node) => node.start,
-    locEnd: (node) => node.end,
-    async parse(source, options) {
-      if (
-        (options.rangeStart ?? 0) > 0 ||
-        (options.rangeEnd ?? Infinity) < source.length
-      ) {
-        throw new Error("SWC Markdown supports whole-file formatting only");
+    locStart: () => 0,
+    locEnd: (node) => node.source.length,
+    parse(source, options = {}) {
+      const root = { type: astFormat, source };
+      if (options.rangeStart > 0 || options.rangeEnd < source.length) {
+        // Markdown treats some trailing Unicode whitespace as content. Its
+        // synchronous range hook may need a Doc before printer.preprocess.
+        const tail = source.slice(source.trimEnd().length);
+        if (/[^ \t\r\n]/u.test(tail)) return loadBinding(root);
       }
-      if (
-        options.requirePragma ||
-        options.insertPragma ||
-        options.checkIgnorePragma
-      ) {
-        throw new Error("SWC Markdown does not yet support pragma options");
-      }
-      const { formatMarkdownDocBufferSync } = await import("../binding.js");
-      const buffer = formatMarkdownDocBuffer(
-        formatMarkdownDocBufferSync,
-        source,
-        {
-          proseWrap: options.proseWrap,
-          singleQuote: options.singleQuote,
-          lineWidth: options.printWidth,
-          indentWidth: options.tabWidth,
-          indentStyle: options.useTabs ? "tab" : "space",
-          lineEnding: options.endOfLine,
-          includeEmbeds:
-            options.embeddedLanguageFormatting !== "off" &&
-            (options.__swcMarkdownEmbedDepth ?? 0) < maxEmbedDepth,
-        },
-      );
-      const { doc, labelData } = decodeDoc(buffer, options);
-      return {
-        type: astFormat,
-        start: 0,
-        end: source.length,
-        doc,
-        embeds: decodeEmbeddedBlocks(labelData, source),
-      };
+      return root;
     },
   },
 };
 
 export const printers = {
   [astFormat]: {
-    getVisitorKeys: (node) => (node.type === astFormat ? ["embeds"] : []),
-    embed: (path, options) => {
-      if (path.node.type !== astFormat) return embedBlock(path.node, options);
+    preprocess: loadBinding,
+    getVisitorKeys: () => [],
+    // TODO: Return a normalized Markdown AST for Prettier's --debug-check.
+    massageAstNode: () => true,
+    getRangeNodes(startNodes, endNodes, options) {
+      return getRangeNodes(startNodes, endNodes, options, printableRangeEnd);
     },
-    print(path, _options, print) {
-      const { node } = path;
-      // Prettier returns its saved embedded Doc instead of calling this branch
-      // for a successful embed. Empty guest output still has block delimiters.
-      if (node.type !== astFormat) return "";
-      if (!node.embeds.length) return node.doc;
-      const embedded = path.map(print, "embeds");
-      return utils.mapDoc(node.doc, (doc) =>
-        doc.type === "label" ? embedded[doc.label] || doc.contents : doc,
-      );
+    embed({ node }, options) {
+      const { doc, range, embeds } = documentFor(node, options);
+      if (!embeds.length) return;
+      return async (textToDoc) => {
+        const embedded = [];
+        for (const block of embeds) {
+          embedded.push(await embedBlock(block, options, textToDoc));
+        }
+        const withEmbeds = utils.mapDoc(doc, (part) =>
+          part.type === "label"
+            ? (embedded[part.label] ?? part.contents)
+            : part,
+        );
+        return printDocument(node, options, withEmbeds, range);
+      };
+    },
+    print({ node }, options) {
+      const { doc, range } = documentFor(node, options);
+      return printDocument(node, options, doc, range);
     },
   },
 };

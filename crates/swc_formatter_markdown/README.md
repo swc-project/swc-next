@@ -19,6 +19,8 @@ let formatted = document.print(session.print_options());
 
 Use `ast_to_doc` with a parsed Markdown document. Configure layout through the formatting session and Markdown syntax through `SyntaxOptions`.
 
+`FormatSession::produce_range` and `ast_range_to_doc` accept a single UTF-8 byte range and return a replacement Doc with its actual block boundaries.
+
 SWC intentionally preserves literal `*` and `_` where Prettier may add escapes. It changes the surrounding delimiters only when the emphasis spans and their nesting stay the same. For example, `*foo**bar*` formats as `_foo**bar_`, and `x*a**b*` keeps its original spelling.
 
 With `ProseWrap::Always`, SWC may exceed the print width to keep a literal backslash visible or a link destination such as `#` beside its definition label. It also keeps paragraph text together where a line break would introduce a GFM table, footnote definition, display math block, or Liquid block. Indented code at the start of a footnote stays on its own line. These line breaks can differ from Prettier.

@@ -1,3 +1,7 @@
+mod range;
+
+pub use range::{FormatRangeError, ast_range_to_doc};
+
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Severity};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOptions, Parser};
@@ -12,8 +16,8 @@ use crate::{FormatError, FormatOptions, SyntaxOptions, formatter::Formatter};
 /// each document, while layout comes from the session. Comment collection and
 /// parenthesis preservation are always enabled.
 ///
-/// Documents omit a leading BOM. Document consumers decide how it belongs in
-/// their surrounding output.
+/// Whole-program Docs omit a leading BOM. Range documents include any BOM
+/// covered by the replacement.
 ///
 /// ```
 /// use swc_next_formatter_js::{EcmaDocumentProducer, SyntaxOptions};
@@ -36,7 +40,8 @@ impl EcmaDocumentProducer {
         Self { parser_options }
     }
 
-    pub(super) fn parse<'a>(
+    /// Parse a complete program with the comments and parentheses needed by the formatter.
+    pub fn parse<'a>(
         &self,
         allocator: &'a Allocator,
         source: &'a str,
@@ -56,6 +61,19 @@ impl EcmaDocumentProducer {
         }
         Ok(parsed.ast)
     }
+
+    fn parse_in<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+    ) -> Result<&'a AstCtx<'a>, FormatError> {
+        // The AST and all of its backing collections use arena storage. Keep
+        // its header in the session too, so the Doc can outlive this call.
+        // Reject future Drop fields rather than silently leaking their resources.
+        const { assert!(!std::mem::needs_drop::<AstCtx<'_>>()) };
+        let ast = self.parse(context.allocator(), source)?;
+        Ok(context.allocator().alloc(ast))
+    }
 }
 
 impl DocumentProducer for EcmaDocumentProducer {
@@ -68,12 +86,7 @@ impl DocumentProducer for EcmaDocumentProducer {
         source: &'a str,
         options: &SyntaxOptions,
     ) -> Result<Doc<'a>, FormatError> {
-        // The AST and all of its backing collections use arena storage. Keep
-        // its header in the session too, so the Doc can outlive this call.
-        // Reject future Drop fields rather than silently leaking their resources.
-        const { assert!(!std::mem::needs_drop::<AstCtx<'_>>()) };
-        let ast = self.parse(context.allocator(), source)?;
-        let ast = context.allocator().alloc(ast);
+        let ast = self.parse_in(context, source)?;
         ast_to_doc(ast, context, *options)
     }
 }

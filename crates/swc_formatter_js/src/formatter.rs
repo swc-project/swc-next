@@ -30,6 +30,7 @@ mod literals;
 mod member_separator;
 mod parameters;
 mod property_keys;
+mod range;
 mod restricted;
 mod source;
 mod statements;
@@ -47,7 +48,8 @@ use swc_next_ecma_ast::{Ast, AwaitExpression, GetSpan, NodeId, Program, Span, St
 
 use self::candidates::SourceObjectObservation;
 use self::comments::{CommentCursor, FileCommentAnalysis};
-use self::statements::{StatementItem, StatementSequenceKind};
+use self::range::RangeFormatting;
+use self::statements::{StatementItems, StatementSequenceKind};
 use crate::{FormatError, FormatOptions, document::Writer};
 
 const MAX_RECURSION_DEPTH: usize = if cfg!(debug_assertions) { 32 } else { 128 };
@@ -56,6 +58,7 @@ pub(crate) struct Formatter<'ast, 'source> {
     ast: &'ast Ast<'source>,
     allocator: &'ast swc_next_allocator::Allocator,
     options: FormatOptions,
+    range: Option<Box<RangeFormatting<'ast>>>,
     comments: CommentCursor<'ast>,
     diagnostic_lines: diagnostics::DiagnosticLines,
     lint_lines: lint_lines::LintLineCoverage,
@@ -184,6 +187,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             ast,
             allocator,
             options,
+            range: None,
             comments: CommentCursor::new(ast.comments()),
             diagnostic_lines,
             lint_lines,
@@ -250,6 +254,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     pub(crate) fn format_program(mut self, writer: &mut Writer<'ast>) -> Result<(), FormatError> {
+        self.write_program(writer)
+    }
+
+    fn write_program(&mut self, writer: &mut Writer<'ast>) -> Result<(), FormatError> {
         let program = self.ast.root_program();
         // With no comment-owning child, an ignore directive belongs to the program.
         if self.has_suppression
@@ -276,16 +284,8 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.literal_line();
         }
         let ast = self.ast;
-        let statements = program
-            .body(ast)
-            .iter()
-            .map(|id| StatementItem::Statement(ast.get_node_in_sub_range(id)));
-        let directives = program
-            .directives(ast)
-            .iter()
-            .map(|id| StatementItem::Directive(ast.get_node_in_sub_range(id)));
         let has_content = self.format_statement_sequence(
-            directives.chain(statements).peekable(),
+            StatementItems::new(Some(program.directives(ast)), program.body(ast)),
             program.span(ast),
             StatementSequenceKind::Program {
                 hashbang_end: hashbang.map(|node| node.span(ast).end),

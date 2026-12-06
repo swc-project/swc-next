@@ -100,6 +100,71 @@ fn expression_opens_with(
     Ok(actual == expected)
 }
 
+impl StatementPunctuation {
+    /// The successor's source head cannot receive the formatter's usual leading guard.
+    pub(super) fn before_unformatted(
+        self,
+        formatter: &Formatter<'_, '_>,
+        item: StatementItem,
+        next: Option<&PreparedStatement<'_>>,
+        kind: StatementSequenceKind<'_>,
+    ) -> Result<Self, FormatError> {
+        let current = item.span(formatter.ast);
+        if matches!(self, Self::Canonical(_))
+            && let Some(terminator) = formatter.statement_source_terminator(current)
+            && let StatementContent::Semicolon(end) = formatter.statement_content(item)
+            && end < terminator.start
+            && !formatter
+                .comments
+                .in_range(Span::new(end, terminator.start))
+                .is_empty()
+        {
+            // The edit consumes the source separator. Emit the comments before
+            // it here, since an untouched successor cannot print them.
+            return Ok(Self::Source(terminator));
+        }
+        if !matches!(self, Self::Canonical(Semicolons::AsNeeded)) {
+            return Ok(self);
+        }
+        let ast = formatter.ast;
+        let Some(token) =
+            TokenReader::new(ast.allocator(), ast.source(), ast.source_type()).read(current.end)
+        else {
+            return Ok(self);
+        };
+        if token.tag() == TokenTag::RightBrace {
+            return Ok(self);
+        }
+        if token.tag() == TokenTag::Semicolon {
+            // An untouched empty statement can close a directive prologue.
+            // It must not become the selected statement's terminator.
+            return Ok(formatter
+                .statement_source_terminator(current)
+                .map_or(self, Self::Source));
+        }
+        // This also covers the next case/default keyword outside a switch case's list.
+        if !token.has_line_terminator_before() {
+            return Ok(Self::Canonical(Semicolons::Always));
+        }
+        let continues = if let Some(expression) = next.and_then(|next| next.item.expression(ast)) {
+            expression_opens_with(
+                formatter,
+                expression,
+                kind.string_statement(),
+                ContentMode::Verbatim,
+                ExpressionOpening::AsiContinuation,
+            )?
+        } else {
+            false
+        };
+        Ok(if continues {
+            Self::Canonical(Semicolons::Always)
+        } else {
+            self
+        })
+    }
+}
+
 impl PreparedStatement<'_> {
     pub(super) fn preserve_contextual_opening(
         &mut self,
@@ -283,7 +348,69 @@ pub(super) struct StatementEnding {
     pub(super) source_packet: Option<StatementSourcePacket>,
 }
 
+pub(super) struct RangeSourceSeparator {
+    pub(super) content_end: u32,
+    pub(super) terminator: StatementSourceTerminator,
+}
+
 impl<'ast> StatementGap<'_, 'ast> {
+    pub(super) fn resolve_range_end(
+        &self,
+        formatter: &Formatter<'ast, '_>,
+        ending: &mut StatementEnding,
+        requested: Span,
+    ) -> Result<Option<RangeSourceSeparator>, FormatError> {
+        if matches!(
+            ending.punctuation,
+            StatementPunctuation::Canonical(Semicolons::AsNeeded)
+        ) && ending.source_packet.is_none()
+            && let Some(separator) = self.range_source_separator(formatter, requested)
+        {
+            // The untouched semicolon already separates the following head.
+            ending.continuation = ContinuationBoundary::End;
+            return Ok(Some(separator));
+        }
+        ending.punctuation = ending.punctuation.before_unformatted(
+            formatter,
+            self.current.item,
+            self.next,
+            self.kind,
+        )?;
+        Ok(None)
+    }
+
+    fn range_source_separator(
+        &self,
+        formatter: &Formatter<'ast, '_>,
+        requested: Span,
+    ) -> Option<RangeSourceSeparator> {
+        if !matches!(self.content, StatementMode::Formatted)
+            || self.current.annotation_tail.is_some()
+        {
+            return None;
+        }
+        let next = self.next?;
+        let terminator = formatter.statement_source_terminator(self.current.span)?;
+        let start = terminator.start();
+        if requested.end > start
+            || !formatter.source_position_starts_line(start)
+            || formatter.source_line_breaks(start, next.span.start) != 0
+        {
+            return None;
+        }
+        let StatementContent::Semicolon(content_end) =
+            formatter.statement_content(self.current.item)
+        else {
+            return None;
+        };
+        // The parser includes the guard in the preceding statement, but the
+        // range edit can leave it and the following line in the source.
+        (requested.start < content_end && content_end < start).then_some(RangeSourceSeparator {
+            content_end,
+            terminator,
+        })
+    }
+
     fn following_syntax(
         &self,
         formatter: &Formatter<'ast, '_>,
@@ -376,7 +503,7 @@ impl<'ast> StatementGap<'_, 'ast> {
 
     #[inline(always)]
     pub(super) fn resolve(
-        self,
+        &self,
         formatter: &Formatter<'ast, '_>,
         source_line: StatementSourceLine,
         flat_source: bool,
@@ -401,7 +528,7 @@ impl<'ast> StatementGap<'_, 'ast> {
     }
 
     fn resolve_source_or_asi(
-        self,
+        &self,
         formatter: &Formatter<'ast, '_>,
         source_line: StatementSourceLine,
         flat_source: bool,
