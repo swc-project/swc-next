@@ -5,11 +5,15 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
 use super::ast_node::concrete_node_kinds;
+use super::ast_payload::payload_member;
 use crate::{
     AST_CRATE_PATH,
     output::{RawOutput, RustOutput},
-    schema::{AstEnum, AstStruct, AstType, Schema, TypeId},
-    util::safe_ident,
+    schema::{AstEnum, AstStruct, AstType, FieldLocation, Schema, TypeId},
+    util::{
+        extra_data_unit_count, generate_extra_data_to_field, generate_field_to_extra_data,
+        safe_ident,
+    },
 };
 
 pub fn safe_ast(schema: &Schema) -> Vec<RawOutput> {
@@ -605,6 +609,27 @@ fn generate_safe_visit(schema: &Schema) -> TokenStream {
                 let mut field_loads = TokenStream::new();
                 let mut visit_children = TokenStream::new();
                 let mut visit_mut_children = TokenStream::new();
+                let has_visited_extra =
+                    ast.fields.iter().enumerate().any(|(field_index, field)| {
+                        should_visit_type(field.type_id, schema)
+                            && matches!(ast.layout.fields[field_index], FieldLocation::Extra { .. })
+                    });
+                let member = payload_member(ast);
+                if has_visited_extra {
+                    visit_mut_children.extend(quote! {
+                        let _extra_start = unsafe {
+                            swc_next_allocator::Idx::index(
+                                visitor
+                                    .ast()
+                                    .inner
+                                    .nodes
+                                    .data_unchecked(self.raw.node_id())
+                                    .#member
+                                    .extra_data_start,
+                            )
+                        };
+                    });
+                }
                 for (field_index, field) in ast.fields.iter().enumerate() {
                     if !should_visit_type(field.type_id, schema) {
                         continue;
@@ -621,17 +646,75 @@ fn generate_safe_visit(schema: &Schema) -> TokenStream {
                     visit_children.extend(quote! {
                         <#field_ty_ident as VisitWith<'a, 'id, V>>::visit_with(#field_value, visitor);
                     });
-                    visit_mut_children.extend(quote! {
-                        let field_value = self.#getter_name(visitor.ast());
-                        if let Some(field_value) =
-                            <#field_ty_ident as VisitMutWith<'a, 'id, V>>::visit_mut_with(
-                                field_value,
-                                visitor,
-                            )
-                        {
-                            self.#setter_name(visitor.ast(), field_value);
-                        }
-                    });
+                    if let FieldLocation::Extra { index } = ast.layout.fields[field_index] {
+                        let unit_count = extra_data_unit_count(field_ty, schema);
+                        let data = if unit_count == 2 {
+                            quote!(ast.read_extra_data(offset))
+                        } else {
+                            quote!(ast.extra_data.get_unchecked(offset))
+                        };
+                        let read_expr = generate_extra_data_to_field(field_ty, data, schema);
+                        let wrapped_read = wrap_expr(field_ty, schema, quote!(unsafe { #read_expr }));
+                        let write_back = if field.attrs.invalidates.is_empty() {
+                            let unwrapped_val = unwrap_expr(field_ty, schema, quote!(field_value));
+                            let val_expr =
+                                generate_field_to_extra_data(field_ty, unwrapped_val, schema);
+                            if unit_count == 2 {
+                                quote! {
+                                    unsafe {
+                                        visitor.ast().inner.write_extra_data_cold(
+                                            _extra_start,
+                                            #index,
+                                            #val_expr,
+                                        );
+                                    }
+                                }
+                            } else {
+                                quote! {
+                                    unsafe {
+                                        visitor.ast().inner.write_extra_unit_cold(
+                                            _extra_start,
+                                            #index,
+                                            #val_expr,
+                                        );
+                                    }
+                                }
+                            }
+                        } else {
+                            quote! {
+                                self.#setter_name(visitor.ast(), field_value);
+                            }
+                        };
+                        visit_mut_children.extend(quote! {
+                            let field_value = {
+                                let ast = &visitor.ast().inner;
+                                let offset = ExtraDataId::from_usize_unchecked(unsafe {
+                                    _extra_start.unchecked_add(#index)
+                                });
+                                #wrapped_read
+                            };
+                            if let Some(field_value) =
+                                <#field_ty_ident as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                                    field_value,
+                                    visitor,
+                                )
+                            {
+                                #write_back
+                            }
+                        });
+                    } else {
+                        visit_mut_children.extend(quote! {
+                            let field_value = self.#getter_name(visitor.ast());
+                            if let Some(field_value) =
+                                <#field_ty_ident as VisitMutWith<'a, 'id, V>>::visit_mut_with(
+                                    field_value,
+                                    visitor,
+                                )
+                            {
+                                self.#setter_name(visitor.ast(), field_value);
+                            }
+                        });
+                    }
                 }
 
                 visit_with_impls.extend(quote! {
