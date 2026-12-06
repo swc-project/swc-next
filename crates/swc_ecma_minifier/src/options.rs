@@ -78,7 +78,8 @@ pub struct MangleOptions {
 /// from data, such as parsed JSON. Names that a property of an undeclared
 /// global or of an import reads, such as `b` in `window.b` or in `ns.b` for
 /// `import * as ns from "a"`, are kept unless `undeclared` is set, and so are
-/// the names of DOM and JavaScript builtin properties.
+/// the names of DOM and JavaScript builtin properties and the names that a
+/// `with` statement can look up on its object.
 ///
 /// Each minification chooses the names from its own input, and no name
 /// cache carries them to another one. Code that is minified separately but

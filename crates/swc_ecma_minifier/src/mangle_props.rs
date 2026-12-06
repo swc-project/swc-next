@@ -12,8 +12,8 @@
 //! `import * as ns from "a"` and `const ns = await import("a")`, are kept,
 //! also through variables that such a value initializes or destructures, as
 //! `app.b` for `const { app } = require("a")`, unless `undeclared` is set. So
-//! are the names of DOM and JavaScript builtins and the names that the options
-//! reserve. Generated names avoid every kept name, every mangled name, and
+//! are the names that a `with` statement can look up on its object, the names
+//! of DOM and JavaScript builtins, and the names that the options reserve. Generated names avoid every kept name, every mangled name, and
 //! every string literal value, so a renamed property never takes the name of
 //! another one.
 //!
@@ -24,13 +24,13 @@
 use std::{borrow::Cow, sync::OnceLock};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use swc_next_allocator::wtf8::Wtf8;
+use swc_next_allocator::{Idx, wtf8::Wtf8};
 use swc_next_ecma_ast::{
     ArgumentData, ArrayPattern, AssignmentTargetData, Ast, AstUtf8, AstWtf8, BinaryOperator,
     BindingPattern, BindingPatternData, CallExpression, Expr, ExprData, NodeId, NodeKindData,
-    ObjectPattern, PropertyKey, PropertyKeyData,
+    ObjectPattern, PropertyKey, PropertyKeyData, ScopeId,
 };
-use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags};
+use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags, scope::ScopeKind};
 
 use crate::{PropertyMangleOptions, id_set::IdSet, mangle};
 
@@ -266,6 +266,7 @@ impl PropertyRenames {
         let mut renames = Self::default();
         let mut occurrences = renames.scan(ast, options, &undeclared, &external);
         renames.external_reads = std::mem::take(&mut occurrences.external_reads);
+        keep_with_names(ast, semantic, &mut occurrences);
 
         let builtins = builtins();
         let mangled = |name: &str| {
@@ -558,6 +559,54 @@ fn static_name<'a>(ast: &Ast<'a>, key: PropertyKey) -> Option<&'a str> {
             ExprData::StringLiteral(literal) => ast.get_wtf8(literal.value(ast)).as_str(),
             _ => None,
         },
+    }
+}
+
+/// Keeps the names that a `with` statement can look up as properties of its
+/// object, which are the names of the references and declarations in its
+/// body, as `longProperty` in `with (obj) longProperty` and in
+/// `with (obj) var longProperty = 1`.
+fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut Occurrences<'a>) {
+    let mut in_with = Vec::new();
+    let mut spans = Vec::new();
+    // Scopes are created before their descendants, in id order.
+    for entry in semantic.iter_scopes() {
+        if entry.scope.kind == ScopeKind::With {
+            spans.push(ast.span(entry.scope.node));
+        }
+        let inside = entry.scope.kind == ScopeKind::With
+            || entry
+                .scope
+                .parent
+                .is_some_and(|parent| in_with.get(parent.index()).copied().unwrap_or(false));
+        if inside {
+            in_with.resize(entry.id.index() + 1, false);
+            in_with[entry.id.index()] = true;
+        }
+    }
+    if in_with.is_empty() {
+        return;
+    }
+    let inside = |scope: ScopeId| in_with.get(scope.index()).copied().unwrap_or(false);
+    for entry in semantic.iter_references() {
+        if inside(entry.reference.scope) {
+            occurrences
+                .kept
+                .insert(Cow::Borrowed(ast.get_utf8(entry.reference.name)));
+        }
+    }
+    // A `var` declaration binds its name in the enclosing function, but its
+    // initializer assigns the name that the `with` looks up.
+    for entry in semantic.iter_symbols() {
+        if semantic.declarations(entry.id).any(|declaration| {
+            let span = ast.span(declaration.node);
+            spans
+                .iter()
+                .any(|with| with.start <= span.start && span.end <= with.end)
+        }) && let Some(name) = ast.get_wtf8(entry.symbol.name).as_str()
+        {
+            occurrences.kept.insert(Cow::Borrowed(name));
+        }
     }
 }
 
