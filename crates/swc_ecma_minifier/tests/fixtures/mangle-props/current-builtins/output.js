@@ -1,1 +1,1 @@
-export const last=[10,20].at(-1);export const sorted=[3,1,2].toSorted();export const options={with:{type:"json"},h:1};export class Element{connectedCallback(){}static get observedAttributes(){return[]}}
+export const last=[10,20].at(-1);export const sorted=[3,1,2].toSorted();export const options={with:{type:"json"},h:1};export class Element{connectedCallback(){}static get observedAttributes(){return[]}}export const format=t=>new Intl.NumberFormat("en-US",{maximumFractionDigits:0}).format(t);export const collator=new Intl.Collator("en",{sensitivity:"base"});

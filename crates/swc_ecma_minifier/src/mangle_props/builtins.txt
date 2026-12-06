@@ -1,10 +1,11 @@
 # Property names of DOM and JavaScript builtins, and of protocols that the
-# runtime reads, such as iterator results and property descriptors.
-# Property mangling keeps them. Derived from terser 5.51.4's domprops list
-# (BSD-2-Clause, Copyright 2012-2018 Mihai Bazon; see THIRD_PARTY_NOTICES),
-# the jsprops list of swc's minifier, and the own property names of the
-# ECMAScript intrinsics and their prototypes, as terser collects them at run
-# time.
+# runtime reads, such as iterator results, property descriptors, and the
+# option bags of `Intl` and `toLocaleString`. Property mangling keeps them.
+# Derived from terser 5.51.4's domprops list (BSD-2-Clause, Copyright
+# 2012-2018 Mihai Bazon; see THIRD_PARTY_NOTICES), the jsprops list of swc's
+# minifier, the own property names of the ECMAScript intrinsics and their
+# prototypes, as terser collects them at run time, and the option and result
+# keys of the `Intl` constructors.
 $&
 $'
 $*
@@ -3775,6 +3776,7 @@ c
 cache
 caches
 calendar
+calendars
 call
 callee
 caller
@@ -3968,6 +3970,7 @@ collapseToEnd
 collapseToStart
 collapsed
 collation
+collations
 collect
 collections
 colno
@@ -4017,6 +4020,7 @@ commitStyles
 committed
 commonAncestorContainer
 compact
+compactDisplay
 compare
 compareBoundaryPoints
 compareDocumentPosition
@@ -4340,6 +4344,9 @@ ctrlLeft
 cues
 cullFace
 cullMode
+currency
+currencyDisplay
+currencySign
 currentCSSZoom
 currentDirection
 currentEntry
@@ -4382,6 +4389,7 @@ dateTime
 day
 dayPeriod
 days
+daysDisplay
 db
 debug
 debuggerEnabled
@@ -4860,6 +4868,7 @@ fireEvent
 firesTouchEvents
 first
 firstChild
+firstDay
 firstDayOfWeek
 firstElementChild
 firstInterimResponseStart
@@ -4973,6 +4982,7 @@ formMethod
 formNoValidate
 formTarget
 format
+formatMatcher
 formatRange
 formatRangeToParts
 formatToParts
@@ -4984,6 +4994,7 @@ forwardY
 forwardZ
 foundation
 fr
+fractionalDigits
 fractionalSecondDigits
 fragment
 fragmentDirective
@@ -5416,6 +5427,7 @@ grad
 gradientTransform
 gradientUnits
 grammars
+granularity
 green
 grid
 grid-area
@@ -5526,7 +5538,9 @@ hostname
 hour
 hour12
 hourCycle
+hourCycles
 hours
+hoursDisplay
 href
 hrefTranslate
 hreflang
@@ -5559,6 +5573,7 @@ idpLoginUrl
 ignoreBOM
 ignoreCase
 ignoreDepthValues
+ignorePunctuation
 image
 image-orientation
 image-rendering
@@ -5829,6 +5844,7 @@ isVertexArray
 isView
 isVisible
 isWellFormed
+isWordLike
 isochronousTransferIn
 isochronousTransferOut
 isolation
@@ -5888,6 +5904,7 @@ label
 labels
 lang
 language
+languageDisplay
 languages
 largeArcFlag
 last
@@ -5988,6 +6005,7 @@ localService
 localStorage
 locale
 localeCompare
+localeMatcher
 location
 locationbar
 lock
@@ -6185,7 +6203,9 @@ maxVertexBufferArrayStride
 maxVertexBuffers
 maxWidth
 maximize
+maximumFractionDigits
 maximumLatency
+maximumSignificantDigits
 measure
 measureInputUsage
 measureText
@@ -6216,8 +6236,10 @@ method
 methodDetails
 methodName
 microseconds
+microsecondsDisplay
 mid
 milliseconds
+millisecondsDisplay
 mimeType
 mimeTypes
 min
@@ -6236,10 +6258,15 @@ minStorageBufferOffsetAlignment
 minUniformBufferOffsetAlignment
 minValue
 minWidth
+minimalDays
 minimize
+minimumFractionDigits
+minimumIntegerDigits
 minimumLatency
+minimumSignificantDigits
 minute
 minutes
+minutesDisplay
 mipLevel
 mipLevelCount
 mipmapFilter
@@ -6254,6 +6281,7 @@ modify
 module
 month
 months
+monthsDisplay
 mount
 move
 moveBefore
@@ -6521,6 +6549,7 @@ names
 namespaceURI
 namespaces
 nanoseconds
+nanosecondsDisplay
 nativeApplication
 nativeMap
 nativeObjectCreate
@@ -6573,6 +6602,7 @@ normalize
 normalizedPathSegList
 normandyAddonStudy
 notRestoredReasons
+notation
 notationName
 notations
 note
@@ -6593,6 +6623,7 @@ numberOfItems
 numberOfOutputs
 numberValue
 numberingSystem
+numberingSystems
 numeric
 oMatchesSelector
 object
@@ -7781,6 +7812,9 @@ rotationAngle
 rotationRate
 round
 roundRect
+roundingIncrement
+roundingMode
+roundingPriority
 row-gap
 rowGap
 rowIndex
@@ -7947,6 +7981,7 @@ searchBoxJavaBridge_
 searchParams
 second
 seconds
+secondsDisplay
 sectionRowIndex
 secureConnectionStart
 securePaymentConfirmationAvailability
@@ -7992,6 +8027,7 @@ sendNativeMessage
 sendOrder
 sendReport
 sender
+sensitivity
 sentAlert
 sentTimestamp
 separator
@@ -8216,6 +8252,7 @@ showSaveFilePicker
 sidebar
 sidebarAction
 sign
+signDisplay
 signal
 signalAllAcceptedCredentials
 signalCurrentUserDetails
@@ -8567,6 +8604,7 @@ textEmphasisColor
 textEmphasisPosition
 textEmphasisStyle
 textIndent
+textInfo
 textJustify
 textJustifyTrim
 textKashida
@@ -8602,6 +8640,7 @@ timeStamp
 timeStyle
 timeZone
 timeZoneName
+timeZones
 timecode
 timeline
 timelineTime
@@ -8682,6 +8721,7 @@ track
 trackVisibility
 trackedAnchors
 tracks
+trailingZeroDisplay
 tran
 transaction
 transactions
@@ -8803,6 +8843,7 @@ unique
 uniqueID
 uniqueNumber
 unit
+unitDisplay
 unitType
 units
 unloadEventEnd
@@ -8872,6 +8913,7 @@ usbVersionMinor
 usbVersionSubminor
 use
 useCurrentView
+useGrouping
 useMap
 useProgram
 usedSpace
@@ -9192,8 +9234,11 @@ webkitWirelessVideoPlaybackDisabled
 webkitdirectory
 webkitdropzone
 webstore
+weekInfo
 weekday
+weekend
 weeks
+weeksDisplay
 weight
 wgslLanguageFeatures
 whatToShow
@@ -9272,6 +9317,7 @@ yChannelSelector
 yandex
 year
 years
+yearsDisplay
 yield
 z
 z-index
