@@ -330,6 +330,7 @@ pub(super) fn compress(ast: &mut AstCtx<'_>, options: CompressOptions, mangle: b
         statement_list: StatementList::default(),
         collapse_buffers: collapse::Buffers::default(),
         collapse_pure: collapse::PureReads::default(),
+        collapse_depth: 0,
         effects: Cell::default(),
         function_tail: Vec::new(),
         contexts: FxHashMap::default(),
@@ -375,6 +376,9 @@ struct Compressor {
     /// The values that the current `collapse_vars` walk for several reads
     /// moves.
     collapse_pure: collapse::PureReads,
+    /// The number of expressions that enclose the expression that the
+    /// current `collapse_vars` walk visits, from the outermost target.
+    collapse_depth: u32,
     /// Buffer of `drop_value`.
     effects: Cell<Vec<Expr>>,
     /// Buffer of `compress_tail`.

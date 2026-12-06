@@ -15,14 +15,16 @@
 //! writes. A value without side effects and reads, such as an array literal
 //! or a function expression, can move to any read that the target always
 //! runs once. Reads in branches, in loops, and in functions are not
-//! targets.
+//! targets. A value stays where it would nest more than 256 expressions
+//! deep, so that a long chain of moves does not nest too deeply for a
+//! parser.
 
 use std::{collections::BTreeMap, ops::Bound};
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentOperator, AssignmentTargetData, Ast,
-    AstUtf8, AwaitExpression, BinaryOperator, BindingPatternData, DeclData, Expr, ExprData,
+    AstUtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class, DeclData, Expr, ExprData,
     ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, NodeId, NodeKindData,
     ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId, SimpleAssignmentTargetData,
     Stmt, StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator,
@@ -305,6 +307,8 @@ struct Search {
     callee: bool,
     /// Whether the value can suspend its function with `await` or `yield`.
     suspends: bool,
+    /// The nesting depth of the value; see `nesting`.
+    depth: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -879,6 +883,7 @@ impl Compressor {
                 strict: false,
                 callee: true,
                 suspends: false,
+                depth: 0,
             };
             // Compressing a sequence again can move values in it.
             let outer = std::mem::replace(
@@ -966,6 +971,7 @@ impl Compressor {
                     .dynamic
                     .contains(skip_parentheses(ast, init).node_id()),
             suspends: suspends(ast, init),
+            depth: nesting(ast, init),
         }))
     }
 
@@ -1018,6 +1024,7 @@ impl Compressor {
             strict: true,
             callee: true,
             suspends: suspends(ast, item),
+            depth: nesting(ast, item),
         })
     }
 
@@ -1080,6 +1087,7 @@ impl Compressor {
             strict: true,
             callee: true,
             suspends,
+            depth: 0,
         };
         self.walk(ast, &search, expr, 0) == Walk::Clean
     }
@@ -1097,10 +1105,12 @@ impl Compressor {
         // A walk for several reads goes on after a replaced read, and
         // compresses `expr` again once.
         let mut found = false;
-        let walk = self.walk_expr(ast, search, expr, flags, &mut found);
+        self.collapse_depth += 1;
+        let mut walk = self.walk_expr(ast, search, expr, flags, &mut found);
         if found {
-            return Walk::Found(self.recompress(ast, expr, flags));
+            walk = Walk::Found(self.recompress(ast, expr, flags));
         }
+        self.collapse_depth -= 1;
         walk
     }
 
@@ -1459,16 +1469,28 @@ impl Compressor {
     }
 
     /// The value that replaces `expr` if it is a read that `search` finds.
-    /// A walk for several reads finds each read once.
+    /// A walk for several reads finds each read once. A value that would
+    /// nest more than `MAX_DEPTH` expressions deep at the read stays, so
+    /// that a long chain of moves does not nest too deeply for a parser.
     fn found(&mut self, ast: &Ast<'_>, search: &Search, expr: Expr) -> Option<Expr> {
+        let depth = self.collapse_depth;
+        let fits = |value: &Search| depth + value.depth <= MAX_DEPTH;
         if !matches!(search.target, Some(Target::Pure)) {
-            return search.matches(ast, expr).then_some(search.value);
+            return (search.matches(ast, expr) && fits(search)).then_some(search.value);
         }
         if !matches!(ast.expr_data(expr), ExprData::IdentifierReference(_)) {
             return None;
         }
-        let (value, key) = self.collapse_pure.reads.remove(&expr.node_id())?;
-        self.collapse_pure.moved.push(key);
+        let pure = &mut self.collapse_pure;
+        if !pure
+            .reads
+            .get(&expr.node_id())
+            .is_some_and(|(value, _)| fits(value))
+        {
+            return None;
+        }
+        let (value, key) = pure.reads.remove(&expr.node_id())?;
+        pure.moved.push(key);
         Some(value.value)
     }
 
@@ -1619,6 +1641,54 @@ fn is_member(ast: &Ast<'_>, expr: Expr) -> bool {
         ast.expr_data(skip_parentheses(ast, expr)),
         ExprData::MemberExpression(_) | ExprData::ChainExpression(_)
     )
+}
+
+/// The most expressions that may enclose a moved value and the expressions
+/// in it, counted from a statement, so that a long chain of moves, as in
+/// `var b = f(a), c = f(b), ...`, does not become expressions nested too
+/// deeply for a parser. The chain goes on from the value that stays.
+const MAX_DEPTH: u32 = 256;
+
+/// The number of expressions in the longest path of nested expressions in
+/// `expr`, outside nested functions and classes.
+fn nesting(ast: &Ast<'_>, expr: Expr) -> u32 {
+    let mut counter = Nesting {
+        ast,
+        depth: 0,
+        max: 0,
+    };
+    counter.visit_expr(expr);
+    counter.max
+}
+
+struct Nesting<'a, 'b> {
+    ast: &'b Ast<'a>,
+    depth: u32,
+    max: u32,
+}
+
+impl<'a> Visit<'a> for Nesting<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn visit_expr(&mut self, node: Expr) {
+        self.depth += 1;
+        self.max = self.max.max(self.depth);
+        // Deeper expressions cannot change whether a value fits.
+        if self.depth <= MAX_DEPTH {
+            node.visit_children_with(self);
+        }
+        self.depth -= 1;
+    }
+
+    fn visit_function(&mut self, _node: Function) {}
+
+    fn visit_arrow_function_expression(&mut self, _node: ArrowFunctionExpression) {}
+
+    fn visit_class(&mut self, _node: Class) {}
 }
 
 /// Whether `expr` has an `await` or a `yield` outside nested functions.
