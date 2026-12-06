@@ -522,10 +522,11 @@ fn static_name<'a>(ast: &Ast<'a>, key: PropertyKey) -> Option<&'a str> {
 
 /// Adds to `external` the reads of the variables that a declarator
 /// initializes from an external chain, as `ns` in
-/// `const ns = await import("a")`.
+/// `const ns = await import("a")`. An alias of an alias is external too, as
+/// `io` in `const fs = require("fs"), io = fs.promises`, so the aliases are
+/// found again until no new one is found.
 fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
-    let mut roots = vec![0u8; ast.node_count()];
-    let mut aliases = Vec::new();
+    let mut candidates = Vec::new();
     for index in 0..ast.node_count() {
         let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(NodeId::from_usize(index))
         else {
@@ -534,15 +535,30 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
         if let BindingPatternData::BindingIdentifier(binding) =
             ast.binding_pattern_data(declarator.id(ast))
             && let Some(init) = declarator.init(ast)
-            && external_root(ast, init, external, &mut roots)
             && let Some(symbol) = semantic.symbol_of(binding.node_id())
         {
-            aliases.push(symbol);
+            candidates.push((init, symbol));
         }
     }
-    for symbol in aliases {
-        for &id in semantic.uses(symbol) {
-            external.insert(semantic.reference(id).node);
+    loop {
+        // A new alias can make a chain external that was not, so the
+        // answers of the previous round are not reused.
+        let mut roots = vec![0u8; ast.node_count()];
+        let mut aliases = Vec::new();
+        candidates.retain(|&(init, symbol)| {
+            let alias = external_root(ast, init, external, &mut roots);
+            if alias {
+                aliases.push(symbol);
+            }
+            !alias
+        });
+        if aliases.is_empty() {
+            break;
+        }
+        for symbol in aliases {
+            for &id in semantic.uses(symbol) {
+                external.insert(semantic.reference(id).node);
+            }
         }
     }
 }
