@@ -79,6 +79,12 @@ pub struct MangleOptions {
 /// global or of an import reads, such as `b` in `window.b` or in `ns.b` for
 /// `import * as ns from "a"`, are kept unless `undeclared` is set, and so are
 /// the names of DOM and JavaScript builtin properties.
+///
+/// Each minification chooses the names from its own input, and no name
+/// cache carries them to another one. Code that is minified separately but
+/// shares objects, such as the chunks of one application, can therefore get
+/// different names for the same property; minify such code together or keep
+/// the shared names with `reserved`.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct PropertyMangleOptions {
