@@ -39,7 +39,10 @@ use super::{
     initialized_from, is_global_var, is_initialized, statements,
     value::{Value, skip_parentheses},
 };
-use crate::id_set::{IdMap, IdSet};
+use crate::{
+    dynamic::DynamicScopes,
+    id_set::{IdMap, IdSet},
+};
 
 /// The bindings and references that `collapse_vars` uses, decided before the
 /// traversal.
@@ -58,6 +61,9 @@ pub(super) struct Collapse {
     /// that suspends its function can let the outer function run the
     /// declarator of the `var` before the read.
     captured: IdSet<NodeId>,
+    /// Reads that a `with` object can bind to its property, which a call
+    /// of the read passes as `this`.
+    dynamic: IdSet<NodeId>,
     /// Assigned references of local bindings that hold the assigned value
     /// until the next write: not global object properties, function
     /// expression names, constants, or imports.
@@ -170,9 +176,13 @@ impl Builder {
         &mut self,
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
+        dynamic: &DynamicScopes,
         collapse: &mut Collapse,
         reference: Reference,
     ) {
+        if reference.flags.is_read() && dynamic.shadows(reference.scope) {
+            collapse.dynamic.insert(reference.node);
+        }
         let name = ast.get_utf8(reference.name);
         if name.len() == "arguments".len() && name == "arguments" {
             let mut ancestor = Some(reference.scope);
@@ -938,7 +948,10 @@ impl Compressor {
             target: Some(Target::Read(read)),
             value: init,
             strict: may_have_side_effects(ast, init),
-            callee: !is_member(ast, init),
+            callee: !is_member(ast, init)
+                && !collapse
+                    .dynamic
+                    .contains(skip_parentheses(ast, init).node_id()),
             suspends: suspends(ast, init),
         }))
     }

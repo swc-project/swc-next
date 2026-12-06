@@ -8,3 +8,10 @@ function local(change) {
   var result = change();
   return [inner, result];
 }
+
+function withCallee(scope) {
+  with (scope) {
+    const callback = handler;
+    return callback();
+  }
+}

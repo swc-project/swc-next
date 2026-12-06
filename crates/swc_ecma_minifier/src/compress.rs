@@ -169,7 +169,13 @@ impl Candidates {
         for entry in semantic.iter_references() {
             let reference = entry.reference;
             if let Some(collapse) = &mut collapse {
-                collapse.reference(ast, &semantic, &mut candidates.collapse, reference);
+                collapse.reference(
+                    ast,
+                    &semantic,
+                    &dynamic,
+                    &mut candidates.collapse,
+                    reference,
+                );
             }
             if options.pristine_globals
                 && reference.resolution() == NameResolution::Unresolved
