@@ -1634,7 +1634,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let embedded_body = if self.embedded_templates.is_some()
             && mode == ContentMode::Formatted
             && let PreparedArrowBody::Expression { expression, .. } = &body
-            && let Some(template) = self.embedded_operand(*expression)
+            && let Some(template) = self.embedded_operand(*expression, None)
             && (leading.is_empty() || block_head.is_some())
             && (!body_starts_line
                 || matches!(

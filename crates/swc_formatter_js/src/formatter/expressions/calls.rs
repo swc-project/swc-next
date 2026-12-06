@@ -481,9 +481,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ast = self.ast;
         let callee = call.callee(ast);
         let call_arguments = call.arguments(ast);
-        if let Some(templates) = &self.embedded_templates {
-            templates.mark_graphql_arguments(self.ast, callee, call_arguments);
-        }
         let access = if call.optional(ast) {
             AccessKind::Optional
         } else {
@@ -497,6 +494,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let mut arguments =
             source.ok_or_else(|| self.unsupported("call opening boundary", call))?;
+        arguments.call = Some(call);
         arguments.allow_composition = !matches!(context.position, ExpressionPosition::Decorator);
         // Keep Boolean coercion operands aligned with ! and !!.
         // https://github.com/prettier/prettier/commit/c93e014c288aa94c22aa5641a71bf8d8be76d4ce

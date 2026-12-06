@@ -1,14 +1,14 @@
 mod language;
 
 use std::{
-    cell::{OnceCell, RefCell},
+    cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
 };
 
-use swc_next_ecma_ast::{Ast, GetSpan, Span, TemplateLiteral};
+use swc_next_ecma_ast::{Ast, CallExpression, GetSpan, Span, TemplateLiteral};
 use swc_next_formatter_core::{Doc, Fragment, LabelId, Writer};
 
-pub(super) use language::TemplateLanguage;
+pub(super) use language::{TemplateLanguage, annotated_templates};
 
 use swc_next_formatter_host::{
     DispatchOutcome, EmbeddedError, FormatContext, TemplateDocument, TemplateLayout, TemplateQuasi,
@@ -23,8 +23,9 @@ type Guests<'a> = HashMap<u32, DispatchOutcome<TemplateDocument<'a>>>;
 #[derive(Default)]
 pub(crate) struct EmbeddedTemplates<'a> {
     pub(super) formatted_arguments: &'a [u32],
+    // Inspect direct operands once, only if printing this argument list reaches a template.
+    pub(super) pending_call: Cell<Option<CallExpression>>,
     contextual: RefCell<HashMap<u32, TemplateLanguage>>,
-    annotated: OnceCell<HashMap<u32, TemplateLanguage>>,
     records: Vec<Record<'a>>,
     guests: Guests<'a>,
     call_arguments: RefCell<HashSet<u32>>,

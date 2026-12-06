@@ -355,6 +355,8 @@ test("the bridge emits sites for the syntax that owns the template", async () =>
     ["graphql(`query{x}`, `query{y}`).then(done)", ["graphql", "graphql"]],
     ["new graphql(`query{x}`)", []],
     ["graphql(tag(`query{x}`))", []],
+    ["graphql(other(`ignored`), (`query{x}`), () => `ignored`)", ["graphql"]],
+    ["outer(graphql(`query{x}`), `ignored`)", ["graphql"]],
     ["const t = /* HTML */ (`<p> x </p>` as const)", ["html"]],
     ["const t = /* HTML */ `<p> x </p>`.trim()", []],
     ["const t = /* HTML */ `<p> x </p>` as string", []],
@@ -363,6 +365,7 @@ test("the bridge emits sites for the syntax that owns the template", async () =>
     ["render(/* HTML */\n`<p> x </p>`)", ["html"]],
     ["const t = /*HTML*/ `<p> x </p>`", []],
     ["const t = /* GraphQL */ `query{x}`", ["graphql"]],
+    ["const t = /* HTML */ /* note */ /* GraphQL */ (`query{x}`)", ["graphql"]],
     [
       "@Component({template:`<p>{{x|y}}</p>`,styles:[`p{color:red}`]}) class C {}",
       ["angular", "css"],

@@ -58,7 +58,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         writer: &mut Writer<'ast>,
     ) -> Result<(), FormatError> {
         if self.embedded_templates.is_some()
-            && let Some(language) = self.plain_template_language(template)
+            && let Some(language) = self.plain_template_language(template, None)
             && self.can_embed_template(template, language)
         {
             let (value, id) =

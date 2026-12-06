@@ -100,6 +100,7 @@ pub(super) struct SourceArguments<'ast> {
     delimiters: Span,
     closing: TerminalCloseBoundary,
     pub(super) callee: Expr,
+    pub(super) call: Option<CallExpression>,
     callee_span: Span,
     type_arguments: Option<ExpressionTypeArguments<'ast>>,
     source_opening: Option<SourceArgumentOpening>,
@@ -806,6 +807,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             delimiters: Span::new(opening, end),
             closing,
             callee,
+            call: None,
             callee_span,
             type_arguments,
             source_opening,
@@ -1261,7 +1263,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let ArgumentData::Expr(expression) = ast.argument_data(first.node) else {
             return None;
         };
-        let template = self.embedded_operand(expression)?;
+        let template = self.embedded_operand(expression, list.call)?;
         (list.type_arguments.is_none()
             && first.mode == ContentMode::Formatted
             && list.callee_mode == ContentMode::Formatted
@@ -1346,6 +1348,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn format_observed_source_arguments(
+        &mut self,
+        list: &SourceArguments<'ast>,
+        tail: Option<ExpressionTail<'ast>>,
+        recording: Option<&mut ChainRecording<'ast>>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<FormattedArguments<'ast>, FormatError> {
+        let Some(templates) = &self.embedded_templates else {
+            return self.write_call_arguments(list, tail, recording, writer);
+        };
+        let parent = templates.pending_call.replace(list.call);
+        let result = self.write_call_arguments(list, tail, recording, writer);
+        if let Some(templates) = &self.embedded_templates {
+            templates.pending_call.set(parent);
+        }
+        result
+    }
+
+    fn write_call_arguments(
         &mut self,
         list: &SourceArguments<'ast>,
         tail: Option<ExpressionTail<'ast>>,

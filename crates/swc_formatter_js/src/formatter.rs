@@ -63,6 +63,7 @@ pub(crate) struct Formatter<'ast, 'host> {
     options: FormatOptions,
     range: Option<Box<RangeFormatting<'ast>>>,
     pub(crate) embedded_templates: Option<Box<EmbeddedTemplates<'ast>>>,
+    annotated_templates: Box<[(u32, embedded_templates::TemplateLanguage)]>,
     comments: CommentCursor<'ast>,
     diagnostic_lines: diagnostics::DiagnosticLines,
     lint_lines: lint_lines::LintLineCoverage,
@@ -183,13 +184,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         embedded_templates: Option<Box<EmbeddedTemplates<'ast>>>,
     ) -> Self {
         let FileCommentAnalysis {
+            annotated_templates,
             lint_lines,
             coverage_lines,
             diagnostic_lines,
             has_type_casts,
             has_target_annotations,
             has_file_directives,
-        } = FileCommentAnalysis::new(ast, allocator);
+        } = FileCommentAnalysis::new(ast, allocator, embedded_templates.is_some());
         let has_suppression = lint_lines.has_suppressions();
         let terminal_close = diagnostic_lines.document_close(ast.source());
         let expression_line_context = if diagnostic_lines.is_empty() && coverage_lines.is_empty() {
@@ -203,6 +205,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             options,
             range: None,
             embedded_templates,
+            annotated_templates,
             template_host: None,
             comments: CommentCursor::new(ast.comments()),
             diagnostic_lines,

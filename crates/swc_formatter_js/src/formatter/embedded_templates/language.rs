@@ -3,11 +3,11 @@
 use std::collections::{HashMap, HashSet};
 
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, Ast, CallExpression, Comment, Expr, ExprData, GetSpan, JsxAttribute,
+    ArgumentData, Ast, CallExpression, Comment, Expr, ExprData, GetSpan, JsxAttribute,
     JsxAttributeItemData, JsxAttributeNameData, JsxAttributeValueData, JsxChildData, JsxElement,
     JsxElementNameData, JsxExpressionContainer, JsxExpressionData, MemberExpression, NodeId,
     NodeKind, NodeKindData, ObjectExpression, ObjectPropertyKindData, PropertyKeyData, Span, Stmt,
-    SubRange, TemplateLiteral, TsTypeData, TsTypeNameData, Visit, VisitWith,
+    TemplateLiteral, TsTypeData, TsTypeNameData, Visit, VisitWith,
 };
 
 use crate::formatter::{Formatter, source::is_source_whitespace};
@@ -23,6 +23,14 @@ pub(in crate::formatter) enum TemplateLanguage {
 }
 
 impl TemplateLanguage {
+    pub(in crate::formatter) fn from_comment(raw: &str) -> Option<Self> {
+        match raw {
+            "/* HTML */" => Some(Self::Html),
+            "/* GraphQL */" => Some(Self::Graphql),
+            _ => None,
+        }
+    }
+
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Css => "css",
@@ -101,7 +109,7 @@ impl<'a> Formatter<'a, '_> {
         let comment = if ast.comments().is_empty() {
             None
         } else {
-            self.plain_template_language(template)
+            self.plain_template_language(template, None)
         };
         tagged.into_iter().chain(comment).min()
     }
@@ -109,22 +117,34 @@ impl<'a> Formatter<'a, '_> {
     pub(in crate::formatter) fn plain_template_language(
         &self,
         template: TemplateLiteral,
+        direct_call: Option<CallExpression>,
     ) -> Option<TemplateLanguage> {
         let templates = self.embedded_templates.as_deref()?;
+        // A sole argument can be queried by the chain printer before its list is entered.
+        if let Some(call) = direct_call.or(templates.pending_call.get()) {
+            if templates.pending_call.get() == Some(call) {
+                templates.pending_call.set(None);
+            }
+            templates.mark_call_templates(self.ast, call);
+        }
         let start = template.span(self.ast).start;
         let syntax = templates.contextual.borrow().get(&start).copied();
-        let comment = templates
-            .annotated
-            .get_or_init(|| annotated_templates(self.ast))
-            .get(&start)
-            .copied();
+        let comment = self
+            .annotated_templates
+            .binary_search_by_key(&start, |&(pos, _)| pos)
+            .ok()
+            .map(|index| self.annotated_templates[index].1);
         syntax.into_iter().chain(comment).min()
     }
 
-    pub(in crate::formatter) fn embedded_operand(&self, expr: Expr) -> Option<TemplateLiteral> {
+    pub(in crate::formatter) fn embedded_operand(
+        &self,
+        expr: Expr,
+        direct_call: Option<CallExpression>,
+    ) -> Option<TemplateLiteral> {
         let ast = self.ast;
         match self.uncommented_operand_data(expr)? {
-            ExprData::TemplateLiteral(t) => self.plain_template_language(t).map(|_| t),
+            ExprData::TemplateLiteral(t) => self.plain_template_language(t, direct_call).map(|_| t),
             ExprData::TaggedTemplateExpression(t) => self
                 .tagged_template_language(t.tag(ast), t.quasi(ast))
                 .map(|_| t.quasi(ast)),
@@ -163,17 +183,27 @@ impl super::EmbeddedTemplates<'_> {
         }
     }
 
-    pub(in crate::formatter) fn mark_graphql_arguments(
-        &self,
-        ast: &Ast<'_>,
-        callee: Expr,
-        arguments: SubRange<Argument>,
-    ) {
-        if identifier(ast, callee) == Some("graphql") {
-            for id in arguments.iter() {
-                if let ArgumentData::Expr(expr) = ast.argument_data(ast.get_node_in_sub_range(id)) {
-                    self.mark_template(ast, expr, TemplateLanguage::Graphql);
-                }
+    // A template has been reached inside this list. Only direct template operands
+    // can give the callee a role, even if another argument contains a nested template.
+    fn mark_call_templates(&self, ast: &Ast<'_>, call: CallExpression) {
+        let mut literals = call
+            .arguments(ast)
+            .iter()
+            .filter_map(|id| {
+                let argument = ast.get_node_in_sub_range(id);
+                let ArgumentData::Expr(expr) = ast.argument_data(argument) else {
+                    return None;
+                };
+                unparenthesized(ast, expr).as_template_literal(ast)
+            })
+            .peekable();
+        if literals.peek().is_some() && identifier(ast, call.callee(ast)) == Some("graphql") {
+            let mut contextual = self.contextual.borrow_mut();
+            for template in literals {
+                let language = contextual
+                    .entry(template.span(ast).start)
+                    .or_insert(TemplateLanguage::Graphql);
+                *language = (*language).min(TemplateLanguage::Graphql);
             }
         }
     }
@@ -279,31 +309,32 @@ struct LanguageComment {
 
 // A leading marker belongs to the outer expression starting at the next token.
 // For example, a marker on a member access does not annotate its receiver.
-fn language_comments(ast: &Ast<'_>) -> HashMap<u32, LanguageComment> {
+fn language_comments(
+    ast: &Ast<'_>,
+    markers: &[(usize, TemplateLanguage)],
+) -> HashMap<u32, LanguageComment> {
     let source = ast.source();
     let mut heads = HashMap::new();
-    let marker = |c: &Comment| match &source[c.span.start as usize..c.span.end as usize] {
-        "/* HTML */" => Some(TemplateLanguage::Html),
-        "/* GraphQL */" => Some(TemplateLanguage::Graphql),
-        _ => None,
-    };
-    if !ast
-        .comments()
-        .iter()
-        .any(|comment| marker(comment).is_some())
-    {
-        return heads;
-    }
+    let comments = ast.comments();
     let adjacent = |left: &Comment, right: &Comment| {
         source[left.span.end as usize..right.span.start as usize]
             .chars()
             .all(is_source_whitespace)
     };
-    for run in ast.comments().chunk_by(adjacent) {
-        let Some(language) = run.iter().filter_map(marker).min() else {
-            continue;
-        };
-        let end = run.last().expect("nonempty comment run").span.end as usize;
+    let mut markers = markers.iter().copied().peekable();
+    while let Some((index, mut language)) = markers.next() {
+        let mut first = index;
+        while first > 0 && adjacent(&comments[first - 1], &comments[first]) {
+            first -= 1;
+        }
+        let mut last = index;
+        while last + 1 < comments.len() && adjacent(&comments[last], &comments[last + 1]) {
+            last += 1;
+        }
+        while let Some((_, other)) = markers.next_if(|&(index, _)| index <= last) {
+            language = language.min(other);
+        }
+        let end = comments[last].span.end as usize;
         let next = source[end..].trim_start_matches(is_source_whitespace);
         if !next.starts_with(['(', '`']) {
             continue;
@@ -312,7 +343,7 @@ fn language_comments(ast: &Ast<'_>) -> HashMap<u32, LanguageComment> {
         // An end-of-line marker can trail the previous statement or list item.
         // Its owning node ends at the previous token, before any list comma.
         let breaks = ['\n', '\r', '\u{2028}', '\u{2029}'];
-        let before = &source[..run[0].span.start as usize];
+        let before = &source[..comments[first].span.start as usize];
         let prefix = before.trim_end_matches(is_source_whitespace);
         let preceding = (source[end..start].contains(breaks)
             && !prefix.is_empty()
@@ -368,10 +399,14 @@ fn annotated_template(ast: &Ast<'_>, owner: NodeId) -> Option<TemplateLiteral> {
 
 // Follow only statements and expressions containing a marker or its possible
 // trailing owner. A worklist avoids recursing down long expression chains.
-fn annotated_templates(ast: &Ast<'_>) -> HashMap<u32, TemplateLanguage> {
-    let mut comments = language_comments(ast);
+#[cold]
+pub(in crate::formatter) fn annotated_templates(
+    ast: &Ast<'_>,
+    markers: &[(usize, TemplateLanguage)],
+) -> Box<[(u32, TemplateLanguage)]> {
+    let mut comments = language_comments(ast, markers);
     if comments.is_empty() {
-        return HashMap::new();
+        return Box::default();
     }
     let mut preceding: HashSet<_> = comments
         .values()
@@ -393,18 +428,17 @@ fn annotated_templates(ast: &Ast<'_>) -> HashMap<u32, TemplateLanguage> {
             SearchNode::Expression(expr) => expr.visit_children_with(&mut search),
         }
     }
-    let mut sites = HashMap::new();
+    let mut sites = Vec::new();
     for head in comments.into_values() {
         if head.preceding.is_none_or(|end| preceding.contains(&end))
             && let Some(template) = head.owner.and_then(|id| annotated_template(ast, id))
         {
-            let entry = sites
-                .entry(template.span(ast).start)
-                .or_insert(head.language);
-            *entry = (*entry).min(head.language);
+            sites.push((template.span(ast).start, head.language));
         }
     }
-    sites
+    sites.sort_unstable();
+    sites.dedup_by_key(|site| site.0);
+    sites.into_boxed_slice()
 }
 
 enum SearchNode {

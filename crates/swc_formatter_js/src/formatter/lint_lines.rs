@@ -946,7 +946,7 @@ mod tests {
         // SAFETY: All inspected comments come from this unmodified parsed AST.
         (
             source,
-            FileCommentAnalysis::new(unsafe { parsed.ast.ast() }, &allocator).lint_lines,
+            FileCommentAnalysis::new(unsafe { parsed.ast.ast() }, &allocator, false).lint_lines,
         )
     }
 
@@ -969,7 +969,7 @@ mod tests {
         let ast = unsafe { parsed.ast.ast() };
         let span = ast.comments()[0].span;
         let mut cursor = CommentCursor::new(ast.comments());
-        let coverage = FileCommentAnalysis::new(ast, &allocator).lint_lines;
+        let coverage = FileCommentAnalysis::new(ast, &allocator, false).lint_lines;
 
         assert!(coverage.has_line_directive_in(span));
         cursor.take(1);
