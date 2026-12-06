@@ -41,7 +41,7 @@ use swc_next_ecma_ast::{
 };
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_formatter::js::FormatRangeError;
-use swc_next_formatter_js::{FormatError, PRETTIER_COMPATIBILITY_VERSION};
+use swc_next_formatter_js::{FormatErrorKind, PRETTIER_COMPATIBILITY_VERSION};
 
 use crate::util::crate_root;
 
@@ -686,13 +686,16 @@ fn run_case(case: &FormatCase, debug: bool, embeds: &EmbedHost) -> CaseResult {
 
 fn classify_format_error(error: FormatRangeError, expected_parser_error: bool) -> CaseStatus {
     let message = error.to_string();
-    match error {
-        FormatRangeError::Format(FormatError::Parse(_)) if expected_parser_error => {
+    if let FormatRangeError::Format(error) = error
+        && matches!(error.kind(), FormatErrorKind::Parse(_))
+    {
+        if expected_parser_error {
             CaseStatus::ExpectedParserError(message)
+        } else {
+            CaseStatus::ParseError(message)
         }
-        FormatRangeError::Format(FormatError::Parse(_)) => CaseStatus::ParseError(message),
-        FormatRangeError::Format(FormatError::Unsupported { .. } | FormatError::Embedded(_))
-        | FormatRangeError::InvalidRange { .. } => CaseStatus::FormatError(message),
+    } else {
+        CaseStatus::FormatError(message)
     }
 }
 

@@ -749,7 +749,7 @@ mod tests {
             check_after_claims(formatter, |formatter| {
                 assert!(matches!(
                     formatter.removed_decorator_head(native, start),
-                    Err(FormatError::Unsupported { .. })
+                    Err(error) if matches!(error.kind(), crate::FormatErrorKind::Unsupported { .. })
                 ));
             });
         });

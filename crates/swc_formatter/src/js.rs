@@ -19,7 +19,7 @@ use swc_next_ecma_parser::Options as ParserOptions;
 use swc_next_formatter_host::{EmbeddedDispatcher, EmbeddedOptions, FormatSession};
 use swc_next_formatter_js::{self as formatter, EcmaDocumentProducer, InvalidIndentWidth};
 
-pub use swc_next_formatter_js::{FormatError, FormatOptions};
+pub use swc_next_formatter_js::{FormatError, FormatErrorKind, FormatOptions};
 
 use crate::{BuiltinFormatters, IndentStyle, LineEnding, PrintConfig, print_source_document};
 
@@ -372,7 +372,8 @@ pub mod bridge {
     use swc_next_formatter_core::Writer;
     use swc_next_formatter_host::FormatSession;
     use swc_next_formatter_js::{
-        DOCUMENT_FORMAT_VERSION, EcmaDocumentProducer, FormatError, FormatOptions, FormatRangeError,
+        DOCUMENT_FORMAT_VERSION, EcmaDocumentProducer, FormatError, FormatErrorKind, FormatOptions,
+        FormatRangeError,
     };
 
     use super::{
@@ -505,16 +506,16 @@ pub mod bridge {
 
     impl FormatDocOutput {
         fn from_error(error: FormatError) -> Result<Self, String> {
-            let (span, message) = match &error {
-                FormatError::Parse(diagnostics) => {
+            let (span, message) = match error.kind() {
+                FormatErrorKind::Parse(diagnostics) => {
                     let diagnostic = diagnostics
                         .iter()
                         .find(|d| d.severity == Severity::Error)
                         .ok_or("formatter returned parse failure without error diagnostic")?;
                     (diagnostic.span, diagnostic.message.to_string())
                 }
-                FormatError::Unsupported { span, .. } => (*span, error.to_string()),
-                FormatError::Embedded(_) => return Err(error.to_string()),
+                FormatErrorKind::Unsupported { span, .. } => (*span, error.to_string()),
+                FormatErrorKind::Embedded(_) => return Err(error.to_string()),
             };
             Ok(FormatDocOutput::Error {
                 start: span.start,

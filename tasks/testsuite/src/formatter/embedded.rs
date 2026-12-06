@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use swc_next_allocator::CloneIn;
 use swc_next_ecma_ast::AstCtx;
 use swc_next_formatter::js::{
-    FormatError, FormatRangeError, format_ast_range_with_dispatcher, format_ast_with_dispatcher,
-    format_range_with_dispatcher, format_with_dispatcher,
+    FormatErrorKind, FormatRangeError, format_ast_range_with_dispatcher,
+    format_ast_with_dispatcher, format_range_with_dispatcher, format_with_dispatcher,
 };
 use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::{
@@ -106,7 +106,9 @@ impl EmbedHost {
             },
         )
         .map_err(|error| match error {
-            FormatRangeError::Format(FormatError::Embedded(error)) => {
+            FormatRangeError::Format(error)
+                if matches!(error.kind(), FormatErrorKind::Embedded(_)) =>
+            {
                 FormatSourceError::Harness(error.to_string())
             }
             other => FormatSourceError::Formatter(other),

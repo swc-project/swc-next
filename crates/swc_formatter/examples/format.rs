@@ -199,7 +199,7 @@ fn replace_file(path: &Path, output: &[u8]) -> Result<()> {
 }
 
 fn format_error(error: js::FormatError) -> anyhow::Error {
-    if let js::FormatError::Parse(diagnostics) = &error
+    if let js::FormatErrorKind::Parse(diagnostics) = error.kind()
         && let Some(first) = diagnostics
             .iter()
             .find(|entry| entry.severity == Severity::Error)

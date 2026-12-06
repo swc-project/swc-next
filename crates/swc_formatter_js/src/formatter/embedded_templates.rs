@@ -114,7 +114,7 @@ impl<'a> Formatter<'a, '_> {
         if let Some(context) = host
             && matches!(
                 site.dispatch(*context, &mut records.guests)
-                    .map_err(FormatError::Embedded)?,
+                    .map_err(FormatError::embedded)?,
                 DispatchOutcome::Fallback(_)
             )
         {
@@ -228,7 +228,7 @@ impl<'a> EmbeddedTemplates<'a> {
             if let Record::Template { site, holes } = record
                 && let DispatchOutcome::Formatted(guest) = site
                     .dispatch(context, &mut self.guests)
-                    .map_err(FormatError::Embedded)?
+                    .map_err(FormatError::embedded)?
             {
                 formatted = true;
                 if self.call_arguments.get_mut().remove(&site.span.start)
@@ -260,7 +260,7 @@ impl<'a> EmbeddedTemplates<'a> {
                 Record::Template { site, holes } => {
                     let guest = site
                         .dispatch(context, &mut self.guests)
-                        .map_err(FormatError::Embedded)?;
+                        .map_err(FormatError::embedded)?;
                     if let DispatchOutcome::Formatted(guest) = guest {
                         let holes: Vec<_> = holes
                             .iter()

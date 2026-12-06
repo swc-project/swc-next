@@ -12,8 +12,8 @@ use swc_next_formatter_host::{
     FormatContext, FormatSession, InputKind, TextRequest,
 };
 use swc_next_formatter_js::{
-    EcmaDocumentProducer, FormatError, FormatOptions, IndentWidth, QuoteStyle, Semicolons,
-    SyntaxOptions,
+    EcmaDocumentProducer, FormatError, FormatErrorKind, FormatOptions, IndentWidth, QuoteStyle,
+    Semicolons, SyntaxOptions,
 };
 
 #[test]
@@ -71,14 +71,14 @@ fn layout_configuration() {
 fn parser_options() {
     let options = FormatOptions::prettier();
     let invalid = format("const = ;", ParserOptions::default(), options);
-    assert!(matches!(invalid, Err(FormatError::Parse(_))));
+    assert!(invalid.is_err_and(|error| matches!(error.kind(), FormatErrorKind::Parse(_))));
 
     let module = ParserOptions {
         source_type: SourceType::Module,
         ..ParserOptions::default()
     };
     let reserved = format("await;", module, options);
-    assert!(matches!(reserved, Err(FormatError::Parse(_))));
+    assert!(reserved.is_err_and(|error| matches!(error.kind(), FormatErrorKind::Parse(_))));
 
     let script = ParserOptions {
         source_type: SourceType::Script,
@@ -86,8 +86,8 @@ fn parser_options() {
     };
     let identifier = format("await;", script, options);
     assert!(matches!(
-        identifier,
-        Ok(_) | Err(FormatError::Unsupported { .. })
+        identifier.map_err(FormatError::into_kind),
+        Ok(_) | Err(FormatErrorKind::Unsupported { .. })
     ));
 }
 
@@ -484,7 +484,7 @@ fn range_offsets() {
     let invalid = format_range("const a=1;\nconst =;", 0..5, parser, options);
     assert!(matches!(
         invalid,
-        Err(FormatRangeError::Format(FormatError::Parse(_)))
+        Err(FormatRangeError::Format(error)) if matches!(error.kind(), FormatErrorKind::Parse(_))
     ));
 }
 
@@ -520,6 +520,12 @@ fn edited_numeric_literal() {
     assert_eq!(edit.replacement, "2.5;");
 }
 
+fn is_unsupported<T>(result: &Result<T, FormatError>) -> bool {
+    result
+        .as_ref()
+        .is_err_and(|error| matches!(error.kind(), FormatErrorKind::Unsupported { .. }))
+}
+
 #[test]
 fn nesting_limits() {
     let parser = ParserOptions::default();
@@ -527,35 +533,19 @@ fn nesting_limits() {
 
     let input = format!("{}1{}", "[".repeat(depth), "]".repeat(depth));
     let result = formatting_results(&input, parser);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 
     let input = format!("{}1{}", "f(".repeat(depth), ")".repeat(depth));
     let result = formatting_results(&input, parser);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 
     let input = format!("{};{}", "{".repeat(depth), "}".repeat(depth));
     let result = formatting_results(&input, parser);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 
     let input = format!("{};", "if (value)".repeat(depth));
     let result = formatting_results(&input, parser);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 
     let input = format!(
         "let {}value{} = source;",
@@ -563,11 +553,7 @@ fn nesting_limits() {
         "]".repeat(depth)
     );
     let result = formatting_results(&input, parser);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 
     let input = format!(
         "{}value{} = source;",
@@ -575,11 +561,7 @@ fn nesting_limits() {
         ")".repeat(depth)
     );
     let result = formatting_results(&input, parser);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 
     let typescript = ParserOptions {
         lang: Lang::Ts,
@@ -587,19 +569,11 @@ fn nesting_limits() {
     };
     let input = format!("type T = {}number{};", "(".repeat(depth), ")".repeat(depth));
     let result = formatting_results(&input, typescript);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 
     let input = format!("type T = Root{};", ".Member".repeat(depth));
     let result = formatting_results(&input, typescript);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 
     let jsx = ParserOptions {
         lang: Lang::Jsx,
@@ -607,11 +581,7 @@ fn nesting_limits() {
     };
     let input = format!("{}value{}", "<>".repeat(depth), "</>".repeat(depth));
     let result = formatting_results(&input, jsx);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 }
 
 #[test]
@@ -645,7 +615,7 @@ fn nesting_controls() {
     let syntax = SyntaxOptions::from(options);
     let input = format!("{}1{}", "[".repeat(256), "]".repeat(256));
     let result = session.produce(&producer, &input, &syntax);
-    assert!(matches!(result, Err(FormatError::Unsupported { .. })));
+    assert!(is_unsupported(&result));
 
     let document = session
         .produce(&producer, "const value=1", &syntax)
@@ -664,7 +634,7 @@ fn assert_available_round_trips(results: [Result<String, FormatError>; 3], parse
                     assert_eq!(second.unwrap(), first);
                 }
             }
-            Err(error) => assert!(matches!(error, FormatError::Unsupported { .. })),
+            Err(error) => assert!(matches!(error.kind(), FormatErrorKind::Unsupported { .. })),
         }
     }
 }
@@ -717,7 +687,7 @@ fn host_documents() {
     let producer = EcmaDocumentProducer::default();
     let syntax = SyntaxOptions::default();
     let invalid = session.produce(&producer, "const = ;", &syntax);
-    assert!(matches!(invalid, Err(FormatError::Parse(_))));
+    assert!(invalid.is_err_and(|error| matches!(error.kind(), FormatErrorKind::Parse(_))));
 
     let next = session
         .produce(&producer, "const value=1", &syntax)
@@ -739,10 +709,13 @@ impl EmbeddedDispatcher for EcmaDispatcher {
         if request.language != "typescript" || context.input_kind() != InputKind::Document {
             return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
         }
-        match context.produce(&self.producer, request.source, &self.syntax) {
+        match context
+            .produce(&self.producer, request.source, &self.syntax)
+            .map_err(FormatError::into_kind)
+        {
             Ok(document) => Ok(DispatchOutcome::Formatted(document)),
-            Err(FormatError::Embedded(error)) => Err(error),
-            Err(FormatError::Parse(_) | FormatError::Unsupported { .. }) => {
+            Err(FormatErrorKind::Embedded(error)) => Err(error),
+            Err(FormatErrorKind::Parse(_) | FormatErrorKind::Unsupported { .. }) => {
                 Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported))
             }
         }
@@ -850,7 +823,7 @@ fn javascript_template_dispatch() {
     };
     let result = format_with_dispatcher(source, parser, options, &builtins, limited);
     assert!(
-        matches!(result, Err(FormatError::Embedded(e)) if e.kind() == EmbeddedErrorKind::DepthLimit { max_depth: 1 })
+        matches!(result.map_err(FormatError::into_kind), Err(FormatErrorKind::Embedded(e)) if e.kind() == EmbeddedErrorKind::DepthLimit { max_depth: 1 })
     );
 
     let disabled = EmbeddedOptions {
@@ -887,6 +860,56 @@ fn javascript_template_dispatch() {
     let source = "css`color:${a+b};`";
     let output = format_checked(source, parser, options);
     assert_eq!(output, "css`color:${a + b};`;\n");
+}
+
+#[test]
+fn javascript_template_host_errors() {
+    use std::{error::Error, io};
+    use swc_next_formatter::js::{format_range_with_dispatcher, format_with_dispatcher};
+    use swc_next_formatter_host::{EmbeddedError, TemplateDocument, TemplateRequest};
+
+    struct FailingGuest;
+    impl EmbeddedDispatcher for FailingGuest {
+        fn dispatch_template<'a>(
+            &self,
+            _: FormatContext<'a, '_>,
+            _: TemplateRequest<'a, '_>,
+        ) -> DispatchResult<TemplateDocument<'a>> {
+            Err(EmbeddedError::new(io::Error::from_raw_os_error(42)))
+        }
+    }
+
+    fn assert_provider_error(error: FormatError) {
+        assert!(error.source().unwrap().is::<EmbeddedError>());
+        let FormatErrorKind::Embedded(host) = error.into_kind() else {
+            panic!("expected a host error")
+        };
+        let cause = host.source().unwrap().downcast_ref::<io::Error>().unwrap();
+        assert_eq!(cause.raw_os_error(), Some(42));
+    }
+
+    let parser = ParserOptions::default();
+    let options = FormatOptions::prettier();
+    let embedded = EmbeddedOptions::default();
+    let source = "function f() { return graphql(`query{x}`); }";
+    let error =
+        format_with_dispatcher(source, parser, options, &FailingGuest, embedded).unwrap_err();
+    assert_provider_error(error);
+
+    let start = source.find("query").unwrap();
+    let error = format_range_with_dispatcher(
+        source,
+        start..start + 1,
+        parser,
+        options,
+        &FailingGuest,
+        embedded,
+    )
+    .unwrap_err();
+    let FormatRangeError::Format(error) = error else {
+        panic!("expected a formatter error")
+    };
+    assert_provider_error(error);
 }
 
 #[test]
@@ -1835,7 +1858,9 @@ fn ambient_module_attribute_recovery() {
     let parsed = Parser::init(&allocator, source, parser_options, NoTokenParserConfig).parse();
     assert_eq!(parsed.diagnostics.len(), 1);
     let result = format(source, parser_options, FormatOptions::prettier());
-    assert!(matches!(result, Err(FormatError::Parse(errors)) if errors.len() == 1));
+    assert!(
+        matches!(result.map_err(FormatError::into_kind), Err(FormatErrorKind::Parse(errors)) if errors.len() == 1)
+    );
 
     for (line_width, semicolons, expected) in [
         (

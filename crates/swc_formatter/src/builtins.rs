@@ -7,7 +7,9 @@ use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, EmbeddedDispatcher, FallbackReason, FormatContext, InputKind,
     TemplateDocument, TemplateRequest, TextRequest,
 };
-use swc_next_formatter_js::{EcmaDocumentProducer, SyntaxOptions as JsSyntaxOptions};
+use swc_next_formatter_js::{
+    EcmaDocumentProducer, FormatError, FormatErrorKind, SyntaxOptions as JsSyntaxOptions,
+};
 use swc_next_formatter_markdown::{
     MarkdownDocumentProducer, SyntaxOptions as MarkdownSyntaxOptions,
 };
@@ -51,11 +53,14 @@ impl EmbeddedDispatcher for BuiltinFormatters {
             source_type,
             ..Default::default()
         });
-        Ok(match context.produce(&producer, request.source, &self.js) {
-            Ok(doc) => DispatchOutcome::Formatted(doc),
-            Err(swc_next_formatter_js::FormatError::Embedded(error)) => return Err(error),
-            Err(_) => unsupported,
-        })
+        match context
+            .produce(&producer, request.source, &self.js)
+            .map_err(FormatError::into_kind)
+        {
+            Ok(doc) => Ok(DispatchOutcome::Formatted(doc)),
+            Err(FormatErrorKind::Embedded(error)) => Err(error),
+            Err(_) => Ok(unsupported),
+        }
     }
 
     fn dispatch_template<'a>(

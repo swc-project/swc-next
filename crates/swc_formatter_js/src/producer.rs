@@ -9,7 +9,7 @@ use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::{DocumentProducer, FormatContext, FormatSession};
 
 use crate::{
-    FormatError, FormatOptions, SyntaxOptions,
+    FormatError, FormatErrorKind, FormatOptions, SyntaxOptions,
     formatter::{EmbeddedTemplates, Formatter},
 };
 
@@ -78,7 +78,7 @@ impl EcmaDocumentProducer {
             .iter()
             .any(|diagnostic| diagnostic.severity == Severity::Error)
         {
-            return Err(FormatError::Parse(parsed.diagnostics));
+            return Err(FormatError::new(FormatErrorKind::Parse(parsed.diagnostics)));
         }
         Ok(parsed.ast)
     }
@@ -136,7 +136,7 @@ impl DocumentProducer for EcmaDocumentProducer {
 ///
 /// # Errors
 ///
-/// Returns [`FormatError::Unsupported`] if document construction fails.
+/// Returns [`crate::FormatErrorKind::Unsupported`] if document construction fails.
 ///
 /// # Panics
 ///

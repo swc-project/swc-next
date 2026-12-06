@@ -8,12 +8,12 @@
 //! [`format_to_doc_buffer()`] returns an encoded document. Printing and source
 //! formatting convenience APIs belong to `swc_next_formatter`.
 //! Formatting options live in `options`. Syntax support is added incrementally;
-//! unsupported programs return [`FormatError::Unsupported`].
+//! unsupported programs return [`FormatErrorKind::Unsupported`].
 //!
 //! Recursive document construction allows 128 active formatter scopes, or 32
 //! with debug assertions enabled, to protect default thread stacks. Preparing
 //! and emitting one node share a scope; retained frames can add scopes of their
-//! own. Exceeding this budget returns [`FormatError::Unsupported`].
+//! own. Exceeding this budget returns [`FormatErrorKind::Unsupported`].
 
 #![deny(clippy::all)]
 #![deny(unused)]
@@ -42,8 +42,13 @@ pub const PRETTIER_COMPATIBILITY_VERSION: &str = "3.10.1";
 
 pub use swc_next_formatter_core::DOCUMENT_FORMAT_VERSION;
 
+/// A formatter failure. Recursive layout carries its payload out of line.
 #[derive(Debug)]
-pub enum FormatError {
+pub struct FormatError(Box<FormatErrorKind>);
+
+/// The diagnostics, host error, or unsupported syntax that stopped formatting.
+#[derive(Debug)]
+pub enum FormatErrorKind {
     Parse(Vec<Diagnostic>),
     Embedded(swc_next_formatter_host::EmbeddedError),
     Unsupported {
@@ -54,29 +59,46 @@ pub enum FormatError {
 }
 
 impl FormatError {
-    pub(crate) const fn unsupported(
-        construct: &'static str,
-        kind: Option<NodeKind>,
-        span: Span,
-    ) -> Self {
-        Self::Unsupported {
+    #[cold]
+    fn new(kind: FormatErrorKind) -> Self {
+        Self(Box::new(kind))
+    }
+
+    /// Borrows the diagnostics or error details.
+    pub fn kind(&self) -> &FormatErrorKind {
+        &self.0
+    }
+
+    /// Takes ownership of the diagnostics or error details.
+    pub fn into_kind(self) -> FormatErrorKind {
+        *self.0
+    }
+
+    #[cold]
+    fn embedded(error: swc_next_formatter_host::EmbeddedError) -> Self {
+        Self::new(FormatErrorKind::Embedded(error))
+    }
+
+    #[cold]
+    pub(crate) fn unsupported(construct: &'static str, kind: Option<NodeKind>, span: Span) -> Self {
+        Self::new(FormatErrorKind::Unsupported {
             construct,
             kind,
             span,
-        }
+        })
     }
 }
 
 impl fmt::Display for FormatError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Embedded(error) => error.fmt(formatter),
-            Self::Parse(diagnostics) => write!(
+        match self.kind() {
+            FormatErrorKind::Embedded(error) => error.fmt(formatter),
+            FormatErrorKind::Parse(diagnostics) => write!(
                 formatter,
                 "cannot format source with {} parse error(s)",
                 diagnostics.len()
             ),
-            Self::Unsupported {
+            FormatErrorKind::Unsupported {
                 construct, span, ..
             } => write!(
                 formatter,
@@ -89,8 +111,8 @@ impl fmt::Display for FormatError {
 
 impl Error for FormatError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match self {
-            Self::Embedded(error) => Some(error),
+        match self.kind() {
+            FormatErrorKind::Embedded(error) => Some(error),
             _ => None,
         }
     }
