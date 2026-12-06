@@ -261,6 +261,13 @@ fn prepare_document<'a>(
     })
 }
 
+fn contains_node_kind(kinds: &[NodeKind], target: NodeKind) -> bool {
+    const { assert!(size_of::<NodeKind>() == 1) };
+    // SAFETY: `NodeKind` is `#[repr(u8)]`.
+    let bytes = unsafe { std::slice::from_raw_parts(kinds.as_ptr().cast::<u8>(), kinds.len()) };
+    memchr::memchr(target as u8, bytes).is_some()
+}
+
 fn program_formatter<'a, 'host>(
     ast: &'a AstCtx<'_>,
     context: FormatContext<'a, '_>,
@@ -271,7 +278,7 @@ fn program_formatter<'a, 'host>(
     // SAFETY: The formatter only reads handles obtained from this AST.
     let ast = unsafe { ast.ast() };
     let templates = formatted_arguments
-        .filter(|_| ast.node_kinds().contains(&NodeKind::TemplateLiteral))
+        .filter(|_| contains_node_kind(ast.node_kinds(), NodeKind::TemplateLiteral))
         .map(EmbeddedTemplates::new);
     Formatter::for_program(ast, options, context.allocator(), templates)
 }
