@@ -29,6 +29,7 @@ use swc_next_ecma_ast::{
     ArgumentData, ArrayPattern, AssignmentTargetData, Ast, AstUtf8, AstWtf8, BinaryOperator,
     BindingPattern, BindingPatternData, CallExpression, Expr, ExprData, ForStatementLeftData,
     NodeId, NodeKindData, ObjectPattern, PropertyKey, PropertyKeyData, ScopeId,
+    SimpleAssignmentTargetData,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags, scope::ScopeKind};
 
@@ -318,6 +319,11 @@ impl PropertyRenames {
         // undeclared global or an import.
         let mut kept_object =
             |expr: Expr| !options.undeclared && external_root(ast, expr, external, &mut roots);
+        // Whether the program defines a method such as `hasOwnProperty`
+        // itself, and the calls such as `a.hasOwnProperty("b")`, which may
+        // call it and not the method of `Object.prototype`.
+        let mut defines_method = false;
+        let mut method_calls = Vec::new();
         for index in 0..ast.node_count() {
             let node = NodeId::from_usize(index);
             match ast.kind_data(node) {
@@ -334,15 +340,18 @@ impl PropertyRenames {
                     occurrences.key(ast, options, member.property(ast), kept, index);
                 }
                 NodeKindData::ObjectProperty(property) => {
+                    defines_method |= is_method_key(ast, property.key(ast));
                     occurrences.key(ast, options, property.key(ast), false, index);
                 }
                 NodeKindData::BindingProperty(property) => {
                     occurrences.key(ast, options, property.key(ast), false, index);
                 }
                 NodeKindData::MethodDefinition(method) => {
+                    defines_method |= is_method_key(ast, method.key(ast));
                     occurrences.key(ast, options, method.key(ast), false, index);
                 }
                 NodeKindData::PropertyDefinition(property) => {
+                    defines_method |= is_method_key(ast, property.key(ast));
                     occurrences.key(ast, options, property.key(ast), false, index);
                 }
                 NodeKindData::BinaryExpression(binary)
@@ -360,6 +369,10 @@ impl PropertyRenames {
                         property_name_arguments(ast, call, undeclared)
                     {
                         let external = kept_object(object);
+                        if is_method_call(ast, call) {
+                            method_calls.push((node, name, argument, external, index));
+                            continue;
+                        }
                         // The name of an external object's property is
                         // never renamed, even one that compression makes a
                         // string.
@@ -423,7 +436,13 @@ impl PropertyRenames {
                                 occurrences.keep_array_pattern(ast, options, pattern);
                             }
                         }
-                        AssignmentTargetData::SimpleAssignmentTarget(_) => {}
+                        AssignmentTargetData::SimpleAssignmentTarget(target) => {
+                            if let SimpleAssignmentTargetData::MemberExpression(member) =
+                                ast.simple_assignment_target_data(target)
+                            {
+                                defines_method |= is_method_key(ast, member.property(ast));
+                            }
+                        }
                     }
                 }
                 NodeKindData::StringLiteral(literal) => {
@@ -452,6 +471,15 @@ impl PropertyRenames {
                 }
                 _ => {}
             }
+        }
+        for (node, name, argument, external, index) in method_calls {
+            // A method that the program defines can read the name as a
+            // string, so the name is kept.
+            if !external && !defines_method {
+                self.property_name_calls.insert(node, argument);
+            }
+            let kept = options.keep_quoted || external || defines_method;
+            occurrences.strings(ast, name, kept, index);
         }
         occurrences
     }
@@ -605,6 +633,20 @@ fn for_each_name(ast: &Ast<'_>, argument: Expr, mut f: impl FnMut(Expr)) {
             f(element);
         }
     }
+}
+
+/// Whether `key` names a method such as `hasOwnProperty`, which a call such
+/// as `a.hasOwnProperty("b")` can call in place of the method of
+/// `Object.prototype`.
+fn is_method_key(ast: &Ast<'_>, key: PropertyKey) -> bool {
+    static_name(ast, key).is_some_and(is_own_property_method)
+}
+
+/// Whether `call` calls a method such as `hasOwnProperty` on its receiver,
+/// as `a.hasOwnProperty("b")` does, and not through `call`.
+fn is_method_call(ast: &Ast<'_>, call: CallExpression) -> bool {
+    matches!(ast.expr_data(call.callee(ast)), ExprData::MemberExpression(member)
+        if is_method_key(ast, member.property(ast)))
 }
 
 /// Whether `name` is a method of `Object.prototype` whose argument names an

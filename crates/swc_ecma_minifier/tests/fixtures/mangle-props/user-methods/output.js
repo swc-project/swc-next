@@ -1,0 +1,1 @@
+export const store={_cached:1,hasOwnProperty(e){return e==="_cached"}};export const object={_owned:2,h:3};export const own=[store.hasOwnProperty("_cached"),object.hasOwnProperty("_owned"),Object.prototype.hasOwnProperty.call(object,"h")];
