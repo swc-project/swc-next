@@ -83,6 +83,27 @@ pub enum FieldLocation {
     Extra { index: usize },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CompactExtra {
+    /// Two 4-byte extra fields: one optional field (absent when the flag bit is 0)
+    /// and one 4-byte field stored inline at `extra_start_offset` when the flag bit is 0.
+    /// When the flag bit is 1, both fields are stored in `extra_data` at their normal indices.
+    InlineWhenAbsent {
+        flag_shift: u8,
+        absent_field: usize,
+        inline_field: usize,
+    },
+    /// One optional 4-byte extra field (absent when the 2-bit mode is non-zero) and one
+    /// `SubRange` extra field whose `start` is stored inline at `extra_start_offset` when
+    /// `mode != 0`, with `len = mode - 1` (`0..=2`). When `mode == 0`, both fields are stored
+    /// in `extra_data` at their normal indices.
+    InlineShortRange {
+        flag_shift: u8,
+        absent_field: usize,
+        range_field: usize,
+    },
+}
+
 #[derive(Debug, Default)]
 pub struct Layout {
     pub mode: LayoutMode,
@@ -91,6 +112,8 @@ pub struct Layout {
     /// Number of four-byte units occupied by spilled fields.
     pub extra_count: usize,
     pub extra_start_offset: Option<usize>,
+    /// Optional compact inline encoding sharing the `extra_data_start` payload slot.
+    pub compact_extra: Option<CompactExtra>,
 }
 
 impl Layout {
@@ -219,4 +242,7 @@ pub struct AstFieldAttrs {
     pub ts_type: Option<String>,
     pub rename: Option<String>,
     pub invalidates: Vec<String>,
+    /// Marks an `Option<Node>` field as cold (usually absent) so the layout
+    /// solver can inline its sibling extra field when this field is `None`.
+    pub cold: bool,
 }

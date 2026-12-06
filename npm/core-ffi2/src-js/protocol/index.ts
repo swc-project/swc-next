@@ -372,6 +372,20 @@ export class AstView {
     return this._range(id, fieldId(key));
   }
   _range(id: number, slot: number): [number, number] {
+    const row = this.row(id);
+    const kind = row === -1 ? this.kind(id) : this._arena!.kind(id);
+    const layout = layouts[kind];
+    if (layout.compact?.[0] === 1 && layout.compact[3] === slot) {
+      const mode = (this._flagsAt(id) >> layout.compact[1]) & 3;
+      if (mode !== 0) {
+        const view = row === -1 ? this._view : this._arena!.view!;
+        const start = view.getUint32(this._payloadAt(id, row) + layout.extra!, true);
+        const end = start + mode - 1;
+        if (start > end || end > this.extraDataCount)
+          { throw new RangeError("AST list out of bounds"); }
+        return [start, end];
+      }
+    }
     const field = this.fieldOffset(id, slot);
     if (!field || field.type !== "list")
       { throw new TypeError("Expected an AST list"); }
@@ -403,6 +417,24 @@ export class AstView {
       if (type === "bool") { return raw !== 0; }
       if (type.startsWith("enum:")) { return this._enumValue(type.slice(5), raw); }
       throw new RangeError(`Unsupported AST flags field ${type}`);
+    }
+    if (descriptor[0] === 1) {
+      const layout = layouts[kind];
+      const compact = layout.compact;
+      if (compact !== undefined) {
+        if (compact[0] === 0 && ((this._flagsAt(id) >> compact[1]) & 1) === 0) {
+          if (field === compact[2]) { return null; }
+          if (field === compact[3]) {
+            const row = this.row(id);
+            const view = row === -1 ? this._view : this._arena!.view!;
+            const child = this.childAt(id, this._payloadAt(id, row) + layout.extra!, optional, view);
+            return this._nodeAt(child);
+          }
+        } else if (compact[0] === 1 && ((this._flagsAt(id) >> compact[1]) & 3) !== 0) {
+          if (field === compact[2]) { return null; }
+          if (field === compact[3]) { return this.list(id, field); }
+        }
+      }
     }
     const { view, offset } = fieldLocation(this, id, descriptor, kind);
     if (type === "node") {

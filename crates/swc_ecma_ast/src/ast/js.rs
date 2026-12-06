@@ -1130,6 +1130,7 @@ pub struct VariableDeclarator {
     /// any binding pattern
     id: BindingPattern,
     /// TypeScript annotation on this declaration, outside the binding pattern.
+    #[ast(cold)]
     #[estree(skip)]
     type_annotation: Option<TsTypeAnnotation>,
     /// any expression. `None` when there is no initializer.
@@ -1154,6 +1155,7 @@ pub struct IfStatement {
     /// any statement
     consequent: Stmt,
     /// any statement. `None` when there is no `else` clause.
+    #[ast(cold)]
     alternate: Option<Stmt>,
 }
 
@@ -1265,6 +1267,7 @@ pub struct TryStatement {
     /// `catch_clause`. `None` when no `catch` clause is present.
     handler: Option<CatchClause>,
     /// `block_statement`. `None` when no `finally` clause is present.
+    #[ast(cold)]
     finalizer: Option<BlockStatement>,
 }
 
@@ -1281,6 +1284,7 @@ pub struct CatchClause {
     /// any binding pattern. `None` for `catch { }` with no binding.
     param: Option<BindingPattern>,
     /// TypeScript annotation on the catch binding, if one is present.
+    #[ast(cold)]
     #[estree(skip)]
     type_annotation: Option<TsTypeAnnotation>,
     /// `block_statement`
@@ -1756,6 +1760,7 @@ pub struct FormalParameter {
 pub struct FormalParameterRest {
     decorators: SubRange<Decorator>,
     argument: FormalParameterPattern,
+    #[ast(cold)]
     type_annotation: Option<TsTypeAnnotation>,
 }
 
@@ -1935,6 +1940,7 @@ pub struct CallExpression {
     /// any expression
     callee: Expr,
     /// `ts_type_parameter_instantiation`. `None` when absent.
+    #[ast(cold)]
     #[estree(optional)]
     type_arguments: Option<TsTypeParameterInstantiation>,
     /// any expression or `spread_element`.
@@ -1983,6 +1989,7 @@ pub struct TaggedTemplateExpression {
     /// any expression
     tag: Expr,
     /// `ts_type_parameter_instantiation`. `None` when absent.
+    #[ast(cold)]
     #[estree(optional)]
     type_arguments: Option<TsTypeParameterInstantiation>,
     /// `template_literal`
@@ -2005,6 +2012,7 @@ pub struct NewExpression {
     /// any expression
     callee: Expr,
     /// `ts_type_parameter_instantiation`. `None` when absent.
+    #[ast(cold)]
     #[estree(optional)]
     type_arguments: Option<TsTypeParameterInstantiation>,
     /// any expression or `spread_element`.
@@ -2338,5 +2346,86 @@ mod tests {
         assert_eq!(bigint_value("0b2"), None);
 
         assert_eq!(bigint_value("42n"), None);
+    }
+
+    #[test]
+    fn compact_extra_inline_and_spill() {
+        let allocator = Allocator::new();
+        // SAFETY: All handles used below belong to this AST and remain valid.
+        let mut ast = unsafe { Ast::new("", &allocator) };
+        let name = ast.add_utf8("x");
+        let id = ast.binding_pattern_binding_identifier(DUMMY_SP, name);
+        let expr_a = ast.expr_identifier_reference(DUMMY_SP, name);
+        let expr_b = ast.expr_this_expression(DUMMY_SP);
+        let ty = ast.ts_type_ts_any_keyword(DUMMY_SP);
+        let ann = ast.ts_type_annotation(DUMMY_SP, ty);
+
+        // VariableDeclarator: inline when type_annotation is None, spills lazily on set_type_annotation.
+        let before = ast.extra_data_count();
+        let decl = ast.variable_declarator(DUMMY_SP, id, None, Some(expr_a), true);
+        assert_eq!(ast.extra_data_count(), before);
+        assert_eq!(decl.type_annotation(&ast), None);
+        assert_eq!(decl.init(&ast), Some(expr_a));
+        assert!(decl.definite(&ast));
+
+        decl.set_init(&mut ast, Some(expr_b));
+        assert_eq!(ast.extra_data_count(), before);
+        assert_eq!(decl.init(&ast), Some(expr_b));
+
+        decl.set_type_annotation(&mut ast, Some(ann));
+        assert_eq!(ast.extra_data_count(), before + 2);
+        assert_eq!(decl.type_annotation(&ast), Some(ann));
+        assert_eq!(decl.init(&ast), Some(expr_b));
+        assert!(decl.definite(&ast));
+
+        // IfStatement: inline when alternate is None, spills lazily on set_alternate.
+        let stmt_a = ast.stmt_empty_statement(DUMMY_SP);
+        let stmt_b = ast.stmt_debugger_statement(DUMMY_SP);
+        let before = ast.extra_data_count();
+        let if_stmt = ast.if_statement(DUMMY_SP, expr_a, stmt_a, None);
+        assert_eq!(ast.extra_data_count(), before);
+        assert_eq!(if_stmt.consequent(&ast), stmt_a);
+        assert_eq!(if_stmt.alternate(&ast), None);
+
+        if_stmt.set_consequent(&mut ast, stmt_b);
+        assert_eq!(ast.extra_data_count(), before);
+        assert_eq!(if_stmt.consequent(&ast), stmt_b);
+
+        if_stmt.set_alternate(&mut ast, Some(stmt_a));
+        assert_eq!(ast.extra_data_count(), before + 2);
+        assert_eq!(if_stmt.consequent(&ast), stmt_b);
+        assert_eq!(if_stmt.alternate(&ast), Some(stmt_a));
+
+        // CallExpression: inline when type_arguments is None and args.len() <= 2.
+        let before = ast.extra_data_count();
+        let call0 = ast.call_expression(DUMMY_SP, expr_a, None, crate::SubRange::empty(), true, false);
+        assert_eq!(ast.extra_data_count(), before);
+        assert_eq!(call0.type_arguments(&ast), None);
+        assert_eq!(call0.arguments(&ast).len(), 0);
+        assert!(call0.optional(&ast));
+        assert!(!call0.pure(&ast));
+
+        let args2 = ast.add_sub_range([crate::Argument::Expr(expr_a), crate::Argument::Expr(expr_b)]);
+        let before_call2 = ast.extra_data_count();
+        let call2 = ast.call_expression(DUMMY_SP, expr_a, None, args2, false, true);
+        assert_eq!(ast.extra_data_count(), before_call2);
+        assert_eq!(
+            (call2.arguments(&ast).start, call2.arguments(&ast).end),
+            (args2.start, args2.end)
+        );
+        assert!(call2.pure(&ast));
+
+        let type_args_range = ast.add_sub_range([ty]);
+        let type_args = ast.ts_type_parameter_instantiation(DUMMY_SP, type_args_range);
+        let before_spill = ast.extra_data_count();
+        call2.set_type_arguments(&mut ast, Some(type_args));
+        assert_eq!(ast.extra_data_count(), before_spill + 3);
+        assert_eq!(call2.type_arguments(&ast), Some(type_args));
+        assert_eq!(
+            (call2.arguments(&ast).start, call2.arguments(&ast).end),
+            (args2.start, args2.end)
+        );
+        assert!(!call2.optional(&ast));
+        assert!(call2.pure(&ast));
     }
 }

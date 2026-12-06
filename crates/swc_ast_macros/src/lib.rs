@@ -28,6 +28,45 @@ mod ast;
 /// and cloning initialize fields together and do not trigger invalidation.
 /// Targets must be optional fields on the same struct; unknown or duplicate
 /// targets, self-invalidation, and dependency cycles are rejected.
+///
+/// # Compact extra-data layout
+///
+/// When a node overflows the 8-byte inline payload into `extra_data` with
+/// exactly two spilled fields, annotate a cold (usually `None`) `Option<Node>`
+/// field with `#[ast(cold)]` to opt into a compact layout:
+///
+/// ```text
+/// #[ast]
+/// pub struct VariableDeclarator {
+///     id: BindingPattern,
+///     #[ast(cold)]
+///     #[estree(skip)]
+///     type_annotation: Option<TsTypeAnnotation>,
+///     init: Option<Expr>,
+///     definite: bool,
+/// }
+/// ```
+///
+/// `ast_tools` does not infer coldness from `Option<Node>` alone because an
+/// optional field can still be hot at runtime (for example,
+/// `JsxElement::closing_element` on paired tags). Given `#[ast(cold)]`, the
+/// layout solver automatically selects the compact representation and allocates
+/// free bits in `NodeData::flags`:
+///
+/// - **`#[ast(cold)] Option<Node>` + 4-byte `Node` / `Option<Node>`** (1 flag
+///   bit): when the cold field is `None`, the sibling field is stored inline in
+///   the 4-byte `extra_data_start` slot (`0` extra units).
+/// - **`#[ast(cold)] Option<Node>` + `SubRange<T>`** (2 flag bits): when the
+///   cold field is `None` and the range length is `0..=2`, the range start is
+///   stored inline in `extra_data_start` and the length is encoded in the 2
+///   flag bits (`0` header extra units).
+///
+/// Mutations that populate a cold field or grow a short range beyond 2 elements
+/// lazily spill the node into a normal `extra_data` block. `ast_tools` rejects
+/// `#[ast(cold)]` if no compact layout exists (for example, on a non-`Option<Node>`
+/// field, on a struct that already fits inline, when multiple fields are marked
+/// `cold`, when the spilled fields cannot be compacted, or when too few free
+/// `flags` bits remain).
 #[proc_macro_attribute]
 pub fn ast(args: TokenStream, input: TokenStream) -> TokenStream {
     let args = parse_macro_input!(args with Punctuated::<Ident, Token![,]>::parse_terminated);

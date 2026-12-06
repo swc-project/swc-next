@@ -85,6 +85,7 @@ pub struct JsxOpeningElement {
     /// `jsx_identifier`, `jsx_namespaced_name`, or `jsx_member_expression`
     name: JsxElementName,
     /// `ts_type_parameter_instantiation`. `None` when absent.
+    #[ast(cold)]
     #[estree(optional)]
     type_arguments: Option<TsTypeParameterInstantiation>,
     /// `jsx_attribute` or `jsx_spread_attribute`.

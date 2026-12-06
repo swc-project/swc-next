@@ -3,7 +3,7 @@ use std::fmt::Write;
 use super::field_name;
 use crate::{
     output::RawOutput,
-    schema::{AstType, FieldLocation, Schema},
+    schema::{AstType, CompactExtra, FieldLocation, Schema},
 };
 
 pub(crate) fn visitor_keys(schema: &Schema) -> Vec<RawOutput> {
@@ -81,19 +81,59 @@ pub(crate) fn visitor_keys(schema: &Schema) -> Vec<RawOutput> {
                         writeln!(children, "    const child = ast.childAt(id, payload + {offset}, {optional}, view);").unwrap();
                     }
                     FieldLocation::Extra { index } => {
-                        writeln!(
-                            children,
-                            "    const start = view.getUint32(payload + {}, true);",
-                            ast.layout.extra_start_offset().unwrap()
-                        )
-                        .unwrap();
-                        writeln!(children, "    const extra = start + {index};").unwrap();
-                        children.push_str("    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;\n    if (extra + 1 > limit) { throw new RangeError(\"AST extra-data reference out of bounds\"); }\n    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;\n    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);\n");
-                        writeln!(
-                            children,
-                            "    const child = ast.childAt(id, offset, {optional}, extraView);"
-                        )
-                        .unwrap();
+                        let ptr_offset = ast.layout.extra_start_offset().unwrap();
+                        match ast.layout.compact_extra {
+                            Some(CompactExtra::InlineWhenAbsent {
+                                flag_shift,
+                                absent_field,
+                                ..
+                            }) if key == &field_name(&ast.fields[absent_field].name) => {
+                                let spill_bit = 1u8 << flag_shift;
+                                writeln!(
+                                    children,
+                                    "    let child = 0xffffffff;\n    if ((ast._flagsAt(id) & {spill_bit}) !== 0) {{\n      const start = view.getUint32(payload + {ptr_offset}, true);\n      const extra = start + {index};\n      const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;\n      if (extra + 1 > limit) {{ throw new RangeError(\"AST extra-data reference out of bounds\"); }}\n      const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;\n      const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);\n      child = ast.childAt(id, offset, {optional}, extraView);\n    }}"
+                                )
+                                .unwrap();
+                            }
+                            Some(CompactExtra::InlineWhenAbsent {
+                                flag_shift,
+                                inline_field,
+                                ..
+                            }) if key == &field_name(&ast.fields[inline_field].name) => {
+                                let spill_bit = 1u8 << flag_shift;
+                                writeln!(
+                                    children,
+                                    "    let child;\n    if ((ast._flagsAt(id) & {spill_bit}) === 0) {{\n      child = ast.childAt(id, payload + {ptr_offset}, {optional}, view);\n    }} else {{\n      const start = view.getUint32(payload + {ptr_offset}, true);\n      const extra = start + {index};\n      const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;\n      if (extra + 1 > limit) {{ throw new RangeError(\"AST extra-data reference out of bounds\"); }}\n      const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;\n      const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);\n      child = ast.childAt(id, offset, {optional}, extraView);\n    }}"
+                                )
+                                .unwrap();
+                            }
+                            Some(CompactExtra::InlineShortRange {
+                                flag_shift,
+                                absent_field,
+                                ..
+                            }) if key == &field_name(&ast.fields[absent_field].name) => {
+                                let mode_mask = 0b11u8 << flag_shift;
+                                writeln!(
+                                    children,
+                                    "    let child = 0xffffffff;\n    if ((ast._flagsAt(id) & {mode_mask}) === 0) {{\n      const start = view.getUint32(payload + {ptr_offset}, true);\n      const extra = start + {index};\n      const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;\n      if (extra + 1 > limit) {{ throw new RangeError(\"AST extra-data reference out of bounds\"); }}\n      const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;\n      const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);\n      child = ast.childAt(id, offset, {optional}, extraView);\n    }}"
+                                )
+                                .unwrap();
+                            }
+                            _ => {
+                                writeln!(
+                                    children,
+                                    "    const start = view.getUint32(payload + {ptr_offset}, true);"
+                                )
+                                .unwrap();
+                                writeln!(children, "    const extra = start + {index};").unwrap();
+                                children.push_str("    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;\n    if (extra + 1 > limit) { throw new RangeError(\"AST extra-data reference out of bounds\"); }\n    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;\n    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);\n");
+                                writeln!(
+                                    children,
+                                    "    const child = ast.childAt(id, offset, {optional}, extraView);"
+                                )
+                                .unwrap();
+                            }
+                        }
                     }
                     FieldLocation::Flags { .. } => {
                         unreachable!("flags field cannot be a child node")

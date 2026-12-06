@@ -4,7 +4,7 @@ import { AstList, ListEdit, isList, listAt } from "#protocol/list";
 import type { ListInput } from "#protocol/list";
 import { NodeView } from "#protocol/node";
 import { enums, nativeField, NodeKind } from "#protocol/schema";
-import { writeNode, setSpan, fieldLocation, ensureArena } from "#protocol/storage";
+import { writeNode, setSpan, fieldLocation, ensureArena, spillCompactExtra } from "#protocol/storage";
 import { Field, languages, sourceTypes } from "#protocol/protocol";
 import { NONE, PAYLOAD_SIZE } from "#protocol/layout";
 
@@ -208,6 +208,7 @@ function directWrite(ast: AstView, id: number, kind: number, field: number, valu
 
   if (type === "string" && encoded !== null && ast.stringLength + (encoded as string).length * 3 >= NONE)
     { throw new RangeError("AST string pool is too large"); }
+  if (descriptor[0] === 1) { spillCompactExtra(ast, id, kind); }
   if (type === "string") {
     storeString(ast, id, kind, descriptor, encoded as string | null);
   } else if (descriptor[0] === 2) {
@@ -352,7 +353,9 @@ function reserveList(ast: AstView, owner: number, field: number, start: number, 
 
 function finishReferences(ast: AstView, owner: number, field: number, start: number, length: number) {
   const kind = ast.kind(owner);
-  const { view, offset } = fieldLocation(ast, owner, nativeField(kind, field)!, kind);
+  const descriptor = nativeField(kind, field)!;
+  if (descriptor[0] === 1) { spillCompactExtra(ast, owner, kind); }
+  const { view, offset } = fieldLocation(ast, owner, descriptor, kind);
   view.setUint32(offset, start, true);
   view.setUint32(offset + 4, start + length, true);
   ast._editVersion++;

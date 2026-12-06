@@ -7,7 +7,7 @@ use convert_case::{Case, Casing};
 
 use crate::{
     output::RawOutput,
-    schema::{AstStruct, AstType, FieldLocation, Schema, TypeId},
+    schema::{AstStruct, AstType, CompactExtra, FieldLocation, Schema, TypeId},
 };
 
 use super::estree::ENUMS;
@@ -339,6 +339,10 @@ fn write_struct_encoder(
     }
     if let Some(offset) = layout.extra_start_offset() {
         writeln!(output, "    setPayloadU32(index, {offset}, extraId);").unwrap();
+    }
+    if let Some(CompactExtra::InlineWhenAbsent { flag_shift, .. }) = layout.compact_extra {
+        let spill_bit = 1u8 << flag_shift;
+        writeln!(output, "    nodeFlags[index] |= {spill_bit};").unwrap();
     }
     for (ty, local, source, length, location) in fields {
         write_value(output, ty, schema, &local, &source, length, location);

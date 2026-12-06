@@ -330,6 +330,55 @@ export function newNode(ast: AstView, kind: number, start = 0, end = start): num
   return id;
 }
 
+/** Spill a compact inline node into a full extra-data block before mutating its extra fields. */
+export function spillCompactExtra(ast: AstView, id: number, kind: number): void {
+  const layout = layouts[kind];
+  const compact = layout.compact;
+  if (compact === undefined) { return; }
+  const [compactKind, shift, absentField, inlineField] = compact;
+  const flags = ast._flagsAt(id);
+  const row = ast.row(id);
+  const payload = ast._payloadAt(id, row);
+  const view = row === -1 ? ast._view : ast._arena!.view!;
+  const ptrOffset = payload + layout.extra!;
+
+  if (compactKind === 0) {
+    const spillBit = 1 << shift;
+    if ((flags & spillBit) !== 0) { return; }
+    const rawInline = view.getUint32(ptrOffset, true);
+    const arena = ensureArena(ast);
+    const extra = arena.appendExtra(nativeExtraCounts[kind]);
+    const absentDesc = nativeField(kind, absentField)!;
+    const inlineDesc = nativeField(kind, inlineField)!;
+    arena.view!.setUint32(arena.extraAddress(extra + absentDesc[1]), NONE, true);
+    arena.view!.setUint32(arena.extraAddress(extra + inlineDesc[1]), rawInline, true);
+    const liveRow = ast.row(id);
+    const liveView = liveRow === -1 ? ast._view : arena.view!;
+    liveView.setUint32(ast._payloadAt(id, liveRow) + layout.extra!, extra, true);
+    if (liveRow === -1) { ast._bytes[ast._nodeFlags + id] = flags | spillBit; }
+    else { arena.bytes![liveRow + 9] = flags | spillBit; }
+  } else {
+    const mode = (flags >> shift) & 3;
+    if (mode === 0) { return; }
+    const start = view.getUint32(ptrOffset, true);
+    const end = start + mode - 1;
+    const arena = ensureArena(ast);
+    const extra = arena.appendExtra(nativeExtraCounts[kind]);
+    const absentDesc = nativeField(kind, absentField)!;
+    const rangeDesc = nativeField(kind, inlineField)!;
+    arena.view!.setUint32(arena.extraAddress(extra + absentDesc[1]), NONE, true);
+    const rangeAddr = arena.extraAddress(extra + rangeDesc[1]);
+    arena.view!.setUint32(rangeAddr, start, true);
+    arena.view!.setUint32(rangeAddr + 4, end, true);
+    const liveRow = ast.row(id);
+    const liveView = liveRow === -1 ? ast._view : arena.view!;
+    liveView.setUint32(ast._payloadAt(id, liveRow) + layout.extra!, extra, true);
+    const cleared = flags & ~(3 << shift);
+    if (liveRow === -1) { ast._bytes[ast._nodeFlags + id] = cleared; }
+    else { arena.bytes![liveRow + 9] = cleared; }
+  }
+}
+
 /** Allocate a slot without defaults; callers must write every field. */
 export function newNodeRaw(ast: AstView, kind: number, start = 0, end = start, bump = true): number {
   if (!Number.isInteger(kind) || !layouts[kind]) { throw new RangeError("Invalid AST node kind"); }
@@ -340,6 +389,7 @@ export function newNodeRaw(ast: AstView, kind: number, start = 0, end = start, b
   const payload = offset + 16;
   arena.bytes!.fill(0, payload, payload + PAYLOAD_SIZE);
   if (layout.extra !== null) { arena.view!.setUint32(payload + layout.extra, extra, true); }
+  if (layout.compact?.[0] === 0) { arena.bytes![offset + 9] = 1 << layout.compact[1]; }
   if (bump) { ast._editVersion++; }
   return id;
 }
@@ -349,12 +399,13 @@ export function writeNode(ast: AstView, id: number, kind: number, start: number,
   const capacities = ast._listCapacities;
   if (capacities?.delete(id) && capacities.size === 0) { ast._listCapacities = undefined; }
   const layout = layouts[kind], count = nativeExtraCounts[kind];
+  const initialFlags = layout.compact?.[0] === 0 ? (1 << layout.compact[1]) : 0;
   if (id < ast.nodeCount) {
     const payload = ast._payloads + id * PAYLOAD_SIZE;
     ast._view.setUint32(ast._nodes + id * 8, start, true);
     ast._view.setUint32(ast._nodes + id * 8 + 4, end, true);
     ast._view.setUint8(ast._kinds + id, kind);
-    ast._view.setUint8(ast._nodeFlags + id, 0);
+    ast._view.setUint8(ast._nodeFlags + id, initialFlags);
     ast._bytes.fill(0, payload, payload + PAYLOAD_SIZE);
     if (layout.extra !== null) {
       const extra = ensureArena(ast).appendExtra(count);
@@ -363,6 +414,7 @@ export function writeNode(ast: AstView, id: number, kind: number, start: number,
   } else {
     const arena = ensureArena(ast);
     const row = arena.ensureRow(id, kind, start, end);
+    arena.bytes![row + 9] = initialFlags;
     arena.bytes!.fill(0, row + 16, row + 16 + PAYLOAD_SIZE);
     if (layout.extra !== null) {
       const extra = arena.appendExtra(count);

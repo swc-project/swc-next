@@ -328,8 +328,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       case 28: {
         extraId = _i32[(payload + 4) >> 2];
         const f_id = node(_i32[(payload + 0) >> 2]);
-        const f_typeAnnotation = optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]);
-        const f_init = optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]);
+        const f_typeAnnotation = (bytes[nodeFlags + index] & 2) === 0 ? null : optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]);
+        const f_init = (bytes[nodeFlags + index] & 2) === 0 ? optionalNode(_i32[(payload + 4) >> 2]) : optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]);
         const f_definite = (bytes[nodeFlags + index] & 1) !== 0;
         f_id.typeAnnotation = f_typeAnnotation;
         f_id.end = f_typeAnnotation?.end ?? f_id.end;
@@ -340,8 +340,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         extraId = _i32[(payload + 4) >> 2];
         result = { type: "IfStatement", start, end,
           test: node(_i32[(payload + 0) >> 2]),
-          consequent: node(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          alternate: optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]),
+          consequent: (bytes[nodeFlags + index] & 1) === 0 ? node(_i32[(payload + 4) >> 2]) : node(_i32[(extra + (extraId + 0) * 4) >> 2]),
+          alternate: (bytes[nodeFlags + index] & 1) === 0 ? null : optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]),
         };
         break;
       }
@@ -414,8 +414,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         extraId = _i32[(payload + 4) >> 2];
         result = { type: "CallExpression", start, end,
           callee: node(_i32[(payload + 0) >> 2]),
-          typeArguments: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          arguments: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
+          typeArguments: (bytes[nodeFlags + index] & 12) !== 0 ? null : optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
+          arguments: ((bytes[nodeFlags + index] >> 2) & 3) !== 0 ? nodeArray(extraId, extraId + ((bytes[nodeFlags + index] >> 2) & 3) - 1, false) : nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
           optional: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;
@@ -694,8 +694,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       case 28: {
         extraId = _i32[(payload + 4) >> 2];
         const f_id = node(_i32[(payload + 0) >> 2]);
-        const f_typeAnnotation = optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]);
-        const f_init = optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]);
+        const f_typeAnnotation = (bytes[nodeFlags + index] & 2) === 0 ? null : optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]);
+        const f_init = (bytes[nodeFlags + index] & 2) === 0 ? optionalNode(_i32[(payload + 4) >> 2]) : optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]);
         const f_definite = (bytes[nodeFlags + index] & 1) !== 0;
         f_id.typeAnnotation = f_typeAnnotation;
         f_id.end = f_typeAnnotation?.end ?? f_id.end;
@@ -706,8 +706,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         extraId = _i32[(payload + 4) >> 2];
         result = { type: "IfStatement", start, end,
           test: node(_i32[(payload + 0) >> 2]),
-          consequent: node(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          alternate: optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]),
+          consequent: (bytes[nodeFlags + index] & 1) === 0 ? node(_i32[(payload + 4) >> 2]) : node(_i32[(extra + (extraId + 0) * 4) >> 2]),
+          alternate: (bytes[nodeFlags + index] & 1) === 0 ? null : optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]),
         };
         break;
       }
@@ -760,16 +760,16 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         extraId = _i32[(payload + 4) >> 2];
         result = { type: "TryStatement", start, end,
           block: node(_i32[(payload + 0) >> 2]),
-          handler: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          finalizer: optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]),
+          handler: (bytes[nodeFlags + index] & 1) === 0 ? optionalNode(_i32[(payload + 4) >> 2]) : optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
+          finalizer: (bytes[nodeFlags + index] & 1) === 0 ? null : optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]),
         };
         break;
       }
       case 36: {
         extraId = _i32[(payload + 4) >> 2];
         const f_param = optionalNode(_i32[(payload + 0) >> 2]);
-        const f_typeAnnotation = optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]);
-        const f_body = node(_i32[(extra + (extraId + 1) * 4) >> 2]);
+        const f_typeAnnotation = (bytes[nodeFlags + index] & 1) === 0 ? null : optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]);
+        const f_body = (bytes[nodeFlags + index] & 1) === 0 ? node(_i32[(payload + 4) >> 2]) : node(_i32[(extra + (extraId + 1) * 4) >> 2]);
         if (f_param !== null) {
           f_param.typeAnnotation = f_typeAnnotation;
           f_param.end = f_typeAnnotation?.end ?? f_param.end;
@@ -1035,9 +1035,9 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 60: {
         extraId = _i32[(payload + 4) >> 2];
-        const f_decorators = nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false);
+        const f_decorators = ((bytes[nodeFlags + index] >> 0) & 3) !== 0 ? nodeArray(extraId, extraId + ((bytes[nodeFlags + index] >> 0) & 3) - 1, false) : nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false);
         const f_argument = node(_i32[(payload + 0) >> 2]);
-        const f_typeAnnotation = optionalNode(_i32[(extra + (extraId + 2) * 4) >> 2]);
+        const f_typeAnnotation = (bytes[nodeFlags + index] & 3) !== 0 ? null : optionalNode(_i32[(extra + (extraId + 2) * 4) >> 2]);
         result = { type: "RestElement", start, end, argument: f_argument, decorators: f_decorators, optional: false, typeAnnotation: f_typeAnnotation, value: null };
         break;
       }
@@ -1114,8 +1114,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         extraId = _i32[(payload + 4) >> 2];
         result = { type: "CallExpression", start, end,
           callee: node(_i32[(payload + 0) >> 2]),
-          typeArguments: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          arguments: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
+          typeArguments: (bytes[nodeFlags + index] & 12) !== 0 ? null : optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
+          arguments: ((bytes[nodeFlags + index] >> 2) & 3) !== 0 ? nodeArray(extraId, extraId + ((bytes[nodeFlags + index] >> 2) & 3) - 1, false) : nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
           optional: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;
@@ -1130,8 +1130,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         extraId = _i32[(payload + 4) >> 2];
         result = { type: "TaggedTemplateExpression", start, end,
           tag: node(_i32[(payload + 0) >> 2]),
-          typeArguments: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          quasi: node(_i32[(extra + (extraId + 1) * 4) >> 2]),
+          typeArguments: (bytes[nodeFlags + index] & 1) === 0 ? null : optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
+          quasi: (bytes[nodeFlags + index] & 1) === 0 ? node(_i32[(payload + 4) >> 2]) : node(_i32[(extra + (extraId + 1) * 4) >> 2]),
         };
         break;
       }
@@ -1139,8 +1139,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         extraId = _i32[(payload + 4) >> 2];
         result = { type: "NewExpression", start, end,
           callee: node(_i32[(payload + 0) >> 2]),
-          typeArguments: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          arguments: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
+          typeArguments: (bytes[nodeFlags + index] & 3) !== 0 ? null : optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
+          arguments: ((bytes[nodeFlags + index] >> 0) & 3) !== 0 ? nodeArray(extraId, extraId + ((bytes[nodeFlags + index] >> 0) & 3) - 1, false) : nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
         };
         break;
       }
@@ -1417,8 +1417,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         extraId = _i32[(payload + 4) >> 2];
         result = { type: "TSTypeParameter", start, end,
           name: node(_i32[(payload + 0) >> 2]),
-          constraint: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          default: optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]),
+          constraint: (bytes[nodeFlags + index] & 8) === 0 ? optionalNode(_i32[(payload + 4) >> 2]) : optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
+          default: (bytes[nodeFlags + index] & 8) === 0 ? null : optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]),
           in: (bytes[nodeFlags + index] & 1) !== 0,
           out: ((bytes[nodeFlags + index] >> 1) & 1) !== 0,
           const: ((bytes[nodeFlags + index] >> 2) & 1) !== 0,
@@ -1692,8 +1692,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         extraId = _i32[(payload + 4) >> 2];
         result = { type: "TSTypeAliasDeclaration", start, end,
           id: node(_i32[(payload + 0) >> 2]),
-          typeParameters: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          typeAnnotation: node(_i32[(extra + (extraId + 1) * 4) >> 2]),
+          typeParameters: (bytes[nodeFlags + index] & 2) === 0 ? null : optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
+          typeAnnotation: (bytes[nodeFlags + index] & 2) === 0 ? node(_i32[(payload + 4) >> 2]) : node(_i32[(extra + (extraId + 1) * 4) >> 2]),
           declare: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;
@@ -1755,8 +1755,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       case 146: {
         extraId = _i32[(payload + 4) >> 2];
         const f_id = node(_i32[(payload + 0) >> 2]);
-        const f_attributes = optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]);
-        const f_body = optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]);
+        const f_attributes = (bytes[nodeFlags + index] & 4) === 0 ? null : optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]);
+        const f_body = (bytes[nodeFlags + index] & 4) === 0 ? optionalNode(_i32[(payload + 4) >> 2]) : optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]);
         const f_kind = enumValue(18, (bytes[nodeFlags + index] & 1));
         const f_declare = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
         result = f_body === null
@@ -1884,8 +1884,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         extraId = _i32[(payload + 4) >> 2];
         result = { type: "JSXOpeningElement", start, end,
           name: node(_i32[(payload + 0) >> 2]),
-          typeArguments: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          attributes: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
+          typeArguments: (bytes[nodeFlags + index] & 6) !== 0 ? null : optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
+          attributes: ((bytes[nodeFlags + index] >> 1) & 3) !== 0 ? nodeArray(extraId, extraId + ((bytes[nodeFlags + index] >> 1) & 3) - 1, false) : nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
           selfClosing: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;

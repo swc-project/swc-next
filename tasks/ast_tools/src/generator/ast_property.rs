@@ -9,7 +9,7 @@ use super::ast_payload::{direct_payload_field, payload_member};
 use crate::{
     AST_CRATE_PATH,
     output::{RawOutput, RustOutput, output_path},
-    schema::{AstEnum, AstStruct, AstStructField, AstType, Layout, Schema},
+    schema::{AstEnum, AstStruct, AstStructField, AstType, CompactExtra, Layout, Schema},
     util::{
         extra_data_unit_count, generate_extra_data_to_field, generate_field_to_extra_data,
         generate_field_to_u32, generate_field_to_u64, generate_u32_to_field, generate_u64_to_field,
@@ -296,6 +296,307 @@ fn generate_inline_write(
     }
 }
 
+/// Generate getters/setters for compact inline-or-extra fields.
+fn generate_compact_extra_property_accessors(
+    ast: &AstStruct,
+    schema: &Schema,
+    field_getters: &mut TokenStream,
+    field_setters: &mut TokenStream,
+    layout: &Layout,
+    compact: CompactExtra,
+) {
+    let member = payload_member(ast);
+    let extra_index = |target_field: usize| {
+        layout
+            .extra_fields()
+            .find(|&(idx, _)| idx == target_field)
+            .expect("compact field must be an extra field")
+            .1
+    };
+
+    match compact {
+        CompactExtra::InlineWhenAbsent {
+            flag_shift,
+            absent_field,
+            inline_field,
+        } => {
+            let spill_bit = 1u8 << flag_shift;
+            let absent_offset = extra_index(absent_field);
+            let inline_offset = extra_index(inline_field);
+
+            let absent = &ast.fields[absent_field];
+            let absent_ty = &schema.types[absent.type_id];
+            let absent_ret = absent_ty.repr_ident(schema);
+            let absent_getter = safe_ident(&absent.name.to_case(Case::Snake));
+            let absent_setter = format_ident!("set_{}", absent.name);
+            let absent_param = format_ident!("{}", absent.name);
+            let absent_read = generate_extra_data_to_field(
+                absent_ty,
+                quote!(ast.extra_data.get_unchecked(offset)),
+                schema,
+            );
+            let absent_write =
+                generate_field_to_extra_data(absent_ty, quote!(#absent_param), schema);
+
+            let inline = &ast.fields[inline_field];
+            let inline_ty = &schema.types[inline.type_id];
+            let inline_ret = inline_ty.repr_ident(schema);
+            let inline_getter = safe_ident(&inline.name.to_case(Case::Snake));
+            let inline_setter = format_ident!("set_{}", inline.name);
+            let inline_param = format_ident!("{}", inline.name);
+            let inline_from_raw = generate_u32_to_field(inline_ty, schema);
+            let inline_to_raw =
+                generate_field_to_u32(inline_ty, &inline_param, quote!(ast), schema);
+            let inline_read = generate_extra_data_to_field(
+                inline_ty,
+                quote!(ast.extra_data.get_unchecked(offset)),
+                schema,
+            );
+            let inline_write =
+                generate_field_to_extra_data(inline_ty, quote!(#inline_param), schema);
+
+            let spill_units = if absent_offset == 0 && inline_offset == 1 {
+                quote!([
+                    #absent_write,
+                    ExtraDataUnit { word: raw_inline },
+                ])
+            } else {
+                assert_eq!((inline_offset, absent_offset), (0, 1));
+                quote!([
+                    ExtraDataUnit { word: raw_inline },
+                    #absent_write,
+                ])
+            };
+
+            let absent_extra_offset = generate_extra_data_offset(absent_offset, &member, 1);
+            let inline_extra_offset = generate_extra_data_offset(inline_offset, &member, 1);
+
+            for (field_index, _) in layout.extra_fields() {
+                if field_index == absent_field {
+                    field_getters.extend(quote! {
+                        #[inline]
+                        pub fn #absent_getter<'a>(self, ast: &crate::Ast<'a>) -> #absent_ret {
+                            if (unsafe { *ast.nodes.flags_unchecked(self.0) } & #spill_bit) == 0 {
+                                return None;
+                            }
+                            #absent_extra_offset
+                            unsafe { #absent_read }
+                        }
+                    });
+                    field_setters.extend(quote! {
+                        #[inline]
+                        pub fn #absent_setter<'a>(self, ast: &mut crate::Ast<'a>, #absent_param: #absent_ret) {
+                            #[cold]
+                            #[inline(never)]
+                            fn spill<'a>(id: NodeId, ast: &mut crate::Ast<'a>, #absent_param: #absent_ret) {
+                                let raw_inline = unsafe {
+                                    ast.nodes.data_unchecked(id).#member.extra_data_start.raw()
+                                };
+                                let extra = ast.add_extra_data_slice(&#spill_units);
+                                unsafe {
+                                    *ast.nodes.flags_mut_unchecked(id) |= #spill_bit;
+                                    ast.nodes.data_mut_unchecked(id).#member.extra_data_start = extra;
+                                }
+                            }
+                            if (unsafe { *ast.nodes.flags_unchecked(self.0) } & #spill_bit) == 0 {
+                                if #absent_param.is_some() {
+                                    spill(self.0, ast, #absent_param);
+                                }
+                                return;
+                            }
+                            #absent_extra_offset
+                            unsafe { *ast.extra_data.get_unchecked_mut(offset) = #absent_write; }
+                        }
+                    });
+                } else if field_index == inline_field {
+                    field_getters.extend(quote! {
+                        #[inline]
+                        pub fn #inline_getter<'a>(self, ast: &crate::Ast<'a>) -> #inline_ret {
+                            if (unsafe { *ast.nodes.flags_unchecked(self.0) } & #spill_bit) == 0 {
+                                let raw = unsafe {
+                                    ast.nodes.data_unchecked(self.0).#member.extra_data_start.raw()
+                                };
+                                return #inline_from_raw;
+                            }
+                            #inline_extra_offset
+                            unsafe { #inline_read }
+                        }
+                    });
+                    field_setters.extend(quote! {
+                        #[inline]
+                        pub fn #inline_setter<'a>(self, ast: &mut crate::Ast<'a>, #inline_param: #inline_ret) {
+                            if (unsafe { *ast.nodes.flags_unchecked(self.0) } & #spill_bit) == 0 {
+                                let raw = #inline_to_raw;
+                                unsafe {
+                                    ast.nodes.data_mut_unchecked(self.0).#member.extra_data_start =
+                                        ExtraDataId::from_raw(raw);
+                                }
+                                return;
+                            }
+                            #inline_extra_offset
+                            unsafe { *ast.extra_data.get_unchecked_mut(offset) = #inline_write; }
+                        }
+                    });
+                }
+            }
+        }
+        CompactExtra::InlineShortRange {
+            flag_shift,
+            absent_field,
+            range_field,
+        } => {
+            let mode_mask = 0b11u8 << flag_shift;
+            let clear_mode_mask = !mode_mask;
+            let absent_offset = extra_index(absent_field);
+            let range_offset = extra_index(range_field);
+
+            let absent = &ast.fields[absent_field];
+            let absent_ty = &schema.types[absent.type_id];
+            let absent_ret = absent_ty.repr_ident(schema);
+            let absent_getter = safe_ident(&absent.name.to_case(Case::Snake));
+            let absent_setter = format_ident!("set_{}", absent.name);
+            let absent_param = format_ident!("{}", absent.name);
+            let absent_read = generate_extra_data_to_field(
+                absent_ty,
+                quote!(ast.extra_data.get_unchecked(offset)),
+                schema,
+            );
+            let absent_write =
+                generate_field_to_extra_data(absent_ty, quote!(#absent_param), schema);
+
+            let range = &ast.fields[range_field];
+            let range_ty = &schema.types[range.type_id];
+            let range_ret = range_ty.repr_ident(schema);
+            let range_getter = safe_ident(&range.name.to_case(Case::Snake));
+            let range_setter = format_ident!("set_{}", range.name);
+            let range_param = format_ident!("{}", range.name);
+            let range_read =
+                generate_extra_data_to_field(range_ty, quote!(ast.read_extra_data(offset)), schema);
+            let range_write = generate_field_to_extra_data(range_ty, quote!(#range_param), schema);
+
+            let (spill_units_absent, spill_units_range) = if absent_offset == 0 && range_offset == 1
+            {
+                (
+                    quote!([#absent_write, range_units[0], range_units[1]]),
+                    quote!([
+                        ExtraDataUnit { optional_node_id: u32::MAX },
+                        range_units[0],
+                        range_units[1],
+                    ]),
+                )
+            } else {
+                assert_eq!((range_offset, absent_offset), (0, 2));
+                (
+                    quote!([range_units[0], range_units[1], #absent_write]),
+                    quote!([
+                        range_units[0],
+                        range_units[1],
+                        ExtraDataUnit { optional_node_id: u32::MAX },
+                    ]),
+                )
+            };
+
+            let absent_extra_offset = generate_extra_data_offset(absent_offset, &member, 1);
+            let range_extra_offset = generate_extra_data_offset(range_offset, &member, 2);
+
+            for (field_index, _) in layout.extra_fields() {
+                if field_index == absent_field {
+                    field_getters.extend(quote! {
+                        #[inline]
+                        pub fn #absent_getter<'a>(self, ast: &crate::Ast<'a>) -> #absent_ret {
+                            if (unsafe { *ast.nodes.flags_unchecked(self.0) } & #mode_mask) != 0 {
+                                return None;
+                            }
+                            #absent_extra_offset
+                            unsafe { #absent_read }
+                        }
+                    });
+                    field_setters.extend(quote! {
+                        #[inline]
+                        pub fn #absent_setter<'a>(self, ast: &mut crate::Ast<'a>, #absent_param: #absent_ret) {
+                            #[cold]
+                            #[inline(never)]
+                            fn spill<'a>(id: NodeId, ast: &mut crate::Ast<'a>, #absent_param: #absent_ret) {
+                                let mode = (unsafe { *ast.nodes.flags_unchecked(id) } >> #flag_shift) & 0b11u8;
+                                let start = unsafe { ast.nodes.data_unchecked(id).#member.extra_data_start };
+                                let end = ExtraDataId::from_raw(start.raw() + (mode - 1) as u32);
+                                let range_units = unsafe {
+                                    (ExtraData {
+                                        sub_range: SubRange::new(start, end),
+                                    })
+                                    .units
+                                };
+                                let extra = ast.add_extra_data_slice(&#spill_units_absent);
+                                unsafe {
+                                    *ast.nodes.flags_mut_unchecked(id) &= #clear_mode_mask;
+                                    ast.nodes.data_mut_unchecked(id).#member.extra_data_start = extra;
+                                }
+                            }
+                            if (unsafe { *ast.nodes.flags_unchecked(self.0) } & #mode_mask) != 0 {
+                                if #absent_param.is_some() {
+                                    spill(self.0, ast, #absent_param);
+                                }
+                                return;
+                            }
+                            #absent_extra_offset
+                            unsafe { *ast.extra_data.get_unchecked_mut(offset) = #absent_write; }
+                        }
+                    });
+                } else if field_index == range_field {
+                    field_getters.extend(quote! {
+                        #[inline]
+                        pub fn #range_getter<'a>(self, ast: &crate::Ast<'a>) -> #range_ret {
+                            let mode = (unsafe { *ast.nodes.flags_unchecked(self.0) } >> #flag_shift) & 0b11u8;
+                            if mode != 0 {
+                                let start = unsafe {
+                                    ast.nodes.data_unchecked(self.0).#member.extra_data_start
+                                };
+                                return SubRange::new(
+                                    start,
+                                    ExtraDataId::from_raw(start.raw() + (mode - 1) as u32),
+                                );
+                            }
+                            #range_extra_offset
+                            unsafe { #range_read }
+                        }
+                    });
+                    field_setters.extend(quote! {
+                        #[inline]
+                        pub fn #range_setter<'a>(self, ast: &mut crate::Ast<'a>, #range_param: #range_ret) {
+                            #[cold]
+                            #[inline(never)]
+                            fn spill<'a>(id: NodeId, ast: &mut crate::Ast<'a>, #range_param: #range_ret) {
+                                let range_units = unsafe { (#range_write).units };
+                                let extra = ast.add_extra_data_slice(&#spill_units_range);
+                                unsafe {
+                                    *ast.nodes.flags_mut_unchecked(id) &= #clear_mode_mask;
+                                    ast.nodes.data_mut_unchecked(id).#member.extra_data_start = extra;
+                                }
+                            }
+                            if (unsafe { *ast.nodes.flags_unchecked(self.0) } & #mode_mask) != 0 {
+                                let len = #range_param.len();
+                                if len <= 2 {
+                                    unsafe {
+                                        let slot = ast.nodes.flags_mut_unchecked(self.0);
+                                        *slot = (*slot & #clear_mode_mask) | (((len as u8) + 1u8) << #flag_shift);
+                                        ast.nodes.data_mut_unchecked(self.0).#member.extra_data_start =
+                                            #range_param.start;
+                                    }
+                                    return;
+                                }
+                                spill(self.0, ast, #range_param);
+                                return;
+                            }
+                            #range_extra_offset
+                            unsafe { ast.write_extra_data(offset, #range_write); }
+                        }
+                    });
+                }
+            }
+        }
+    }
+}
+
 /// Generate getters/setters for fields stored in extra data.
 fn generate_extra_data_property_accessors(
     ast: &AstStruct,
@@ -304,6 +605,17 @@ fn generate_extra_data_property_accessors(
     field_setters: &mut TokenStream,
     layout: &Layout,
 ) {
+    if let Some(compact) = layout.compact_extra {
+        generate_compact_extra_property_accessors(
+            ast,
+            schema,
+            field_getters,
+            field_setters,
+            layout,
+            compact,
+        );
+        return;
+    }
     let member = payload_member(ast);
     for (field_index, offset) in layout.extra_fields() {
         let field = &ast.fields[field_index];

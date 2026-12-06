@@ -34,6 +34,7 @@ export type FieldDescriptor = readonly [
 export interface NodeLayout {
   readonly name: string;
   readonly extra: number | null;
+  readonly compact?: readonly [mode: number, shift: number, absentField: number, inlineField: number];
   readonly fields: readonly (readonly [field: number, descriptorId: number])[];
 }
 

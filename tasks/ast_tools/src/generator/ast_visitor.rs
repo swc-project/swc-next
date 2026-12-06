@@ -112,8 +112,8 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
                 let mut field_loads = TokenStream::new();
                 let mut visit_children = TokenStream::new();
                 let mut visit_mut_children = TokenStream::new();
-                let has_visited_extra =
-                    ast.fields.iter().enumerate().any(|(field_index, field)| {
+                let has_visited_extra = ast.layout.compact_extra.is_none()
+                    && ast.fields.iter().enumerate().any(|(field_index, field)| {
                         should_visit_type(field.type_id, schema)
                             && matches!(ast.layout.fields[field_index], FieldLocation::Extra { .. })
                     });
@@ -144,7 +144,9 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
                     visit_children.extend(quote! {
                         <#field_ty_ident as VisitWith<'a, V>>::visit_with(#field_value, visitor);
                     });
-                    if let FieldLocation::Extra { index } = ast.layout.fields[field_index] {
+                    if ast.layout.compact_extra.is_none()
+                        && let FieldLocation::Extra { index } = ast.layout.fields[field_index]
+                    {
                         let unit_count = extra_data_unit_count(field_ty, schema);
                         let data = if unit_count == 2 {
                             quote!(ast.read_extra_data(offset))

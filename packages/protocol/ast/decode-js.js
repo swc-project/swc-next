@@ -443,7 +443,7 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, so
       case 28: {
         extraId = _i32[(payload + 4) >> 2];
         const f_id = node(_i32[(payload + 0) >> 2]);
-        const f_init = optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]);
+        const f_init = (bytes[nodeFlags + index] & 2) === 0 ? optionalNode(_i32[(payload + 4) >> 2]) : optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]);
         result = { type: "VariableDeclarator", start, end, id: f_id, init: f_init };
         break;
       }
@@ -451,8 +451,8 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, so
         extraId = _i32[(payload + 4) >> 2];
         result = { type: "IfStatement", start, end,
           test: node(_i32[(payload + 0) >> 2]),
-          consequent: node(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          alternate: optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]),
+          consequent: (bytes[nodeFlags + index] & 1) === 0 ? node(_i32[(payload + 4) >> 2]) : node(_i32[(extra + (extraId + 0) * 4) >> 2]),
+          alternate: (bytes[nodeFlags + index] & 1) === 0 ? null : optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]),
         };
         break;
       }
@@ -505,15 +505,15 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, so
         extraId = _i32[(payload + 4) >> 2];
         result = { type: "TryStatement", start, end,
           block: node(_i32[(payload + 0) >> 2]),
-          handler: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          finalizer: optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]),
+          handler: (bytes[nodeFlags + index] & 1) === 0 ? optionalNode(_i32[(payload + 4) >> 2]) : optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
+          finalizer: (bytes[nodeFlags + index] & 1) === 0 ? null : optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]),
         };
         break;
       }
       case 36: {
         extraId = _i32[(payload + 4) >> 2];
         const f_param = optionalNode(_i32[(payload + 0) >> 2]);
-        const f_body = node(_i32[(extra + (extraId + 1) * 4) >> 2]);
+        const f_body = (bytes[nodeFlags + index] & 1) === 0 ? node(_i32[(payload + 4) >> 2]) : node(_i32[(extra + (extraId + 1) * 4) >> 2]);
         result = { type: "CatchClause", start, end, param: f_param, body: f_body };
         break;
       }
@@ -793,7 +793,7 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, so
         extraId = _i32[(payload + 4) >> 2];
         result = { type: "CallExpression", start, end,
           callee: node(_i32[(payload + 0) >> 2]),
-          arguments: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
+          arguments: ((bytes[nodeFlags + index] >> 2) & 3) !== 0 ? nodeArray(extraId, extraId + ((bytes[nodeFlags + index] >> 2) & 3) - 1, false) : nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
           optional: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;
@@ -808,7 +808,7 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, so
         extraId = _i32[(payload + 4) >> 2];
         result = { type: "TaggedTemplateExpression", start, end,
           tag: node(_i32[(payload + 0) >> 2]),
-          quasi: node(_i32[(extra + (extraId + 1) * 4) >> 2]),
+          quasi: (bytes[nodeFlags + index] & 1) === 0 ? node(_i32[(payload + 4) >> 2]) : node(_i32[(extra + (extraId + 1) * 4) >> 2]),
         };
         break;
       }
@@ -816,7 +816,7 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, so
         extraId = _i32[(payload + 4) >> 2];
         result = { type: "NewExpression", start, end,
           callee: node(_i32[(payload + 0) >> 2]),
-          arguments: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
+          arguments: ((bytes[nodeFlags + index] >> 0) & 3) !== 0 ? nodeArray(extraId, extraId + ((bytes[nodeFlags + index] >> 0) & 3) - 1, false) : nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
         };
         break;
       }
@@ -936,7 +936,7 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, so
         extraId = _i32[(payload + 4) >> 2];
         result = { type: "JSXOpeningElement", start, end,
           name: node(_i32[(payload + 0) >> 2]),
-          attributes: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
+          attributes: ((bytes[nodeFlags + index] >> 1) & 3) !== 0 ? nodeArray(extraId, extraId + ((bytes[nodeFlags + index] >> 1) & 3) - 1, false) : nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
           selfClosing: (bytes[nodeFlags + index] & 1) !== 0,
         };
         break;

@@ -7,6 +7,7 @@ pub(super) enum Field {
     Flags(u8, u8),
 }
 pub(super) trait FieldValidator {
+    fn flag_bits(&self, shift: u8, mask: u8) -> u8;
     fn extra(&mut self, pointer: usize, count: usize) -> Result<(), super::DeserializeError>;
     fn node(
         &mut self,
@@ -17,6 +18,13 @@ pub(super) trait FieldValidator {
     fn list(
         &mut self,
         field: Field,
+        kinds: &[NodeKind],
+        optional: bool,
+    ) -> Result<(), super::DeserializeError>;
+    fn inline_list(
+        &mut self,
+        pointer: usize,
+        len: usize,
         kinds: &[NodeKind],
         optional: bool,
     ) -> Result<(), super::DeserializeError>;
@@ -831,7 +839,6 @@ pub(super) fn validate_fields(
             input.boolean(Field::Flags(3u8, 1u8))?;
         }
         NodeKind::VariableDeclarator => {
-            input.extra(4usize, 2usize)?;
             input.node(
                 Field::Payload(0usize),
                 &[
@@ -849,57 +856,106 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.node(Field::Extra(0usize), &[NodeKind::TsTypeAnnotation], true)?;
-            input.node(
-                Field::Extra(1usize),
-                &[
-                    NodeKind::IdentifierReference,
-                    NodeKind::ThisExpression,
-                    NodeKind::Super,
-                    NodeKind::MetaProperty,
-                    NodeKind::StringLiteral,
-                    NodeKind::NumericLiteral,
-                    NodeKind::BigIntLiteral,
-                    NodeKind::BooleanLiteral,
-                    NodeKind::NullLiteral,
-                    NodeKind::RegExpLiteral,
-                    NodeKind::TemplateLiteral,
-                    NodeKind::BinaryExpression,
-                    NodeKind::LogicalExpression,
-                    NodeKind::UnaryExpression,
-                    NodeKind::UpdateExpression,
-                    NodeKind::AssignmentExpression,
-                    NodeKind::ConditionalExpression,
-                    NodeKind::SequenceExpression,
-                    NodeKind::MemberExpression,
-                    NodeKind::CallExpression,
-                    NodeKind::ChainExpression,
-                    NodeKind::NewExpression,
-                    NodeKind::TaggedTemplateExpression,
-                    NodeKind::ArrowFunctionExpression,
-                    NodeKind::ArrayExpression,
-                    NodeKind::ObjectExpression,
-                    NodeKind::ParenthesizedExpression,
-                    NodeKind::Function,
-                    NodeKind::Class,
-                    NodeKind::ImportExpression,
-                    NodeKind::AwaitExpression,
-                    NodeKind::YieldExpression,
-                    NodeKind::PrivateIdentifier,
-                    NodeKind::TsAsExpression,
-                    NodeKind::TsSatisfiesExpression,
-                    NodeKind::TsTypeAssertion,
-                    NodeKind::TsNonNullExpression,
-                    NodeKind::TsInstantiationExpression,
-                    NodeKind::JsxElement,
-                    NodeKind::JsxFragment,
-                ],
-                true,
-            )?;
             input.boolean(Field::Flags(0u8, 1u8))?;
+            if input.flag_bits(1u8, 1) == 0 {
+                input.node(
+                    Field::Payload(4usize),
+                    &[
+                        NodeKind::IdentifierReference,
+                        NodeKind::ThisExpression,
+                        NodeKind::Super,
+                        NodeKind::MetaProperty,
+                        NodeKind::StringLiteral,
+                        NodeKind::NumericLiteral,
+                        NodeKind::BigIntLiteral,
+                        NodeKind::BooleanLiteral,
+                        NodeKind::NullLiteral,
+                        NodeKind::RegExpLiteral,
+                        NodeKind::TemplateLiteral,
+                        NodeKind::BinaryExpression,
+                        NodeKind::LogicalExpression,
+                        NodeKind::UnaryExpression,
+                        NodeKind::UpdateExpression,
+                        NodeKind::AssignmentExpression,
+                        NodeKind::ConditionalExpression,
+                        NodeKind::SequenceExpression,
+                        NodeKind::MemberExpression,
+                        NodeKind::CallExpression,
+                        NodeKind::ChainExpression,
+                        NodeKind::NewExpression,
+                        NodeKind::TaggedTemplateExpression,
+                        NodeKind::ArrowFunctionExpression,
+                        NodeKind::ArrayExpression,
+                        NodeKind::ObjectExpression,
+                        NodeKind::ParenthesizedExpression,
+                        NodeKind::Function,
+                        NodeKind::Class,
+                        NodeKind::ImportExpression,
+                        NodeKind::AwaitExpression,
+                        NodeKind::YieldExpression,
+                        NodeKind::PrivateIdentifier,
+                        NodeKind::TsAsExpression,
+                        NodeKind::TsSatisfiesExpression,
+                        NodeKind::TsTypeAssertion,
+                        NodeKind::TsNonNullExpression,
+                        NodeKind::TsInstantiationExpression,
+                        NodeKind::JsxElement,
+                        NodeKind::JsxFragment,
+                    ],
+                    true,
+                )?;
+            } else {
+                input.extra(4usize, 2usize)?;
+                input.node(Field::Extra(0usize), &[NodeKind::TsTypeAnnotation], true)?;
+                input.node(
+                    Field::Extra(1usize),
+                    &[
+                        NodeKind::IdentifierReference,
+                        NodeKind::ThisExpression,
+                        NodeKind::Super,
+                        NodeKind::MetaProperty,
+                        NodeKind::StringLiteral,
+                        NodeKind::NumericLiteral,
+                        NodeKind::BigIntLiteral,
+                        NodeKind::BooleanLiteral,
+                        NodeKind::NullLiteral,
+                        NodeKind::RegExpLiteral,
+                        NodeKind::TemplateLiteral,
+                        NodeKind::BinaryExpression,
+                        NodeKind::LogicalExpression,
+                        NodeKind::UnaryExpression,
+                        NodeKind::UpdateExpression,
+                        NodeKind::AssignmentExpression,
+                        NodeKind::ConditionalExpression,
+                        NodeKind::SequenceExpression,
+                        NodeKind::MemberExpression,
+                        NodeKind::CallExpression,
+                        NodeKind::ChainExpression,
+                        NodeKind::NewExpression,
+                        NodeKind::TaggedTemplateExpression,
+                        NodeKind::ArrowFunctionExpression,
+                        NodeKind::ArrayExpression,
+                        NodeKind::ObjectExpression,
+                        NodeKind::ParenthesizedExpression,
+                        NodeKind::Function,
+                        NodeKind::Class,
+                        NodeKind::ImportExpression,
+                        NodeKind::AwaitExpression,
+                        NodeKind::YieldExpression,
+                        NodeKind::PrivateIdentifier,
+                        NodeKind::TsAsExpression,
+                        NodeKind::TsSatisfiesExpression,
+                        NodeKind::TsTypeAssertion,
+                        NodeKind::TsNonNullExpression,
+                        NodeKind::TsInstantiationExpression,
+                        NodeKind::JsxElement,
+                        NodeKind::JsxFragment,
+                    ],
+                    true,
+                )?;
+            }
         }
         NodeKind::IfStatement => {
-            input.extra(4usize, 2usize)?;
             input.node(
                 Field::Payload(0usize),
                 &[
@@ -946,86 +1002,130 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.node(
-                Field::Extra(0usize),
-                &[
-                    NodeKind::BlockStatement,
-                    NodeKind::BreakStatement,
-                    NodeKind::ContinueStatement,
-                    NodeKind::DebuggerStatement,
-                    NodeKind::DoWhileStatement,
-                    NodeKind::EmptyStatement,
-                    NodeKind::ExpressionStatement,
-                    NodeKind::ForInStatement,
-                    NodeKind::ForOfStatement,
-                    NodeKind::ForStatement,
-                    NodeKind::IfStatement,
-                    NodeKind::LabeledStatement,
-                    NodeKind::ReturnStatement,
-                    NodeKind::SwitchStatement,
-                    NodeKind::ThrowStatement,
-                    NodeKind::TryStatement,
-                    NodeKind::WhileStatement,
-                    NodeKind::WithStatement,
-                    NodeKind::VariableDeclaration,
-                    NodeKind::Function,
-                    NodeKind::Class,
-                    NodeKind::TsFunction,
-                    NodeKind::TsTypeAliasDeclaration,
-                    NodeKind::TsInterfaceDeclaration,
-                    NodeKind::TsEnumDeclaration,
-                    NodeKind::TsModuleDeclaration,
-                    NodeKind::TsGlobalDeclaration,
-                    NodeKind::TsImportEqualsDeclaration,
-                    NodeKind::ImportDeclaration,
-                    NodeKind::ExportNamedDeclaration,
-                    NodeKind::ExportDefaultDeclaration,
-                    NodeKind::ExportAllDeclaration,
-                    NodeKind::TsExportAssignment,
-                    NodeKind::TsNamespaceExportDeclaration,
-                ],
-                false,
-            )?;
-            input.node(
-                Field::Extra(1usize),
-                &[
-                    NodeKind::BlockStatement,
-                    NodeKind::BreakStatement,
-                    NodeKind::ContinueStatement,
-                    NodeKind::DebuggerStatement,
-                    NodeKind::DoWhileStatement,
-                    NodeKind::EmptyStatement,
-                    NodeKind::ExpressionStatement,
-                    NodeKind::ForInStatement,
-                    NodeKind::ForOfStatement,
-                    NodeKind::ForStatement,
-                    NodeKind::IfStatement,
-                    NodeKind::LabeledStatement,
-                    NodeKind::ReturnStatement,
-                    NodeKind::SwitchStatement,
-                    NodeKind::ThrowStatement,
-                    NodeKind::TryStatement,
-                    NodeKind::WhileStatement,
-                    NodeKind::WithStatement,
-                    NodeKind::VariableDeclaration,
-                    NodeKind::Function,
-                    NodeKind::Class,
-                    NodeKind::TsFunction,
-                    NodeKind::TsTypeAliasDeclaration,
-                    NodeKind::TsInterfaceDeclaration,
-                    NodeKind::TsEnumDeclaration,
-                    NodeKind::TsModuleDeclaration,
-                    NodeKind::TsGlobalDeclaration,
-                    NodeKind::TsImportEqualsDeclaration,
-                    NodeKind::ImportDeclaration,
-                    NodeKind::ExportNamedDeclaration,
-                    NodeKind::ExportDefaultDeclaration,
-                    NodeKind::ExportAllDeclaration,
-                    NodeKind::TsExportAssignment,
-                    NodeKind::TsNamespaceExportDeclaration,
-                ],
-                true,
-            )?;
+            if input.flag_bits(0u8, 1) == 0 {
+                input.node(
+                    Field::Payload(4usize),
+                    &[
+                        NodeKind::BlockStatement,
+                        NodeKind::BreakStatement,
+                        NodeKind::ContinueStatement,
+                        NodeKind::DebuggerStatement,
+                        NodeKind::DoWhileStatement,
+                        NodeKind::EmptyStatement,
+                        NodeKind::ExpressionStatement,
+                        NodeKind::ForInStatement,
+                        NodeKind::ForOfStatement,
+                        NodeKind::ForStatement,
+                        NodeKind::IfStatement,
+                        NodeKind::LabeledStatement,
+                        NodeKind::ReturnStatement,
+                        NodeKind::SwitchStatement,
+                        NodeKind::ThrowStatement,
+                        NodeKind::TryStatement,
+                        NodeKind::WhileStatement,
+                        NodeKind::WithStatement,
+                        NodeKind::VariableDeclaration,
+                        NodeKind::Function,
+                        NodeKind::Class,
+                        NodeKind::TsFunction,
+                        NodeKind::TsTypeAliasDeclaration,
+                        NodeKind::TsInterfaceDeclaration,
+                        NodeKind::TsEnumDeclaration,
+                        NodeKind::TsModuleDeclaration,
+                        NodeKind::TsGlobalDeclaration,
+                        NodeKind::TsImportEqualsDeclaration,
+                        NodeKind::ImportDeclaration,
+                        NodeKind::ExportNamedDeclaration,
+                        NodeKind::ExportDefaultDeclaration,
+                        NodeKind::ExportAllDeclaration,
+                        NodeKind::TsExportAssignment,
+                        NodeKind::TsNamespaceExportDeclaration,
+                    ],
+                    false,
+                )?;
+            } else {
+                input.extra(4usize, 2usize)?;
+                input.node(
+                    Field::Extra(0usize),
+                    &[
+                        NodeKind::BlockStatement,
+                        NodeKind::BreakStatement,
+                        NodeKind::ContinueStatement,
+                        NodeKind::DebuggerStatement,
+                        NodeKind::DoWhileStatement,
+                        NodeKind::EmptyStatement,
+                        NodeKind::ExpressionStatement,
+                        NodeKind::ForInStatement,
+                        NodeKind::ForOfStatement,
+                        NodeKind::ForStatement,
+                        NodeKind::IfStatement,
+                        NodeKind::LabeledStatement,
+                        NodeKind::ReturnStatement,
+                        NodeKind::SwitchStatement,
+                        NodeKind::ThrowStatement,
+                        NodeKind::TryStatement,
+                        NodeKind::WhileStatement,
+                        NodeKind::WithStatement,
+                        NodeKind::VariableDeclaration,
+                        NodeKind::Function,
+                        NodeKind::Class,
+                        NodeKind::TsFunction,
+                        NodeKind::TsTypeAliasDeclaration,
+                        NodeKind::TsInterfaceDeclaration,
+                        NodeKind::TsEnumDeclaration,
+                        NodeKind::TsModuleDeclaration,
+                        NodeKind::TsGlobalDeclaration,
+                        NodeKind::TsImportEqualsDeclaration,
+                        NodeKind::ImportDeclaration,
+                        NodeKind::ExportNamedDeclaration,
+                        NodeKind::ExportDefaultDeclaration,
+                        NodeKind::ExportAllDeclaration,
+                        NodeKind::TsExportAssignment,
+                        NodeKind::TsNamespaceExportDeclaration,
+                    ],
+                    false,
+                )?;
+                input.node(
+                    Field::Extra(1usize),
+                    &[
+                        NodeKind::BlockStatement,
+                        NodeKind::BreakStatement,
+                        NodeKind::ContinueStatement,
+                        NodeKind::DebuggerStatement,
+                        NodeKind::DoWhileStatement,
+                        NodeKind::EmptyStatement,
+                        NodeKind::ExpressionStatement,
+                        NodeKind::ForInStatement,
+                        NodeKind::ForOfStatement,
+                        NodeKind::ForStatement,
+                        NodeKind::IfStatement,
+                        NodeKind::LabeledStatement,
+                        NodeKind::ReturnStatement,
+                        NodeKind::SwitchStatement,
+                        NodeKind::ThrowStatement,
+                        NodeKind::TryStatement,
+                        NodeKind::WhileStatement,
+                        NodeKind::WithStatement,
+                        NodeKind::VariableDeclaration,
+                        NodeKind::Function,
+                        NodeKind::Class,
+                        NodeKind::TsFunction,
+                        NodeKind::TsTypeAliasDeclaration,
+                        NodeKind::TsInterfaceDeclaration,
+                        NodeKind::TsEnumDeclaration,
+                        NodeKind::TsModuleDeclaration,
+                        NodeKind::TsGlobalDeclaration,
+                        NodeKind::TsImportEqualsDeclaration,
+                        NodeKind::ImportDeclaration,
+                        NodeKind::ExportNamedDeclaration,
+                        NodeKind::ExportDefaultDeclaration,
+                        NodeKind::ExportAllDeclaration,
+                        NodeKind::TsExportAssignment,
+                        NodeKind::TsNamespaceExportDeclaration,
+                    ],
+                    true,
+                )?;
+            }
         }
         NodeKind::SwitchStatement => {
             input.extra(4usize, 2usize)?;
@@ -1558,13 +1658,16 @@ pub(super) fn validate_fields(
             input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::TryStatement => {
-            input.extra(4usize, 2usize)?;
             input.node(Field::Payload(0usize), &[NodeKind::BlockStatement], false)?;
-            input.node(Field::Extra(0usize), &[NodeKind::CatchClause], true)?;
-            input.node(Field::Extra(1usize), &[NodeKind::BlockStatement], true)?;
+            if input.flag_bits(0u8, 1) == 0 {
+                input.node(Field::Payload(4usize), &[NodeKind::CatchClause], true)?;
+            } else {
+                input.extra(4usize, 2usize)?;
+                input.node(Field::Extra(0usize), &[NodeKind::CatchClause], true)?;
+                input.node(Field::Extra(1usize), &[NodeKind::BlockStatement], true)?;
+            }
         }
         NodeKind::CatchClause => {
-            input.extra(4usize, 2usize)?;
             input.node(
                 Field::Payload(0usize),
                 &[
@@ -1582,8 +1685,13 @@ pub(super) fn validate_fields(
                 ],
                 true,
             )?;
-            input.node(Field::Extra(0usize), &[NodeKind::TsTypeAnnotation], true)?;
-            input.node(Field::Extra(1usize), &[NodeKind::BlockStatement], false)?;
+            if input.flag_bits(0u8, 1) == 0 {
+                input.node(Field::Payload(4usize), &[NodeKind::BlockStatement], false)?;
+            } else {
+                input.extra(4usize, 2usize)?;
+                input.node(Field::Extra(0usize), &[NodeKind::TsTypeAnnotation], true)?;
+                input.node(Field::Extra(1usize), &[NodeKind::BlockStatement], false)?;
+            }
         }
         NodeKind::BreakStatement => {
             input.node(Field::Payload(0usize), &[NodeKind::LabelIdentifier], true)?;
@@ -2561,8 +2669,6 @@ pub(super) fn validate_fields(
             input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::FormalParameterRest => {
-            input.extra(4usize, 3usize)?;
-            input.list(Field::Extra(0usize), &[NodeKind::Decorator], false)?;
             input.node(
                 Field::Payload(0usize),
                 &[
@@ -2572,7 +2678,14 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.node(Field::Extra(2usize), &[NodeKind::TsTypeAnnotation], true)?;
+            let _mode = input.flag_bits(0u8, 3);
+            if _mode != 0 {
+                input.inline_list(4usize, (_mode - 1) as usize, &[NodeKind::Decorator], false)?;
+            } else {
+                input.extra(4usize, 3usize)?;
+                input.list(Field::Extra(0usize), &[NodeKind::Decorator], false)?;
+                input.node(Field::Extra(2usize), &[NodeKind::TsTypeAnnotation], true)?;
+            }
         }
         NodeKind::ArrayExpression => {
             input.list(
@@ -3030,7 +3143,6 @@ pub(super) fn validate_fields(
             input.boolean(Field::Flags(1u8, 1u8))?;
         }
         NodeKind::CallExpression => {
-            input.extra(4usize, 3usize)?;
             input.node(
                 Field::Payload(0usize),
                 &[
@@ -3077,60 +3189,113 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.node(
-                Field::Extra(0usize),
-                &[NodeKind::TsTypeParameterInstantiation],
-                true,
-            )?;
-            input.list(
-                Field::Extra(1usize),
-                &[
-                    NodeKind::IdentifierReference,
-                    NodeKind::ThisExpression,
-                    NodeKind::Super,
-                    NodeKind::MetaProperty,
-                    NodeKind::StringLiteral,
-                    NodeKind::NumericLiteral,
-                    NodeKind::BigIntLiteral,
-                    NodeKind::BooleanLiteral,
-                    NodeKind::NullLiteral,
-                    NodeKind::RegExpLiteral,
-                    NodeKind::TemplateLiteral,
-                    NodeKind::BinaryExpression,
-                    NodeKind::LogicalExpression,
-                    NodeKind::UnaryExpression,
-                    NodeKind::UpdateExpression,
-                    NodeKind::AssignmentExpression,
-                    NodeKind::ConditionalExpression,
-                    NodeKind::SequenceExpression,
-                    NodeKind::MemberExpression,
-                    NodeKind::CallExpression,
-                    NodeKind::ChainExpression,
-                    NodeKind::NewExpression,
-                    NodeKind::TaggedTemplateExpression,
-                    NodeKind::ArrowFunctionExpression,
-                    NodeKind::ArrayExpression,
-                    NodeKind::ObjectExpression,
-                    NodeKind::ParenthesizedExpression,
-                    NodeKind::Function,
-                    NodeKind::Class,
-                    NodeKind::ImportExpression,
-                    NodeKind::AwaitExpression,
-                    NodeKind::YieldExpression,
-                    NodeKind::PrivateIdentifier,
-                    NodeKind::TsAsExpression,
-                    NodeKind::TsSatisfiesExpression,
-                    NodeKind::TsTypeAssertion,
-                    NodeKind::TsNonNullExpression,
-                    NodeKind::TsInstantiationExpression,
-                    NodeKind::JsxElement,
-                    NodeKind::JsxFragment,
-                    NodeKind::SpreadElement,
-                ],
-                false,
-            )?;
             input.boolean(Field::Flags(0u8, 1u8))?;
             input.boolean(Field::Flags(1u8, 1u8))?;
+            let _mode = input.flag_bits(2u8, 3);
+            if _mode != 0 {
+                input.inline_list(
+                    4usize,
+                    (_mode - 1) as usize,
+                    &[
+                        NodeKind::IdentifierReference,
+                        NodeKind::ThisExpression,
+                        NodeKind::Super,
+                        NodeKind::MetaProperty,
+                        NodeKind::StringLiteral,
+                        NodeKind::NumericLiteral,
+                        NodeKind::BigIntLiteral,
+                        NodeKind::BooleanLiteral,
+                        NodeKind::NullLiteral,
+                        NodeKind::RegExpLiteral,
+                        NodeKind::TemplateLiteral,
+                        NodeKind::BinaryExpression,
+                        NodeKind::LogicalExpression,
+                        NodeKind::UnaryExpression,
+                        NodeKind::UpdateExpression,
+                        NodeKind::AssignmentExpression,
+                        NodeKind::ConditionalExpression,
+                        NodeKind::SequenceExpression,
+                        NodeKind::MemberExpression,
+                        NodeKind::CallExpression,
+                        NodeKind::ChainExpression,
+                        NodeKind::NewExpression,
+                        NodeKind::TaggedTemplateExpression,
+                        NodeKind::ArrowFunctionExpression,
+                        NodeKind::ArrayExpression,
+                        NodeKind::ObjectExpression,
+                        NodeKind::ParenthesizedExpression,
+                        NodeKind::Function,
+                        NodeKind::Class,
+                        NodeKind::ImportExpression,
+                        NodeKind::AwaitExpression,
+                        NodeKind::YieldExpression,
+                        NodeKind::PrivateIdentifier,
+                        NodeKind::TsAsExpression,
+                        NodeKind::TsSatisfiesExpression,
+                        NodeKind::TsTypeAssertion,
+                        NodeKind::TsNonNullExpression,
+                        NodeKind::TsInstantiationExpression,
+                        NodeKind::JsxElement,
+                        NodeKind::JsxFragment,
+                        NodeKind::SpreadElement,
+                    ],
+                    false,
+                )?;
+            } else {
+                input.extra(4usize, 3usize)?;
+                input.node(
+                    Field::Extra(0usize),
+                    &[NodeKind::TsTypeParameterInstantiation],
+                    true,
+                )?;
+                input.list(
+                    Field::Extra(1usize),
+                    &[
+                        NodeKind::IdentifierReference,
+                        NodeKind::ThisExpression,
+                        NodeKind::Super,
+                        NodeKind::MetaProperty,
+                        NodeKind::StringLiteral,
+                        NodeKind::NumericLiteral,
+                        NodeKind::BigIntLiteral,
+                        NodeKind::BooleanLiteral,
+                        NodeKind::NullLiteral,
+                        NodeKind::RegExpLiteral,
+                        NodeKind::TemplateLiteral,
+                        NodeKind::BinaryExpression,
+                        NodeKind::LogicalExpression,
+                        NodeKind::UnaryExpression,
+                        NodeKind::UpdateExpression,
+                        NodeKind::AssignmentExpression,
+                        NodeKind::ConditionalExpression,
+                        NodeKind::SequenceExpression,
+                        NodeKind::MemberExpression,
+                        NodeKind::CallExpression,
+                        NodeKind::ChainExpression,
+                        NodeKind::NewExpression,
+                        NodeKind::TaggedTemplateExpression,
+                        NodeKind::ArrowFunctionExpression,
+                        NodeKind::ArrayExpression,
+                        NodeKind::ObjectExpression,
+                        NodeKind::ParenthesizedExpression,
+                        NodeKind::Function,
+                        NodeKind::Class,
+                        NodeKind::ImportExpression,
+                        NodeKind::AwaitExpression,
+                        NodeKind::YieldExpression,
+                        NodeKind::PrivateIdentifier,
+                        NodeKind::TsAsExpression,
+                        NodeKind::TsSatisfiesExpression,
+                        NodeKind::TsTypeAssertion,
+                        NodeKind::TsNonNullExpression,
+                        NodeKind::TsInstantiationExpression,
+                        NodeKind::JsxElement,
+                        NodeKind::JsxFragment,
+                        NodeKind::SpreadElement,
+                    ],
+                    false,
+                )?;
+            }
         }
         NodeKind::ChainExpression => {
             input.node(
@@ -3181,7 +3346,6 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::TaggedTemplateExpression => {
-            input.extra(4usize, 2usize)?;
             input.node(
                 Field::Payload(0usize),
                 &[
@@ -3228,15 +3392,19 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.node(
-                Field::Extra(0usize),
-                &[NodeKind::TsTypeParameterInstantiation],
-                true,
-            )?;
-            input.node(Field::Extra(1usize), &[NodeKind::TemplateLiteral], false)?;
+            if input.flag_bits(0u8, 1) == 0 {
+                input.node(Field::Payload(4usize), &[NodeKind::TemplateLiteral], false)?;
+            } else {
+                input.extra(4usize, 2usize)?;
+                input.node(
+                    Field::Extra(0usize),
+                    &[NodeKind::TsTypeParameterInstantiation],
+                    true,
+                )?;
+                input.node(Field::Extra(1usize), &[NodeKind::TemplateLiteral], false)?;
+            }
         }
         NodeKind::NewExpression => {
-            input.extra(4usize, 3usize)?;
             input.node(
                 Field::Payload(0usize),
                 &[
@@ -3283,58 +3451,111 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.node(
-                Field::Extra(0usize),
-                &[NodeKind::TsTypeParameterInstantiation],
-                true,
-            )?;
-            input.list(
-                Field::Extra(1usize),
-                &[
-                    NodeKind::IdentifierReference,
-                    NodeKind::ThisExpression,
-                    NodeKind::Super,
-                    NodeKind::MetaProperty,
-                    NodeKind::StringLiteral,
-                    NodeKind::NumericLiteral,
-                    NodeKind::BigIntLiteral,
-                    NodeKind::BooleanLiteral,
-                    NodeKind::NullLiteral,
-                    NodeKind::RegExpLiteral,
-                    NodeKind::TemplateLiteral,
-                    NodeKind::BinaryExpression,
-                    NodeKind::LogicalExpression,
-                    NodeKind::UnaryExpression,
-                    NodeKind::UpdateExpression,
-                    NodeKind::AssignmentExpression,
-                    NodeKind::ConditionalExpression,
-                    NodeKind::SequenceExpression,
-                    NodeKind::MemberExpression,
-                    NodeKind::CallExpression,
-                    NodeKind::ChainExpression,
-                    NodeKind::NewExpression,
-                    NodeKind::TaggedTemplateExpression,
-                    NodeKind::ArrowFunctionExpression,
-                    NodeKind::ArrayExpression,
-                    NodeKind::ObjectExpression,
-                    NodeKind::ParenthesizedExpression,
-                    NodeKind::Function,
-                    NodeKind::Class,
-                    NodeKind::ImportExpression,
-                    NodeKind::AwaitExpression,
-                    NodeKind::YieldExpression,
-                    NodeKind::PrivateIdentifier,
-                    NodeKind::TsAsExpression,
-                    NodeKind::TsSatisfiesExpression,
-                    NodeKind::TsTypeAssertion,
-                    NodeKind::TsNonNullExpression,
-                    NodeKind::TsInstantiationExpression,
-                    NodeKind::JsxElement,
-                    NodeKind::JsxFragment,
-                    NodeKind::SpreadElement,
-                ],
-                false,
-            )?;
+            let _mode = input.flag_bits(0u8, 3);
+            if _mode != 0 {
+                input.inline_list(
+                    4usize,
+                    (_mode - 1) as usize,
+                    &[
+                        NodeKind::IdentifierReference,
+                        NodeKind::ThisExpression,
+                        NodeKind::Super,
+                        NodeKind::MetaProperty,
+                        NodeKind::StringLiteral,
+                        NodeKind::NumericLiteral,
+                        NodeKind::BigIntLiteral,
+                        NodeKind::BooleanLiteral,
+                        NodeKind::NullLiteral,
+                        NodeKind::RegExpLiteral,
+                        NodeKind::TemplateLiteral,
+                        NodeKind::BinaryExpression,
+                        NodeKind::LogicalExpression,
+                        NodeKind::UnaryExpression,
+                        NodeKind::UpdateExpression,
+                        NodeKind::AssignmentExpression,
+                        NodeKind::ConditionalExpression,
+                        NodeKind::SequenceExpression,
+                        NodeKind::MemberExpression,
+                        NodeKind::CallExpression,
+                        NodeKind::ChainExpression,
+                        NodeKind::NewExpression,
+                        NodeKind::TaggedTemplateExpression,
+                        NodeKind::ArrowFunctionExpression,
+                        NodeKind::ArrayExpression,
+                        NodeKind::ObjectExpression,
+                        NodeKind::ParenthesizedExpression,
+                        NodeKind::Function,
+                        NodeKind::Class,
+                        NodeKind::ImportExpression,
+                        NodeKind::AwaitExpression,
+                        NodeKind::YieldExpression,
+                        NodeKind::PrivateIdentifier,
+                        NodeKind::TsAsExpression,
+                        NodeKind::TsSatisfiesExpression,
+                        NodeKind::TsTypeAssertion,
+                        NodeKind::TsNonNullExpression,
+                        NodeKind::TsInstantiationExpression,
+                        NodeKind::JsxElement,
+                        NodeKind::JsxFragment,
+                        NodeKind::SpreadElement,
+                    ],
+                    false,
+                )?;
+            } else {
+                input.extra(4usize, 3usize)?;
+                input.node(
+                    Field::Extra(0usize),
+                    &[NodeKind::TsTypeParameterInstantiation],
+                    true,
+                )?;
+                input.list(
+                    Field::Extra(1usize),
+                    &[
+                        NodeKind::IdentifierReference,
+                        NodeKind::ThisExpression,
+                        NodeKind::Super,
+                        NodeKind::MetaProperty,
+                        NodeKind::StringLiteral,
+                        NodeKind::NumericLiteral,
+                        NodeKind::BigIntLiteral,
+                        NodeKind::BooleanLiteral,
+                        NodeKind::NullLiteral,
+                        NodeKind::RegExpLiteral,
+                        NodeKind::TemplateLiteral,
+                        NodeKind::BinaryExpression,
+                        NodeKind::LogicalExpression,
+                        NodeKind::UnaryExpression,
+                        NodeKind::UpdateExpression,
+                        NodeKind::AssignmentExpression,
+                        NodeKind::ConditionalExpression,
+                        NodeKind::SequenceExpression,
+                        NodeKind::MemberExpression,
+                        NodeKind::CallExpression,
+                        NodeKind::ChainExpression,
+                        NodeKind::NewExpression,
+                        NodeKind::TaggedTemplateExpression,
+                        NodeKind::ArrowFunctionExpression,
+                        NodeKind::ArrayExpression,
+                        NodeKind::ObjectExpression,
+                        NodeKind::ParenthesizedExpression,
+                        NodeKind::Function,
+                        NodeKind::Class,
+                        NodeKind::ImportExpression,
+                        NodeKind::AwaitExpression,
+                        NodeKind::YieldExpression,
+                        NodeKind::PrivateIdentifier,
+                        NodeKind::TsAsExpression,
+                        NodeKind::TsSatisfiesExpression,
+                        NodeKind::TsTypeAssertion,
+                        NodeKind::TsNonNullExpression,
+                        NodeKind::TsInstantiationExpression,
+                        NodeKind::JsxElement,
+                        NodeKind::JsxFragment,
+                        NodeKind::SpreadElement,
+                    ],
+                    false,
+                )?;
+            }
         }
         NodeKind::AwaitExpression => {
             input.node(
@@ -3911,103 +4132,150 @@ pub(super) fn validate_fields(
             )?;
         }
         NodeKind::TsTypeParameter => {
-            input.extra(4usize, 2usize)?;
             input.node(
                 Field::Payload(0usize),
                 &[NodeKind::BindingIdentifier],
                 false,
             )?;
-            input.node(
-                Field::Extra(0usize),
-                &[
-                    NodeKind::TsAnyKeyword,
-                    NodeKind::TsUnknownKeyword,
-                    NodeKind::TsNeverKeyword,
-                    NodeKind::TsVoidKeyword,
-                    NodeKind::TsNullKeyword,
-                    NodeKind::TsUndefinedKeyword,
-                    NodeKind::TsStringKeyword,
-                    NodeKind::TsNumberKeyword,
-                    NodeKind::TsBigIntKeyword,
-                    NodeKind::TsBooleanKeyword,
-                    NodeKind::TsSymbolKeyword,
-                    NodeKind::TsObjectKeyword,
-                    NodeKind::TsIntrinsicKeyword,
-                    NodeKind::TsThisType,
-                    NodeKind::TsTypeReference,
-                    NodeKind::TsTypeQuery,
-                    NodeKind::TsImportType,
-                    NodeKind::TsLiteralType,
-                    NodeKind::TsTemplateLiteralType,
-                    NodeKind::TsArrayType,
-                    NodeKind::TsIndexedAccessType,
-                    NodeKind::TsTupleType,
-                    NodeKind::TsOptionalType,
-                    NodeKind::TsRestType,
-                    NodeKind::TsJsDocNullableType,
-                    NodeKind::TsJsDocNonNullableType,
-                    NodeKind::TsJsDocUnknownType,
-                    NodeKind::TsUnionType,
-                    NodeKind::TsIntersectionType,
-                    NodeKind::TsConditionalType,
-                    NodeKind::TsInferType,
-                    NodeKind::TsTypeOperator,
-                    NodeKind::TsParenthesizedType,
-                    NodeKind::TsFunctionType,
-                    NodeKind::TsConstructorType,
-                    NodeKind::TsTypePredicate,
-                    NodeKind::TsTypeLiteral,
-                    NodeKind::TsMappedType,
-                ],
-                true,
-            )?;
-            input.node(
-                Field::Extra(1usize),
-                &[
-                    NodeKind::TsAnyKeyword,
-                    NodeKind::TsUnknownKeyword,
-                    NodeKind::TsNeverKeyword,
-                    NodeKind::TsVoidKeyword,
-                    NodeKind::TsNullKeyword,
-                    NodeKind::TsUndefinedKeyword,
-                    NodeKind::TsStringKeyword,
-                    NodeKind::TsNumberKeyword,
-                    NodeKind::TsBigIntKeyword,
-                    NodeKind::TsBooleanKeyword,
-                    NodeKind::TsSymbolKeyword,
-                    NodeKind::TsObjectKeyword,
-                    NodeKind::TsIntrinsicKeyword,
-                    NodeKind::TsThisType,
-                    NodeKind::TsTypeReference,
-                    NodeKind::TsTypeQuery,
-                    NodeKind::TsImportType,
-                    NodeKind::TsLiteralType,
-                    NodeKind::TsTemplateLiteralType,
-                    NodeKind::TsArrayType,
-                    NodeKind::TsIndexedAccessType,
-                    NodeKind::TsTupleType,
-                    NodeKind::TsOptionalType,
-                    NodeKind::TsRestType,
-                    NodeKind::TsJsDocNullableType,
-                    NodeKind::TsJsDocNonNullableType,
-                    NodeKind::TsJsDocUnknownType,
-                    NodeKind::TsUnionType,
-                    NodeKind::TsIntersectionType,
-                    NodeKind::TsConditionalType,
-                    NodeKind::TsInferType,
-                    NodeKind::TsTypeOperator,
-                    NodeKind::TsParenthesizedType,
-                    NodeKind::TsFunctionType,
-                    NodeKind::TsConstructorType,
-                    NodeKind::TsTypePredicate,
-                    NodeKind::TsTypeLiteral,
-                    NodeKind::TsMappedType,
-                ],
-                true,
-            )?;
             input.boolean(Field::Flags(0u8, 1u8))?;
             input.boolean(Field::Flags(1u8, 1u8))?;
             input.boolean(Field::Flags(2u8, 1u8))?;
+            if input.flag_bits(3u8, 1) == 0 {
+                input.node(
+                    Field::Payload(4usize),
+                    &[
+                        NodeKind::TsAnyKeyword,
+                        NodeKind::TsUnknownKeyword,
+                        NodeKind::TsNeverKeyword,
+                        NodeKind::TsVoidKeyword,
+                        NodeKind::TsNullKeyword,
+                        NodeKind::TsUndefinedKeyword,
+                        NodeKind::TsStringKeyword,
+                        NodeKind::TsNumberKeyword,
+                        NodeKind::TsBigIntKeyword,
+                        NodeKind::TsBooleanKeyword,
+                        NodeKind::TsSymbolKeyword,
+                        NodeKind::TsObjectKeyword,
+                        NodeKind::TsIntrinsicKeyword,
+                        NodeKind::TsThisType,
+                        NodeKind::TsTypeReference,
+                        NodeKind::TsTypeQuery,
+                        NodeKind::TsImportType,
+                        NodeKind::TsLiteralType,
+                        NodeKind::TsTemplateLiteralType,
+                        NodeKind::TsArrayType,
+                        NodeKind::TsIndexedAccessType,
+                        NodeKind::TsTupleType,
+                        NodeKind::TsOptionalType,
+                        NodeKind::TsRestType,
+                        NodeKind::TsJsDocNullableType,
+                        NodeKind::TsJsDocNonNullableType,
+                        NodeKind::TsJsDocUnknownType,
+                        NodeKind::TsUnionType,
+                        NodeKind::TsIntersectionType,
+                        NodeKind::TsConditionalType,
+                        NodeKind::TsInferType,
+                        NodeKind::TsTypeOperator,
+                        NodeKind::TsParenthesizedType,
+                        NodeKind::TsFunctionType,
+                        NodeKind::TsConstructorType,
+                        NodeKind::TsTypePredicate,
+                        NodeKind::TsTypeLiteral,
+                        NodeKind::TsMappedType,
+                    ],
+                    true,
+                )?;
+            } else {
+                input.extra(4usize, 2usize)?;
+                input.node(
+                    Field::Extra(0usize),
+                    &[
+                        NodeKind::TsAnyKeyword,
+                        NodeKind::TsUnknownKeyword,
+                        NodeKind::TsNeverKeyword,
+                        NodeKind::TsVoidKeyword,
+                        NodeKind::TsNullKeyword,
+                        NodeKind::TsUndefinedKeyword,
+                        NodeKind::TsStringKeyword,
+                        NodeKind::TsNumberKeyword,
+                        NodeKind::TsBigIntKeyword,
+                        NodeKind::TsBooleanKeyword,
+                        NodeKind::TsSymbolKeyword,
+                        NodeKind::TsObjectKeyword,
+                        NodeKind::TsIntrinsicKeyword,
+                        NodeKind::TsThisType,
+                        NodeKind::TsTypeReference,
+                        NodeKind::TsTypeQuery,
+                        NodeKind::TsImportType,
+                        NodeKind::TsLiteralType,
+                        NodeKind::TsTemplateLiteralType,
+                        NodeKind::TsArrayType,
+                        NodeKind::TsIndexedAccessType,
+                        NodeKind::TsTupleType,
+                        NodeKind::TsOptionalType,
+                        NodeKind::TsRestType,
+                        NodeKind::TsJsDocNullableType,
+                        NodeKind::TsJsDocNonNullableType,
+                        NodeKind::TsJsDocUnknownType,
+                        NodeKind::TsUnionType,
+                        NodeKind::TsIntersectionType,
+                        NodeKind::TsConditionalType,
+                        NodeKind::TsInferType,
+                        NodeKind::TsTypeOperator,
+                        NodeKind::TsParenthesizedType,
+                        NodeKind::TsFunctionType,
+                        NodeKind::TsConstructorType,
+                        NodeKind::TsTypePredicate,
+                        NodeKind::TsTypeLiteral,
+                        NodeKind::TsMappedType,
+                    ],
+                    true,
+                )?;
+                input.node(
+                    Field::Extra(1usize),
+                    &[
+                        NodeKind::TsAnyKeyword,
+                        NodeKind::TsUnknownKeyword,
+                        NodeKind::TsNeverKeyword,
+                        NodeKind::TsVoidKeyword,
+                        NodeKind::TsNullKeyword,
+                        NodeKind::TsUndefinedKeyword,
+                        NodeKind::TsStringKeyword,
+                        NodeKind::TsNumberKeyword,
+                        NodeKind::TsBigIntKeyword,
+                        NodeKind::TsBooleanKeyword,
+                        NodeKind::TsSymbolKeyword,
+                        NodeKind::TsObjectKeyword,
+                        NodeKind::TsIntrinsicKeyword,
+                        NodeKind::TsThisType,
+                        NodeKind::TsTypeReference,
+                        NodeKind::TsTypeQuery,
+                        NodeKind::TsImportType,
+                        NodeKind::TsLiteralType,
+                        NodeKind::TsTemplateLiteralType,
+                        NodeKind::TsArrayType,
+                        NodeKind::TsIndexedAccessType,
+                        NodeKind::TsTupleType,
+                        NodeKind::TsOptionalType,
+                        NodeKind::TsRestType,
+                        NodeKind::TsJsDocNullableType,
+                        NodeKind::TsJsDocNonNullableType,
+                        NodeKind::TsJsDocUnknownType,
+                        NodeKind::TsUnionType,
+                        NodeKind::TsIntersectionType,
+                        NodeKind::TsConditionalType,
+                        NodeKind::TsInferType,
+                        NodeKind::TsTypeOperator,
+                        NodeKind::TsParenthesizedType,
+                        NodeKind::TsFunctionType,
+                        NodeKind::TsConstructorType,
+                        NodeKind::TsTypePredicate,
+                        NodeKind::TsTypeLiteral,
+                        NodeKind::TsMappedType,
+                    ],
+                    true,
+                )?;
+            }
         }
         NodeKind::TsTypeParameterDeclaration => {
             input.list(Field::Payload(0usize), &[NodeKind::TsTypeParameter], false)?;
@@ -5238,62 +5506,109 @@ pub(super) fn validate_fields(
             input.boolean(Field::Flags(1u8, 1u8))?;
         }
         NodeKind::TsTypeAliasDeclaration => {
-            input.extra(4usize, 2usize)?;
             input.node(
                 Field::Payload(0usize),
                 &[NodeKind::BindingIdentifier],
                 false,
             )?;
-            input.node(
-                Field::Extra(0usize),
-                &[NodeKind::TsTypeParameterDeclaration],
-                true,
-            )?;
-            input.node(
-                Field::Extra(1usize),
-                &[
-                    NodeKind::TsAnyKeyword,
-                    NodeKind::TsUnknownKeyword,
-                    NodeKind::TsNeverKeyword,
-                    NodeKind::TsVoidKeyword,
-                    NodeKind::TsNullKeyword,
-                    NodeKind::TsUndefinedKeyword,
-                    NodeKind::TsStringKeyword,
-                    NodeKind::TsNumberKeyword,
-                    NodeKind::TsBigIntKeyword,
-                    NodeKind::TsBooleanKeyword,
-                    NodeKind::TsSymbolKeyword,
-                    NodeKind::TsObjectKeyword,
-                    NodeKind::TsIntrinsicKeyword,
-                    NodeKind::TsThisType,
-                    NodeKind::TsTypeReference,
-                    NodeKind::TsTypeQuery,
-                    NodeKind::TsImportType,
-                    NodeKind::TsLiteralType,
-                    NodeKind::TsTemplateLiteralType,
-                    NodeKind::TsArrayType,
-                    NodeKind::TsIndexedAccessType,
-                    NodeKind::TsTupleType,
-                    NodeKind::TsOptionalType,
-                    NodeKind::TsRestType,
-                    NodeKind::TsJsDocNullableType,
-                    NodeKind::TsJsDocNonNullableType,
-                    NodeKind::TsJsDocUnknownType,
-                    NodeKind::TsUnionType,
-                    NodeKind::TsIntersectionType,
-                    NodeKind::TsConditionalType,
-                    NodeKind::TsInferType,
-                    NodeKind::TsTypeOperator,
-                    NodeKind::TsParenthesizedType,
-                    NodeKind::TsFunctionType,
-                    NodeKind::TsConstructorType,
-                    NodeKind::TsTypePredicate,
-                    NodeKind::TsTypeLiteral,
-                    NodeKind::TsMappedType,
-                ],
-                false,
-            )?;
             input.boolean(Field::Flags(0u8, 1u8))?;
+            if input.flag_bits(1u8, 1) == 0 {
+                input.node(
+                    Field::Payload(4usize),
+                    &[
+                        NodeKind::TsAnyKeyword,
+                        NodeKind::TsUnknownKeyword,
+                        NodeKind::TsNeverKeyword,
+                        NodeKind::TsVoidKeyword,
+                        NodeKind::TsNullKeyword,
+                        NodeKind::TsUndefinedKeyword,
+                        NodeKind::TsStringKeyword,
+                        NodeKind::TsNumberKeyword,
+                        NodeKind::TsBigIntKeyword,
+                        NodeKind::TsBooleanKeyword,
+                        NodeKind::TsSymbolKeyword,
+                        NodeKind::TsObjectKeyword,
+                        NodeKind::TsIntrinsicKeyword,
+                        NodeKind::TsThisType,
+                        NodeKind::TsTypeReference,
+                        NodeKind::TsTypeQuery,
+                        NodeKind::TsImportType,
+                        NodeKind::TsLiteralType,
+                        NodeKind::TsTemplateLiteralType,
+                        NodeKind::TsArrayType,
+                        NodeKind::TsIndexedAccessType,
+                        NodeKind::TsTupleType,
+                        NodeKind::TsOptionalType,
+                        NodeKind::TsRestType,
+                        NodeKind::TsJsDocNullableType,
+                        NodeKind::TsJsDocNonNullableType,
+                        NodeKind::TsJsDocUnknownType,
+                        NodeKind::TsUnionType,
+                        NodeKind::TsIntersectionType,
+                        NodeKind::TsConditionalType,
+                        NodeKind::TsInferType,
+                        NodeKind::TsTypeOperator,
+                        NodeKind::TsParenthesizedType,
+                        NodeKind::TsFunctionType,
+                        NodeKind::TsConstructorType,
+                        NodeKind::TsTypePredicate,
+                        NodeKind::TsTypeLiteral,
+                        NodeKind::TsMappedType,
+                    ],
+                    false,
+                )?;
+            } else {
+                input.extra(4usize, 2usize)?;
+                input.node(
+                    Field::Extra(0usize),
+                    &[NodeKind::TsTypeParameterDeclaration],
+                    true,
+                )?;
+                input.node(
+                    Field::Extra(1usize),
+                    &[
+                        NodeKind::TsAnyKeyword,
+                        NodeKind::TsUnknownKeyword,
+                        NodeKind::TsNeverKeyword,
+                        NodeKind::TsVoidKeyword,
+                        NodeKind::TsNullKeyword,
+                        NodeKind::TsUndefinedKeyword,
+                        NodeKind::TsStringKeyword,
+                        NodeKind::TsNumberKeyword,
+                        NodeKind::TsBigIntKeyword,
+                        NodeKind::TsBooleanKeyword,
+                        NodeKind::TsSymbolKeyword,
+                        NodeKind::TsObjectKeyword,
+                        NodeKind::TsIntrinsicKeyword,
+                        NodeKind::TsThisType,
+                        NodeKind::TsTypeReference,
+                        NodeKind::TsTypeQuery,
+                        NodeKind::TsImportType,
+                        NodeKind::TsLiteralType,
+                        NodeKind::TsTemplateLiteralType,
+                        NodeKind::TsArrayType,
+                        NodeKind::TsIndexedAccessType,
+                        NodeKind::TsTupleType,
+                        NodeKind::TsOptionalType,
+                        NodeKind::TsRestType,
+                        NodeKind::TsJsDocNullableType,
+                        NodeKind::TsJsDocNonNullableType,
+                        NodeKind::TsJsDocUnknownType,
+                        NodeKind::TsUnionType,
+                        NodeKind::TsIntersectionType,
+                        NodeKind::TsConditionalType,
+                        NodeKind::TsInferType,
+                        NodeKind::TsTypeOperator,
+                        NodeKind::TsParenthesizedType,
+                        NodeKind::TsFunctionType,
+                        NodeKind::TsConstructorType,
+                        NodeKind::TsTypePredicate,
+                        NodeKind::TsTypeLiteral,
+                        NodeKind::TsMappedType,
+                    ],
+                    false,
+                )?;
+            }
         }
         NodeKind::TsInterfaceDeclaration => {
             input.extra(4usize, 4usize)?;
@@ -5506,7 +5821,6 @@ pub(super) fn validate_fields(
             input.boolean(Field::Flags(0u8, 1u8))?;
         }
         NodeKind::TsModuleDeclaration => {
-            input.extra(4usize, 2usize)?;
             input.node(
                 Field::Payload(0usize),
                 &[
@@ -5516,14 +5830,23 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.node(Field::Extra(0usize), &[NodeKind::TsTypeLiteral], true)?;
-            input.node(
-                Field::Extra(1usize),
-                &[NodeKind::TsModuleBlock, NodeKind::TsModuleDeclaration],
-                true,
-            )?;
             input.enumeration(Field::Flags(0u8, 1u8), 2usize, false)?;
             input.boolean(Field::Flags(1u8, 1u8))?;
+            if input.flag_bits(2u8, 1) == 0 {
+                input.node(
+                    Field::Payload(4usize),
+                    &[NodeKind::TsModuleBlock, NodeKind::TsModuleDeclaration],
+                    true,
+                )?;
+            } else {
+                input.extra(4usize, 2usize)?;
+                input.node(Field::Extra(0usize), &[NodeKind::TsTypeLiteral], true)?;
+                input.node(
+                    Field::Extra(1usize),
+                    &[NodeKind::TsModuleBlock, NodeKind::TsModuleDeclaration],
+                    true,
+                )?;
+            }
         }
         NodeKind::TsModuleBlock => {
             input.extra(4usize, 4usize)?;
@@ -6062,7 +6385,6 @@ pub(super) fn validate_fields(
             input.node(Field::Extra(2usize), &[NodeKind::JsxClosingElement], true)?;
         }
         NodeKind::JsxOpeningElement => {
-            input.extra(4usize, 3usize)?;
             input.node(
                 Field::Payload(0usize),
                 &[
@@ -6072,17 +6394,28 @@ pub(super) fn validate_fields(
                 ],
                 false,
             )?;
-            input.node(
-                Field::Extra(0usize),
-                &[NodeKind::TsTypeParameterInstantiation],
-                true,
-            )?;
-            input.list(
-                Field::Extra(1usize),
-                &[NodeKind::JsxAttribute, NodeKind::JsxSpreadAttribute],
-                false,
-            )?;
             input.boolean(Field::Flags(0u8, 1u8))?;
+            let _mode = input.flag_bits(1u8, 3);
+            if _mode != 0 {
+                input.inline_list(
+                    4usize,
+                    (_mode - 1) as usize,
+                    &[NodeKind::JsxAttribute, NodeKind::JsxSpreadAttribute],
+                    false,
+                )?;
+            } else {
+                input.extra(4usize, 3usize)?;
+                input.node(
+                    Field::Extra(0usize),
+                    &[NodeKind::TsTypeParameterInstantiation],
+                    true,
+                )?;
+                input.list(
+                    Field::Extra(1usize),
+                    &[NodeKind::JsxAttribute, NodeKind::JsxSpreadAttribute],
+                    false,
+                )?;
+            }
         }
         NodeKind::JsxClosingElement => {
             input.node(

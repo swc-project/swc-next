@@ -97,13 +97,16 @@ function readVariableDeclarator(ast, id, walker, plan, kind) {
     row = ast.row(id); payload = ast._payloadAt(id, row); view = row === -1 ? ast._view : ast._arena.view;
   }
   {
-    const start = view.getUint32(payload + 4, true);
-    const extra = start + 0;
-    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
-    if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
-    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
-    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
-    const child = ast.childAt(id, offset, true, extraView);
+    let child = 0xffffffff;
+    if ((ast._flagsAt(id) & 2) !== 0) {
+      const start = view.getUint32(payload + 4, true);
+      const extra = start + 0;
+      const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
+      if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
+      const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
+      const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
+      child = ast.childAt(id, offset, true, extraView);
+    }
     if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.typeAnnotation)) { return true; }
   }
   if (ast._editVersion !== version) {
@@ -113,13 +116,18 @@ function readVariableDeclarator(ast, id, walker, plan, kind) {
     row = ast.row(id); payload = ast._payloadAt(id, row); view = row === -1 ? ast._view : ast._arena.view;
   }
   {
-    const start = view.getUint32(payload + 4, true);
-    const extra = start + 1;
-    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
-    if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
-    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
-    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
-    const child = ast.childAt(id, offset, true, extraView);
+    let child;
+    if ((ast._flagsAt(id) & 2) === 0) {
+      child = ast.childAt(id, payload + 4, true, view);
+    } else {
+      const start = view.getUint32(payload + 4, true);
+      const extra = start + 1;
+      const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
+      if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
+      const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
+      const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
+      child = ast.childAt(id, offset, true, extraView);
+    }
     if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.init)) { return true; }
   }
   if (ast._editVersion !== version) {
@@ -190,13 +198,16 @@ function readCallExpression(ast, id, walker, plan, kind) {
     row = ast.row(id); payload = ast._payloadAt(id, row); view = row === -1 ? ast._view : ast._arena.view;
   }
   {
-    const start = view.getUint32(payload + 4, true);
-    const extra = start + 0;
-    const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
-    if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
-    const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
-    const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
-    const child = ast.childAt(id, offset, true, extraView);
+    let child = 0xffffffff;
+    if ((ast._flagsAt(id) & 12) === 0) {
+      const start = view.getUint32(payload + 4, true);
+      const extra = start + 0;
+      const limit = start < ast._extraCount ? ast._extraCount : ast.extraDataCount;
+      if (extra + 1 > limit) { throw new RangeError("AST extra-data reference out of bounds"); }
+      const extraView = extra < ast._extraCount ? ast._view : ast._arena.view;
+      const offset = extra < ast._extraCount ? ast._extra + extra * 4 : ast._arena.extraAddress(extra);
+      child = ast.childAt(id, offset, true, extraView);
+    }
     if (child !== 0xffffffff && walker.visitScalarId(child, id, Field.typeArguments)) { return true; }
   }
   if (ast._editVersion !== version) {

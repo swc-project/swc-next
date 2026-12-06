@@ -173,13 +173,13 @@ export const layouts: readonly NodeLayout[] = [
     [Field.declarators, 22],
     [Field.declare, 23],
   ] },
-  { name: "VariableDeclarator", extra: 4, fields: [
+  { name: "VariableDeclarator", extra: 4, compact: [0, 1, Field.typeAnnotation, Field.init], fields: [
     [Field.id, 11],
     [Field.typeAnnotation, 24],
     [Field.init, 25],
     [Field.definite, 9],
   ] },
-  { name: "IfStatement", extra: 4, fields: [
+  { name: "IfStatement", extra: 4, compact: [0, 0, Field.alternate, Field.consequent], fields: [
     [Field.test, 11],
     [Field.consequent, 16],
     [Field.alternate, 25],
@@ -209,12 +209,12 @@ export const layouts: readonly NodeLayout[] = [
     [Field.body, 17],
     [Field.await, 9],
   ] },
-  { name: "TryStatement", extra: 4, fields: [
+  { name: "TryStatement", extra: 4, compact: [0, 0, Field.finalizer, Field.handler], fields: [
     [Field.block, 11],
     [Field.handler, 24],
     [Field.finalizer, 25],
   ] },
-  { name: "CatchClause", extra: 4, fields: [
+  { name: "CatchClause", extra: 4, compact: [0, 0, Field.typeAnnotation, Field.body], fields: [
     [Field.param, 3],
     [Field.typeAnnotation, 24],
     [Field.body, 17],
@@ -337,7 +337,7 @@ export const layouts: readonly NodeLayout[] = [
     [Field.initializer, 29],
     [Field.optional, 9],
   ] },
-  { name: "FormalParameterRest", extra: 4, fields: [
+  { name: "FormalParameterRest", extra: 4, compact: [1, 0, Field.typeAnnotation, Field.decorators], fields: [
     [Field.decorators, 1],
     [Field.argument, 11],
     [Field.typeAnnotation, 28],
@@ -379,7 +379,7 @@ export const layouts: readonly NodeLayout[] = [
     [Field.computed, 9],
     [Field.optional, 10],
   ] },
-  { name: "CallExpression", extra: 4, fields: [
+  { name: "CallExpression", extra: 4, compact: [1, 2, Field.typeArguments, Field.arguments], fields: [
     [Field.callee, 11],
     [Field.typeArguments, 24],
     [Field.arguments, 48],
@@ -389,12 +389,12 @@ export const layouts: readonly NodeLayout[] = [
   { name: "ChainExpression", extra: null, fields: [
     [Field.expression, 11],
   ] },
-  { name: "TaggedTemplateExpression", extra: 4, fields: [
+  { name: "TaggedTemplateExpression", extra: 4, compact: [0, 0, Field.typeArguments, Field.quasi], fields: [
     [Field.tag, 11],
     [Field.typeArguments, 24],
     [Field.quasi, 17],
   ] },
-  { name: "NewExpression", extra: 4, fields: [
+  { name: "NewExpression", extra: 4, compact: [1, 0, Field.typeArguments, Field.arguments], fields: [
     [Field.callee, 11],
     [Field.typeArguments, 24],
     [Field.arguments, 48],
@@ -533,7 +533,7 @@ export const layouts: readonly NodeLayout[] = [
     [Field.qualifier, 25],
     [Field.typeArguments, 28],
   ] },
-  { name: "TsTypeParameter", extra: 4, fields: [
+  { name: "TsTypeParameter", extra: 4, compact: [0, 3, Field.default, Field.constraint], fields: [
     [Field.name, 11],
     [Field.constraint, 24],
     [Field.default, 25],
@@ -669,7 +669,7 @@ export const layouts: readonly NodeLayout[] = [
     [Field.readonly, 9],
     [Field.static, 10],
   ] },
-  { name: "TsTypeAliasDeclaration", extra: 4, fields: [
+  { name: "TsTypeAliasDeclaration", extra: 4, compact: [0, 1, Field.typeParameters, Field.typeAnnotation], fields: [
     [Field.id, 11],
     [Field.typeParameters, 24],
     [Field.typeAnnotation, 17],
@@ -707,7 +707,7 @@ export const layouts: readonly NodeLayout[] = [
     [Field.initializer, 53],
     [Field.computed, 9],
   ] },
-  { name: "TsModuleDeclaration", extra: 4, fields: [
+  { name: "TsModuleDeclaration", extra: 4, compact: [0, 2, Field.attributes, Field.body], fields: [
     [Field.id, 11],
     [Field.attributes, 24],
     [Field.body, 25],
@@ -775,7 +775,7 @@ export const layouts: readonly NodeLayout[] = [
     [Field.children, 1],
     [Field.closingElement, 28],
   ] },
-  { name: "JsxOpeningElement", extra: 4, fields: [
+  { name: "JsxOpeningElement", extra: 4, compact: [1, 1, Field.typeArguments, Field.attributes], fields: [
     [Field.name, 11],
     [Field.typeArguments, 24],
     [Field.attributes, 48],

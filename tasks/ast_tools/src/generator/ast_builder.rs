@@ -6,7 +6,7 @@ use crate::{
     AST_CRATE_PATH,
     generator::ast_payload::{direct_payload_field, payload_member},
     output::{RawOutput, RustOutput, output_path},
-    schema::{AstEnum, AstStruct, AstType, Layout, LayoutMode, Schema},
+    schema::{AstEnum, AstStruct, AstType, CompactExtra, Layout, LayoutMode, Schema},
     util::{
         extra_data_unit_count, generate_field_to_extra_data, generate_field_to_u32,
         generate_field_to_u64, safe_ident,
@@ -116,13 +116,66 @@ fn generate_build_function_inline(
 
             let (add_extra_data, start_id) = generate_add_extra_data(&extra_data_values);
             let start_id = start_id.expect("partial layout must contain an extra-data field");
-            let payload = generate_payload_constructor(ast, schema, layout, Some(start_id));
 
-            quote! {
-                #[inline]
-                pub fn #fn_name(&mut self, span: Span, #fn_params) -> #ret_ty {
-                    #add_extra_data
-                    #ret_ty(self.add_node(span, NodeKind::#ret_ty, #flags_expr, #payload))
+            match layout.compact_extra {
+                None => {
+                    let payload = generate_payload_constructor(ast, schema, layout, Some(start_id));
+                    quote! {
+                        #[inline]
+                        pub fn #fn_name(&mut self, span: Span, #fn_params) -> #ret_ty {
+                            #add_extra_data
+                            #ret_ty(self.add_node(span, NodeKind::#ret_ty, #flags_expr, #payload))
+                        }
+                    }
+                }
+                Some(CompactExtra::InlineWhenAbsent {
+                    flag_shift,
+                    absent_field,
+                    inline_field,
+                }) => {
+                    let absent_name = safe_ident(&ast.fields[absent_field].name);
+                    let inline_name = safe_ident(&ast.fields[inline_field].name);
+                    let inline_ty = &schema.types[ast.fields[inline_field].type_id];
+                    let inline_u32 =
+                        generate_field_to_u32(inline_ty, &inline_name, quote!(self), schema);
+                    let spill_bit = 1u8 << flag_shift;
+                    let payload =
+                        generate_payload_constructor(ast, schema, layout, Some(quote!(_slot)));
+                    quote! {
+                        #[inline]
+                        pub fn #fn_name(&mut self, span: Span, #fn_params) -> #ret_ty {
+                            let (_flags, _slot) = if #absent_name.is_some() {
+                                #add_extra_data
+                                ((#flags_expr) | #spill_bit, #start_id)
+                            } else {
+                                (#flags_expr, ExtraDataId::from_raw(#inline_u32))
+                            };
+                            #ret_ty(self.add_node(span, NodeKind::#ret_ty, _flags, #payload))
+                        }
+                    }
+                }
+                Some(CompactExtra::InlineShortRange {
+                    flag_shift,
+                    absent_field,
+                    range_field,
+                }) => {
+                    let absent_name = safe_ident(&ast.fields[absent_field].name);
+                    let range_name = safe_ident(&ast.fields[range_field].name);
+                    let payload =
+                        generate_payload_constructor(ast, schema, layout, Some(quote!(_slot)));
+                    quote! {
+                        #[inline]
+                        pub fn #fn_name(&mut self, span: Span, #fn_params) -> #ret_ty {
+                            let _len = #range_name.len();
+                            let (_flags, _slot) = if #absent_name.is_none() && _len <= 2 {
+                                ((#flags_expr) | (((_len as u8) + 1u8) << #flag_shift), #range_name.start)
+                            } else {
+                                #add_extra_data
+                                (#flags_expr, #start_id)
+                            };
+                            #ret_ty(self.add_node(span, NodeKind::#ret_ty, _flags, #payload))
+                        }
+                    }
                 }
             }
         }

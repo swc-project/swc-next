@@ -2,7 +2,7 @@ use std::fmt::Write;
 
 use crate::{
     output::RawOutput,
-    schema::{AstStruct, AstType, FieldLocation, Schema},
+    schema::{AstStruct, AstType, CompactExtra, FieldLocation, Schema},
 };
 
 use super::estree::{ENUMS, estree_field_name, estree_type, is_ts_field, ts_extra_fields};
@@ -246,13 +246,73 @@ fn write_node_case(
             _ => read_expression(field_ty, schema, &location, aligned_i32),
         };
         let field_name = estree_field_name(&ast.name, &field.name);
-        let range = matches!(field_ty, AstType::SubRange(_)).then(|| {
-            format!(
-                "{}, {}",
-                read_i32(&location, aligned_i32),
-                read_i32(&format!("{location} + 4"), aligned_i32)
-            )
-        });
+        let (expression, range) = match layout.compact_extra {
+            Some(CompactExtra::InlineWhenAbsent {
+                flag_shift,
+                absent_field,
+                inline_field,
+            }) if field_index == absent_field || field_index == inline_field => {
+                let spill_bit = 1u8 << flag_shift;
+                if field_index == absent_field {
+                    (
+                        format!(
+                            "(bytes[nodeFlags + index] & {spill_bit}) === 0 ? null : {expression}"
+                        ),
+                        None,
+                    )
+                } else {
+                    let inline_loc = format!("payload + {}", layout.extra_start_offset().unwrap());
+                    let inline_expr = read_expression(field_ty, schema, &inline_loc, true);
+                    (
+                        format!(
+                            "(bytes[nodeFlags + index] & {spill_bit}) === 0 ? {inline_expr} : {expression}"
+                        ),
+                        None,
+                    )
+                }
+            }
+            Some(CompactExtra::InlineShortRange {
+                flag_shift,
+                absent_field,
+                range_field,
+            }) if field_index == absent_field || field_index == range_field => {
+                let mode_mask = 0b11u8 << flag_shift;
+                if field_index == absent_field {
+                    (
+                        format!(
+                            "(bytes[nodeFlags + index] & {mode_mask}) !== 0 ? null : {expression}"
+                        ),
+                        None,
+                    )
+                } else {
+                    let AstType::SubRange(sub_range) = field_ty else {
+                        unreachable!("InlineShortRange range_field must be SubRange");
+                    };
+                    let optional = matches!(schema.types[sub_range.inner_type_id], AstType::Option(_));
+                    let mode = format!("((bytes[nodeFlags + index] >> {flag_shift}) & 3)");
+                    let start_extra = read_i32(&location, aligned_i32);
+                    let end_extra = read_i32(&format!("{location} + 4"), aligned_i32);
+                    (
+                        format!(
+                            "{mode} !== 0 ? nodeArray(extraId, extraId + {mode} - 1, {optional}) : {expression}"
+                        ),
+                        Some(format!(
+                            "{mode} !== 0 ? extraId : {start_extra}, {mode} !== 0 ? extraId + {mode} - 1 : {end_extra}"
+                        )),
+                    )
+                }
+            }
+            _ => {
+                let range = matches!(field_ty, AstType::SubRange(_)).then(|| {
+                    format!(
+                        "{}, {}",
+                        read_i32(&location, aligned_i32),
+                        read_i32(&format!("{location} + 4"), aligned_i32)
+                    )
+                });
+                (expression, range)
+            }
+        };
         fields.push(DecodedField {
             name: field_name,
             expression,

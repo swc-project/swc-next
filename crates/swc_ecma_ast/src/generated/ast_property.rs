@@ -3254,6 +3254,9 @@ impl VariableDeclarator {
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &crate::Ast<'a>) -> Option<TsTypeAnnotation> {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 2u8) == 0 {
+            return None;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -3273,6 +3276,16 @@ impl VariableDeclarator {
     }
     #[inline]
     pub fn init<'a>(self, ast: &crate::Ast<'a>) -> Option<Expr> {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 2u8) == 0 {
+            let raw = unsafe {
+                ast.nodes
+                    .data_unchecked(self.0)
+                    .variable_declarator
+                    .extra_data_start
+                    .raw()
+            };
+            return (raw != u32::MAX).then(|| Expr(NodeId::from_raw_unchecked(raw)));
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -3307,6 +3320,41 @@ impl VariableDeclarator {
         ast: &mut crate::Ast<'a>,
         type_annotation: Option<TsTypeAnnotation>,
     ) {
+        #[cold]
+        #[inline(never)]
+        fn spill<'a>(
+            id: NodeId,
+            ast: &mut crate::Ast<'a>,
+            type_annotation: Option<TsTypeAnnotation>,
+        ) {
+            let raw_inline = unsafe {
+                ast.nodes
+                    .data_unchecked(id)
+                    .variable_declarator
+                    .extra_data_start
+                    .raw()
+            };
+            let extra = ast.add_extra_data_slice(&[
+                ExtraDataUnit {
+                    optional_node_id: (type_annotation)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                ExtraDataUnit { word: raw_inline },
+            ]);
+            unsafe {
+                *ast.nodes.flags_mut_unchecked(id) |= 2u8;
+                ast.nodes
+                    .data_mut_unchecked(id)
+                    .variable_declarator
+                    .extra_data_start = extra;
+            }
+        }
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 2u8) == 0 {
+            if type_annotation.is_some() {
+                spill(self.0, ast, type_annotation);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -3326,6 +3374,16 @@ impl VariableDeclarator {
     }
     #[inline]
     pub fn set_init<'a>(self, ast: &mut crate::Ast<'a>, init: Option<Expr>) {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 2u8) == 0 {
+            let raw = init.map_or(u32::MAX, |node| node.node_id().index() as u32);
+            unsafe {
+                ast.nodes
+                    .data_mut_unchecked(self.0)
+                    .variable_declarator
+                    .extra_data_start = ExtraDataId::from_raw(raw);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -3350,6 +3408,16 @@ impl IfStatement {
     }
     #[inline]
     pub fn consequent<'a>(self, ast: &crate::Ast<'a>) -> Stmt {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) == 0 {
+            let raw = unsafe {
+                ast.nodes
+                    .data_unchecked(self.0)
+                    .if_statement
+                    .extra_data_start
+                    .raw()
+            };
+            return Stmt(NodeId::from_raw_unchecked(raw));
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -3364,6 +3432,9 @@ impl IfStatement {
     }
     #[inline]
     pub fn alternate<'a>(self, ast: &crate::Ast<'a>) -> Option<Stmt> {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) == 0 {
+            return None;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -3389,6 +3460,16 @@ impl IfStatement {
     }
     #[inline]
     pub fn set_consequent<'a>(self, ast: &mut crate::Ast<'a>, consequent: Stmt) {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) == 0 {
+            let raw = consequent.node_id().index() as u32;
+            unsafe {
+                ast.nodes
+                    .data_mut_unchecked(self.0)
+                    .if_statement
+                    .extra_data_start = ExtraDataId::from_raw(raw);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -3407,6 +3488,37 @@ impl IfStatement {
     }
     #[inline]
     pub fn set_alternate<'a>(self, ast: &mut crate::Ast<'a>, alternate: Option<Stmt>) {
+        #[cold]
+        #[inline(never)]
+        fn spill<'a>(id: NodeId, ast: &mut crate::Ast<'a>, alternate: Option<Stmt>) {
+            let raw_inline = unsafe {
+                ast.nodes
+                    .data_unchecked(id)
+                    .if_statement
+                    .extra_data_start
+                    .raw()
+            };
+            let extra = ast.add_extra_data_slice(&[
+                ExtraDataUnit { word: raw_inline },
+                ExtraDataUnit {
+                    optional_node_id: (alternate)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+            ]);
+            unsafe {
+                *ast.nodes.flags_mut_unchecked(id) |= 1u8;
+                ast.nodes
+                    .data_mut_unchecked(id)
+                    .if_statement
+                    .extra_data_start = extra;
+            }
+        }
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) == 0 {
+            if alternate.is_some() {
+                spill(self.0, ast, alternate);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -3827,6 +3939,16 @@ impl TryStatement {
     }
     #[inline]
     pub fn handler<'a>(self, ast: &crate::Ast<'a>) -> Option<CatchClause> {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) == 0 {
+            let raw = unsafe {
+                ast.nodes
+                    .data_unchecked(self.0)
+                    .try_statement
+                    .extra_data_start
+                    .raw()
+            };
+            return (raw != u32::MAX).then(|| CatchClause(NodeId::from_raw_unchecked(raw)));
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -3846,6 +3968,9 @@ impl TryStatement {
     }
     #[inline]
     pub fn finalizer<'a>(self, ast: &crate::Ast<'a>) -> Option<BlockStatement> {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) == 0 {
+            return None;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -3871,6 +3996,16 @@ impl TryStatement {
     }
     #[inline]
     pub fn set_handler<'a>(self, ast: &mut crate::Ast<'a>, handler: Option<CatchClause>) {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) == 0 {
+            let raw = handler.map_or(u32::MAX, |node| node.node_id().index() as u32);
+            unsafe {
+                ast.nodes
+                    .data_mut_unchecked(self.0)
+                    .try_statement
+                    .extra_data_start = ExtraDataId::from_raw(raw);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -3889,6 +4024,37 @@ impl TryStatement {
     }
     #[inline]
     pub fn set_finalizer<'a>(self, ast: &mut crate::Ast<'a>, finalizer: Option<BlockStatement>) {
+        #[cold]
+        #[inline(never)]
+        fn spill<'a>(id: NodeId, ast: &mut crate::Ast<'a>, finalizer: Option<BlockStatement>) {
+            let raw_inline = unsafe {
+                ast.nodes
+                    .data_unchecked(id)
+                    .try_statement
+                    .extra_data_start
+                    .raw()
+            };
+            let extra = ast.add_extra_data_slice(&[
+                ExtraDataUnit { word: raw_inline },
+                ExtraDataUnit {
+                    optional_node_id: (finalizer)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+            ]);
+            unsafe {
+                *ast.nodes.flags_mut_unchecked(id) |= 1u8;
+                ast.nodes
+                    .data_mut_unchecked(id)
+                    .try_statement
+                    .extra_data_start = extra;
+            }
+        }
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) == 0 {
+            if finalizer.is_some() {
+                spill(self.0, ast, finalizer);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -3915,6 +4081,9 @@ impl CatchClause {
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &crate::Ast<'a>) -> Option<TsTypeAnnotation> {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) == 0 {
+            return None;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -3934,6 +4103,16 @@ impl CatchClause {
     }
     #[inline]
     pub fn body<'a>(self, ast: &crate::Ast<'a>) -> BlockStatement {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) == 0 {
+            let raw = unsafe {
+                ast.nodes
+                    .data_unchecked(self.0)
+                    .catch_clause
+                    .extra_data_start
+                    .raw()
+            };
+            return BlockStatement(NodeId::from_raw_unchecked(raw));
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -3959,6 +4138,41 @@ impl CatchClause {
         ast: &mut crate::Ast<'a>,
         type_annotation: Option<TsTypeAnnotation>,
     ) {
+        #[cold]
+        #[inline(never)]
+        fn spill<'a>(
+            id: NodeId,
+            ast: &mut crate::Ast<'a>,
+            type_annotation: Option<TsTypeAnnotation>,
+        ) {
+            let raw_inline = unsafe {
+                ast.nodes
+                    .data_unchecked(id)
+                    .catch_clause
+                    .extra_data_start
+                    .raw()
+            };
+            let extra = ast.add_extra_data_slice(&[
+                ExtraDataUnit {
+                    optional_node_id: (type_annotation)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                ExtraDataUnit { word: raw_inline },
+            ]);
+            unsafe {
+                *ast.nodes.flags_mut_unchecked(id) |= 1u8;
+                ast.nodes
+                    .data_mut_unchecked(id)
+                    .catch_clause
+                    .extra_data_start = extra;
+            }
+        }
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) == 0 {
+            if type_annotation.is_some() {
+                spill(self.0, ast, type_annotation);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -3978,6 +4192,16 @@ impl CatchClause {
     }
     #[inline]
     pub fn set_body<'a>(self, ast: &mut crate::Ast<'a>, body: BlockStatement) {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) == 0 {
+            let raw = body.node_id().index() as u32;
+            unsafe {
+                ast.nodes
+                    .data_mut_unchecked(self.0)
+                    .catch_clause
+                    .extra_data_start = ExtraDataId::from_raw(raw);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -5526,6 +5750,19 @@ impl FormalParameterRest {
     }
     #[inline]
     pub fn decorators<'a>(self, ast: &crate::Ast<'a>) -> SubRange<Decorator> {
+        let mode = (unsafe { *ast.nodes.flags_unchecked(self.0) } >> 0u8) & 0b11u8;
+        if mode != 0 {
+            let start = unsafe {
+                ast.nodes
+                    .data_unchecked(self.0)
+                    .formal_parameter_rest
+                    .extra_data_start
+            };
+            return SubRange::new(
+                start,
+                ExtraDataId::from_raw(start.raw() + (mode - 1) as u32),
+            );
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -5545,6 +5782,9 @@ impl FormalParameterRest {
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &crate::Ast<'a>) -> Option<TsTypeAnnotation> {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 3u8) != 0 {
+            return None;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -5573,6 +5813,46 @@ impl FormalParameterRest {
     }
     #[inline]
     pub fn set_decorators<'a>(self, ast: &mut crate::Ast<'a>, decorators: SubRange<Decorator>) {
+        #[cold]
+        #[inline(never)]
+        fn spill<'a>(id: NodeId, ast: &mut crate::Ast<'a>, decorators: SubRange<Decorator>) {
+            let range_units = unsafe {
+                (ExtraData {
+                    sub_range: SubRange::new((decorators).start, (decorators).end),
+                })
+                .units
+            };
+            let extra = ast.add_extra_data_slice(&[
+                range_units[0],
+                range_units[1],
+                ExtraDataUnit {
+                    optional_node_id: u32::MAX,
+                },
+            ]);
+            unsafe {
+                *ast.nodes.flags_mut_unchecked(id) &= 252u8;
+                ast.nodes
+                    .data_mut_unchecked(id)
+                    .formal_parameter_rest
+                    .extra_data_start = extra;
+            }
+        }
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 3u8) != 0 {
+            let len = decorators.len();
+            if len <= 2 {
+                unsafe {
+                    let slot = ast.nodes.flags_mut_unchecked(self.0);
+                    *slot = (*slot & 252u8) | (((len as u8) + 1u8) << 0u8);
+                    ast.nodes
+                        .data_mut_unchecked(self.0)
+                        .formal_parameter_rest
+                        .extra_data_start = decorators.start;
+                }
+                return;
+            }
+            spill(self.0, ast, decorators);
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -5598,6 +5878,49 @@ impl FormalParameterRest {
         ast: &mut crate::Ast<'a>,
         type_annotation: Option<TsTypeAnnotation>,
     ) {
+        #[cold]
+        #[inline(never)]
+        fn spill<'a>(
+            id: NodeId,
+            ast: &mut crate::Ast<'a>,
+            type_annotation: Option<TsTypeAnnotation>,
+        ) {
+            let mode = (unsafe { *ast.nodes.flags_unchecked(id) } >> 0u8) & 0b11u8;
+            let start = unsafe {
+                ast.nodes
+                    .data_unchecked(id)
+                    .formal_parameter_rest
+                    .extra_data_start
+            };
+            let end = ExtraDataId::from_raw(start.raw() + (mode - 1) as u32);
+            let range_units = unsafe {
+                (ExtraData {
+                    sub_range: SubRange::new(start, end),
+                })
+                .units
+            };
+            let extra = ast.add_extra_data_slice(&[
+                range_units[0],
+                range_units[1],
+                ExtraDataUnit {
+                    optional_node_id: (type_annotation)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+            ]);
+            unsafe {
+                *ast.nodes.flags_mut_unchecked(id) &= 252u8;
+                ast.nodes
+                    .data_mut_unchecked(id)
+                    .formal_parameter_rest
+                    .extra_data_start = extra;
+            }
+        }
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 3u8) != 0 {
+            if type_annotation.is_some() {
+                spill(self.0, ast, type_annotation);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -5980,6 +6303,9 @@ impl CallExpression {
     }
     #[inline]
     pub fn type_arguments<'a>(self, ast: &crate::Ast<'a>) -> Option<TsTypeParameterInstantiation> {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 12u8) != 0 {
+            return None;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -6000,6 +6326,19 @@ impl CallExpression {
     }
     #[inline]
     pub fn arguments<'a>(self, ast: &crate::Ast<'a>) -> SubRange<Argument> {
+        let mode = (unsafe { *ast.nodes.flags_unchecked(self.0) } >> 2u8) & 0b11u8;
+        if mode != 0 {
+            let start = unsafe {
+                ast.nodes
+                    .data_unchecked(self.0)
+                    .call_expression
+                    .extra_data_start
+            };
+            return SubRange::new(
+                start,
+                ExtraDataId::from_raw(start.raw() + (mode - 1) as u32),
+            );
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -6039,6 +6378,49 @@ impl CallExpression {
         ast: &mut crate::Ast<'a>,
         type_arguments: Option<TsTypeParameterInstantiation>,
     ) {
+        #[cold]
+        #[inline(never)]
+        fn spill<'a>(
+            id: NodeId,
+            ast: &mut crate::Ast<'a>,
+            type_arguments: Option<TsTypeParameterInstantiation>,
+        ) {
+            let mode = (unsafe { *ast.nodes.flags_unchecked(id) } >> 2u8) & 0b11u8;
+            let start = unsafe {
+                ast.nodes
+                    .data_unchecked(id)
+                    .call_expression
+                    .extra_data_start
+            };
+            let end = ExtraDataId::from_raw(start.raw() + (mode - 1) as u32);
+            let range_units = unsafe {
+                (ExtraData {
+                    sub_range: SubRange::new(start, end),
+                })
+                .units
+            };
+            let extra = ast.add_extra_data_slice(&[
+                ExtraDataUnit {
+                    optional_node_id: (type_arguments)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                range_units[0],
+                range_units[1],
+            ]);
+            unsafe {
+                *ast.nodes.flags_mut_unchecked(id) &= 243u8;
+                ast.nodes
+                    .data_mut_unchecked(id)
+                    .call_expression
+                    .extra_data_start = extra;
+            }
+        }
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 12u8) != 0 {
+            if type_arguments.is_some() {
+                spill(self.0, ast, type_arguments);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -6058,6 +6440,46 @@ impl CallExpression {
     }
     #[inline]
     pub fn set_arguments<'a>(self, ast: &mut crate::Ast<'a>, arguments: SubRange<Argument>) {
+        #[cold]
+        #[inline(never)]
+        fn spill<'a>(id: NodeId, ast: &mut crate::Ast<'a>, arguments: SubRange<Argument>) {
+            let range_units = unsafe {
+                (ExtraData {
+                    sub_range: SubRange::new((arguments).start, (arguments).end),
+                })
+                .units
+            };
+            let extra = ast.add_extra_data_slice(&[
+                ExtraDataUnit {
+                    optional_node_id: u32::MAX,
+                },
+                range_units[0],
+                range_units[1],
+            ]);
+            unsafe {
+                *ast.nodes.flags_mut_unchecked(id) &= 243u8;
+                ast.nodes
+                    .data_mut_unchecked(id)
+                    .call_expression
+                    .extra_data_start = extra;
+            }
+        }
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 12u8) != 0 {
+            let len = arguments.len();
+            if len <= 2 {
+                unsafe {
+                    let slot = ast.nodes.flags_mut_unchecked(self.0);
+                    *slot = (*slot & 243u8) | (((len as u8) + 1u8) << 2u8);
+                    ast.nodes
+                        .data_mut_unchecked(self.0)
+                        .call_expression
+                        .extra_data_start = arguments.start;
+                }
+                return;
+            }
+            spill(self.0, ast, arguments);
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -6105,6 +6527,9 @@ impl TaggedTemplateExpression {
     }
     #[inline]
     pub fn type_arguments<'a>(self, ast: &crate::Ast<'a>) -> Option<TsTypeParameterInstantiation> {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) == 0 {
+            return None;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -6125,6 +6550,16 @@ impl TaggedTemplateExpression {
     }
     #[inline]
     pub fn quasi<'a>(self, ast: &crate::Ast<'a>) -> TemplateLiteral {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) == 0 {
+            let raw = unsafe {
+                ast.nodes
+                    .data_unchecked(self.0)
+                    .tagged_template_expression
+                    .extra_data_start
+                    .raw()
+            };
+            return TemplateLiteral(NodeId::from_raw_unchecked(raw));
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -6152,6 +6587,41 @@ impl TaggedTemplateExpression {
         ast: &mut crate::Ast<'a>,
         type_arguments: Option<TsTypeParameterInstantiation>,
     ) {
+        #[cold]
+        #[inline(never)]
+        fn spill<'a>(
+            id: NodeId,
+            ast: &mut crate::Ast<'a>,
+            type_arguments: Option<TsTypeParameterInstantiation>,
+        ) {
+            let raw_inline = unsafe {
+                ast.nodes
+                    .data_unchecked(id)
+                    .tagged_template_expression
+                    .extra_data_start
+                    .raw()
+            };
+            let extra = ast.add_extra_data_slice(&[
+                ExtraDataUnit {
+                    optional_node_id: (type_arguments)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                ExtraDataUnit { word: raw_inline },
+            ]);
+            unsafe {
+                *ast.nodes.flags_mut_unchecked(id) |= 1u8;
+                ast.nodes
+                    .data_mut_unchecked(id)
+                    .tagged_template_expression
+                    .extra_data_start = extra;
+            }
+        }
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) == 0 {
+            if type_arguments.is_some() {
+                spill(self.0, ast, type_arguments);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -6171,6 +6641,16 @@ impl TaggedTemplateExpression {
     }
     #[inline]
     pub fn set_quasi<'a>(self, ast: &mut crate::Ast<'a>, quasi: TemplateLiteral) {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 1u8) == 0 {
+            let raw = quasi.node_id().index() as u32;
+            unsafe {
+                ast.nodes
+                    .data_mut_unchecked(self.0)
+                    .tagged_template_expression
+                    .extra_data_start = ExtraDataId::from_raw(raw);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -6195,6 +6675,9 @@ impl NewExpression {
     }
     #[inline]
     pub fn type_arguments<'a>(self, ast: &crate::Ast<'a>) -> Option<TsTypeParameterInstantiation> {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 3u8) != 0 {
+            return None;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -6215,6 +6698,19 @@ impl NewExpression {
     }
     #[inline]
     pub fn arguments<'a>(self, ast: &crate::Ast<'a>) -> SubRange<Argument> {
+        let mode = (unsafe { *ast.nodes.flags_unchecked(self.0) } >> 0u8) & 0b11u8;
+        if mode != 0 {
+            let start = unsafe {
+                ast.nodes
+                    .data_unchecked(self.0)
+                    .new_expression
+                    .extra_data_start
+            };
+            return SubRange::new(
+                start,
+                ExtraDataId::from_raw(start.raw() + (mode - 1) as u32),
+            );
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -6244,6 +6740,44 @@ impl NewExpression {
         ast: &mut crate::Ast<'a>,
         type_arguments: Option<TsTypeParameterInstantiation>,
     ) {
+        #[cold]
+        #[inline(never)]
+        fn spill<'a>(
+            id: NodeId,
+            ast: &mut crate::Ast<'a>,
+            type_arguments: Option<TsTypeParameterInstantiation>,
+        ) {
+            let mode = (unsafe { *ast.nodes.flags_unchecked(id) } >> 0u8) & 0b11u8;
+            let start = unsafe { ast.nodes.data_unchecked(id).new_expression.extra_data_start };
+            let end = ExtraDataId::from_raw(start.raw() + (mode - 1) as u32);
+            let range_units = unsafe {
+                (ExtraData {
+                    sub_range: SubRange::new(start, end),
+                })
+                .units
+            };
+            let extra = ast.add_extra_data_slice(&[
+                ExtraDataUnit {
+                    optional_node_id: (type_arguments)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                range_units[0],
+                range_units[1],
+            ]);
+            unsafe {
+                *ast.nodes.flags_mut_unchecked(id) &= 252u8;
+                ast.nodes
+                    .data_mut_unchecked(id)
+                    .new_expression
+                    .extra_data_start = extra;
+            }
+        }
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 3u8) != 0 {
+            if type_arguments.is_some() {
+                spill(self.0, ast, type_arguments);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -6263,6 +6797,46 @@ impl NewExpression {
     }
     #[inline]
     pub fn set_arguments<'a>(self, ast: &mut crate::Ast<'a>, arguments: SubRange<Argument>) {
+        #[cold]
+        #[inline(never)]
+        fn spill<'a>(id: NodeId, ast: &mut crate::Ast<'a>, arguments: SubRange<Argument>) {
+            let range_units = unsafe {
+                (ExtraData {
+                    sub_range: SubRange::new((arguments).start, (arguments).end),
+                })
+                .units
+            };
+            let extra = ast.add_extra_data_slice(&[
+                ExtraDataUnit {
+                    optional_node_id: u32::MAX,
+                },
+                range_units[0],
+                range_units[1],
+            ]);
+            unsafe {
+                *ast.nodes.flags_mut_unchecked(id) &= 252u8;
+                ast.nodes
+                    .data_mut_unchecked(id)
+                    .new_expression
+                    .extra_data_start = extra;
+            }
+        }
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 3u8) != 0 {
+            let len = arguments.len();
+            if len <= 2 {
+                unsafe {
+                    let slot = ast.nodes.flags_mut_unchecked(self.0);
+                    *slot = (*slot & 252u8) | (((len as u8) + 1u8) << 0u8);
+                    ast.nodes
+                        .data_mut_unchecked(self.0)
+                        .new_expression
+                        .extra_data_start = arguments.start;
+                }
+                return;
+            }
+            spill(self.0, ast, arguments);
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -8806,6 +9380,16 @@ impl TsTypeParameter {
     }
     #[inline]
     pub fn constraint<'a>(self, ast: &crate::Ast<'a>) -> Option<TsType> {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 8u8) == 0 {
+            let raw = unsafe {
+                ast.nodes
+                    .data_unchecked(self.0)
+                    .ts_type_parameter
+                    .extra_data_start
+                    .raw()
+            };
+            return (raw != u32::MAX).then(|| TsType(NodeId::from_raw_unchecked(raw)));
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -8825,6 +9409,9 @@ impl TsTypeParameter {
     }
     #[inline]
     pub fn default<'a>(self, ast: &crate::Ast<'a>) -> Option<TsType> {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 8u8) == 0 {
+            return None;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -8865,6 +9452,16 @@ impl TsTypeParameter {
     }
     #[inline]
     pub fn set_constraint<'a>(self, ast: &mut crate::Ast<'a>, constraint: Option<TsType>) {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 8u8) == 0 {
+            let raw = constraint.map_or(u32::MAX, |node| node.node_id().index() as u32);
+            unsafe {
+                ast.nodes
+                    .data_mut_unchecked(self.0)
+                    .ts_type_parameter
+                    .extra_data_start = ExtraDataId::from_raw(raw);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -8884,6 +9481,37 @@ impl TsTypeParameter {
     }
     #[inline]
     pub fn set_default<'a>(self, ast: &mut crate::Ast<'a>, default: Option<TsType>) {
+        #[cold]
+        #[inline(never)]
+        fn spill<'a>(id: NodeId, ast: &mut crate::Ast<'a>, default: Option<TsType>) {
+            let raw_inline = unsafe {
+                ast.nodes
+                    .data_unchecked(id)
+                    .ts_type_parameter
+                    .extra_data_start
+                    .raw()
+            };
+            let extra = ast.add_extra_data_slice(&[
+                ExtraDataUnit { word: raw_inline },
+                ExtraDataUnit {
+                    optional_node_id: (default)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+            ]);
+            unsafe {
+                *ast.nodes.flags_mut_unchecked(id) |= 8u8;
+                ast.nodes
+                    .data_mut_unchecked(id)
+                    .ts_type_parameter
+                    .extra_data_start = extra;
+            }
+        }
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 8u8) == 0 {
+            if default.is_some() {
+                spill(self.0, ast, default);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -10518,6 +11146,9 @@ impl TsTypeAliasDeclaration {
     }
     #[inline]
     pub fn type_parameters<'a>(self, ast: &crate::Ast<'a>) -> Option<TsTypeParameterDeclaration> {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 2u8) == 0 {
+            return None;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -10538,6 +11169,16 @@ impl TsTypeAliasDeclaration {
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &crate::Ast<'a>) -> TsType {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 2u8) == 0 {
+            let raw = unsafe {
+                ast.nodes
+                    .data_unchecked(self.0)
+                    .ts_type_alias_declaration
+                    .extra_data_start
+                    .raw()
+            };
+            return TsType(NodeId::from_raw_unchecked(raw));
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -10570,6 +11211,41 @@ impl TsTypeAliasDeclaration {
         ast: &mut crate::Ast<'a>,
         type_parameters: Option<TsTypeParameterDeclaration>,
     ) {
+        #[cold]
+        #[inline(never)]
+        fn spill<'a>(
+            id: NodeId,
+            ast: &mut crate::Ast<'a>,
+            type_parameters: Option<TsTypeParameterDeclaration>,
+        ) {
+            let raw_inline = unsafe {
+                ast.nodes
+                    .data_unchecked(id)
+                    .ts_type_alias_declaration
+                    .extra_data_start
+                    .raw()
+            };
+            let extra = ast.add_extra_data_slice(&[
+                ExtraDataUnit {
+                    optional_node_id: (type_parameters)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                ExtraDataUnit { word: raw_inline },
+            ]);
+            unsafe {
+                *ast.nodes.flags_mut_unchecked(id) |= 2u8;
+                ast.nodes
+                    .data_mut_unchecked(id)
+                    .ts_type_alias_declaration
+                    .extra_data_start = extra;
+            }
+        }
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 2u8) == 0 {
+            if type_parameters.is_some() {
+                spill(self.0, ast, type_parameters);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -10589,6 +11265,16 @@ impl TsTypeAliasDeclaration {
     }
     #[inline]
     pub fn set_type_annotation<'a>(self, ast: &mut crate::Ast<'a>, type_annotation: TsType) {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 2u8) == 0 {
+            let raw = type_annotation.node_id().index() as u32;
+            unsafe {
+                ast.nodes
+                    .data_mut_unchecked(self.0)
+                    .ts_type_alias_declaration
+                    .extra_data_start = ExtraDataId::from_raw(raw);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -10955,6 +11641,9 @@ impl TsModuleDeclaration {
     }
     #[inline]
     pub fn attributes<'a>(self, ast: &crate::Ast<'a>) -> Option<TsTypeLiteral> {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 4u8) == 0 {
+            return None;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -10974,6 +11663,16 @@ impl TsModuleDeclaration {
     }
     #[inline]
     pub fn body<'a>(self, ast: &crate::Ast<'a>) -> Option<TsModuleBody> {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 4u8) == 0 {
+            let raw = unsafe {
+                ast.nodes
+                    .data_unchecked(self.0)
+                    .ts_module_declaration
+                    .extra_data_start
+                    .raw()
+            };
+            return (raw != u32::MAX).then(|| TsModuleBody(NodeId::from_raw_unchecked(raw)));
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -11012,6 +11711,37 @@ impl TsModuleDeclaration {
     }
     #[inline]
     pub fn set_attributes<'a>(self, ast: &mut crate::Ast<'a>, attributes: Option<TsTypeLiteral>) {
+        #[cold]
+        #[inline(never)]
+        fn spill<'a>(id: NodeId, ast: &mut crate::Ast<'a>, attributes: Option<TsTypeLiteral>) {
+            let raw_inline = unsafe {
+                ast.nodes
+                    .data_unchecked(id)
+                    .ts_module_declaration
+                    .extra_data_start
+                    .raw()
+            };
+            let extra = ast.add_extra_data_slice(&[
+                ExtraDataUnit {
+                    optional_node_id: (attributes)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                ExtraDataUnit { word: raw_inline },
+            ]);
+            unsafe {
+                *ast.nodes.flags_mut_unchecked(id) |= 4u8;
+                ast.nodes
+                    .data_mut_unchecked(id)
+                    .ts_module_declaration
+                    .extra_data_start = extra;
+            }
+        }
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 4u8) == 0 {
+            if attributes.is_some() {
+                spill(self.0, ast, attributes);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -11031,6 +11761,16 @@ impl TsModuleDeclaration {
     }
     #[inline]
     pub fn set_body<'a>(self, ast: &mut crate::Ast<'a>, body: Option<TsModuleBody>) {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 4u8) == 0 {
+            let raw = body.map_or(u32::MAX, |node| node.node_id().index() as u32);
+            unsafe {
+                ast.nodes
+                    .data_mut_unchecked(self.0)
+                    .ts_module_declaration
+                    .extra_data_start = ExtraDataId::from_raw(raw);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -12082,6 +12822,9 @@ impl JsxOpeningElement {
     }
     #[inline]
     pub fn type_arguments<'a>(self, ast: &crate::Ast<'a>) -> Option<TsTypeParameterInstantiation> {
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 6u8) != 0 {
+            return None;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -12102,6 +12845,19 @@ impl JsxOpeningElement {
     }
     #[inline]
     pub fn attributes<'a>(self, ast: &crate::Ast<'a>) -> SubRange<JsxAttributeItem> {
+        let mode = (unsafe { *ast.nodes.flags_unchecked(self.0) } >> 1u8) & 0b11u8;
+        if mode != 0 {
+            let start = unsafe {
+                ast.nodes
+                    .data_unchecked(self.0)
+                    .jsx_opening_element
+                    .extra_data_start
+            };
+            return SubRange::new(
+                start,
+                ExtraDataId::from_raw(start.raw() + (mode - 1) as u32),
+            );
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -12139,6 +12895,49 @@ impl JsxOpeningElement {
         ast: &mut crate::Ast<'a>,
         type_arguments: Option<TsTypeParameterInstantiation>,
     ) {
+        #[cold]
+        #[inline(never)]
+        fn spill<'a>(
+            id: NodeId,
+            ast: &mut crate::Ast<'a>,
+            type_arguments: Option<TsTypeParameterInstantiation>,
+        ) {
+            let mode = (unsafe { *ast.nodes.flags_unchecked(id) } >> 1u8) & 0b11u8;
+            let start = unsafe {
+                ast.nodes
+                    .data_unchecked(id)
+                    .jsx_opening_element
+                    .extra_data_start
+            };
+            let end = ExtraDataId::from_raw(start.raw() + (mode - 1) as u32);
+            let range_units = unsafe {
+                (ExtraData {
+                    sub_range: SubRange::new(start, end),
+                })
+                .units
+            };
+            let extra = ast.add_extra_data_slice(&[
+                ExtraDataUnit {
+                    optional_node_id: (type_arguments)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                range_units[0],
+                range_units[1],
+            ]);
+            unsafe {
+                *ast.nodes.flags_mut_unchecked(id) &= 249u8;
+                ast.nodes
+                    .data_mut_unchecked(id)
+                    .jsx_opening_element
+                    .extra_data_start = extra;
+            }
+        }
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 6u8) != 0 {
+            if type_arguments.is_some() {
+                spill(self.0, ast, type_arguments);
+            }
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)
@@ -12162,6 +12961,46 @@ impl JsxOpeningElement {
         ast: &mut crate::Ast<'a>,
         attributes: SubRange<JsxAttributeItem>,
     ) {
+        #[cold]
+        #[inline(never)]
+        fn spill<'a>(id: NodeId, ast: &mut crate::Ast<'a>, attributes: SubRange<JsxAttributeItem>) {
+            let range_units = unsafe {
+                (ExtraData {
+                    sub_range: SubRange::new((attributes).start, (attributes).end),
+                })
+                .units
+            };
+            let extra = ast.add_extra_data_slice(&[
+                ExtraDataUnit {
+                    optional_node_id: u32::MAX,
+                },
+                range_units[0],
+                range_units[1],
+            ]);
+            unsafe {
+                *ast.nodes.flags_mut_unchecked(id) &= 249u8;
+                ast.nodes
+                    .data_mut_unchecked(id)
+                    .jsx_opening_element
+                    .extra_data_start = extra;
+            }
+        }
+        if (unsafe { *ast.nodes.flags_unchecked(self.0) } & 6u8) != 0 {
+            let len = attributes.len();
+            if len <= 2 {
+                unsafe {
+                    let slot = ast.nodes.flags_mut_unchecked(self.0);
+                    *slot = (*slot & 249u8) | (((len as u8) + 1u8) << 1u8);
+                    ast.nodes
+                        .data_mut_unchecked(self.0)
+                        .jsx_opening_element
+                        .extra_data_start = attributes.start;
+                }
+                return;
+            }
+            spill(self.0, ast, attributes);
+            return;
+        }
         let start = unsafe {
             ast.nodes
                 .data_unchecked(self.0)

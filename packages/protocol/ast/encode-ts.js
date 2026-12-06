@@ -762,6 +762,7 @@ function encVariableDeclarator(n) {
   const extraId = allocExtra(2);
   const index = allocNode(28, n.start, n.end);
   setPayloadU32(index, 4, extraId);
+  nodeFlags[index] |= 2;
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   setExtraU32(extraId + 1, 0, v_2);
@@ -776,6 +777,7 @@ function encIfStatement(n) {
   const extraId = allocExtra(2);
   const index = allocNode(29, n.start, n.end);
   setPayloadU32(index, 4, extraId);
+  nodeFlags[index] |= 1;
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   setExtraU32(extraId + 1, 0, v_2);
@@ -854,6 +856,7 @@ function encTryStatement(n) {
   const extraId = allocExtra(2);
   const index = allocNode(35, n.start, n.end);
   setPayloadU32(index, 4, extraId);
+  nodeFlags[index] |= 1;
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   setExtraU32(extraId + 1, 0, v_2);
@@ -867,6 +870,7 @@ function encCatchClause(n) {
   const extraId = allocExtra(2);
   const index = allocNode(36, n.start, n.end);
   setPayloadU32(index, 4, extraId);
+  nodeFlags[index] |= 1;
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   setExtraU32(extraId + 1, 0, v_2);
@@ -1337,6 +1341,7 @@ function encTaggedTemplateExpression(n) {
   const extraId = allocExtra(2);
   const index = allocNode(71, n.start, n.end);
   setPayloadU32(index, 4, extraId);
+  nodeFlags[index] |= 1;
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   setExtraU32(extraId + 1, 0, v_2);
@@ -1713,6 +1718,7 @@ function encTsTypeParameter(n) {
   const extraId = allocExtra(2);
   const index = allocNode(108, n.start, n.end);
   setPayloadU32(index, 4, extraId);
+  nodeFlags[index] |= 8;
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   setExtraU32(extraId + 1, 0, v_2);
@@ -2072,6 +2078,7 @@ function encTsTypeAliasDeclaration(n) {
   const extraId = allocExtra(2);
   const index = allocNode(138, n.start, n.end);
   setPayloadU32(index, 4, extraId);
+  nodeFlags[index] |= 2;
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   setExtraU32(extraId + 1, 0, v_2);
@@ -2169,6 +2176,7 @@ function encTsModuleDeclaration(n) {
   const extraId = allocExtra(2);
   const index = allocNode(146, n.start, n.end);
   setPayloadU32(index, 4, extraId);
+  nodeFlags[index] |= 4;
   setPayloadU32(index, 0, v_0);
   setExtraU32(extraId + 0, 0, v_1);
   setExtraU32(extraId + 1, 0, v_2);

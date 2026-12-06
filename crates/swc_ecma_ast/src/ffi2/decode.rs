@@ -479,6 +479,9 @@ impl Validator<'_, '_> {
 }
 
 impl FieldValidator for Validator<'_, '_> {
+    fn flag_bits(&self, shift: u8, mask: u8) -> u8 {
+        (self.node_flags >> shift) & mask
+    }
     fn extra(&mut self, pointer: usize, count: usize) -> Result<(), Error> {
         self.extra = word(self.payload, pointer)? as usize;
         if end(self.extra, count, 1)? > self.reader.extra_count {
@@ -494,6 +497,23 @@ impl FieldValidator for Validator<'_, '_> {
         let start = word(bytes, 0)? as usize;
         let end = word(bytes, 4)? as usize;
         if start > end || end > self.reader.extra_count {
+            return Err(invalid("AST list out of bounds"));
+        }
+        for index in start..end {
+            self.child(word(self.reader.extra(index)?, 0)?, kinds, optional)?;
+        }
+        Ok(())
+    }
+    fn inline_list(
+        &mut self,
+        pointer: usize,
+        len: usize,
+        kinds: &[NodeKind],
+        optional: bool,
+    ) -> Result<(), Error> {
+        let start = word(self.payload, pointer)? as usize;
+        let end = end(start, len, 1)?;
+        if end > self.reader.extra_count {
             return Err(invalid("AST list out of bounds"));
         }
         for index in start..end {
@@ -682,6 +702,9 @@ impl ExtensionStrings<'_, '_> {
 }
 
 impl FieldValidator for ExtensionStrings<'_, '_> {
+    fn flag_bits(&self, _shift: u8, _mask: u8) -> u8 {
+        0
+    }
     fn extra(&mut self, pointer: usize, _count: usize) -> Result<(), Error> {
         self.extra_base = word(&self.payload, pointer)? as usize;
         Ok(())
@@ -690,6 +713,15 @@ impl FieldValidator for ExtensionStrings<'_, '_> {
         Ok(())
     }
     fn list(&mut self, _field: Field, _kinds: &[NodeKind], _optional: bool) -> Result<(), Error> {
+        Ok(())
+    }
+    fn inline_list(
+        &mut self,
+        _pointer: usize,
+        _len: usize,
+        _kinds: &[NodeKind],
+        _optional: bool,
+    ) -> Result<(), Error> {
         Ok(())
     }
     fn boolean(&mut self, _field: Field) -> Result<(), Error> {

@@ -12,7 +12,7 @@ use quote::{format_ident, quote};
 use crate::{
     generator::ast_node::concrete_node_kinds,
     output::{RawOutput, RustOutput},
-    schema::{AstType, FieldLocation, Schema, TypeId},
+    schema::{AstType, CompactExtra, FieldLocation, Schema, TypeId},
 };
 
 mod protocol;
@@ -69,9 +69,30 @@ pub(crate) fn ffi2(schema: &Schema) -> Vec<RawOutput> {
         let kind = count;
         count += 1;
         writeln!(kinds, "  {}: {kind},", ast.name).unwrap();
+        let compact_meta = match ast.layout.compact_extra {
+            None => String::new(),
+            Some(CompactExtra::InlineWhenAbsent {
+                flag_shift,
+                absent_field,
+                inline_field,
+            }) => format!(
+                ", compact: [0, {flag_shift}, Field.{}, Field.{}]",
+                field_name(&ast.fields[absent_field].name),
+                field_name(&ast.fields[inline_field].name),
+            ),
+            Some(CompactExtra::InlineShortRange {
+                flag_shift,
+                absent_field,
+                range_field,
+            }) => format!(
+                ", compact: [1, {flag_shift}, Field.{}, Field.{}]",
+                field_name(&ast.fields[absent_field].name),
+                field_name(&ast.fields[range_field].name),
+            ),
+        };
         writeln!(
             metadata,
-            "  {{ name: {:?}, extra: {}, fields: [",
+            "  {{ name: {:?}, extra: {}{compact_meta}, fields: [",
             ast.name,
             ast.layout
                 .extra_start_offset()
@@ -80,7 +101,10 @@ pub(crate) fn ffi2(schema: &Schema) -> Vec<RawOutput> {
         .unwrap();
         extra_counts.push(ast.layout.extra_count);
         let mut checks = TokenStream::new();
-        if let Some(pointer) = ast.layout.extra_start_offset() {
+        let mut extra_checks = TokenStream::new();
+        if ast.layout.compact_extra.is_none()
+            && let Some(pointer) = ast.layout.extra_start_offset()
+        {
             let count = ast.layout.extra_count;
             checks.extend(quote!(input.extra(#pointer, #count)?;));
         }
@@ -90,7 +114,13 @@ pub(crate) fn ffi2(schema: &Schema) -> Vec<RawOutput> {
                 FieldLocation::Extra { index } => quote!(Field::Extra(#index)),
                 FieldLocation::Flags { shift, mask } => quote!(Field::Flags(#shift, #mask)),
             };
-            checks.extend(validate_field(field.type_id, location.clone(), schema));
+            if ast.layout.compact_extra.is_some()
+                && matches!(ast.layout.fields[index], FieldLocation::Extra { .. })
+            {
+                extra_checks.extend(validate_field(field.type_id, location.clone(), schema));
+            } else {
+                checks.extend(validate_field(field.type_id, location.clone(), schema));
+            }
             let name = field_name(&field.name);
             let desc = descriptor(field.type_id, schema);
             let tuple = match ast.layout.fields[index] {
@@ -121,17 +151,76 @@ pub(crate) fn ffi2(schema: &Schema) -> Vec<RawOutput> {
                         ty,
                     });
             }
-            if let Some(expression) = fast_field_expression(
-                field.type_id,
-                ast.layout.fields[index],
-                ast.layout.extra_start_offset(),
-                &name,
-                schema,
-            ) {
+            let is_compact_extra = ast.layout.compact_extra.is_some()
+                && matches!(ast.layout.fields[index], FieldLocation::Extra { .. });
+            if !is_compact_extra
+                && let Some(expression) = fast_field_expression(
+                    field.type_id,
+                    ast.layout.fields[index],
+                    ast.layout.extra_start_offset(),
+                    &name,
+                    schema,
+                )
+            {
                 fast_fields
                     .entry(name)
                     .or_default()
                     .push((kind, expression));
+            }
+        }
+        if let Some(compact) = ast.layout.compact_extra {
+            let pointer = ast.layout.extra_start_offset().unwrap();
+            let count = ast.layout.extra_count;
+            match compact {
+                CompactExtra::InlineWhenAbsent {
+                    flag_shift,
+                    inline_field,
+                    ..
+                } => {
+                    let inline_check = validate_field(
+                        ast.fields[inline_field].type_id,
+                        quote!(Field::Payload(#pointer)),
+                        schema,
+                    );
+                    checks.extend(quote! {
+                        if input.flag_bits(#flag_shift, 1) == 0 {
+                            #inline_check
+                        } else {
+                            input.extra(#pointer, #count)?;
+                            #extra_checks
+                        }
+                    });
+                }
+                CompactExtra::InlineShortRange {
+                    flag_shift,
+                    range_field,
+                    ..
+                } => {
+                    let AstType::SubRange(range) = &schema.types[ast.fields[range_field].type_id]
+                    else {
+                        unreachable!("InlineShortRange range_field must be SubRange");
+                    };
+                    let (elem_id, optional) = match &schema.types[range.inner_type_id] {
+                        AstType::Option(value) => (value.inner_type_id, true),
+                        _ => (range.inner_type_id, false),
+                    };
+                    let elem_kinds = concrete_node_kinds(elem_id, schema)
+                        .iter()
+                        .map(|name| {
+                            let name = format_ident!("{name}");
+                            quote!(NodeKind::#name)
+                        })
+                        .collect::<Vec<_>>();
+                    checks.extend(quote! {
+                        let _mode = input.flag_bits(#flag_shift, 3);
+                        if _mode != 0 {
+                            input.inline_list(#pointer, (_mode - 1) as usize, &[#(#elem_kinds),*], #optional)?;
+                        } else {
+                            input.extra(#pointer, #count)?;
+                            #extra_checks
+                        }
+                    });
+                }
             }
         }
         metadata.push_str("  ] },\n");
@@ -427,9 +516,11 @@ import type { Node } from './native-types.d.ts';
             pub(super) const NODE_KIND_COUNT: usize = #count;
             pub(super) enum Field { Payload(usize), Extra(usize), Flags(u8, u8) }
             pub(super) trait FieldValidator {
+                fn flag_bits(&self, shift: u8, mask: u8) -> u8;
                 fn extra(&mut self, pointer: usize, count: usize) -> Result<(), super::DeserializeError>;
                 fn node(&mut self, field: Field, kinds: &[NodeKind], optional: bool) -> Result<(), super::DeserializeError>;
                 fn list(&mut self, field: Field, kinds: &[NodeKind], optional: bool) -> Result<(), super::DeserializeError>;
+                fn inline_list(&mut self, pointer: usize, len: usize, kinds: &[NodeKind], optional: bool) -> Result<(), super::DeserializeError>;
                 fn boolean(&mut self, field: Field) -> Result<(), super::DeserializeError>;
                 fn enumeration(&mut self, field: Field, count: usize, optional: bool) -> Result<(), super::DeserializeError>;
                 fn string(&mut self, field: Field, wtf8: bool, optional: bool) -> Result<(), super::DeserializeError>;

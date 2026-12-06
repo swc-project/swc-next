@@ -4725,24 +4725,32 @@ impl<'a> Ast<'a> {
         init: Option<Expr>,
         definite: bool,
     ) -> VariableDeclarator {
-        let _extra_data = [
-            ExtraDataUnit {
-                optional_node_id: (type_annotation)
-                    .map_or(u32::MAX, |node| node.node_id().index() as u32),
-            },
-            ExtraDataUnit {
-                optional_node_id: (init).map_or(u32::MAX, |node| node.node_id().index() as u32),
-            },
-        ];
-        let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+        let (_flags, _slot) = if type_annotation.is_some() {
+            let _extra_data = [
+                ExtraDataUnit {
+                    optional_node_id: (type_annotation)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                ExtraDataUnit {
+                    optional_node_id: (init).map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+            ];
+            let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+            ((definite as u8) | 2u8, _extra_data_start)
+        } else {
+            (
+                (definite as u8),
+                ExtraDataId::from_raw(init.map_or(u32::MAX, |node| node.node_id().index() as u32)),
+            )
+        };
         VariableDeclarator(self.add_node(
             span,
             NodeKind::VariableDeclarator,
-            (definite as u8),
+            _flags,
             NodePayload {
                 variable_declarator: VariableDeclaratorPayload {
                     id,
-                    extra_data_start: _extra_data_start,
+                    extra_data_start: _slot,
                 },
             },
         ))
@@ -4755,24 +4763,32 @@ impl<'a> Ast<'a> {
         consequent: Stmt,
         alternate: Option<Stmt>,
     ) -> IfStatement {
-        let _extra_data = [
-            ExtraDataUnit {
-                node_id: (consequent).node_id(),
-            },
-            ExtraDataUnit {
-                optional_node_id: (alternate)
-                    .map_or(u32::MAX, |node| node.node_id().index() as u32),
-            },
-        ];
-        let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+        let (_flags, _slot) = if alternate.is_some() {
+            let _extra_data = [
+                ExtraDataUnit {
+                    node_id: (consequent).node_id(),
+                },
+                ExtraDataUnit {
+                    optional_node_id: (alternate)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+            ];
+            let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+            ((0) | 1u8, _extra_data_start)
+        } else {
+            (
+                0,
+                ExtraDataId::from_raw(consequent.node_id().index() as u32),
+            )
+        };
         IfStatement(self.add_node(
             span,
             NodeKind::IfStatement,
-            0,
+            _flags,
             NodePayload {
                 if_statement: IfStatementPayload {
                     test,
-                    extra_data_start: _extra_data_start,
+                    extra_data_start: _slot,
                 },
             },
         ))
@@ -4931,24 +4947,35 @@ impl<'a> Ast<'a> {
         handler: Option<CatchClause>,
         finalizer: Option<BlockStatement>,
     ) -> TryStatement {
-        let _extra_data = [
-            ExtraDataUnit {
-                optional_node_id: (handler).map_or(u32::MAX, |node| node.node_id().index() as u32),
-            },
-            ExtraDataUnit {
-                optional_node_id: (finalizer)
-                    .map_or(u32::MAX, |node| node.node_id().index() as u32),
-            },
-        ];
-        let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+        let (_flags, _slot) = if finalizer.is_some() {
+            let _extra_data = [
+                ExtraDataUnit {
+                    optional_node_id: (handler)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                ExtraDataUnit {
+                    optional_node_id: (finalizer)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+            ];
+            let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+            ((0) | 1u8, _extra_data_start)
+        } else {
+            (
+                0,
+                ExtraDataId::from_raw(
+                    handler.map_or(u32::MAX, |node| node.node_id().index() as u32),
+                ),
+            )
+        };
         TryStatement(self.add_node(
             span,
             NodeKind::TryStatement,
-            0,
+            _flags,
             NodePayload {
                 try_statement: TryStatementPayload {
                     block,
-                    extra_data_start: _extra_data_start,
+                    extra_data_start: _slot,
                 },
             },
         ))
@@ -4961,24 +4988,29 @@ impl<'a> Ast<'a> {
         type_annotation: Option<TsTypeAnnotation>,
         body: BlockStatement,
     ) -> CatchClause {
-        let _extra_data = [
-            ExtraDataUnit {
-                optional_node_id: (type_annotation)
-                    .map_or(u32::MAX, |node| node.node_id().index() as u32),
-            },
-            ExtraDataUnit {
-                node_id: (body).node_id(),
-            },
-        ];
-        let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+        let (_flags, _slot) = if type_annotation.is_some() {
+            let _extra_data = [
+                ExtraDataUnit {
+                    optional_node_id: (type_annotation)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                ExtraDataUnit {
+                    node_id: (body).node_id(),
+                },
+            ];
+            let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+            ((0) | 1u8, _extra_data_start)
+        } else {
+            (0, ExtraDataId::from_raw(body.node_id().index() as u32))
+        };
         CatchClause(self.add_node(
             span,
             NodeKind::CatchClause,
-            0,
+            _flags,
             NodePayload {
                 catch_clause: CatchClausePayload {
                     param: param.map_or(u32::MAX, |node| node.node_id().index() as u32),
-                    extra_data_start: _extra_data_start,
+                    extra_data_start: _slot,
                 },
             },
         ))
@@ -5531,29 +5563,35 @@ impl<'a> Ast<'a> {
         argument: FormalParameterPattern,
         type_annotation: Option<TsTypeAnnotation>,
     ) -> FormalParameterRest {
-        let _extra_field0 = unsafe {
-            (ExtraData {
-                sub_range: SubRange::new((decorators).start, (decorators).end),
-            })
-            .units
+        let _len = decorators.len();
+        let (_flags, _slot) = if type_annotation.is_none() && _len <= 2 {
+            ((0) | (((_len as u8) + 1u8) << 0u8), decorators.start)
+        } else {
+            let _extra_field0 = unsafe {
+                (ExtraData {
+                    sub_range: SubRange::new((decorators).start, (decorators).end),
+                })
+                .units
+            };
+            let _extra_data = [
+                _extra_field0[0],
+                _extra_field0[1],
+                ExtraDataUnit {
+                    optional_node_id: (type_annotation)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+            ];
+            let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+            (0, _extra_data_start)
         };
-        let _extra_data = [
-            _extra_field0[0],
-            _extra_field0[1],
-            ExtraDataUnit {
-                optional_node_id: (type_annotation)
-                    .map_or(u32::MAX, |node| node.node_id().index() as u32),
-            },
-        ];
-        let _extra_data_start = self.add_extra_data_slice(&_extra_data);
         FormalParameterRest(self.add_node(
             span,
             NodeKind::FormalParameterRest,
-            0,
+            _flags,
             NodePayload {
                 formal_parameter_rest: FormalParameterRestPayload {
                     argument,
-                    extra_data_start: _extra_data_start,
+                    extra_data_start: _slot,
                 },
             },
         ))
@@ -5723,29 +5761,38 @@ impl<'a> Ast<'a> {
         optional: bool,
         pure: bool,
     ) -> CallExpression {
-        let _extra_field1 = unsafe {
-            (ExtraData {
-                sub_range: SubRange::new((arguments).start, (arguments).end),
-            })
-            .units
+        let _len = arguments.len();
+        let (_flags, _slot) = if type_arguments.is_none() && _len <= 2 {
+            (
+                ((optional as u8) | ((pure as u8) << 1u8)) | (((_len as u8) + 1u8) << 2u8),
+                arguments.start,
+            )
+        } else {
+            let _extra_field1 = unsafe {
+                (ExtraData {
+                    sub_range: SubRange::new((arguments).start, (arguments).end),
+                })
+                .units
+            };
+            let _extra_data = [
+                ExtraDataUnit {
+                    optional_node_id: (type_arguments)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                _extra_field1[0],
+                _extra_field1[1],
+            ];
+            let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+            ((optional as u8) | ((pure as u8) << 1u8), _extra_data_start)
         };
-        let _extra_data = [
-            ExtraDataUnit {
-                optional_node_id: (type_arguments)
-                    .map_or(u32::MAX, |node| node.node_id().index() as u32),
-            },
-            _extra_field1[0],
-            _extra_field1[1],
-        ];
-        let _extra_data_start = self.add_extra_data_slice(&_extra_data);
         CallExpression(self.add_node(
             span,
             NodeKind::CallExpression,
-            (optional as u8) | ((pure as u8) << 1u8),
+            _flags,
             NodePayload {
                 call_expression: CallExpressionPayload {
                     callee,
-                    extra_data_start: _extra_data_start,
+                    extra_data_start: _slot,
                 },
             },
         ))
@@ -5772,24 +5819,29 @@ impl<'a> Ast<'a> {
         type_arguments: Option<TsTypeParameterInstantiation>,
         quasi: TemplateLiteral,
     ) -> TaggedTemplateExpression {
-        let _extra_data = [
-            ExtraDataUnit {
-                optional_node_id: (type_arguments)
-                    .map_or(u32::MAX, |node| node.node_id().index() as u32),
-            },
-            ExtraDataUnit {
-                node_id: (quasi).node_id(),
-            },
-        ];
-        let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+        let (_flags, _slot) = if type_arguments.is_some() {
+            let _extra_data = [
+                ExtraDataUnit {
+                    optional_node_id: (type_arguments)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                ExtraDataUnit {
+                    node_id: (quasi).node_id(),
+                },
+            ];
+            let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+            ((0) | 1u8, _extra_data_start)
+        } else {
+            (0, ExtraDataId::from_raw(quasi.node_id().index() as u32))
+        };
         TaggedTemplateExpression(self.add_node(
             span,
             NodeKind::TaggedTemplateExpression,
-            0,
+            _flags,
             NodePayload {
                 tagged_template_expression: TaggedTemplateExpressionPayload {
                     tag,
-                    extra_data_start: _extra_data_start,
+                    extra_data_start: _slot,
                 },
             },
         ))
@@ -5802,29 +5854,35 @@ impl<'a> Ast<'a> {
         type_arguments: Option<TsTypeParameterInstantiation>,
         arguments: SubRange<Argument>,
     ) -> NewExpression {
-        let _extra_field1 = unsafe {
-            (ExtraData {
-                sub_range: SubRange::new((arguments).start, (arguments).end),
-            })
-            .units
+        let _len = arguments.len();
+        let (_flags, _slot) = if type_arguments.is_none() && _len <= 2 {
+            ((0) | (((_len as u8) + 1u8) << 0u8), arguments.start)
+        } else {
+            let _extra_field1 = unsafe {
+                (ExtraData {
+                    sub_range: SubRange::new((arguments).start, (arguments).end),
+                })
+                .units
+            };
+            let _extra_data = [
+                ExtraDataUnit {
+                    optional_node_id: (type_arguments)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                _extra_field1[0],
+                _extra_field1[1],
+            ];
+            let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+            (0, _extra_data_start)
         };
-        let _extra_data = [
-            ExtraDataUnit {
-                optional_node_id: (type_arguments)
-                    .map_or(u32::MAX, |node| node.node_id().index() as u32),
-            },
-            _extra_field1[0],
-            _extra_field1[1],
-        ];
-        let _extra_data_start = self.add_extra_data_slice(&_extra_data);
         NewExpression(self.add_node(
             span,
             NodeKind::NewExpression,
-            0,
+            _flags,
             NodePayload {
                 new_expression: NewExpressionPayload {
                     callee,
-                    extra_data_start: _extra_data_start,
+                    extra_data_start: _slot,
                 },
             },
         ))
@@ -7466,24 +7524,38 @@ impl<'a> Ast<'a> {
         out: bool,
         r#const: bool,
     ) -> TsTypeParameter {
-        let _extra_data = [
-            ExtraDataUnit {
-                optional_node_id: (constraint)
-                    .map_or(u32::MAX, |node| node.node_id().index() as u32),
-            },
-            ExtraDataUnit {
-                optional_node_id: (default).map_or(u32::MAX, |node| node.node_id().index() as u32),
-            },
-        ];
-        let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+        let (_flags, _slot) = if default.is_some() {
+            let _extra_data = [
+                ExtraDataUnit {
+                    optional_node_id: (constraint)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                ExtraDataUnit {
+                    optional_node_id: (default)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+            ];
+            let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+            (
+                ((r#in as u8) | ((out as u8) << 1u8) | ((r#const as u8) << 2u8)) | 8u8,
+                _extra_data_start,
+            )
+        } else {
+            (
+                (r#in as u8) | ((out as u8) << 1u8) | ((r#const as u8) << 2u8),
+                ExtraDataId::from_raw(
+                    constraint.map_or(u32::MAX, |node| node.node_id().index() as u32),
+                ),
+            )
+        };
         TsTypeParameter(self.add_node(
             span,
             NodeKind::TsTypeParameter,
-            (r#in as u8) | ((out as u8) << 1u8) | ((r#const as u8) << 2u8),
+            _flags,
             NodePayload {
                 ts_type_parameter: TsTypeParameterPayload {
                     name,
-                    extra_data_start: _extra_data_start,
+                    extra_data_start: _slot,
                 },
             },
         ))
@@ -8133,24 +8205,32 @@ impl<'a> Ast<'a> {
         type_annotation: TsType,
         declare: bool,
     ) -> TsTypeAliasDeclaration {
-        let _extra_data = [
-            ExtraDataUnit {
-                optional_node_id: (type_parameters)
-                    .map_or(u32::MAX, |node| node.node_id().index() as u32),
-            },
-            ExtraDataUnit {
-                node_id: (type_annotation).node_id(),
-            },
-        ];
-        let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+        let (_flags, _slot) = if type_parameters.is_some() {
+            let _extra_data = [
+                ExtraDataUnit {
+                    optional_node_id: (type_parameters)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                ExtraDataUnit {
+                    node_id: (type_annotation).node_id(),
+                },
+            ];
+            let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+            ((declare as u8) | 2u8, _extra_data_start)
+        } else {
+            (
+                (declare as u8),
+                ExtraDataId::from_raw(type_annotation.node_id().index() as u32),
+            )
+        };
         TsTypeAliasDeclaration(self.add_node(
             span,
             NodeKind::TsTypeAliasDeclaration,
-            (declare as u8),
+            _flags,
             NodePayload {
                 ts_type_alias_declaration: TsTypeAliasDeclarationPayload {
                     id,
-                    extra_data_start: _extra_data_start,
+                    extra_data_start: _slot,
                 },
             },
         ))
@@ -8309,24 +8389,35 @@ impl<'a> Ast<'a> {
         kind: TsModuleDeclarationKind,
         declare: bool,
     ) -> TsModuleDeclaration {
-        let _extra_data = [
-            ExtraDataUnit {
-                optional_node_id: (attributes)
-                    .map_or(u32::MAX, |node| node.node_id().index() as u32),
-            },
-            ExtraDataUnit {
-                optional_node_id: (body).map_or(u32::MAX, |node| node.node_id().index() as u32),
-            },
-        ];
-        let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+        let (_flags, _slot) = if attributes.is_some() {
+            let _extra_data = [
+                ExtraDataUnit {
+                    optional_node_id: (attributes)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                ExtraDataUnit {
+                    optional_node_id: (body).map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+            ];
+            let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+            (
+                ((kind as u8) | ((declare as u8) << 1u8)) | 4u8,
+                _extra_data_start,
+            )
+        } else {
+            (
+                (kind as u8) | ((declare as u8) << 1u8),
+                ExtraDataId::from_raw(body.map_or(u32::MAX, |node| node.node_id().index() as u32)),
+            )
+        };
         TsModuleDeclaration(self.add_node(
             span,
             NodeKind::TsModuleDeclaration,
-            (kind as u8) | ((declare as u8) << 1u8),
+            _flags,
             NodePayload {
                 ts_module_declaration: TsModuleDeclarationPayload {
                     id,
-                    extra_data_start: _extra_data_start,
+                    extra_data_start: _slot,
                 },
             },
         ))
@@ -9315,29 +9406,38 @@ impl<'a> Ast<'a> {
         attributes: SubRange<JsxAttributeItem>,
         self_closing: bool,
     ) -> JsxOpeningElement {
-        let _extra_field1 = unsafe {
-            (ExtraData {
-                sub_range: SubRange::new((attributes).start, (attributes).end),
-            })
-            .units
+        let _len = attributes.len();
+        let (_flags, _slot) = if type_arguments.is_none() && _len <= 2 {
+            (
+                (self_closing as u8) | (((_len as u8) + 1u8) << 1u8),
+                attributes.start,
+            )
+        } else {
+            let _extra_field1 = unsafe {
+                (ExtraData {
+                    sub_range: SubRange::new((attributes).start, (attributes).end),
+                })
+                .units
+            };
+            let _extra_data = [
+                ExtraDataUnit {
+                    optional_node_id: (type_arguments)
+                        .map_or(u32::MAX, |node| node.node_id().index() as u32),
+                },
+                _extra_field1[0],
+                _extra_field1[1],
+            ];
+            let _extra_data_start = self.add_extra_data_slice(&_extra_data);
+            ((self_closing as u8), _extra_data_start)
         };
-        let _extra_data = [
-            ExtraDataUnit {
-                optional_node_id: (type_arguments)
-                    .map_or(u32::MAX, |node| node.node_id().index() as u32),
-            },
-            _extra_field1[0],
-            _extra_field1[1],
-        ];
-        let _extra_data_start = self.add_extra_data_slice(&_extra_data);
         JsxOpeningElement(self.add_node(
             span,
             NodeKind::JsxOpeningElement,
-            (self_closing as u8),
+            _flags,
             NodePayload {
                 jsx_opening_element: JsxOpeningElementPayload {
                     name,
-                    extra_data_start: _extra_data_start,
+                    extra_data_start: _slot,
                 },
             },
         ))

@@ -13,7 +13,8 @@ use syn::{
 
 use crate::schema::{
     AstAttrs, AstEnum, AstEnumVariant, AstFieldAttrs, AstOption, AstPrimitive, AstStruct,
-    AstStructField, AstSubRange, AstType, FieldLocation, Layout, LayoutMode, Schema, TypeId,
+    AstStructField, AstSubRange, AstType, CompactExtra, FieldLocation, Layout, LayoutMode, Schema,
+    TypeId,
 };
 
 const PAYLOAD_SIZE: usize = 8;
@@ -52,6 +53,22 @@ impl PayloadSelection {
 }
 
 pub fn parse_files(file_paths: &[&str]) -> Schema {
+    let contents: Vec<(&str, String)> = file_paths
+        .iter()
+        .map(|&source| {
+            let content =
+                fs::read_to_string(source).unwrap_or_else(|_| panic!("Cannot not find {source}"));
+            (source, content)
+        })
+        .collect();
+    let sources: Vec<(&str, &str)> = contents
+        .iter()
+        .map(|(name, content)| (*name, content.as_str()))
+        .collect();
+    parse_sources(&sources)
+}
+
+fn parse_sources(sources: &[(&str, &str)]) -> Schema {
     struct PrototypeStruct {
         type_id: TypeId,
         item: ItemStruct,
@@ -76,10 +93,8 @@ pub fn parse_files(file_paths: &[&str]) -> Schema {
     let mut enum_bits = HashMap::new();
     let mut scalar_enums = Vec::new();
 
-    for source in file_paths {
-        let content =
-            fs::read_to_string(source).unwrap_or_else(|_| panic!("Cannot not find {source}"));
-        let file = syn::parse_file(&content)
+    for &(source, content) in sources {
+        let file = syn::parse_file(content)
             .unwrap_or_else(|error| panic!("cannot parse {source}: {error}"));
         for item in file.items {
             match item {
@@ -341,7 +356,7 @@ impl Parser {
             .into_iter()
             .map(|field| self.parse_struct_field(field))
             .collect();
-        let layout = self.calculate_layout(&fields);
+        let layout = self.calculate_layout(&name, &fields);
         AstType::Struct(AstStruct {
             type_id,
             name,
@@ -498,21 +513,26 @@ impl Parser {
                     .parse_args_with(Punctuated::<Meta, Comma>::parse_terminated)
                     .expect("Unable to parse AST field attributes");
                 for arg in args {
-                    let Meta::List(list) = arg else {
-                        panic!("AST field attributes must use list syntax");
-                    };
-                    if !list.path.is_ident("invalidates") {
-                        panic!(
-                            "Unknown AST field attribute `{}`",
-                            list.path.to_token_stream()
-                        );
+                    match arg {
+                        Meta::Path(path) if path.is_ident("cold") => {
+                            assert!(!field_attrs.cold, "Duplicate `#[ast(cold)]` attribute");
+                            field_attrs.cold = true;
+                        }
+                        Meta::List(list) if list.path.is_ident("invalidates") => {
+                            let targets = list
+                                .parse_args_with(Punctuated::<Ident, Comma>::parse_terminated)
+                                .expect("Unable to parse `invalidates(...)`");
+                            field_attrs
+                                .invalidates
+                                .extend(targets.into_iter().map(|target| target.to_string()));
+                        }
+                        other => {
+                            panic!(
+                                "Unknown AST field attribute `{}`",
+                                other.path().to_token_stream()
+                            );
+                        }
                     }
-                    let targets = list
-                        .parse_args_with(Punctuated::<Ident, Comma>::parse_terminated)
-                        .expect("Unable to parse `invalidates(...)`");
-                    field_attrs
-                        .invalidates
-                        .extend(targets.into_iter().map(|target| target.to_string()));
                 }
             }
         }
@@ -563,7 +583,7 @@ impl Parser {
         }
     }
 
-    fn calculate_layout(&self, fields: &[AstStructField]) -> Layout {
+    fn calculate_layout(&self, name: &str, fields: &[AstStructField]) -> Layout {
         let mut locations = vec![None; fields.len()];
         let mut used_flag_bits: u8 = 0;
 
@@ -614,7 +634,7 @@ impl Parser {
             locations[index] = Some(FieldLocation::Payload { offset, size });
         }
         let mut extra_count = 0;
-        let fields = locations
+        let field_locs: Vec<FieldLocation> = locations
             .into_iter()
             .enumerate()
             .map(|(field_index, location)| {
@@ -630,12 +650,151 @@ impl Parser {
             .collect();
         debug_assert_eq!(mode == LayoutMode::Full, extra_count == 0);
 
+        let compact_extra =
+            self.solve_compact_extra(name, mode, used_flag_bits, fields, &field_locs);
+
         Layout {
             mode,
-            fields,
+            fields: field_locs,
             extra_count,
             extra_start_offset: (extra_count != 0).then_some(EXTRA_START_OFFSET),
+            compact_extra,
         }
+    }
+
+    /// Returns whether `type_id` is stored as a 4-byte `NodeId` (`Struct` or `Enum`).
+    fn is_node_type(&self, type_id: TypeId) -> bool {
+        if type_id.index() >= self.top_level_type_count {
+            return false;
+        }
+        // Top-level types in `self.type_names` are either AST structs, AST enums,
+        // or scalar enums (`self.repr_sizes`). Primitives are never in `self.type_names`.
+        let name = &self.type_names[type_id.index()];
+        !self.repr_sizes.contains_key(name)
+    }
+
+    /// Returns whether `type_id` is `Option<Node>` (4-byte optional `NodeId`).
+    fn is_optional_node_type(&self, type_id: TypeId) -> bool {
+        matches!(
+            self.extra_type(type_id),
+            Some(AstType::Option(opt)) if self.is_node_type(opt.inner_type_id)
+        )
+    }
+
+    /// Returns whether `type_id` is `SubRange<T>`.
+    fn is_sub_range_type(&self, type_id: TypeId) -> bool {
+        matches!(self.extra_type(type_id), Some(AstType::SubRange(_)))
+    }
+
+    /// Solves a compact extra-data layout for structs that explicitly mark a
+    /// cold (usually `None`) `Option<Node>` field with `#[ast(cold)]`.
+    ///
+    /// Optionality alone does not imply low runtime frequency (for example,
+    /// `JsxElement::closing_element` is present on most elements), so compact
+    /// layouts are strictly opt-in via `#[ast(cold)]`. Once annotated, this
+    /// solver automatically chooses:
+    /// - `InlineWhenAbsent` (1 flag bit) when paired with a 4-byte `Node` or
+    ///   `Option<Node>`, or
+    /// - `InlineShortRange` (2 flag bits) when paired with a `SubRange<T>`.
+    ///
+    /// Any `#[ast(cold)]` annotation that cannot be solved is rejected with an
+    /// explicit error.
+    fn solve_compact_extra(
+        &self,
+        struct_name: &str,
+        mode: LayoutMode,
+        used_flag_bits: u8,
+        fields: &[AstStructField],
+        field_locs: &[FieldLocation],
+    ) -> Option<CompactExtra> {
+        let cold_fields: Vec<usize> = fields
+            .iter()
+            .enumerate()
+            .filter_map(|(index, field)| field.attrs.cold.then_some(index))
+            .collect();
+
+        if cold_fields.is_empty() {
+            return None;
+        }
+
+        if cold_fields.len() > 1 {
+            let names: Vec<&str> = cold_fields
+                .iter()
+                .map(|&idx| fields[idx].name.as_str())
+                .collect();
+            panic!(
+                "`{struct_name}` marks multiple fields as `#[ast(cold)]` ({}); at most one is supported",
+                names.join(", ")
+            );
+        }
+
+        let cold_idx = cold_fields[0];
+        let cold_name = &fields[cold_idx].name;
+        assert!(
+            self.is_optional_node_type(fields[cold_idx].type_id),
+            "`{struct_name}.{cold_name}` is marked `#[ast(cold)]`, which requires an `Option<Node>` field"
+        );
+        assert!(
+            mode == LayoutMode::Partial,
+            "`{struct_name}.{cold_name}` is marked `#[ast(cold)]`, but `{struct_name}` already fits inline without extra data"
+        );
+        assert!(
+            matches!(field_locs[cold_idx], FieldLocation::Extra { .. }),
+            "`{struct_name}.{cold_name}` is marked `#[ast(cold)]`, but it is not stored in extra data"
+        );
+
+        let extra_indices: Vec<usize> = field_locs
+            .iter()
+            .enumerate()
+            .filter_map(|(index, loc)| matches!(loc, FieldLocation::Extra { .. }).then_some(index))
+            .collect();
+
+        assert!(
+            extra_indices.len() == 2,
+            "`{struct_name}.{cold_name}` is marked `#[ast(cold)]`, but compact extra layout requires exactly 2 spilled fields (found {})",
+            extra_indices.len()
+        );
+
+        let (a, b) = (extra_indices[0], extra_indices[1]);
+        let has_invalidation =
+            !fields[a].attrs.invalidates.is_empty() || !fields[b].attrs.invalidates.is_empty();
+        assert!(
+            !has_invalidation,
+            "`{struct_name}.{cold_name}` is marked `#[ast(cold)]`, but spilled fields with `#[ast(invalidates(...))]` cannot use compact extra layout"
+        );
+
+        let free_flag_bits = 8 - used_flag_bits;
+        let sibling_field = if cold_idx == a { b } else { a };
+        let sibling_ty = fields[sibling_field].type_id;
+
+        if self.is_node_type(sibling_ty) || self.is_optional_node_type(sibling_ty) {
+            assert!(
+                free_flag_bits >= 1,
+                "`{struct_name}.{cold_name}` is marked `#[ast(cold)]`, but `{struct_name}` has no free flag bits (needs 1)"
+            );
+            return Some(CompactExtra::InlineWhenAbsent {
+                flag_shift: used_flag_bits,
+                absent_field: cold_idx,
+                inline_field: sibling_field,
+            });
+        }
+
+        if self.is_sub_range_type(sibling_ty) {
+            assert!(
+                free_flag_bits >= 2,
+                "`{struct_name}.{cold_name}` is marked `#[ast(cold)]`, but `{struct_name}` has only {free_flag_bits} free flag bit(s) (needs 2 for `SubRange`)"
+            );
+            return Some(CompactExtra::InlineShortRange {
+                flag_shift: used_flag_bits,
+                absent_field: cold_idx,
+                range_field: sibling_field,
+            });
+        }
+
+        panic!(
+            "`{struct_name}.{cold_name}` is marked `#[ast(cold)]`, but sibling spilled field `{}` is neither a node nor a `SubRange`",
+            fields[sibling_field].name
+        );
     }
 
     /// Minimize spilled four-byte units within the 12-byte partial payload.

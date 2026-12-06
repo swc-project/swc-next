@@ -569,6 +569,7 @@ pub struct TsTypeParameter {
     #[estree(optional)]
     constraint: Option<TsType>,
     /// any ts type. `None` when there is no default.
+    #[ast(cold)]
     #[estree(optional)]
     default: Option<TsType>,
     r#in: bool,
@@ -1302,6 +1303,7 @@ pub struct TsTypeAliasDeclaration {
     id: BindingIdentifier,
     /// `ts_type_parameter_declaration`. `None` when the alias has no `<T>`
     /// list.
+    #[ast(cold)]
     #[estree(optional)]
     type_parameters: Option<TsTypeParameterDeclaration>,
     /// any ts type. Stored as a bare type without a wrapping
@@ -1497,6 +1499,7 @@ pub struct TsModuleDeclaration {
     /// `binding_identifier`, `string_literal`, or `ts_qualified_name`.
     id: TsModuleName,
     /// The type literal following `with` on a string-named module declaration.
+    #[ast(cold)]
     #[estree(optional)]
     attributes: Option<TsTypeLiteral>,
     /// `ts_module_block`. `None` for body-less forward declarations like
