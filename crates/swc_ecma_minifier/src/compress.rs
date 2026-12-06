@@ -1969,7 +1969,13 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<MemberExpression> {
         // Renaming first lets `a["my-key"]` become `a.g`.
-        self.rename_property(ctx.ast, node.property(ctx.ast));
+        if !self
+            .candidates
+            .property_renames
+            .is_external_read(node.node_id())
+        {
+            self.rename_property(ctx.ast, node.property(ctx.ast));
+        }
         if self.options.properties {
             properties::member(ctx.ast, node);
         }
@@ -2017,7 +2023,13 @@ impl<'ast> TraverseMut<'ast> for Compressor {
     ) -> TraverseAction<BindingProperty> {
         // The bound identifier may have been renamed.
         let ast = &mut *ctx.ast;
-        self.rename_property(ast, node.key(ast));
+        if !self
+            .candidates
+            .property_renames
+            .is_external_read(node.node_id())
+        {
+            self.rename_property(ast, node.key(ast));
+        }
         if node.shorthand(ast) && !key_is(ast, node.key(ast), binding_name(ast, node.value(ast))) {
             node.set_shorthand(ast, false);
         }
@@ -2051,8 +2063,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: BinaryExpression,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<BinaryExpression> {
-        if node.operator(ctx.ast) == BinaryOperator::In {
-            let renames = &self.candidates.property_renames;
+        let renames = &self.candidates.property_renames;
+        if node.operator(ctx.ast) == BinaryOperator::In && !renames.is_external_read(node.node_id())
+        {
             renames.rename_string(ctx.ast, node.left(ctx.ast));
         }
         self.compress_binary(ctx.ast, node);

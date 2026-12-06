@@ -4,7 +4,8 @@
 //! program, and the traversal renames property keys by name when it exits
 //! them. A key that compression creates, as when `a["b"]` becomes `a.b` or an
 //! inlined string becomes a key, is renamed like the other occurrences of its
-//! name.
+//! name, unless it names a property of an external object, as
+//! `window[KEY]` does with `const KEY = "b"`.
 //!
 //! Names that a property of an undeclared global or an import reads, such as
 //! `b` in `window.b`, `const { b } = window`, `"b" in window`, or `ns.b` for
@@ -53,6 +54,11 @@ pub(crate) struct PropertyRenames {
     /// Calls such as `Object.defineProperty(a, "b", c)`, with the index of
     /// their argument that is a property name.
     property_name_calls: FxHashMap<NodeId, usize>,
+    /// Member expressions, `in` expressions, and pattern properties that
+    /// read a computed name from an external object, as `window[KEY]`.
+    /// Compression can make the name a string, as when it inlines
+    /// `const KEY = "b"`, and the string is not renamed.
+    external_reads: IdSet<NodeId>,
 }
 
 /// Occurrences of the property names of a program.
@@ -65,6 +71,8 @@ struct Occurrences<'a> {
     kept: FxHashSet<Cow<'a, str>>,
     /// String literal values, which generated names avoid.
     strings: FxHashSet<&'a str>,
+    /// Reads of computed names from external objects.
+    external_reads: IdSet<NodeId>,
 }
 
 impl<'a> Occurrences<'a> {
@@ -133,6 +141,12 @@ impl<'a> Occurrences<'a> {
     ) {
         for id in pattern.properties(ast).iter() {
             let property = ast.get_node_in_sub_range(id);
+            if matches!(
+                ast.property_key_data(property.key(ast)),
+                PropertyKeyData::Expr(_)
+            ) {
+                self.external_reads.insert(property.node_id());
+            }
             self.key(ast, options, property.key(ast), true, 0);
             self.keep_pattern(ast, options, property.value(ast));
         }
@@ -250,7 +264,8 @@ impl PropertyRenames {
             add_aliases(ast, semantic, &mut external);
         }
         let mut renames = Self::default();
-        let occurrences = renames.scan(ast, options, &undeclared, &external);
+        let mut occurrences = renames.scan(ast, options, &undeclared, &external);
+        renames.external_reads = std::mem::take(&mut occurrences.external_reads);
 
         let builtins = builtins();
         let mangled = |name: &str| {
@@ -307,6 +322,14 @@ impl PropertyRenames {
             match ast.kind_data(node) {
                 NodeKindData::MemberExpression(member) => {
                     let kept = kept_object(member.object(ast));
+                    if kept
+                        && matches!(
+                            ast.property_key_data(member.property(ast)),
+                            PropertyKeyData::Expr(_)
+                        )
+                    {
+                        occurrences.external_reads.insert(node);
+                    }
                     occurrences.key(ast, options, member.property(ast), kept, index);
                 }
                 NodeKindData::ObjectProperty(property) => {
@@ -324,16 +347,25 @@ impl PropertyRenames {
                 NodeKindData::BinaryExpression(binary)
                     if binary.operator(ast) == BinaryOperator::In =>
                 {
-                    let kept = options.keep_quoted || kept_object(binary.right(ast));
+                    let external = kept_object(binary.right(ast));
+                    if external {
+                        occurrences.external_reads.insert(node);
+                    }
+                    let kept = options.keep_quoted || external;
                     occurrences.strings(ast, binary.left(ast), kept, index);
                 }
                 NodeKindData::CallExpression(call) => {
                     if let Some((object, name, argument)) =
                         property_name_arguments(ast, call, undeclared)
                     {
-                        self.property_name_calls.insert(node, argument);
-                        let kept = options.keep_quoted || kept_object(object);
-                        occurrences.strings(ast, name, kept, index);
+                        let external = kept_object(object);
+                        // The name of an external object's property is
+                        // never renamed, even one that compression makes a
+                        // string.
+                        if !external {
+                            self.property_name_calls.insert(node, argument);
+                        }
+                        occurrences.strings(ast, name, options.keep_quoted || external, index);
                     }
                 }
                 // The keys of a pattern that destructures a property of an
@@ -397,6 +429,13 @@ impl PropertyRenames {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.names.is_empty()
+    }
+
+    /// Whether `node`, a member expression, an `in` expression, or a pattern
+    /// property, reads a computed name from an external object, whose name
+    /// is kept even when compression makes it a string.
+    pub(crate) fn is_external_read(&self, node: NodeId) -> bool {
+        self.external_reads.contains(node)
     }
 
     /// Renames a property key whose name is mangled.
