@@ -104,8 +104,9 @@ pub(super) struct Reduction {
     pub(super) branches: FxHashMap<NodeId, bool>,
     /// Branches whose tests are not constant yet.
     pending_branches: Vec<NodeId>,
-    /// Code that the decided branches skip, disjoint, by start.
-    dead_spans: Vec<Span>,
+    /// The statements and expressions in code that the decided branches
+    /// skip, and the declarators in it.
+    dead: IdSet<NodeId>,
     /// The number of inlined reads when branches were last decided, plus
     /// one. Tests read only constants, so they change only with new ones.
     decided_with: usize,
@@ -121,8 +122,15 @@ enum BranchDecision {
     /// first branch, and `dead` holds the code that it removes.
     Decided {
         first: bool,
-        dead: [Option<Span>; 2],
+        dead: [Option<Skipped>; 2],
     },
+}
+
+/// Code that a decided branch skips.
+#[derive(Clone, Copy)]
+enum Skipped {
+    Stmt(Stmt),
+    Expr(Expr),
 }
 
 /// A binding declared once, with an initializer that runs before every
@@ -884,7 +892,7 @@ impl Reduction {
         span: Span,
         worklist: &mut Vec<SymbolId>,
     ) {
-        self.init_removed_references(ast, semantic);
+        self.init_removed(ast, semantic);
         let first = self
             .references
             .partition_point(|(start, _)| *start < span.start);
@@ -897,23 +905,26 @@ impl Reduction {
         }
     }
 
-    fn init_removed_references(&mut self, ast: &Ast<'_>, semantic: &Semantic<'_>) {
-        if self.removed_references.is_empty() {
-            if self.references.is_empty() {
-                self.references = sorted_references(ast, semantic);
-            }
-            let count = self
-                .references
-                .iter()
-                .map(|(_, id)| id.index() + 1)
-                .max()
-                .unwrap_or(0);
-            self.removed_references = vec![false; count];
+    /// Prepares `removed_references`, which marks the references in removed
+    /// code.
+    fn init_removed(&mut self, ast: &Ast<'_>, semantic: &Semantic<'_>) {
+        if !self.removed_references.is_empty() {
+            return;
         }
+        if self.references.is_empty() {
+            self.references = sorted_references(ast, semantic);
+        }
+        let count = self
+            .references
+            .iter()
+            .map(|(_, id)| id.index() + 1)
+            .max()
+            .unwrap_or(0);
+        self.removed_references = vec![false; count];
     }
 
-    /// Marks reference `id` as removed code, and queues its container when
-    /// it loses its last use outside removed code and itself.
+    /// Marks the reference `id` as removed code, and queues its container
+    /// when it loses its last use outside removed code and itself.
     fn remove_reference(
         &mut self,
         ast: &Ast<'_>,
@@ -921,7 +932,7 @@ impl Reduction {
         id: ReferenceId,
         worklist: &mut Vec<SymbolId>,
     ) {
-        self.init_removed_references(ast, semantic);
+        self.init_removed(ast, semantic);
         if self.removed_references[id.index()] {
             return;
         }
@@ -990,7 +1001,10 @@ impl Reduction {
                     // runs. The traversal removes the declarator before it
                     // removes the skipped code, so that `hoist_vars` does not
                     // declare the name.
-                    return self.is_dead(span).then_some((span, true));
+                    return self
+                        .dead
+                        .contains(declarator.node_id())
+                        .then_some((span, true));
                 }
                 true
             }
@@ -1189,8 +1203,8 @@ impl Reduction {
                 NodeKindData::ForStatement(statement) => (Some(statement.body(ast)), None),
                 _ => {
                     self.branches.insert(node, first);
-                    for span in dead.into_iter().flatten() {
-                        self.remove_dead(ast, context.semantic, span, &mut ready);
+                    for skipped in dead.into_iter().flatten() {
+                        self.remove_dead(ast, context.semantic, skipped, &mut ready);
                     }
                     continue;
                 }
@@ -1201,8 +1215,8 @@ impl Reduction {
                 continue;
             }
             self.branches.insert(node, first);
-            for span in dead.into_iter().flatten() {
-                self.remove_dead(ast, context.semantic, span, &mut ready);
+            for skipped in dead.into_iter().flatten() {
+                self.remove_dead(ast, context.semantic, skipped, &mut ready);
             }
             if let Some(statement) = statement
                 && declarations.top_level_ifs.contains(node)
@@ -1246,18 +1260,17 @@ impl Reduction {
                     return undecided(statement.test(ast));
                 };
                 let dead = if test {
-                    statement
-                        .alternate(ast)
-                        .map(|alternate| ast.span(alternate.node_id()))
+                    statement.alternate(ast)
                 } else {
-                    Some(ast.span(statement.consequent(ast).node_id()))
+                    Some(statement.consequent(ast))
                 };
+                let dead = dead.map(Skipped::Stmt);
                 (test, [dead, None])
             }
             NodeKindData::WhileStatement(statement) => match test(statement.test(ast)) {
                 None => return undecided(statement.test(ast)),
                 Some(true) => return BranchDecision::Never,
-                Some(false) => (false, [Some(ast.span(statement.body(ast).node_id())), None]),
+                Some(false) => (false, [Some(Skipped::Stmt(statement.body(ast))), None]),
             },
             NodeKindData::ForStatement(statement) => {
                 // A lexical initializer is scoped to the loop.
@@ -1275,10 +1288,8 @@ impl Reduction {
                     Some(false) => (
                         false,
                         [
-                            Some(ast.span(statement.body(ast).node_id())),
-                            statement
-                                .update(ast)
-                                .map(|update| ast.span(update.node_id())),
+                            Some(Skipped::Stmt(statement.body(ast))),
+                            statement.update(ast).map(Skipped::Expr),
                         ],
                     ),
                 }
@@ -1292,7 +1303,7 @@ impl Reduction {
                 } else {
                     conditional.consequent(ast)
                 };
-                (test, [Some(ast.span(dead.node_id())), None])
+                (test, [Some(Skipped::Expr(dead)), None])
             }
             NodeKindData::LogicalExpression(logical) => {
                 // The value of an undecided logical expression is not
@@ -1312,7 +1323,7 @@ impl Reduction {
                 else {
                     return undecided(logical.left(ast));
                 };
-                let dead = keep_left.then(|| ast.span(logical.right(ast).node_id()));
+                let dead = keep_left.then(|| Skipped::Expr(logical.right(ast)));
                 (keep_left, [dead, None])
             }
             _ => return BranchDecision::Never,
@@ -1320,44 +1331,34 @@ impl Reduction {
         BranchDecision::Decided { first, dead }
     }
 
-    /// Marks the references in skipped code as removed.
-    ///
-    /// Skipped code without a source span, as from a transform, is not
-    /// recorded: every span would be in an empty one, so its references are
-    /// kept as uses.
+    /// Marks the references in skipped code as removed. The skipped code is
+    /// walked by node, so a node elsewhere that shares a source span, as a
+    /// clone from a transform does, stays a use.
     fn remove_dead(
         &mut self,
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
-        span: Span,
+        skipped: Skipped,
         ready: &mut Vec<SymbolId>,
     ) {
-        if span.start == span.end || self.is_dead(span) {
+        let mut walker = DeadCode {
+            ast,
+            semantic,
+            dead: &mut self.dead,
+            references: Vec::new(),
+        };
+        match skipped {
+            Skipped::Stmt(statement) => walker.visit_stmt(statement),
+            Skipped::Expr(expr) => walker.visit_expr(expr),
+        }
+        let references = walker.references;
+        if references.is_empty() {
             return;
         }
-        // Keep the spans disjoint: drop the ones that `span` holds.
-        let first = self
-            .dead_spans
-            .partition_point(|dead| dead.start < span.start);
-        let end = first
-            + self.dead_spans[first..]
-                .iter()
-                .take_while(|dead| dead.start < span.end)
-                .count();
-        self.dead_spans.splice(first..end, [span]);
-        self.remove_references(ast, semantic, span, ready);
-    }
-
-    /// Whether `span` is in code that a decided branch skips. Code without a
-    /// source span is not known to be skipped.
-    fn is_dead(&self, span: Span) -> bool {
-        if span.start == span.end {
-            return false;
+        self.init_removed(ast, semantic);
+        for id in references {
+            self.remove_reference(ast, semantic, id, ready);
         }
-        let index = self
-            .dead_spans
-            .partition_point(|dead| dead.start <= span.start);
-        index > 0 && contains(self.dead_spans[index - 1], span)
     }
 
     /// The value of an initializer, as the traversal would compute it.
@@ -1678,6 +1679,45 @@ fn in_nested_code(semantic: &Semantic<'_>, scope: ScopeId, declared: ScopeId) ->
 }
 
 /// Whether `inner` is within `outer`.
+/// Collects the references in skipped code, and records its statements,
+/// expressions, and declarators in `dead`. Code recorded by an earlier walk
+/// is not walked again.
+struct DeadCode<'a, 'b> {
+    ast: &'b Ast<'a>,
+    semantic: &'b Semantic<'a>,
+    dead: &'b mut IdSet<NodeId>,
+    references: Vec<ReferenceId>,
+}
+
+impl<'a> Visit<'a> for DeadCode<'a, '_> {
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        if let Some(id) = self.semantic.reference_of(node.node_id()) {
+            self.references.push(id);
+        }
+    }
+
+    fn visit_stmt(&mut self, node: Stmt) {
+        if self.dead.insert(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    fn visit_expr(&mut self, node: Expr) {
+        if self.dead.insert(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    fn visit_variable_declarator(&mut self, node: VariableDeclarator) {
+        self.dead.insert(node.node_id());
+        node.visit_children_with(self);
+    }
+}
+
 pub(super) fn contains(outer: Span, inner: Span) -> bool {
     outer.start <= inner.start && inner.end <= outer.end
 }

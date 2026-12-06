@@ -2527,4 +2527,55 @@ mod tests {
         );
         assert!(output.contains("var "), "{output}");
     }
+
+    /// Minifies `source` without mangling, after `edit` changes the AST as a
+    /// transform would.
+    fn minify_edited(source: &str, edit: impl FnOnce(&mut Ast<'_>)) -> String {
+        let allocator = Allocator::new();
+        let result =
+            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
+        let mut ast = result.ast;
+        // SAFETY: The edit uses only handles from this AST.
+        edit(unsafe { ast.ast_mut() });
+        let options = MinifierOptions {
+            mangle: None,
+            ..MinifierOptions::default()
+        };
+        Minifier::minify(&mut ast, options);
+        let options = GeneratorOptions {
+            minify: true,
+            ..GeneratorOptions::default()
+        };
+        generate(&ast, options).code
+    }
+
+    /// Gives every read of `name` the span of the first one, as a clone of
+    /// a node keeps its span.
+    fn share_read_spans(ast: &mut Ast<'_>, name: &str) {
+        let mut reads = Vec::new();
+        for index in 0..ast.node_count() {
+            let node = NodeId::from_usize(index);
+            if let NodeKindData::IdentifierReference(read) = ast.kind_data(node)
+                && ast.get_utf8(read.name(ast)) == name
+            {
+                reads.push(read);
+            }
+        }
+        reads.sort_by_key(|read| read.span(ast).start);
+        let span = reads[0].span(ast);
+        for read in reads {
+            read.set_span(ast, span);
+        }
+    }
+
+    #[test]
+    fn edited_dead_code() {
+        // The read in the kept branch is live, though a skipped read has its
+        // span.
+        let output = minify_edited(
+            "function f() { var result = [7]; return false ? result : result[0]; } console.log(f());",
+            |ast| share_read_spans(ast, "result"),
+        );
+        assert!(output.contains("[7]"), "{output}");
+    }
 }
