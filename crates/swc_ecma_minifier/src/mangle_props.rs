@@ -9,10 +9,12 @@
 //! Names that a property of an undeclared global or an import reads, such as
 //! `b` in `window.b`, `const { b } = window`, `"b" in window`, or `ns.b` for
 //! `import * as ns from "a"` and `const ns = await import("a")`, are kept,
-//! unless `undeclared` is set. So are the names of DOM
-//! and JavaScript builtins and the names that the options reserve. Generated
-//! names avoid every kept name, every mangled name, and every string literal
-//! value, so a renamed property never takes the name of another one.
+//! also through variables that such a value initializes or destructures, as
+//! `app.b` for `const { app } = require("a")`, unless `undeclared` is set. So
+//! are the names of DOM and JavaScript builtins and the names that the options
+//! reserve. Generated names avoid every kept name, every mangled name, and
+//! every string literal value, so a renamed property never takes the name of
+//! another one.
 //!
 //! Like terser's property mangling, this assumes that the program reads and
 //! writes properties only through static names: a computed key such as
@@ -521,8 +523,9 @@ fn static_name<'a>(ast: &Ast<'a>, key: PropertyKey) -> Option<&'a str> {
 }
 
 /// Adds to `external` the reads of the variables that a declarator
-/// initializes from an external chain, as `ns` in
-/// `const ns = await import("a")`. An alias of an alias is external too, as
+/// initializes or destructures from an external chain, as `ns` in
+/// `const ns = await import("a")` and `app` in
+/// `const { app } = require("electron")`. An alias of an alias is external too, as
 /// `io` in `const fs = require("fs"), io = fs.promises`, so the aliases are
 /// found again until no new one is found.
 fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
@@ -532,12 +535,15 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
         else {
             continue;
         };
-        if let BindingPatternData::BindingIdentifier(binding) =
-            ast.binding_pattern_data(declarator.id(ast))
-            && let Some(init) = declarator.init(ast)
-            && let Some(symbol) = semantic.symbol_of(binding.node_id())
-        {
-            candidates.push((init, symbol));
+        if let Some(init) = declarator.init(ast) {
+            let mut bindings = Vec::new();
+            pattern_bindings(ast, declarator.id(ast), &mut bindings);
+            candidates.extend(
+                bindings
+                    .into_iter()
+                    .filter_map(|binding| semantic.symbol_of(binding))
+                    .map(|symbol| (init, symbol)),
+            );
         }
     }
     loop {
@@ -560,6 +566,39 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                 external.insert(semantic.reference(id).node);
             }
         }
+    }
+}
+
+/// Adds the binding identifiers of `pattern` to `bindings`.
+fn pattern_bindings(ast: &Ast<'_>, pattern: BindingPattern, bindings: &mut Vec<NodeId>) {
+    match ast.binding_pattern_data(pattern) {
+        BindingPatternData::BindingIdentifier(binding) => bindings.push(binding.node_id()),
+        BindingPatternData::AssignmentPattern(pattern) => {
+            pattern_bindings(ast, pattern.left(ast), bindings);
+        }
+        BindingPatternData::BindingRestElement(rest) => {
+            pattern_bindings(ast, rest.argument(ast), bindings);
+        }
+        BindingPatternData::ArrayPattern(pattern) => {
+            for id in pattern.elements(ast).iter() {
+                if let Some(element) = ast.get_node_in_sub_range(id) {
+                    pattern_bindings(ast, element, bindings);
+                }
+            }
+            if let Some(rest) = pattern.rest(ast) {
+                pattern_bindings(ast, rest.argument(ast), bindings);
+            }
+        }
+        BindingPatternData::ObjectPattern(pattern) => {
+            for id in pattern.properties(ast).iter() {
+                let property = ast.get_node_in_sub_range(id);
+                pattern_bindings(ast, property.value(ast), bindings);
+            }
+            if let Some(rest) = pattern.rest(ast) {
+                pattern_bindings(ast, rest.argument(ast), bindings);
+            }
+        }
+        BindingPatternData::SimpleAssignmentTarget(_) => {}
     }
 }
 

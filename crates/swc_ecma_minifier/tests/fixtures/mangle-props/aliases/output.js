@@ -1,1 +1,1 @@
-let fs=require("node:fs"),io=fs.promises,files=io;export const read=e=>files.readFile(e);export const local={h:1};
+let fs=require("node:fs"),io=fs.promises,files=io;export const read=e=>files.readFile(e);let{promises:{readdir:list}}=require("node:fs"),{argv:[runtime=""]}=require("node:process");export const listed=[list.readdirCustom,runtime.runtimeCustom];export const local={h:1,readdirCustom:2,runtimeCustom:3};

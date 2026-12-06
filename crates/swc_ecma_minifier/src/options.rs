@@ -106,7 +106,8 @@ pub struct PropertyMangleOptions {
     /// Mangle the names that properties of undeclared globals read too, such
     /// as `b` in `window.b`, `const { b } = window`, and `"b" in window`,
     /// and of `import.meta`, imports, and `import()` results, also through a
-    /// variable that one initializes. Disabled by default.
+    /// variable that one initializes or destructures, as `app` in
+    /// `const { app } = require("electron")`. Disabled by default.
     pub undeclared: bool,
 }
 
