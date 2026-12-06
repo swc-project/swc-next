@@ -147,8 +147,9 @@ struct InlineCandidate {
     init: Expr,
 }
 
-/// The declarations of the AST that removal and inlining inspect. The
-/// arena is scanned once, without walking the tree.
+/// The declarations of the AST that removal and inlining inspect, found in
+/// one walk of the tree. Nodes that a transform detached from the tree stay
+/// in the arena, but they are not found.
 #[derive(Default)]
 pub(super) struct Declarations {
     /// The declarator of each binding identifier and the declaration that
@@ -199,6 +200,24 @@ pub(super) struct Declarations {
     iife_calls: Vec<NodeId>,
 }
 
+/// Walks the tree for `Declarations::scan`.
+struct Scan<'a, 'b> {
+    ast: &'b Ast<'a>,
+    declarations: Declarations,
+}
+
+impl<'a> Visit<'a> for Scan<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn leave_node(&mut self, node: NodeKindData) {
+        self.declarations.record_node(self.ast, node);
+    }
+}
+
 /// Records `value` for `key`, or `None` when another value was recorded.
 fn record<K: std::hash::Hash + Eq, V: Copy + PartialEq>(
     map: &mut FxHashMap<K, Option<V>>,
@@ -216,98 +235,106 @@ fn record<K: std::hash::Hash + Eq, V: Copy + PartialEq>(
 
 impl Declarations {
     fn scan(ast: &Ast<'_>) -> Self {
-        let mut declarations = Self::default();
-        for index in 0..ast.node_count() {
-            let node = NodeId::from_usize(index);
-            match ast.kind_data(node) {
-                NodeKindData::VariableDeclaration(declaration) => {
-                    for id in declaration.declarators(ast).iter() {
-                        let declarator = ast.get_node_in_sub_range(id);
-                        if let BindingPatternData::BindingIdentifier(binding) =
-                            ast.binding_pattern_data(declarator.id(ast))
-                        {
-                            record(
-                                &mut declarations.declarators,
-                                binding.node_id(),
-                                (declarator, declaration),
-                            );
-                        }
-                    }
-                }
-                NodeKindData::ForStatement(statement) => {
-                    declarations.loops.push(ast.span(node));
-                    declarations.branches.push(node);
-                    if let Some(init) = statement.init(ast)
-                        && let ForStatementInitData::VariableDeclaration(declaration) =
-                            ast.for_statement_init_data(init)
-                    {
-                        declarations.loop_heads.insert(declaration.node_id());
-                    }
-                }
-                NodeKindData::ForInStatement(statement) => {
-                    declarations.loops.push(ast.span(node));
-                    declarations.loop_head(ast, statement.left(ast));
-                }
-                NodeKindData::ForOfStatement(statement) => {
-                    declarations.loops.push(ast.span(node));
-                    declarations.loop_head(ast, statement.left(ast));
-                }
-                NodeKindData::WhileStatement(_) => {
-                    declarations.loops.push(ast.span(node));
-                    declarations.branches.push(node);
-                }
-                NodeKindData::DoWhileStatement(_) => {
-                    declarations.loops.push(ast.span(node));
-                }
-                NodeKindData::IfStatement(_)
-                | NodeKindData::ConditionalExpression(_)
-                | NodeKindData::LogicalExpression(_) => {
-                    declarations.branches.push(node);
-                }
-                NodeKindData::PrivateIdentifier(_) => {
-                    declarations.private_names.push(ast.span(node).start);
-                }
-                NodeKindData::CallExpression(call) => {
-                    let callee = skip_parentheses(ast, call.callee(ast));
-                    let named = ast.node_kind(callee.node_id()) == NodeKind::IdentifierReference;
-                    // The annotation comes before the call, which starts at
-                    // the parenthesis of a parenthesized callee.
-                    if named && noinline(ast, ast.span(node).start) {
-                        declarations.noinline.insert(callee.node_id());
-                    }
-                    if named {
-                        if !call.optional(ast) {
-                            declarations.callees.insert(callee.node_id());
-                        }
-                        declarations.callee_calls.push((callee.node_id(), node));
-                    } else if super::parameters::is_function(ast, call.callee(ast)) {
-                        declarations.iife_calls.push(node);
-                    }
-                }
-                NodeKindData::UnaryExpression(unary)
-                    if unary.operator(ast) == UnaryOperator::Delete =>
-                {
-                    let argument = skip_parentheses(ast, unary.argument(ast));
-                    declarations.deleted.insert(argument.node_id());
-                }
-                NodeKindData::FunctionBody(body) => {
-                    declarations.top_level_vars(ast, body.body(ast));
-                }
-                NodeKindData::Program(program) => {
-                    declarations.top_level_vars(ast, program.body(ast));
-                }
-                NodeKindData::Function(function)
-                    if function.function_type(ast) == FunctionType::FunctionDeclaration =>
-                {
-                    if let Some(binding) = function.id(ast) {
-                        record(&mut declarations.functions, binding.node_id(), function);
-                    }
-                }
-                _ => {}
-            }
-        }
+        let mut scan = Scan {
+            ast,
+            declarations: Self::default(),
+        };
+        scan.visit_program(ast.root_program());
+        let mut declarations = scan.declarations;
         declarations.private_names.sort_unstable();
         declarations
+    }
+
+    /// Records `node`. Nodes are recorded after their children, so an
+    /// operand comes before the expression that holds it.
+    fn record_node(&mut self, ast: &Ast<'_>, data: NodeKindData) {
+        let node = data.node_id();
+        match data {
+            NodeKindData::VariableDeclaration(declaration) => {
+                for id in declaration.declarators(ast).iter() {
+                    let declarator = ast.get_node_in_sub_range(id);
+                    if let BindingPatternData::BindingIdentifier(binding) =
+                        ast.binding_pattern_data(declarator.id(ast))
+                    {
+                        record(
+                            &mut self.declarators,
+                            binding.node_id(),
+                            (declarator, declaration),
+                        );
+                    }
+                }
+            }
+            NodeKindData::ForStatement(statement) => {
+                self.loops.push(ast.span(node));
+                self.branches.push(node);
+                if let Some(init) = statement.init(ast)
+                    && let ForStatementInitData::VariableDeclaration(declaration) =
+                        ast.for_statement_init_data(init)
+                {
+                    self.loop_heads.insert(declaration.node_id());
+                }
+            }
+            NodeKindData::ForInStatement(statement) => {
+                self.loops.push(ast.span(node));
+                self.loop_head(ast, statement.left(ast));
+            }
+            NodeKindData::ForOfStatement(statement) => {
+                self.loops.push(ast.span(node));
+                self.loop_head(ast, statement.left(ast));
+            }
+            NodeKindData::WhileStatement(_) => {
+                self.loops.push(ast.span(node));
+                self.branches.push(node);
+            }
+            NodeKindData::DoWhileStatement(_) => {
+                self.loops.push(ast.span(node));
+            }
+            NodeKindData::IfStatement(_)
+            | NodeKindData::ConditionalExpression(_)
+            | NodeKindData::LogicalExpression(_) => {
+                self.branches.push(node);
+            }
+            NodeKindData::PrivateIdentifier(_) => {
+                self.private_names.push(ast.span(node).start);
+            }
+            NodeKindData::CallExpression(call) => {
+                let callee = skip_parentheses(ast, call.callee(ast));
+                let named = ast.node_kind(callee.node_id()) == NodeKind::IdentifierReference;
+                // The annotation comes before the call, which starts at the
+                // parenthesis of a parenthesized callee.
+                if named && noinline(ast, ast.span(node).start) {
+                    self.noinline.insert(callee.node_id());
+                }
+                if named {
+                    if !call.optional(ast) {
+                        self.callees.insert(callee.node_id());
+                    }
+                    self.callee_calls.push((callee.node_id(), node));
+                } else if super::parameters::is_function(ast, call.callee(ast)) {
+                    self.iife_calls.push(node);
+                }
+            }
+            NodeKindData::UnaryExpression(unary)
+                if unary.operator(ast) == UnaryOperator::Delete =>
+            {
+                let argument = skip_parentheses(ast, unary.argument(ast));
+                self.deleted.insert(argument.node_id());
+            }
+            NodeKindData::FunctionBody(body) => {
+                self.top_level_vars(ast, body.body(ast));
+            }
+            NodeKindData::Program(program) => {
+                self.top_level_vars(ast, program.body(ast));
+            }
+            NodeKindData::Function(function)
+                if function.function_type(ast) == FunctionType::FunctionDeclaration =>
+            {
+                if let Some(binding) = function.id(ast) {
+                    record(&mut self.functions, binding.node_id(), function);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Whether the code at `span` contains a private name.
@@ -1161,8 +1188,8 @@ impl Reduction {
         let mut pending = std::mem::take(&mut self.pending_branches);
         let mut decided = Vec::new();
         // The logical expressions left undecided in this round, with whether
-        // they never become constant. Branches are listed by node, so an
-        // operand comes before the expression that holds it.
+        // they never become constant. Branches are listed after their
+        // children, so an operand comes before the expression that holds it.
         let mut undecided = FxHashMap::default();
         pending.retain(
             |&node| match self.branch(ast, context, node, fresh, &undecided) {

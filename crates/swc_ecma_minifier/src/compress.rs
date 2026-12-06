@@ -2549,6 +2549,25 @@ mod tests {
         generate(&ast, options).code
     }
 
+    /// Replaces each `if` statement in a function body with its consequent.
+    /// The `if` statement stays in the arena, detached from the tree.
+    fn replace_ifs(ast: &mut Ast<'_>) {
+        for index in 0..ast.node_count() {
+            let NodeKindData::FunctionBody(body) = ast.kind_data(NodeId::from_usize(index)) else {
+                continue;
+            };
+            let statements = body.body(ast);
+            for slot in statements.iter() {
+                if let StmtData::IfStatement(statement) =
+                    ast.stmt_data(ast.get_node_in_sub_range(slot))
+                {
+                    let consequent = statement.consequent(ast);
+                    statements.replace_slot(ast, slot, consequent);
+                }
+            }
+        }
+    }
+
     /// Gives every read of `name` the span of the first one, as a clone of
     /// a node keeps its span.
     fn share_read_spans(ast: &mut Ast<'_>, name: &str) {
@@ -2570,6 +2589,13 @@ mod tests {
 
     #[test]
     fn edited_dead_code() {
+        // The detached `if` statement does not make its consequent dead.
+        let output = minify_edited(
+            "function read() { var config = [7]; if (false) console.log(config); } read();",
+            replace_ifs,
+        );
+        assert!(output.contains("[7]"), "{output}");
+
         // The read in the kept branch is live, though a skipped read has its
         // span.
         let output = minify_edited(
