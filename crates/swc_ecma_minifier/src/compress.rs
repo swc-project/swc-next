@@ -2,10 +2,10 @@ use std::cell::{Cell, RefCell};
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArgumentData, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator,
-    AssignmentPattern, AssignmentTargetData, Ast, AstCtx, AstUtf8, BinaryExpression,
-    BinaryOperator, BindingIdentifier, BindingPattern, BindingPatternData, BindingProperty,
-    BlockStatement, CallExpression, CatchClause, Class, ClassType, ConditionalExpression, DeclData,
+    ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, AssignmentPattern,
+    AssignmentTargetData, Ast, AstCtx, AstUtf8, BinaryExpression, BinaryOperator,
+    BindingIdentifier, BindingPattern, BindingPatternData, BindingProperty, BlockStatement,
+    CallExpression, CatchClause, Class, ClassType, ConditionalExpression, DeclData,
     ExportDefaultDeclaration, ExportDefaultDeclarationKindData, Expr, ExprData, ForStatement,
     ForStatementInitData, FormalParameter, Function, FunctionBody, FunctionType, GetSpan,
     IdentifierReference, IfStatement, LogicalExpression, LogicalOperator, MemberExpression,
@@ -2005,14 +2005,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: CallExpression,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<CallExpression> {
-        let renames = &self.candidates.property_renames;
-        if let Some(index) = renames.property_name_argument(node.node_id())
-            && let Some(id) = node.arguments(ctx.ast).iter().nth(index)
-            && let ArgumentData::Expr(name) =
-                ctx.ast.argument_data(ctx.ast.get_node_in_sub_range(id))
-        {
-            renames.rename_string(ctx.ast, name);
-        }
+        self.candidates.property_renames.rename_call(ctx.ast, node);
         TraverseAction::Continue
     }
 

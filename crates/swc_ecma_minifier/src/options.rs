@@ -70,8 +70,9 @@ pub struct MangleOptions {
 /// that the program reads and writes through static names, such as `b` in
 /// `a.b`, `{ b: 1 }`, `class { b() {} }`, `const { b } = a`, `"b" in a`,
 /// `Object.defineProperty(a, "b", c)`, the other `Object` and `Reflect`
-/// functions that take a property name, such as `Reflect.get(a, "b")`, and
-/// `a.hasOwnProperty("b")` and `a.propertyIsEnumerable("b")`.
+/// functions that take a property name, such as `Reflect.get(a, "b")`,
+/// `a.hasOwnProperty("b")`, `a.propertyIsEnumerable("b")`, and the replacer
+/// array of `JSON.stringify(a, ["b"])`.
 ///
 /// As in terser, this is only safe for programs that never compute a
 /// property name, such as `a[name]`, for a mangled name, and never read one

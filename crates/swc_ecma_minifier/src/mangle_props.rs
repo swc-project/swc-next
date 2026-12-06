@@ -366,7 +366,10 @@ impl PropertyRenames {
                         if !external {
                             self.property_name_calls.insert(node, argument);
                         }
-                        occurrences.strings(ast, name, options.keep_quoted || external, index);
+                        let kept = options.keep_quoted || external;
+                        for_each_name(ast, name, |name| {
+                            occurrences.strings(ast, name, kept, index);
+                        });
                     }
                 }
                 // The keys of a pattern that destructures a property of an
@@ -508,16 +511,31 @@ impl PropertyRenames {
         }
     }
 
-    /// The index of the argument that names a property in a call such as
-    /// `Object.defineProperty(a, "b", c)`.
-    pub(crate) fn property_name_argument(&self, node: NodeId) -> Option<usize> {
-        self.property_name_calls.get(&node).copied()
+    /// Renames the property names in the argument of the call `node` that
+    /// names properties, as `"b"` in `Object.defineProperty(a, "b", c)` or
+    /// in `JSON.stringify(a, ["b"])`.
+    pub(crate) fn rename_call(&self, ast: &mut Ast<'_>, call: CallExpression) {
+        let Some(&index) = self.property_name_calls.get(&call.node_id()) else {
+            return;
+        };
+        let Some(id) = call.arguments(ast).iter().nth(index) else {
+            return;
+        };
+        let ArgumentData::Expr(argument) = ast.argument_data(ast.get_node_in_sub_range(id)) else {
+            return;
+        };
+        let mut names = Vec::new();
+        for_each_name(ast, argument, |name| names.push(name));
+        for name in names {
+            self.rename_string(ast, name);
+        }
     }
 }
 
 /// The object `a`, the property name `"b"`, and the index of the name
 /// argument of a call such as `Object.defineProperty(a, "b", c)` or
-/// `Reflect.get(a, "b")`, when `Object` or `Reflect` is the global, or of
+/// `Reflect.get(a, "b")`, when `Object` or `Reflect` is the global, of
+/// `JSON.stringify(a, ["b"])`, whose array lists the names, or of
 /// `a.hasOwnProperty("b")`, `a.propertyIsEnumerable("b")`, and
 /// `Object.prototype.hasOwnProperty.call(a, "b")`. The callee may be written
 /// `Object["b"]` too.
@@ -562,12 +580,31 @@ fn property_name_arguments(
                 | "has"
                 | "set"
         ),
+        // The replacer array of `JSON.stringify(a, ["b"])`.
+        "JSON" => function == "stringify",
         _ => false,
     };
     if !names_property || !undeclared.contains(object.node_id()) {
         return None;
     }
     Some((argument(0)?, argument(1)?, 1))
+}
+
+/// Calls `f` with `argument`, the name argument of a call such as
+/// `Reflect.get(a, "b")`, or with each element of it when it is an array, as
+/// the replacer of `JSON.stringify(a, ["b", "c"])` is.
+fn for_each_name(ast: &Ast<'_>, argument: Expr, mut f: impl FnMut(Expr)) {
+    let ExprData::ArrayExpression(array) = ast.expr_data(argument) else {
+        f(argument);
+        return;
+    };
+    for id in array.elements(ast).iter() {
+        if let Some(element) = ast.get_node_in_sub_range(id)
+            && let ArgumentData::Expr(element) = ast.argument_data(element)
+        {
+            f(element);
+        }
+    }
 }
 
 /// Whether `name` is a method of `Object.prototype` whose argument names an

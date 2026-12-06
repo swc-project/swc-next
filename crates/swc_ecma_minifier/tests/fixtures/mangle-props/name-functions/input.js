@@ -6,3 +6,4 @@ export const own = [
   Object.prototype.hasOwnProperty.call(object, "owned"),
   object.propertyIsEnumerable("owned"),
 ];
+export const json = JSON.stringify({ answered: 3, skipped: 4 }, ["answered"]);
