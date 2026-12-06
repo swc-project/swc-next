@@ -4,3 +4,9 @@ function dead() {
 }
 const b = 3;
 f(b);
+try {
+  throw "before";
+} catch (error) {
+  var error = "after";
+  console.log(error);
+}

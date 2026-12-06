@@ -149,6 +149,16 @@ impl Candidates {
             if dynamic.contains(&semantic, entry.id) {
                 continue;
             }
+            // In `catch (e) { var e = 1 }`, the initializer writes the catch
+            // parameter, not the `var` binding, so neither binding has all
+            // its writes in its references.
+            if semantic.linked_symbols(entry.id).nth(1).is_some()
+                && semantic
+                    .linked_symbols(entry.id)
+                    .any(|id| semantic.symbol(id).flags.contains(SymbolFlags::CATCH_VAR))
+            {
+                continue;
+            }
             let mut declarations = semantic.declarations(entry.id);
             let Some(declaration) = declarations.next() else {
                 continue;
