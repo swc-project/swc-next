@@ -2398,14 +2398,22 @@ mod tests {
 
         // CallExpression: inline when type_arguments is None and args.len() <= 2.
         let before = ast.extra_data_count();
-        let call0 = ast.call_expression(DUMMY_SP, expr_a, None, crate::SubRange::empty(), true, false);
+        let call0 = ast.call_expression(
+            DUMMY_SP,
+            expr_a,
+            None,
+            crate::SubRange::empty(),
+            true,
+            false,
+        );
         assert_eq!(ast.extra_data_count(), before);
         assert_eq!(call0.type_arguments(&ast), None);
         assert_eq!(call0.arguments(&ast).len(), 0);
         assert!(call0.optional(&ast));
         assert!(!call0.pure(&ast));
 
-        let args2 = ast.add_sub_range([crate::Argument::Expr(expr_a), crate::Argument::Expr(expr_b)]);
+        let args2 =
+            ast.add_sub_range([crate::Argument::Expr(expr_a), crate::Argument::Expr(expr_b)]);
         let before_call2 = ast.extra_data_count();
         let call2 = ast.call_expression(DUMMY_SP, expr_a, None, args2, false, true);
         assert_eq!(ast.extra_data_count(), before_call2);

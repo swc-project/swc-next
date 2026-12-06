@@ -288,7 +288,8 @@ fn write_node_case(
                     let AstType::SubRange(sub_range) = field_ty else {
                         unreachable!("InlineShortRange range_field must be SubRange");
                     };
-                    let optional = matches!(schema.types[sub_range.inner_type_id], AstType::Option(_));
+                    let optional =
+                        matches!(schema.types[sub_range.inner_type_id], AstType::Option(_));
                     let mode = format!("((bytes[nodeFlags + index] >> {flag_shift}) & 3)");
                     let start_extra = read_i32(&location, aligned_i32);
                     let end_extra = read_i32(&format!("{location} + 4"), aligned_i32);

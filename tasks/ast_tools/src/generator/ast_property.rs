@@ -479,7 +479,9 @@ fn generate_compact_extra_property_accessors(
                 (
                     quote!([#absent_write, range_units[0], range_units[1]]),
                     quote!([
-                        ExtraDataUnit { optional_node_id: u32::MAX },
+                        ExtraDataUnit {
+                            optional_node_id: u32::MAX
+                        },
                         range_units[0],
                         range_units[1],
                     ]),
@@ -491,7 +493,9 @@ fn generate_compact_extra_property_accessors(
                     quote!([
                         range_units[0],
                         range_units[1],
-                        ExtraDataUnit { optional_node_id: u32::MAX },
+                        ExtraDataUnit {
+                            optional_node_id: u32::MAX
+                        },
                     ]),
                 )
             };
