@@ -110,8 +110,10 @@ pub fn split_export_specifier_names(ast: &mut Ast<'_>) {
     }
     loop {
         // Cloning a node may reallocate the table. Search only the original nodes.
-        let kinds = &ast.node_kind_bytes()[start..count];
-        let Some(offset) = memchr::memchr(NodeKind::ExportSpecifier as u8, kinds) else {
+        let kinds = &ast.node_kinds()[start..count];
+        // SAFETY: `NodeKind` is `#[repr(u8)]`.
+        let bytes = unsafe { slice::from_raw_parts(kinds.as_ptr().cast::<u8>(), kinds.len()) };
+        let Some(offset) = memchr::memchr(NodeKind::ExportSpecifier as u8, bytes) else {
             break;
         };
         let index = start + offset;

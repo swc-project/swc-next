@@ -227,7 +227,9 @@ fn encode_plugin_doc<'a>(
     templates: Option<&EmbeddedTemplates<'a>>,
     range_record: Option<[u8; 8]>,
 ) -> Result<Vec<u8>, FormatError> {
-    if let Some(templates) = templates {
+    if let Some(templates) = templates
+        && !templates.is_empty()
+    {
         return templates.encode(doc, range_record);
     }
     doc.encode_with_label_data(range_record.as_slice())
@@ -269,7 +271,7 @@ fn program_formatter<'a, 'host>(
     // SAFETY: The formatter only reads handles obtained from this AST.
     let ast = unsafe { ast.ast() };
     let templates = formatted_arguments
-        .filter(|_| ast.contains_node_kind(NodeKind::TemplateLiteral))
+        .filter(|_| ast.node_kinds().contains(&NodeKind::TemplateLiteral))
         .map(EmbeddedTemplates::new);
     Formatter::for_program(ast, options, context.allocator(), templates)
 }
