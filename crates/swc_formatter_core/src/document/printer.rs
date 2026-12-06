@@ -1145,7 +1145,7 @@ fn print_impl<
                 modes.push(GroupState { restore_mode: mode });
                 mode = group_mode;
             }
-            Instruction::EndGroup => {
+            Instruction::EndGroup(_) => {
                 mode = modes
                     .pop()
                     .expect("group scopes must close after opening")
@@ -1648,7 +1648,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                         modes.push(GroupState { restore_mode: mode });
                     }
                 }
-                Instruction::EndGroup => {
+                Instruction::EndGroup(_) => {
                     if let Some(group) = modes.pop() {
                         mode = group.restore_mode;
                     } else {

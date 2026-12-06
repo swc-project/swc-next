@@ -296,7 +296,7 @@ impl<'a> Encoder<'a> {
                     output.extend([3, 0]);
                     group(&mut output, None);
                 }
-                Instruction::EndGroup => output.extend([17, 3]),
+                Instruction::EndGroup(_) => output.extend([17, 3]),
                 Instruction::StartIndent => output.push(4),
                 Instruction::StartAbsoluteIndent { width } => {
                     output.push(19);

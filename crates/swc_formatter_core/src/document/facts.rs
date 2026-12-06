@@ -1,8 +1,7 @@
 //! Construction facts shared by writers, decoding, and rewritten fragments.
 //!
-//! Mutable fields keep typed construction cheap; sealing packs them into the
-//! immutable fragment summary. Logical queries and identity-sensitive group
-//! propagation remain separate analyses with their own traversal policies.
+//! Inline groups retain the same flags that sealed fragments publish. Layout
+//! capabilities are classified only when a scope becomes a fragment.
 
 use super::{
     BreakEffect, Fragment, FragmentCapabilities, FragmentSummary, Group, GroupRequest, IfBreak,
@@ -15,18 +14,27 @@ pub(super) enum GroupBoundary {
     End,
 }
 
+/// Layout facts of a complete scope, independent of where it was observed.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct ScopeFacts(u16);
+
 #[derive(Default)]
 pub(super) struct Facts {
-    effect: BreakEffect,
-    conditional_lines: bool,
-    intrinsic_lines: bool,
-    source_flags: u16,
-    rich_indent: bool,
-    extended_print: bool,
-    has_labels: bool,
+    pub(super) scope: ScopeFacts,
+    // An observation can start or end inside an already open group.
+    pub(super) observed_line: bool,
 }
 
 impl Facts {
+    const LAYOUT: u16 = FragmentSummary::SOURCE_GROUPS
+        | FragmentSummary::NEEDS_GROUP_ANALYSIS
+        | FragmentSummary::RICH_INDENT
+        | FragmentSummary::EXTENDED_PRINT
+        | FragmentSummary::HAS_LABELS;
+    const STATE: u16 = Self::LAYOUT | FragmentSummary::CONDITIONAL_LINES;
+    const FRAGMENT: u16 =
+        Self::STATE | FragmentSummary::REQUIRED | FragmentSummary::INTRINSIC_LINES;
+
     /// Native text constructors omit empty strings before recording them.
     #[inline]
     pub(super) fn nonempty_text(&mut self, text: Text<'_>) {
@@ -48,12 +56,12 @@ impl Facts {
 
     #[inline]
     pub(super) fn require_break(&mut self) {
-        self.effect = BreakEffect::REQUIRED;
+        self.scope.0 |= FragmentSummary::REQUIRED;
     }
 
     #[inline]
     pub(super) fn hard_line(&mut self, expand: bool) {
-        self.intrinsic_lines = true;
+        self.include_intrinsic_lines(true);
         if expand {
             self.require_break();
         }
@@ -61,71 +69,53 @@ impl Facts {
 
     #[inline]
     pub(super) fn conditional_line(&mut self) {
-        self.conditional_lines = true;
+        self.scope.0 |= FragmentSummary::CONDITIONAL_LINES;
     }
 
     #[inline]
     pub(super) fn line_suffix(&mut self) {
-        self.intrinsic_lines = true;
+        self.include_intrinsic_lines(true);
     }
 
     #[inline]
     pub(super) fn require_rich_indent(&mut self) {
-        self.rich_indent = true;
+        self.scope.0 |= FragmentSummary::RICH_INDENT;
     }
 
     #[inline]
     pub(super) fn require_extended_print(&mut self) {
-        self.extended_print = true;
+        self.scope.0 |= FragmentSummary::EXTENDED_PRINT;
     }
 
     #[inline]
     pub(super) fn label(&mut self) {
-        self.has_labels = true;
-    }
-
-    #[inline(always)]
-    fn layout_flags(&mut self, flags: u16) {
-        self.source_flags |=
-            flags & (FragmentSummary::SOURCE_GROUPS | FragmentSummary::NEEDS_GROUP_ANALYSIS);
-        self.rich_indent |= flags & FragmentSummary::RICH_INDENT != 0;
-        self.extended_print |= flags & FragmentSummary::EXTENDED_PRINT != 0;
-        self.has_labels |= flags & FragmentSummary::HAS_LABELS != 0;
-    }
-
-    #[inline(always)]
-    fn state_flags(&mut self, flags: u16) {
-        self.layout_flags(flags);
-        self.conditional_lines |= flags & FragmentSummary::CONDITIONAL_LINES != 0;
-    }
-
-    #[inline(always)]
-    fn fragment_flags(&mut self, flags: u16) {
-        self.state_flags(flags);
-        self.effect = self
-            .effect
-            .join(BreakEffect((flags & FragmentSummary::REQUIRED) as u8));
-        self.intrinsic_lines |= flags & FragmentSummary::INTRINSIC_LINES != 0;
+        self.scope.0 |= FragmentSummary::HAS_LABELS;
     }
 
     /// Requirements retained even in a flat view or a non-primary state.
     #[inline(always)]
     pub(super) fn flat_fragment(&mut self, fragment: Fragment<'_>) {
-        self.layout_flags(fragment.summary.0);
+        self.scope.0 |= fragment.summary.0 & Self::LAYOUT;
     }
 
     #[inline(always)]
     pub(super) fn fragment(&mut self, fragment: Fragment<'_>) {
-        self.fragment_flags(fragment.summary.0);
+        self.include_fragment(fragment.summary.0);
+    }
+
+    #[inline(always)]
+    fn include_fragment(&mut self, flags: u16) {
+        self.scope.0 |= flags & Self::FRAGMENT;
+        self.observed_line |= flags & FragmentSummary::INTRINSIC_LINES != 0;
     }
 
     #[inline(always)]
     pub(super) fn if_break(&mut self, conditional: &IfBreak<'_>, flat: bool) {
         let flags = conditional.broken.summary.0 | conditional.flat.summary.0;
         if flat {
-            self.layout_flags(flags);
+            self.scope.0 |= flags & Self::LAYOUT;
         } else {
-            self.fragment_flags(flags);
+            self.include_fragment(flags);
         }
     }
 
@@ -133,15 +123,15 @@ impl Facts {
     #[inline(always)]
     pub(super) fn group<'a>(&mut self, group: impl Group<'a>) {
         // Capabilities are classified separately when sealing the scope.
-        self.state_flags(group.layout_flags());
+        self.scope.0 |= group.layout_flags() & Self::STATE;
         if group.has_source_fields() {
-            self.source_flags |= FragmentSummary::SOURCE_GROUPS;
+            self.scope.0 |= FragmentSummary::SOURCE_GROUPS;
             if group.has_independent_contents() {
-                self.source_flags |= FragmentSummary::NEEDS_GROUP_ANALYSIS;
+                self.scope.0 |= FragmentSummary::NEEDS_GROUP_ANALYSIS;
             }
             self.include_request(group.request());
         }
-        self.intrinsic_lines |= group.primary_ref().summary.intrinsic_lines();
+        self.include_intrinsic_lines(group.primary_ref().summary.intrinsic_lines());
     }
 
     /// Dynamic instructions use the same semantic operations as typed writers.
@@ -154,7 +144,7 @@ impl Facts {
             I::StartGroup { .. } | I::StartGroupWithFlatWidth { .. } => {
                 return GroupBoundary::Start;
             }
-            I::EndGroup => return GroupBoundary::End,
+            I::EndGroup(_) => return GroupBoundary::End,
             I::StartLabel(_) => self.label(),
             I::BreakParent => self.require_break(),
             I::HardLine | I::LiteralLine | I::LiteralLineAtCurrentIndent => self.hard_line(true),
@@ -184,45 +174,48 @@ impl Facts {
     }
 
     #[inline]
-    pub(super) fn effect(&self) -> BreakEffect {
-        self.effect
-    }
-
-    #[inline]
     pub(super) fn include_request(&mut self, request: GroupRequest) {
-        self.effect = self.effect.join(BreakEffect::from_request(request));
+        self.scope.0 |= u16::from(BreakEffect::from_request(request).0);
     }
 
     #[inline]
-    pub(super) fn has_intrinsic_lines(&self) -> bool {
-        self.intrinsic_lines
+    fn include_intrinsic_lines(&mut self, intrinsic: bool) {
+        if intrinsic {
+            self.scope.0 |= FragmentSummary::INTRINSIC_LINES;
+            self.observed_line = true;
+        }
     }
 
     #[inline]
-    pub(super) fn take_intrinsic_lines(&mut self) -> bool {
-        std::mem::take(&mut self.intrinsic_lines)
+    pub(super) fn begin_group(&mut self) -> ScopeFacts {
+        std::mem::take(&mut self.scope)
     }
 
     #[inline]
-    pub(super) fn include_intrinsic_lines(&mut self, intrinsic: bool) {
-        self.intrinsic_lines |= intrinsic;
+    pub(super) fn end_group(&mut self, request: GroupRequest, outer: ScopeFacts) -> ScopeFacts {
+        self.include_request(request);
+        let inner = self.scope;
+        self.scope.0 |= outer.0;
+        inner
+    }
+}
+
+impl ScopeFacts {
+    pub(super) fn has_labels(self) -> bool {
+        self.0 & FragmentSummary::HAS_LABELS != 0
     }
 
     #[inline]
-    pub(super) fn begin_group(&mut self) -> BreakEffect {
-        std::mem::take(&mut self.effect)
-    }
-
-    #[inline]
-    pub(super) fn end_group(&mut self, request: GroupRequest, outer: BreakEffect) -> BreakEffect {
-        let effect = BreakEffect::from_request(request).join(self.effect);
-        self.effect = outer.join(effect);
-        effect
+    pub(super) fn effect(self) -> BreakEffect {
+        FragmentSummary(self.0).effect()
     }
 
     #[inline(always)]
     pub(super) fn finish(self, elements: &[Instruction<'_>]) -> FragmentSummary {
-        let capabilities = if self.effect.preferred_breaks() || self.conditional_lines {
+        let capabilities = if self.0
+            & (FragmentSummary::REQUIRED | FragmentSummary::CONDITIONAL_LINES)
+            != 0
+        {
             FragmentCapabilities::from_flat(elements.iter().all(|element| element.permits_flat()))
         } else {
             FragmentCapabilities::classify(elements)
@@ -235,15 +228,6 @@ impl Facts {
         self,
         capabilities: FragmentCapabilities,
     ) -> FragmentSummary {
-        FragmentSummary(
-            u16::from(self.effect.preferred_breaks())
-                | ((capabilities as u16) << 1)
-                | (u16::from(self.conditional_lines) << 3)
-                | (u16::from(self.intrinsic_lines) << 4)
-                | self.source_flags
-                | (u16::from(self.rich_indent) << 6)
-                | (u16::from(self.extended_print) << 7)
-                | (u16::from(self.has_labels) << 8),
-        )
+        FragmentSummary(self.0 | ((capabilities as u16) << 1))
     }
 }

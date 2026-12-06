@@ -466,7 +466,7 @@ impl FragmentCapabilities {
                     groups = true;
                     continue;
                 }
-                Instruction::EndGroup => continue,
+                Instruction::EndGroup(_) => continue,
                 Instruction::Fragment { summary, .. } => match summary.capabilities() {
                     Self::Neutral => continue,
                     Self::NeutralWithGroups => {

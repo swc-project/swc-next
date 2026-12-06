@@ -8,7 +8,11 @@ use super::{
     AlignText, BreakEffect, ConditionTarget, Doc, FlatFragment, FlatLineBounds, Fragment,
     FragmentCapabilities, FragmentSummary, Group, GroupId, GroupRequest, IfBreak,
     IndentIfBreakOptions, Instruction, LabelId, LineOptions, NeutralFragment, RecordedGroup,
-    RichIndentKind, facts::Facts, query, text::Text, transform,
+    RichIndentKind,
+    facts::{Facts, ScopeFacts},
+    query,
+    text::Text,
+    transform,
 };
 use crate::{LineEnding, PrintOptions};
 
@@ -30,7 +34,7 @@ pub struct Writer<'a> {
 pub struct GroupScope {
     start: usize,
     request: GroupRequest,
-    outer_effect: BreakEffect,
+    outer: ScopeFacts,
 }
 
 /// An open indentation scope belonging to the writer that created it.
@@ -262,7 +266,7 @@ impl<'a> Writer<'a> {
             facts.nonempty_text(text);
             self.allocator.alloc([Instruction::text(text)])
         };
-        Fragment::new(elements, facts.finish(elements))
+        Fragment::new(elements, facts.scope.finish(elements))
     }
 
     /// Both branches contribute break effects, including the unselected branch.
@@ -360,17 +364,17 @@ impl<'a> Writer<'a> {
     #[inline]
     pub fn begin_group(&mut self, request: GroupRequest, id: Option<GroupId>) -> GroupScope {
         let start = self.elements.len();
-        let outer_effect = self.facts.begin_group();
+        let outer = self.facts.begin_group();
         self.elements.push(Instruction::StartGroup {
             request,
-            effect: self.facts.effect(),
+            effect: BreakEffect::default(),
             id,
             end_offset: 0,
         });
         GroupScope {
             start,
             request,
-            outer_effect,
+            outer,
         }
     }
 
@@ -391,9 +395,10 @@ impl<'a> Writer<'a> {
         let GroupScope {
             start,
             request,
-            outer_effect,
+            outer,
         } = scope;
-        let effect = self.facts.end_group(request, outer_effect);
+        let inner = self.facts.end_group(request, outer);
+        let effect = inner.effect();
         let distance = instruction_offset(self.elements.len() - start);
         let Instruction::StartGroup {
             effect: group_effect,
@@ -420,7 +425,7 @@ impl<'a> Writer<'a> {
             // An enclosing summary cannot cross a child without flat measurements.
             self.last_unmeasured_group_end = self.elements.len() + 1;
         }
-        self.elements.push(Instruction::EndGroup);
+        self.elements.push(Instruction::EndGroup(inner));
     }
 
     /// Removes optional layout breaks in one complete scope. Required source
@@ -676,10 +681,10 @@ impl<'a> Writer<'a> {
         &mut self,
         write: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<(T, bool), E> {
-        let outer = self.facts.take_intrinsic_lines();
+        let outer = mem::take(&mut self.facts.observed_line);
         let result = write(self);
-        let intrinsic_lines = self.facts.has_intrinsic_lines();
-        self.facts.include_intrinsic_lines(outer);
+        let intrinsic_lines = self.facts.observed_line;
+        self.facts.observed_line |= outer;
         result.map(|value| (value, intrinsic_lines))
     }
 
@@ -693,7 +698,7 @@ impl<'a> Writer<'a> {
         child.group_count = self.group_count;
         let value = write(&mut child)?;
         self.group_count = child.group_count;
-        let summary = child.facts.finish(&child.elements);
+        let summary = child.facts.scope.finish(&child.elements);
         let fragment = Self::seal_fragment(self.allocator, &child.elements, summary);
         child.elements.clear();
         self.recording_buffer = child.elements;
@@ -720,7 +725,7 @@ impl<'a> Writer<'a> {
         let [
             Instruction::StartGroup { id: None, .. } | Instruction::StartGroupWithFlatWidth { .. },
             ..,
-            Instruction::EndGroup,
+            Instruction::EndGroup(_),
         ] = grouped.elements()
         else {
             unreachable!("recorded group retains its complete anonymous outer scope");
@@ -809,6 +814,9 @@ impl<'a> Writer<'a> {
         } else {
             inner_capabilities
         };
+        let mut facts = Facts::default();
+        facts.fragment(fragment);
+        facts.include_request(request);
         let elements = self.allocator.alloc([
             Instruction::StartGroup {
                 request,
@@ -817,12 +825,9 @@ impl<'a> Writer<'a> {
                 end_offset: 2,
             },
             Instruction::fragment(fragment),
-            Instruction::EndGroup,
+            Instruction::EndGroup(facts.scope),
         ]);
-        let mut facts = Facts::default();
-        facts.fragment(fragment);
-        facts.include_request(request);
-        Fragment::new(elements, facts.finish_with_capabilities(capabilities))
+        Fragment::new(elements, facts.scope.finish_with_capabilities(capabilities))
     }
 
     /// Writes a group with independent contents and at least one expanded state.
@@ -1006,7 +1011,7 @@ impl<'a> Writer<'a> {
 
     pub fn finish(self) -> Doc<'a> {
         drop(self.recording_buffer);
-        let summary = self.facts.finish(&self.elements);
+        let summary = self.facts.scope.finish(&self.elements);
         Doc {
             allocator: self.allocator,
             group_count: self.group_count,
@@ -1018,7 +1023,7 @@ impl<'a> Writer<'a> {
     /// Consumes a document while its root instructions are still in the writer's buffer.
     pub fn with_doc<T>(self, consume: impl FnOnce(Doc<'_>) -> T) -> T {
         drop(self.recording_buffer);
-        let root = Fragment::new(&self.elements, self.facts.finish(&self.elements));
+        let root = Fragment::new(&self.elements, self.facts.scope.finish(&self.elements));
         consume(Doc {
             allocator: self.allocator,
             group_count: self.group_count,

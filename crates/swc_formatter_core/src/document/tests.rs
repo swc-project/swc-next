@@ -77,6 +77,36 @@ fn resumed_scopes() {
     assert_eq!(expanded, "A(\n  x\n  y\n)!");
 }
 
+#[test]
+fn group_line_observations() {
+    let allocator = Allocator::new();
+    let mut writer = Writer::new(&allocator);
+    let group = writer.begin_group(GroupRequest::Auto, None);
+    writer.hard_line_without_break_parent();
+    let (_, observed) = writer
+        .write_with_intrinsic_lines(|w| {
+            w.end_group(group);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    assert!(!observed);
+
+    writer.label(LabelId(0), |w| w.text("tail"));
+    let source = writer.finish();
+    let mut writer = Writer::new(&allocator);
+    let root = writer.import_doc(&source);
+    assert!(writer.resolve_labels(root, &[]).has_intrinsic_lines());
+
+    let (group, observed) = writer
+        .write_with_intrinsic_lines(|w| {
+            w.hard_line();
+            Ok::<_, ()>(w.begin_group(GroupRequest::Auto, None))
+        })
+        .unwrap();
+    assert!(observed);
+    writer.end_group(group);
+}
+
 fn line_request_document<'a>(
     allocator: &'a Allocator,
     line: impl FnOnce(&mut Writer<'a>),
@@ -5758,7 +5788,9 @@ fn document_interpolation() {
         });
         w.group(false, |w| w.write_fragment(slot));
     });
-    let body = writer.interpolate(&guest, &[hole]).unwrap();
+    let encoded = guest.encode();
+    let decoded = Doc::decode(&allocator, &encoded).unwrap();
+    let body = writer.interpolate(&decoded, &[hole]).unwrap();
     assert!(body.preferred_breaks());
     assert!(!body.has_labels());
     writer.write_fragment(body);
