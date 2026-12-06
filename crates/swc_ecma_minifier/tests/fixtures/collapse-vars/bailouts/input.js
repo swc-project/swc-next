@@ -104,3 +104,9 @@ export function hoistedRead() {
     return cache === undefined;
   }
 }
+
+export function logicalAssignment(x) {
+  var a = function () {};
+  x ||= a;
+  return x.name;
+}

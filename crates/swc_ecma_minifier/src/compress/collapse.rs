@@ -1293,7 +1293,17 @@ impl Compressor {
                     }
                     _ => return Walk::Dirty,
                 }
-                visit!(assignment.right(ast), new => assignment.set_right(ast, new));
+                // The right side of a logical assignment may not run.
+                if matches!(
+                    assignment.operator(ast),
+                    AssignmentOperator::LogicalOrAssign
+                        | AssignmentOperator::LogicalAndAssign
+                        | AssignmentOperator::NullishAssign
+                ) {
+                    maybe!(assignment.right(ast));
+                } else {
+                    visit!(assignment.right(ast), new => assignment.set_right(ast, new));
+                }
                 return Walk::Dirty;
             }
             ExprData::MemberExpression(member) => {
