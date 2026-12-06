@@ -4548,6 +4548,7 @@ disablePictureInPicture
 disableRemotePlayback
 disableVertexAttribArray
 disabled
+disabledFeatures
 discard
 discardedFrames
 dischargingTime
@@ -4747,6 +4748,7 @@ error
 errorCode
 errorDetail
 errorText
+errors
 escape
 estimate
 eval
@@ -4976,10 +4978,15 @@ forcedStyleAndLayoutDuration
 forget
 form
 formAction
+formAssociated
+formAssociatedCallback
 formData
+formDisabledCallback
 formEnctype
 formMethod
 formNoValidate
+formResetCallback
+formStateRestoreCallback
 formTarget
 format
 formatMatcher
