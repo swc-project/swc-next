@@ -17,7 +17,7 @@
 //! writes properties only through static names: a computed key such as
 //! `a[name]` is not renamed.
 
-use std::sync::OnceLock;
+use std::{borrow::Cow, sync::OnceLock};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::wtf8::Wtf8;
@@ -57,8 +57,9 @@ pub(crate) struct PropertyRenames {
 struct Occurrences<'a> {
     /// Use count and first position of each name in a mangled position.
     counts: FxHashMap<&'a str, (u32, usize)>,
-    /// Names that are kept.
-    kept: FxHashSet<&'a str>,
+    /// Names that are kept. A named regex group whose name has escapes
+    /// owns its decoded name.
+    kept: FxHashSet<Cow<'a, str>>,
     /// String literal values, which generated names avoid.
     strings: FxHashSet<&'a str>,
 }
@@ -72,7 +73,7 @@ impl<'a> Occurrences<'a> {
     /// Records a name, which is kept if `kept`.
     fn name(&mut self, name: &'a str, kept: bool, position: usize) {
         if kept {
-            self.kept.insert(name);
+            self.kept.insert(Cow::Borrowed(name));
         } else {
             self.add(name, position);
         }
@@ -173,7 +174,7 @@ impl<'a> Occurrences<'a> {
                     if !quasi.is_cooked_undefined(ast)
                         && let Some(name) = ast.get_wtf8(quasi.cooked(ast)).as_str()
                     {
-                        self.kept.insert(name);
+                        self.kept.insert(Cow::Borrowed(name));
                     }
                 }
             }
@@ -346,7 +347,8 @@ impl PropertyRenames {
                     }
                 }
                 // The names of named groups are properties of a match's
-                // `groups`, as `a` in `/(?<a>.)/.exec(b).groups.a`.
+                // `groups`, as `a` in `/(?<a>.)/.exec(b).groups.a`. A name
+                // can be written with escapes, as `\u0061` for `a`.
                 NodeKindData::RegExpLiteral(regex) => {
                     let pattern = ast.get_utf8(regex.pattern(ast));
                     for (start, _) in pattern.match_indices("(?<") {
@@ -354,7 +356,12 @@ impl PropertyRenames {
                         if !rest.starts_with(['=', '!'])
                             && let Some(end) = rest.find('>')
                         {
-                            occurrences.kept.insert(&rest[..end]);
+                            let name = &rest[..end];
+                            occurrences.kept.insert(if name.contains('\\') {
+                                Cow::Owned(unescape_group_name(name))
+                            } else {
+                                Cow::Borrowed(name)
+                            });
                         }
                     }
                 }
@@ -508,6 +515,41 @@ fn undeclared_root(
         }
     }
     answer
+}
+
+/// Decodes the `\uXXXX` and `\u{X}` escapes of a regex group name, as
+/// `\u0061b` to `ab`. A pair of escaped surrogates is one code point. Other
+/// text is kept as written.
+fn unescape_group_name(name: &str) -> String {
+    let mut units = Vec::new();
+    let mut rest = name;
+    while let Some(start) = rest.find("\\u") {
+        units.extend(rest[..start].encode_utf16());
+        let escape = &rest[start + 2..];
+        let (hex, length) = match escape.strip_prefix('{') {
+            Some(braced) => match braced.find('}') {
+                Some(end) => (&braced[..end], end + 2),
+                None => ("", 0),
+            },
+            None => (escape.get(..4).unwrap_or(""), 4),
+        };
+        match u32::from_str_radix(hex, 16) {
+            Ok(code) if !hex.is_empty() => {
+                match char::from_u32(code) {
+                    Some(code) => units.extend(code.encode_utf16(&mut [0; 2]).iter()),
+                    // A surrogate, which pairs with the next escape.
+                    None => units.extend(u16::try_from(code).ok()),
+                }
+                rest = &escape[length..];
+            }
+            _ => {
+                units.extend("\\u".encode_utf16());
+                rest = escape;
+            }
+        }
+    }
+    units.extend(rest.encode_utf16());
+    String::from_utf16_lossy(&units)
 }
 
 #[cfg(test)]
