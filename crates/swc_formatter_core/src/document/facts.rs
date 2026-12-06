@@ -157,7 +157,7 @@ impl Facts {
             }
             I::Trim => self.require_extended_print(),
             I::SoftLineIfGroupBreaks(_) => self.conditional_line(),
-            I::StartAlignText(_) | I::StartDedent | I::StartMarkRoot | I::StartDedentToRoot => {
+            I::StartAlignText(_) | I::StartDedent | I::StartMarkRoot => {
                 self.require_rich_indent();
             }
             I::Fragment { elements, summary } => self.fragment(Fragment { elements, summary }),

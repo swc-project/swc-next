@@ -1334,6 +1334,21 @@ fn rich_indentation() {
         ..spaces
     };
 
+    let allocator = Allocator::new();
+    let reset = doc(&allocator, |w| {
+        w.indent(|w| {
+            w.dedent_to_root(|w| {
+                w.hard_line();
+                w.text("root");
+            });
+            w.hard_line();
+            w.text("outer");
+        });
+    });
+    assert!(!reset.root.rich_indent());
+    assert_decoded_prints(Doc { ..reset }, tabs);
+    assert_eq!(reset.print(tabs), "\nroot\n\touter");
+
     let output = rich_indentation_document(spaces, |w| {
         w.align_text("> ", |w| {
             w.hard_line();
