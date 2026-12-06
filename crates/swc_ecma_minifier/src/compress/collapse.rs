@@ -213,7 +213,9 @@ fn in_generator(ast: &Ast<'_>, semantic: &Semantic<'_>, scope: ScopeId) -> bool 
     while let Some(id) = ancestor {
         let scope = semantic.scope(id);
         match scope.kind {
-            ScopeKind::Block | ScopeKind::With => ancestor = scope.parent,
+            ScopeKind::Block | ScopeKind::FunctionBody | ScopeKind::With => {
+                ancestor = scope.parent;
+            }
             ScopeKind::Function => {
                 return matches!(ast.kind_data(scope.node),
                     NodeKindData::Function(function) if function.generator(ast));

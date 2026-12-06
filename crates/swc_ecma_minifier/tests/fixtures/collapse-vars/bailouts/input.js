@@ -61,3 +61,11 @@ export function* generatorVar() {
   };
   var x = 1;
 }
+
+export function* generatorDefaultVar(p = 0) {
+  yield function (it) {
+    var a = it.next();
+    return [x, a.done];
+  };
+  var x = 1;
+}
