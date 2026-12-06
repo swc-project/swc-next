@@ -1985,6 +1985,25 @@ mod tests {
             "function f(){function n(){h()}/* #__NOINLINE__ */n()}"
         );
 
+        let output = minify_with_comments("function f(){function g(){h()}/*@__NOINLINE__*/g?.()}");
+        assert_eq!(
+            output,
+            "function f(){function n(){h()}/*@__NOINLINE__*/n?.()}"
+        );
+
+        let output = minify_with_comments("function f(){function g(){h()}/*@__NOINLINE__*/(g)()}");
+        assert_eq!(
+            output,
+            "function f(){function n(){h()}/*@__NOINLINE__*/(n)()}"
+        );
+
+        let output =
+            minify_with_comments("function f(){function g(){h()}let a=g;/*@__NOINLINE__*/a()}");
+        assert_eq!(
+            output,
+            "function f(){function n(){h()}/*@__NOINLINE__*/n()}"
+        );
+
         let output = minify_with_comments("function f(){function g(){h()}/* note */g()}");
         assert_eq!(output, "function f(){/* note */!function(){h()}()}");
     }

@@ -12,7 +12,8 @@
 //! initialized with another single-use binding, as in `var a = f; a()`, is
 //! an alias, and the function moves to the alias's use. A call annotated
 //! with `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/` keeps its function in
-//! place, when the parser keeps comments.
+//! place, also when it calls an alias of the function, when the parser
+//! keeps comments.
 //!
 //! The analysis decides every move before the traversal. Only its use can
 //! call a single-use function, so constant inlining treats the code of such a
@@ -66,6 +67,10 @@ pub(super) struct MovedFunctions {
     /// pass makes the same decision.
     pub(super) blockers: IdSet<NodeId>,
     candidates: Vec<Candidate>,
+    /// Functions that stay in place, by function node, because a call of
+    /// the function or of an alias of it has a `/*@__NOINLINE__*/`
+    /// annotation.
+    kept: IdSet<NodeId>,
     /// Bindings that may name a function, until they have one use left
     /// outside removed code.
     pending: Vec<SymbolId>,
@@ -148,6 +153,10 @@ impl MovedFunctions {
                     self.candidates.push(candidate);
                     false
                 }
+                Found::Kept(function) => {
+                    self.kept.insert(function.node_id());
+                    false
+                }
                 Found::Never => false,
                 Found::NotYet => true,
             }
@@ -228,7 +237,10 @@ impl MovedFunctions {
         let mut moved = IdSet::default();
         let mut aliases = Vec::new();
         for (index, (candidate, shadowed)) in candidates.iter().zip(shadowed).enumerate() {
-            if shadowed.is_some() || removed(candidate.symbol) {
+            if shadowed.is_some()
+                || removed(candidate.symbol)
+                || self.kept.contains(candidate.function.node_id())
+            {
                 continue;
             }
             // A declaration is hoisted, so its use can be anywhere. A
@@ -644,7 +656,7 @@ fn may_name_function(
 /// Whether a `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/` comment comes
 /// right before `start`, the start of a call, with only whitespace and other
 /// comments between them.
-fn noinline(ast: &Ast<'_>, start: u32) -> bool {
+pub(super) fn noinline(ast: &Ast<'_>, start: u32) -> bool {
     let source = ast.source().as_bytes();
     let comments = ast.comments();
     let before = comments.partition_point(|comment| comment.span.end <= start);
@@ -673,6 +685,9 @@ fn noinline(ast: &Ast<'_>, start: u32) -> bool {
 /// Whether a binding names a function that may move to its use.
 enum Found {
     Candidate(Candidate),
+    /// The use is a call annotated with `/*@__NOINLINE__*/`, so the
+    /// function does not move, also not to the initializer of an alias.
+    Kept(Expr),
     Never,
     /// The binding is an alias of a function whose binding has more than
     /// one use left.
@@ -716,10 +731,10 @@ fn candidate(
     if contains(span, use_span) {
         return Found::Never;
     }
-    let callee = declarations.callees.contains(reference.node);
-    if callee && noinline(ast, use_span.start) {
-        return Found::Never;
+    if declarations.noinline.contains(reference.node) {
+        return Found::Kept(function);
     }
+    let callee = declarations.callees.contains(reference.node);
     let arrow = matches!(
         ast.expr_data(function),
         ExprData::ArrowFunctionExpression(_)

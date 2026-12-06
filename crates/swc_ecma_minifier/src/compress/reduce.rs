@@ -20,7 +20,7 @@ use swc_next_ecma_semantic::{
 
 use super::{
     effects::may_have_side_effects,
-    inline::{LiveUses, MovedFunctions},
+    inline::{LiveUses, MovedFunctions, noinline},
     value::{Value, skip_parentheses},
 };
 use crate::{CompressOptions, id_set::IdSet, mangle::Renames};
@@ -129,6 +129,9 @@ pub(super) struct Declarations {
     pub(super) callees: IdSet<NodeId>,
     /// The calls of `callees`, with their callees.
     callee_calls: Vec<(NodeId, NodeId)>,
+    /// References that are the callee of a call, optional or not, annotated
+    /// with `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/`.
+    pub(super) noinline: IdSet<NodeId>,
     /// Operands of `delete`.
     pub(super) deleted: IdSet<NodeId>,
     /// Spans of loop statements.
@@ -203,9 +206,13 @@ impl Declarations {
                 }
                 NodeKindData::CallExpression(call) => {
                     let callee = skip_parentheses(ast, call.callee(ast));
-                    if !call.optional(ast)
-                        && ast.node_kind(callee.node_id()) == NodeKind::IdentifierReference
-                    {
+                    let named = ast.node_kind(callee.node_id()) == NodeKind::IdentifierReference;
+                    // The annotation comes before the call, which starts at
+                    // the parenthesis of a parenthesized callee.
+                    if named && noinline(ast, ast.span(node).start) {
+                        declarations.noinline.insert(callee.node_id());
+                    }
+                    if !call.optional(ast) && named {
                         declarations.callees.insert(callee.node_id());
                         declarations.callee_calls.push((callee.node_id(), node));
                     } else if super::parameters::is_function(ast, call.callee(ast)) {
