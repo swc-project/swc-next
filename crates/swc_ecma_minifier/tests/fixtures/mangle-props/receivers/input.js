@@ -7,3 +7,6 @@ class Host extends require("./base.cjs").Base {
 class Local { _own() { return this._value; } }
 console.log(this._appVersion, new Host().current(), Host.make(), new Local()._own());
 console.log({ _baseMethod: 1, _baseField: 2, _create: 3, _value: 4, _plain: 5 });
+class Bus extends require("node:events") {}
+class Channel extends Bus { count() { return this.listenerCount("data"); } }
+console.log(new Bus().listenerCount("data"), new Channel().count(), { listenerCount: 6 });

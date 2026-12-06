@@ -94,8 +94,9 @@ pub struct MangleOptions {
 /// property name, such as `a[name]`, for a mangled name, and never read one
 /// from data, such as parsed JSON. Names that a property of an undeclared
 /// global or of an import reads, such as `b` in `window.b` or in `ns.b` for
-/// `import * as ns from "a"`, also through `this` and `super` in a class
-/// that extends one and the top-level `this` of a script, are kept unless
+/// `import * as ns from "a"`, also through a class that extends one, its
+/// instances and subclasses, and `this` and `super` in it, and through the
+/// top-level `this` of a script, are kept unless
 /// `undeclared` is set, and so are
 /// the names of DOM and JavaScript builtin properties and the names that a
 /// `with` statement can look up on its object.
@@ -139,9 +140,10 @@ pub struct PropertyMangleOptions {
     /// variable that one initializes, assigns, or destructures, also as a
     /// default value, as `app` in `const { app } = require("electron")` and
     /// `fs` in `function f(fs = require("fs")) {}`, of the elements that
-    /// `for-of` reads from one, of `this` and `super` in a class that extends one, as
-    /// `b` in `class extends Base { a() { super.b() } }`, and of the
-    /// top-level `this` of a script. Disabled by default.
+    /// `for-of` reads from one, of a class that extends one, its instances
+    /// and subclasses, and `this` and `super` in it, as `b` in
+    /// `class extends Base { a() { super.b() } }`, and of the top-level
+    /// `this` of a script. Disabled by default.
     pub undeclared: bool,
 }
 

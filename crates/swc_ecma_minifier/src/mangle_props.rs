@@ -12,9 +12,10 @@
 //! `import * as ns from "a"` and `const ns = await import("a")`, are kept,
 //! also through variables that such a value initializes, assigns, or
 //! destructures, as
-//! `app.b` for `const { app } = require("a")`, and through `this` and `super`
-//! in a class that extends such a value, and the top-level `this` of a
-//! script, unless `undeclared` is set. So
+//! `app.b` for `const { app } = require("a")`, through a class that extends
+//! such a value, its instances, its subclasses, and `this` and `super` in
+//! it, and through the top-level `this` of a script, unless `undeclared` is
+//! set. So
 //! are the names that a `with` statement can look up on its object, the names
 //! of DOM and JavaScript builtins, and the names that the options reserve. Generated names avoid every kept name, every mangled name, and
 //! every string literal value, so a renamed property never takes the name of
@@ -1324,9 +1325,10 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// external chain, as `ns` in `const ns = await import("a")`, `app` in
 /// `const { app } = require("electron")`, and `fs` in `fs = require("fs")` and
 /// in `function f(fs = require("fs")) {}`, the variables that a `for-of`
-/// statement assigns the elements of an external iterable to, and the
-/// `this` and `super` expressions of a class that extends an external value
-/// and of the top level of a script. An alias of an alias is external too, as
+/// statement assigns the elements of an external iterable to, the classes
+/// that extend an external value, as `A` in `class A extends Base {}`, and
+/// the `this` and `super` expressions of such a class and of the top level
+/// of a script. An alias of an alias is external too, as
 /// `io` in `const fs = require("fs"), io = fs.promises`, so the aliases are
 /// found again until no new one is found.
 fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
@@ -1377,6 +1379,17 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
                     add(
                         target_symbols(ast, semantic, assignment.left(ast)),
                         assignment.right(ast),
+                    );
+                }
+            }
+            // A class that extends an external value, whose instances and
+            // subclasses have the properties of that value too, as `A` in
+            // `class A extends Base {}`.
+            NodeKindData::Class(class) => {
+                if let (Some(id), Some(super_class)) = (class.id(ast), class.super_class(ast)) {
+                    add(
+                        semantic.symbol_of(id.node_id()).into_iter().collect(),
+                        super_class,
                     );
                 }
             }
@@ -1631,7 +1644,7 @@ fn add_target_symbol(
 /// Whether the chain of property reads and calls that `expr` starts from an
 /// `external` read, as `window` in `window.a.b()`, from `import.meta`, or
 /// from `import()`. A logical or conditional expression is external when an
-/// operand that can be its value is. `roots` memoizes the answer for each node of a chain.
+/// operand that can be its value is, and a class when its base class is. `roots` memoizes the answer for each node of a chain.
 fn external_root(ast: &Ast<'_>, expr: Expr, external: &IdSet<NodeId>, roots: &mut [u8]) -> bool {
     let mut chain = Vec::new();
     let mut expr = expr;
@@ -1673,6 +1686,12 @@ fn external_root(ast: &Ast<'_>, expr: Expr, external: &IdSet<NodeId>, roots: &mu
             ExprData::IdentifierReference(_) | ExprData::ThisExpression(_) | ExprData::Super(_) => {
                 break external.contains(expr.node_id());
             }
+            // A class has the static properties of its base class, and its
+            // instances have the properties of the instances of the base.
+            ExprData::Class(class) => match class.super_class(ast) {
+                Some(super_class) => super_class,
+                None => break false,
+            },
             // The module namespace of another module.
             ExprData::ImportExpression(_) => break true,
             // The host creates `import.meta` and its properties.
