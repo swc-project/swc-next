@@ -3262,6 +3262,7 @@ allowsFeature
 alpha
 alphaMode
 alphaToCoverageEnabled
+alphabet
 alphabeticBaseline
 alt
 altGraphKey
@@ -4369,6 +4370,7 @@ cursor
 curve
 customElements
 customError
+customSections
 cx
 cy
 d
@@ -5916,6 +5918,7 @@ languages
 largeArcFlag
 last
 lastChild
+lastChunkHandling
 lastElementChild
 lastError
 lastEventId
@@ -6672,6 +6675,7 @@ oldURL
 oldValue
 oldVersion
 olderShadowRoot
+omitPadding
 omnibox
 on
 onActivated

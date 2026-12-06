@@ -6,3 +6,6 @@ export const format = (n) => new Intl.NumberFormat("en-US", { maximumFractionDig
 export const collator = new Intl.Collator("en", { sensitivity: "base" });
 export const firstErrors = (promises) => Promise.any(promises).catch((error) => error.errors);
 export class Field { static formAssociated = true; static disabledFeatures = []; formResetCallback() {} formDisabledCallback(disabled) {} formAssociatedCallback(form) {} formStateRestoreCallback(state, mode) {} }
+export const base64 = (bytes) => bytes.toBase64({ alphabet: "base64url", omitPadding: true });
+export const decoded = (text) => Uint8Array.fromBase64(text, { lastChunkHandling: "loose" });
+export const sections = (module, name) => module.customSections(name);
