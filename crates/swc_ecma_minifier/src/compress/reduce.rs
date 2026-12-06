@@ -76,8 +76,10 @@ pub(super) struct Reduction {
     pub(super) collapse_pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
     removed_symbols: IdSet<SymbolId>,
     inlined_symbols: IdSet<SymbolId>,
-    /// The code that removing each declaration removes.
-    containers: FxHashMap<SymbolId, Span>,
+    /// The code that removing each declaration removes, or `None` for a
+    /// declarator in skipped code, whose references the dead-code walk
+    /// already removed by node.
+    containers: FxHashMap<SymbolId, Option<Span>>,
     /// For containers that lost a use, the number of their uses outside
     /// removed code and outside the container itself.
     outside: FxHashMap<SymbolId, usize>,
@@ -887,13 +889,15 @@ impl Reduction {
             let Some((span, _)) = self.container(ast, context, declarations, symbol) else {
                 return true;
             };
+            // A span scan of a declarator in skipped code would also remove a
+            // live reference elsewhere that shares a span, as a clone does.
+            let span = (!self.is_dead_declarator(semantic, declarations, symbol)).then_some(span);
             self.containers.insert(symbol, span);
             // Uses in the declaration itself, such as recursive calls, are
             // removed with it.
-            if self
-                .live_uses(semantic, symbol)
-                .all(|id| contains(span, ast.span(semantic.reference(id).node)))
-            {
+            if self.live_uses(semantic, symbol).all(|id| {
+                span.is_some_and(|span| contains(span, ast.span(semantic.reference(id).node)))
+            }) {
                 worklist.push(symbol);
             }
             false
@@ -904,9 +908,24 @@ impl Reduction {
             if !self.removed_symbols.insert(symbol) {
                 continue;
             }
-            let span = self.containers[&symbol];
-            self.remove_references(ast, semantic, span, &mut worklist);
+            if let Some(span) = self.containers[&symbol] {
+                self.remove_references(ast, semantic, span, &mut worklist);
+            }
         }
+    }
+
+    /// Whether the declarator of `symbol` is in skipped code.
+    fn is_dead_declarator(
+        &self,
+        semantic: &Semantic<'_>,
+        declarations: &Declarations,
+        symbol: SymbolId,
+    ) -> bool {
+        semantic
+            .declarations(symbol)
+            .next()
+            .and_then(|declaration| declarations.statement(declaration.node))
+            .is_some_and(|(declarator, _)| self.dead.contains(declarator.node_id()))
     }
 
     /// Marks the references in `span` as removed code, and queues the
@@ -975,7 +994,8 @@ impl Reduction {
         let Some(&container) = self.containers.get(&target) else {
             return;
         };
-        if contains(container, ast.span(reference.node)) {
+        let inside = |node: NodeId| container.is_some_and(|span| contains(span, ast.span(node)));
+        if inside(reference.node) {
             return;
         }
         // The count is taken when a use is first removed, after this one.
@@ -984,8 +1004,7 @@ impl Reduction {
                 .uses(target)
                 .iter()
                 .filter(|id| {
-                    !self.removed_references[id.index()]
-                        && !contains(container, ast.span(semantic.reference(**id).node))
+                    !self.removed_references[id.index()] && !inside(semantic.reference(**id).node)
                 })
                 .count()
                 + 1

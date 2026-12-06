@@ -2603,5 +2603,13 @@ mod tests {
             |ast| share_read_spans(ast, "result"),
         );
         assert!(output.contains("[7]"), "{output}");
+
+        // Removing the declarator in the dead branch keeps the live read,
+        // though the skipped read has its span.
+        let output = minify_edited(
+            "function f() { var payload = [7]; if (false) { let unused = consume(payload); } return payload[0]; } console.log(f());",
+            |ast| share_read_spans(ast, "payload"),
+        );
+        assert!(output.contains("[7]"), "{output}");
     }
 }
