@@ -47,9 +47,11 @@ pub struct CompressOptions {
     /// that nothing assigns. A value without side effects, such as an array
     /// literal or a function expression, can also move past other code,
     /// but not into a branch, a loop, or a function. An anonymous function
-    /// or class that moves loses the `name` it would take from the
-    /// variable, as in `var C = class {}; return new C()`, whose
-    /// `constructor.name` becomes `""`. A value with a `/* #__PURE__ */` or
+    /// or class that moves does not take its `name` from the variable. It
+    /// takes the name of its new position, if any, or the empty string: in
+    /// `var C = class {}; return new C()`, `constructor.name` becomes `""`,
+    /// and in `var f = function () {}; return { k: f }`, the `name` of `k`
+    /// becomes `"k"`. A value with a `/* #__PURE__ */` or
     /// `/* #__NO_SIDE_EFFECTS__ */` annotation in the comments of the AST
     /// stays, because the annotation would print in front of the call that
     /// takes the value. Enabled by default.
