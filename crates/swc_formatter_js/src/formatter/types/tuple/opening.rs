@@ -14,17 +14,8 @@ use crate::formatter::types::conditional::PreparedConditionalType;
 /// The last source line can belong to the union when its opening softline breaks.
 #[derive(Clone, Copy)]
 pub(super) enum TupleMemberLine {
-    BeforeBar(u32),
+    BeforeLine(u32),
     InlineBlock,
-}
-
-impl TupleMemberLine {
-    fn start(self, item_start: u32) -> u32 {
-        match self {
-            Self::BeforeBar(before_newline) => before_newline,
-            Self::InlineBlock => item_start,
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -48,6 +39,13 @@ impl<'ast> TupleUnionOpening<'ast> {
         if let Some(inline) = self.inline {
             // Both printable layouts share the same union members.
             let (body, output) = writer.record_with_value(indented)?;
+            if body.preferred_breaks() {
+                writer.group(false, |writer| {
+                    writer.write_fragment(self.prefix);
+                    writer.write_fragment(body);
+                });
+                return Ok(output);
+            }
             let compact = record(writer, |writer| {
                 writer.write_fragment(inline);
                 writer.write_fragment(body);
@@ -76,11 +74,10 @@ impl<'ast> TupleUnionOpening<'ast> {
     }
 }
 
-/// The flat tuple can print the compact member directly. In a broken tuple the
-/// pending source blank makes the leading suffix boundary select the full
-/// member, whose first newline consumes it at the chosen indentation.
+/// A broken tuple keeps the member's source blank in its full layout.
 pub(super) fn write_after_tuple_blank<'ast, T, E>(
     writer: &mut Writer<'ast>,
+    tuple: &GroupScope,
     print: impl FnOnce(&mut Writer<'ast>) -> Result<T, E>,
 ) -> Result<T, E> {
     let (full, output) = writer.record_with_value(print)?;
@@ -88,14 +85,9 @@ pub(super) fn write_after_tuple_blank<'ast, T, E>(
         writer.write_fragment(full);
         return Ok(output);
     }
-    let empty = record(writer, |_| {});
-    let pending = record(writer, |writer| writer.line_suffix(|_| {}));
-    writer.if_break_doc(ConditionTarget::Current, pending, empty);
-    let compact = record(writer, |writer| {
-        writer.line_suffix_boundary();
-        writer.write_inline_fragment(full);
-    });
-    writer.write_alternatives(&[compact], full);
+    let compact = record(writer, |writer| writer.write_inline_fragment(full));
+    let tuple = writer.name_open_group(tuple);
+    writer.if_break_doc(ConditionTarget::Group(tuple), full, compact);
     Ok(output)
 }
 
@@ -122,29 +114,33 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             return Ok(None);
         }
         let gap = item.leading_gap();
-        let source = self.ast.source();
-        let before_bar = (source.as_bytes()[gap.end as usize] == b'|')
-            .then(|| {
-                let prefix = source[..gap.end as usize].trim_end_matches([' ', '\t']);
-                prefix
-                    .strip_suffix("\r\n")
-                    .or_else(|| prefix.strip_suffix(['\r', '\n']))
-                    .map(|s| s.len() as u32)
-            })
-            .flatten();
-        let line = if let Some(start) = before_bar {
-            TupleMemberLine::BeforeBar(start)
-        } else if self
+        let last_comment = if self
             .comments
             .first()
             .is_some_and(|comment| comment.span.start < gap.end)
-            && self.comments.between(gap)?.last().is_some_and(|&last| {
-                last.kind == CommentKind::Block
-                    && self.comment_roles(last).is_empty()
-                    && self.line_breaks(last.span.end, gap.end) == 0
-                    && self.line_constraint(last.span.end, gap.end) == LineConstraint::Unconstrained
-            })
         {
+            self.comments.between(gap)?.last().copied()
+        } else {
+            None
+        };
+        let before_line = (self.ast.source().as_bytes()[gap.end as usize] == b'|'
+            || last_comment.is_some_and(|comment| comment.kind == CommentKind::Line))
+        .then(|| {
+            let prefix = self.source(gap).trim_end_matches([' ', '\t']);
+            prefix
+                .strip_suffix("\r\n")
+                .or_else(|| prefix.strip_suffix(['\r', '\n', '\u{2028}', '\u{2029}']))
+                .map(|text| gap.start + text.len() as u32)
+        })
+        .flatten();
+        let line = if let Some(start) = before_line {
+            TupleMemberLine::BeforeLine(start)
+        } else if last_comment.is_some_and(|last| {
+            last.kind == CommentKind::Block
+                && self.comment_roles(last).is_empty()
+                && self.line_breaks(last.span.end, gap.end) == 0
+                && self.line_constraint(last.span.end, gap.end) == LineConstraint::Unconstrained
+        }) {
             TupleMemberLine::InlineBlock
         } else {
             return Ok(None);
@@ -228,12 +224,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.write_fragment(comments_doc);
             if let Some(&last) = comments.last() {
                 let end = item.leading_gap().end;
-                let end = if self.comment_roles(last).is_empty() {
-                    line.start(end)
+                if let TupleMemberLine::BeforeLine(start) = line
+                    && last.span.end <= start
+                    && self.comment_roles(last).is_empty()
+                {
+                    // The union's opening softline supplies the last source break.
+                    for _ in 1..self.comment_gap_after_lines(last, end, packet.as_ref()) {
+                        writer.hard_line();
+                    }
                 } else {
-                    end
-                };
-                self.comment_gap_after_with_packet(last, end, packet.as_ref(), writer);
+                    self.comment_gap_after_with_packet(last, end, packet.as_ref(), writer);
+                }
             }
         });
         if source.preferred_breaks() || broken.preferred_breaks() {

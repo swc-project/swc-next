@@ -92,7 +92,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         check.tuple_check_union().map(|union| (*line, union))
                     });
                     let blank = match (sequence.separator(), shared.as_ref()) {
-                        (Some(separator), Some((TupleMemberLine::BeforeBar(start), _))) => {
+                        (Some(separator), Some((TupleMemberLine::BeforeLine(start), _))) => {
                             separator.write_before_member_line(
                                 self,
                                 span.start,
@@ -132,7 +132,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                             )
                         };
                         if blank {
-                            opening::write_after_tuple_blank(writer, print)?
+                            opening::write_after_tuple_blank(writer, &tuple, print)?
                         } else {
                             print(writer)?
                         }

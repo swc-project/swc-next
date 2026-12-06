@@ -92,8 +92,8 @@ impl SequenceSeparator<'_> {
         Ok(())
     }
 
-    /// An independent source blank remains with the list. Only the last newline
-    /// before a leading bar can take the place of the member's opening.
+    /// An independent source blank remains with the list. Only the last source
+    /// newline can take the place of the member's opening.
     pub(in crate::formatter) fn write_before_member_line<'ast>(
         self,
         formatter: &Formatter<'ast, '_>,

@@ -130,16 +130,21 @@ test("reflows a shared tuple blank in a composed Prettier Doc", () => {
     { lang: "ts" },
   );
   const { doc } = decodeDoc(buffer);
-  assert.equal(utils.willBreak(utils.stripTrailingHardline(doc)), false);
+  const embedded = utils.stripTrailingHardline(doc);
   const pair = encodeDoc([doc, doc]).buffer;
   function printAt(printWidth) {
     const options = { lineWidth: printWidth, indentWidth: 2 };
     const output = printDocBufferSync(buffer, options);
-    const repeated = printer.printDocToString([doc, doc], {
-      printWidth,
-      tabWidth: 2,
-    }).formatted;
+    const prettierOptions = { printWidth, tabWidth: 2 };
+    const repeated = printer.printDocToString(
+      [doc, doc],
+      prettierOptions,
+    ).formatted;
     assert.equal(repeated, output + output);
+    assert.equal(
+      printer.printDocToString(embedded, prettierOptions).formatted,
+      output.replace(/\n$/, ""),
+    );
     assert.equal(printDocBufferSync(pair, options), repeated);
     return output;
   }
