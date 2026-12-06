@@ -82,7 +82,8 @@ pub struct MangleOptions {
 /// `const has = Function.call.bind(hasOwn)`, and the replacer array of
 /// `JSON.stringify(a, ["b"])`, also through a conditional expression and a
 /// variable that only the array is assigned to, as `keys` in
-/// `const keys = ["b"]`. When the program defines a
+/// `const keys = ["b"]`. The names of such an array that other code reads
+/// too, as in `keys.includes("b")`, are kept. When the program defines a
 /// method of one of these names itself, also by name, as in
 /// `Object.defineProperty(c, "hasOwnProperty", d)`, the names that calls
 /// such as `a.hasOwnProperty("b")` and `c.hasOwnProperty.call(a, "b")` pass

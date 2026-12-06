@@ -83,7 +83,8 @@ struct Occurrences<'a> {
     /// Reads of computed names from external objects.
     external_reads: IdSet<NodeId>,
     /// The names in arrays that variables hold, which calls such as
-    /// `JSON.stringify(a, keys)` read, as `"b"` in `const keys = ["b"]`.
+    /// `JSON.stringify(a, keys)` read, as `"b"` in `const keys = ["b"]`,
+    /// when no other code reads the arrays.
     constant_names: Vec<Expr>,
 }
 
@@ -360,10 +361,13 @@ impl PropertyRenames {
         (keep_fnames, keep_classnames): (bool, bool),
         undeclared: &IdSet<NodeId>,
         functions: &FunctionAliases,
-        constants: &FxHashMap<NodeId, Expr>,
+        constants: &ConstantArrays,
         external: &IdSet<NodeId>,
     ) -> Occurrences<'a> {
         let mut occurrences = Occurrences::default();
+        // The reads of constant arrays that calls such as
+        // `JSON.stringify(a, keys)` read the names of.
+        let mut name_reads = IdSet::default();
         // Whether the root of each property chain is external: 0 unknown, 1
         // no, 2 yes.
         let mut roots = vec![0u8; ast.node_count()];
@@ -434,7 +438,7 @@ impl PropertyRenames {
                     {
                         // A method can be defined by name, as in
                         // `Object.defineProperty(a, "hasOwnProperty", b)`.
-                        for_each_name(ast, name, constants, &mut |name, _| {
+                        for_each_name(ast, name, &constants.reads, &mut |name, _| {
                             defines_method |= matches!(ast.expr_data(name),
                                 ExprData::StringLiteral(literal)
                                     if ast.get_wtf8(literal.value(ast)).as_str().is_some_and(is_property_name_method));
@@ -451,12 +455,10 @@ impl PropertyRenames {
                             self.property_name_calls.insert(node, argument);
                         }
                         let kept = options.keep_quoted || external;
-                        for_each_name(ast, name, constants, &mut |name, constant| {
+                        for_each_name(ast, name, &constants.reads, &mut |name, read| {
                             occurrences.strings(ast, name, kept, index);
-                            // The traversal does not reach the array from
-                            // the call, so it is renamed before.
-                            if constant && !external {
-                                occurrences.constant_names.push(name);
+                            if let Some(read) = read {
+                                name_reads.insert(read);
                             }
                         });
                     }
@@ -562,6 +564,31 @@ impl PropertyRenames {
             }
             let kept = options.keep_quoted || external || defines_method;
             occurrences.strings(ast, name, kept, index);
+        }
+        for (array, reads) in &constants.arrays {
+            let read_names = |read: &NodeId| name_reads.contains(*read);
+            // An array that no call reads names from holds only strings.
+            if !reads.iter().any(read_names) {
+                continue;
+            }
+            // The traversal does not reach the array from the call, so it is
+            // renamed before. Other code, as `keys.includes("b")`, reads the
+            // elements as strings, so their names are kept then.
+            let renamed = reads.iter().all(read_names);
+            let ExprData::ArrayExpression(array) = ast.expr_data(*array) else {
+                continue;
+            };
+            for id in array.elements(ast).iter() {
+                if let Some(element) = ast.get_node_in_sub_range(id)
+                    && let ArgumentData::Expr(element) = ast.argument_data(element)
+                {
+                    if renamed {
+                        occurrences.constant_names.push(element);
+                    } else {
+                        occurrences.strings(ast, element, true, 0);
+                    }
+                }
+            }
         }
         occurrences
     }
@@ -952,20 +979,20 @@ fn is_bound_call(ast: &Ast<'_>, call: CallExpression, undeclared: &IdSet<NodeId>
 /// that a conditional or logical expression can evaluate to, as in
 /// `JSON.stringify(a, c ? ["b"] : ["d"])`, and of the array that a read in
 /// `constants` reads, as `b` in `const keys = ["b"]` for
-/// `JSON.stringify(a, keys)`. The second argument of `f` tells whether the
-/// name is an element of such a constant.
+/// `JSON.stringify(a, keys)`. The second argument of `f` is the read of
+/// such a constant when the name is an element of it.
 fn for_each_name(
     ast: &Ast<'_>,
     argument: Expr,
     constants: &FxHashMap<NodeId, Expr>,
-    f: &mut impl FnMut(Expr, bool),
+    f: &mut impl FnMut(Expr, Option<NodeId>),
 ) {
     fn visit(
         ast: &Ast<'_>,
         argument: Expr,
         constants: &FxHashMap<NodeId, Expr>,
-        constant: bool,
-        f: &mut impl FnMut(Expr, bool),
+        constant: Option<NodeId>,
+        f: &mut impl FnMut(Expr, Option<NodeId>),
     ) {
         match ast.expr_data(argument) {
             ExprData::ArrayExpression(array) => {
@@ -995,19 +1022,28 @@ fn for_each_name(
                 visit(ast, parenthesized.expression(ast), constants, constant, f);
             }
             ExprData::IdentifierReference(reference) => match constants.get(&reference.node_id()) {
-                Some(&array) => visit(ast, array, constants, true, f),
+                Some(&array) => visit(ast, array, constants, Some(reference.node_id()), f),
                 None => f(argument, constant),
             },
             _ => f(argument, constant),
         }
     }
-    visit(ast, argument, constants, false, f);
+    visit(ast, argument, constants, None, f);
 }
 
-/// The reads of the variables that only an array literal is assigned to,
-/// with the array, as `keys` in `const keys = ["a"]`.
-fn constant_arrays(ast: &Ast<'_>, semantic: &Semantic<'_>) -> FxHashMap<NodeId, Expr> {
-    let mut constants = FxHashMap::default();
+/// The arrays that variables hold, as `["a"]` in `const keys = ["a"]`.
+#[derive(Default)]
+struct ConstantArrays {
+    /// The array that each read of such a variable reads.
+    reads: FxHashMap<NodeId, Expr>,
+    /// Each array, with the reads of its variable.
+    arrays: Vec<(Expr, Vec<NodeId>)>,
+}
+
+/// The variables that only an array literal is assigned to, as `keys` in
+/// `const keys = ["a"]`.
+fn constant_arrays(ast: &Ast<'_>, semantic: &Semantic<'_>) -> ConstantArrays {
+    let mut constants = ConstantArrays::default();
     for index in 0..ast.node_count() {
         let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(NodeId::from_usize(index))
         else {
@@ -1024,10 +1060,13 @@ fn constant_arrays(ast: &Ast<'_>, semantic: &Semantic<'_>) -> FxHashMap<NodeId, 
             if uses
                 .iter()
                 .all(|&id| !semantic.reference(id).flags.is_write())
+                && !uses.is_empty()
             {
-                for &id in uses {
-                    constants.insert(semantic.reference(id).node, init);
+                let reads: Vec<_> = uses.iter().map(|&id| semantic.reference(id).node).collect();
+                for &read in &reads {
+                    constants.reads.insert(read, init);
                 }
+                constants.arrays.push((init, reads));
             }
         }
     }

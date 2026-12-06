@@ -23,3 +23,5 @@ export const copiedValue = copied(copiedConfig, "copiedFeature");
 const replacerKeys = ["listed"];
 export const listedJson = JSON.stringify({ listed: 5, unlisted: 6 }, replacerKeys);
 export const chosenJson = (flag) => JSON.stringify({ chosen: 7, other: 8 }, flag ? ["chosen"] : ["other"]);
+const sharedKeys = ["shared"];
+export const sharedJson = [JSON.stringify({ shared: 9 }, sharedKeys), sharedKeys[0]];
