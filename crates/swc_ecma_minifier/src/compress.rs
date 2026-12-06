@@ -1917,4 +1917,13 @@ mod tests {
         let output = minify_with_comments("x = typeof /*#__PURE__*/ f() > \"u\";");
         assert_eq!(output, "x=\"u\"<typeof /* #__PURE__ */ f();");
     }
+
+    #[test]
+    fn collapsed_value_comments() {
+        let output = minify_with_comments("function f(g, h) { const a = /*#__PURE__*/ h(); g(a) }");
+        assert!(output.contains("= /* #__PURE__ */ "));
+
+        let output = minify_with_comments("function f(g, h) { let a; a = /*#__PURE__*/h(); g(a) }");
+        assert!(output.contains("= /* #__PURE__ */ "));
+    }
 }

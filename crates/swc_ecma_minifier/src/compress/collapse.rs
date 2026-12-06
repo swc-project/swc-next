@@ -17,18 +17,21 @@
 //! runs once. Reads in branches, in loops, and in functions are not
 //! targets. A value stays where it would nest more than 256 expressions
 //! deep, so that a long chain of moves does not nest too deeply for a
-//! parser.
+//! parser. A value with a `/* #__PURE__ */` or `/* #__NO_SIDE_EFFECTS__ */`
+//! annotation stays: the code generator prints each comment before the
+//! first node that starts after it, so the annotation would print in front
+//! of the target and could mark another call as pure.
 
 use std::{collections::BTreeMap, ops::Bound};
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentOperator, AssignmentTargetData, Ast,
-    AstUtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class, DeclData, Expr, ExprData,
-    ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, NodeId, NodeKindData,
-    ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId, SimpleAssignmentTargetData,
-    Stmt, StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator,
-    VariableKind, Visit, VisitWith, YieldExpression,
+    AstUtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class, CommentKind, DeclData,
+    Expr, ExprData, ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, NodeId,
+    NodeKindData, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
+    SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
+    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, YieldExpression,
 };
 use swc_next_ecma_semantic::{
     Declaration, NameResolution, Reference, Semantic, SymbolFlags, scope::ScopeKind,
@@ -962,6 +965,9 @@ impl Compressor {
                 read
             }
         };
+        if has_annotation(ast, ast.span(declarator.node_id())) {
+            return None;
+        }
         Some(Some(Search {
             target: Some(Target::Read(read)),
             value: init,
@@ -1015,6 +1021,7 @@ impl Compressor {
             .collapse
             .assignable
             .contains(reference.node_id())
+            || has_annotation(ast, ast.span(item.node_id()))
         {
             return None;
         }
@@ -1597,6 +1604,23 @@ impl Compressor {
         let context = Context::at(ast, expr, flags);
         self.compress_expr(ast, expr, context)
     }
+}
+
+/// Whether a `/* #__PURE__ */` or `/* #__NO_SIDE_EFFECTS__ */` annotation
+/// is in `span`, as the code generator recognizes it.
+fn has_annotation(ast: &Ast<'_>, span: Span) -> bool {
+    let comments = ast.comments();
+    let first = comments.partition_point(|comment| comment.span.start < span.start);
+    comments[first..]
+        .iter()
+        .take_while(|comment| comment.span.end <= span.end)
+        .any(|comment| {
+            comment.kind == CommentKind::Block
+                && matches!(
+                    ast.get_utf8(comment.value(ast.source().as_bytes())).trim(),
+                    "@__PURE__" | "#__PURE__" | "@__NO_SIDE_EFFECTS__" | "#__NO_SIDE_EFFECTS__"
+                )
+        })
 }
 
 /// Whether a statement can hold a value that its later items read: a

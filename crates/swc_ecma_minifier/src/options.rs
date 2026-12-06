@@ -49,7 +49,10 @@ pub struct CompressOptions {
     /// but not into a branch, a loop, or a function. An anonymous function
     /// or class that moves loses the `name` it would take from the
     /// variable, as in `var C = class {}; return new C()`, whose
-    /// `constructor.name` becomes `""`. Enabled by default.
+    /// `constructor.name` becomes `""`. A value with a `/* #__PURE__ */` or
+    /// `/* #__NO_SIDE_EFFECTS__ */` annotation in the comments of the AST
+    /// stays, because the annotation would print in front of the call that
+    /// takes the value. Enabled by default.
     pub collapse_vars: bool,
     /// Shorten comparisons: `===` to `==` when both operands have the same
     /// type, as in `typeof a === "b"` and `"a" === (b ? "c" : "d")`, and
