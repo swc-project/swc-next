@@ -98,6 +98,16 @@ pub struct MangleOptions {
 /// the names of DOM and JavaScript builtin properties and the names that a
 /// `with` statement can look up on its object.
 ///
+/// Other names of objects that the program exchanges with external code are
+/// mangled too, as in terser, and must be kept with `reserved` or `regex`:
+/// the keys of objects that the program passes to, returns to, or assigns
+/// for external code, as `b` in `lib.f({ b: 1 })` and in
+/// `module.exports = { b }`, the methods of a class that overrides an
+/// external class, as `componentDidMount` in
+/// `class extends Component { componentDidMount() {} }`, and the keys that
+/// the program destructures from values that external code passes to its
+/// callbacks, as `b` in `lib.load().then(({ b }) => b)`.
+///
 /// Each minification chooses the names from its own input, and no name
 /// cache carries them to another one. Code that is minified separately but
 /// shares objects, such as the chunks of one application, can therefore get
