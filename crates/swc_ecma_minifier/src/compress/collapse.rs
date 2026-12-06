@@ -21,11 +21,12 @@ use std::collections::BTreeMap;
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, AssignmentOperator, AssignmentTargetData, Ast, AstUtf8, BinaryOperator,
-    BindingPatternData, DeclData, Expr, ExprData, ForStatementInit, ForStatementInitData,
-    ForStatementLeftData, NodeId, NodeKindData, ObjectPropertyKindData, PropertyKey,
-    PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Stmt, StmtData, SubRange, SymbolId,
-    UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind,
+    Argument, ArgumentData, ArrowFunctionExpression, AssignmentOperator, AssignmentTargetData, Ast,
+    AstUtf8, AwaitExpression, BinaryOperator, BindingPatternData, DeclData, Expr, ExprData,
+    ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, NodeId, NodeKindData,
+    ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId, SimpleAssignmentTargetData,
+    Stmt, StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator,
+    VariableKind, Visit, VisitWith, YieldExpression,
 };
 use swc_next_ecma_semantic::{
     Declaration, NameResolution, Reference, Semantic, SymbolFlags, scope::ScopeKind,
@@ -53,6 +54,10 @@ pub(super) struct Collapse {
     /// Reads that cannot throw, of bindings that no code assigns. A value
     /// that moves past such a read does not change what it reads.
     stable: IdSet<NodeId>,
+    /// Reads like `stable` ones, of a `var` of an outer function. A value
+    /// that suspends its function can let the outer function run the
+    /// declarator of the `var` before the read.
+    captured: IdSet<NodeId>,
     /// Assigned references of local bindings that hold the assigned value
     /// until the next write: not global object properties, function
     /// expression names, constants, or imports.
@@ -84,11 +89,14 @@ pub(super) struct Builder {
     /// offset from which their reads are initialized, and the function of
     /// a parameter.
     initialized: IdMap<SymbolId, (u32, Option<ScopeId>)>,
+    /// The declaration scopes of `var` names. A declarator writes its name
+    /// without a write reference.
+    vars: IdMap<SymbolId, ScopeId>,
     /// Symbols whose writes `collapse_vars` can move.
     assignable: IdSet<SymbolId>,
     /// Reads of initialized symbols, which are stable if nothing writes the
     /// symbol.
-    reads: Vec<(NodeId, SymbolId)>,
+    reads: Vec<(NodeId, SymbolId, bool)>,
 }
 
 impl Builder {
@@ -148,6 +156,13 @@ impl Builder {
         if let Some(initialized) = initialized {
             self.initialized.insert(symbol, initialized);
         }
+        if flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+            && !declaration
+                .flags
+                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+        {
+            self.vars.insert(symbol, declaration.scope);
+        }
     }
 
     /// Records a reference.
@@ -186,13 +201,17 @@ impl Builder {
                 .get(symbol)
                 .is_some_and(|(start, _)| *start == 0 || ast.span(reference.node).start >= *start)
         {
-            self.reads.push((reference.node, symbol));
+            let captured = self
+                .vars
+                .get(symbol)
+                .is_some_and(|&declared| in_nested_function(semantic, reference.scope, declared));
+            self.reads.push((reference.node, symbol, captured));
         }
     }
 
     /// Records the reads of symbols that nothing writes as stable.
     pub(super) fn finish(self, collapse: &mut Collapse) {
-        for (node, symbol) in self.reads {
+        for (node, symbol, captured) in self.reads {
             if self.written.contains(symbol) {
                 continue;
             }
@@ -201,9 +220,30 @@ impl Builder {
             {
                 continue;
             }
-            collapse.stable.insert(node);
+            if captured {
+                collapse.captured.insert(node);
+            } else {
+                collapse.stable.insert(node);
+            }
         }
     }
+}
+
+/// Whether `scope` is in a function or a class static block that is nested
+/// in `declared`.
+fn in_nested_function(semantic: &Semantic<'_>, scope: ScopeId, declared: ScopeId) -> bool {
+    let mut ancestor = Some(scope);
+    while let Some(id) = ancestor {
+        if id == declared {
+            return false;
+        }
+        let scope = semantic.scope(id);
+        if matches!(scope.kind, ScopeKind::Function | ScopeKind::StaticBlock) {
+            return true;
+        }
+        ancestor = scope.parent;
+    }
+    false
 }
 
 /// Whether `scope` is in the body of a generator function, outside nested
@@ -253,6 +293,8 @@ struct Search {
     /// Whether the value can replace a callee or a tag: a member expression
     /// there would pass its object as `this`.
     callee: bool,
+    /// Whether the value can suspend its function with `await` or `yield`.
+    suspends: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -815,6 +857,7 @@ impl Compressor {
                 value: target,
                 strict: false,
                 callee: true,
+                suspends: false,
             };
             // Compressing a sequence again can move values in it.
             let outer = std::mem::replace(
@@ -896,6 +939,7 @@ impl Compressor {
             value: init,
             strict: may_have_side_effects(ast, init),
             callee: !is_member(ast, init),
+            suspends: suspends(ast, init),
         }))
     }
 
@@ -914,7 +958,8 @@ impl Compressor {
         }
         // Only values that must run first stop at an item.
         let waiting = !buffers.strict.is_empty();
-        (waiting && self.is_clean(ast, item)).then_some(None)
+        let suspends = buffers.strict.iter().any(|pending| pending.search.suspends);
+        (waiting && self.is_clean(ast, item, suspends)).then_some(None)
     }
 
     /// The assignment to a local variable that a later read can take.
@@ -946,6 +991,7 @@ impl Compressor {
             value: item,
             strict: true,
             callee: true,
+            suspends: suspends(ast, item),
         })
     }
 
@@ -999,13 +1045,15 @@ impl Compressor {
     }
 
     /// Whether `expr` has no effects that a moved value can observe or
-    /// change. Nothing is replaced.
-    fn is_clean(&mut self, ast: &mut Ast<'_>, expr: Expr) -> bool {
+    /// change, for a value that `suspends` its function or not. Nothing is
+    /// replaced.
+    fn is_clean(&mut self, ast: &mut Ast<'_>, expr: Expr, suspends: bool) -> bool {
         let search = Search {
             target: None,
             value: expr,
             strict: true,
             callee: true,
+            suspends,
         };
         self.walk(ast, &search, expr, 0) == Walk::Clean
     }
@@ -1085,7 +1133,7 @@ impl Compressor {
         // A child that may not run. It is not searched.
         macro_rules! maybe {
             ($child:expr) => {
-                if search.strict && !self.is_clean(ast, $child) {
+                if search.strict && !self.is_clean(ast, $child, search.suspends) {
                     return Walk::Fail;
                 }
             };
@@ -1110,7 +1158,10 @@ impl Compressor {
         }
         match ast.expr_data(expr) {
             ExprData::IdentifierReference(_) => {
-                return if self.candidates.collapse.stable.contains(expr.node_id()) {
+                let collapse = &self.candidates.collapse;
+                return if collapse.stable.contains(expr.node_id())
+                    || !search.suspends && collapse.captured.contains(expr.node_id())
+                {
                     Walk::Clean
                 } else {
                     Walk::Dirty
@@ -1532,6 +1583,38 @@ fn is_member(ast: &Ast<'_>, expr: Expr) -> bool {
         ast.expr_data(skip_parentheses(ast, expr)),
         ExprData::MemberExpression(_) | ExprData::ChainExpression(_)
     )
+}
+
+/// Whether `expr` has an `await` or a `yield` outside nested functions.
+fn suspends(ast: &Ast<'_>, expr: Expr) -> bool {
+    let mut finder = Suspends { ast, found: false };
+    expr.visit_with(&mut finder);
+    finder.found
+}
+
+struct Suspends<'a, 'b> {
+    ast: &'b Ast<'a>,
+    found: bool,
+}
+
+impl<'a> Visit<'a> for Suspends<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn visit_function(&mut self, _node: Function) {}
+
+    fn visit_arrow_function_expression(&mut self, _node: ArrowFunctionExpression) {}
+
+    fn visit_await_expression(&mut self, _node: AwaitExpression) {
+        self.found = true;
+    }
+
+    fn visit_yield_expression(&mut self, _node: YieldExpression) {
+        self.found = true;
+    }
 }
 
 /// Applies the moves of a scan to the declarations and expression statements

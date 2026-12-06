@@ -69,3 +69,29 @@ export function* generatorDefaultVar(p = 0) {
   };
   var x = 1;
 }
+
+export function asyncCapturedVar() {
+  var p = (async function () {
+    var r = await Promise.resolve(2);
+    return [x, r];
+  })();
+  var x = 1;
+  return p;
+}
+
+export function asyncCapturedBranch(k) {
+  var p = (async function () {
+    var r = await Promise.resolve(2);
+    return [k ? x : 0, r];
+  })();
+  var x = 1;
+  return p;
+}
+
+export function capturedBranch(g) {
+  var x = f();
+  return function (o, k) {
+    var d = o.d || x;
+    return g(k ? x : 0, d);
+  };
+}
