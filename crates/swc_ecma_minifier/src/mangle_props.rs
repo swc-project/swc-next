@@ -343,7 +343,7 @@ impl PropertyRenames {
         options: &PropertyMangleOptions,
         (keep_fnames, keep_classnames): (bool, bool),
         undeclared: &IdSet<NodeId>,
-        functions: &IdSet<NodeId>,
+        functions: &FunctionAliases,
         external: &IdSet<NodeId>,
     ) -> Occurrences<'a> {
         let mut occurrences = Occurrences::default();
@@ -627,8 +627,10 @@ impl PropertyRenames {
 /// `a.hasOwnProperty("b")`, `a.propertyIsEnumerable("b")`,
 /// `a.__lookupGetter__("b")` and the other legacy accessor methods, and
 /// `Object.prototype.hasOwnProperty.call(a, "b")`. The callee may be written
-/// `Object["b"]` too, or be a variable in `functions` that holds such a
-/// function. The last value tells whether the call may call a method that
+/// `Object["b"]` too, or be a variable in `aliases` that holds such a
+/// function, and the method that `call` calls a variable that holds one, as
+/// `hasOwn` in `const hasOwn = {}.hasOwnProperty`. The last value tells
+/// whether the call may call a method that
 /// the program defines, as `a.hasOwnProperty("b")` and
 /// `c.hasOwnProperty.call(a, "b")` do, but not
 /// `Object.prototype.hasOwnProperty.call(a, "b")`.
@@ -636,7 +638,7 @@ fn property_name_arguments(
     ast: &Ast<'_>,
     call: CallExpression,
     undeclared: &IdSet<NodeId>,
-    functions: &IdSet<NodeId>,
+    aliases: &FunctionAliases,
 ) -> Option<(Expr, Expr, usize, bool)> {
     let argument = |index: usize| match ast
         .argument_data(ast.get_node_in_sub_range(call.arguments(ast).iter().nth(index)?))
@@ -648,7 +650,7 @@ fn property_name_arguments(
         ExprData::MemberExpression(member) => member,
         // A variable that holds such a function, as `get` in
         // `const get = Reflect.get`.
-        ExprData::IdentifierReference(callee) if functions.contains(callee.node_id()) => {
+        ExprData::IdentifierReference(callee) if aliases.functions.contains(callee.node_id()) => {
             return Some((argument(0)?, argument(1)?, 1, false));
         }
         _ => return None,
@@ -657,12 +659,19 @@ fn property_name_arguments(
     if is_property_name_method(function) {
         return Some((member.object(ast), argument(0)?, 0, true));
     }
-    if function == "call"
-        && let ExprData::MemberExpression(method) = ast.expr_data(member.object(ast))
-        && static_name(ast, method.property(ast)).is_some_and(is_property_name_method)
-    {
-        let builtin = is_object_prototype(ast, method.object(ast), undeclared);
-        return Some((argument(0)?, argument(1)?, 1, !builtin));
+    if function == "call" {
+        match ast.expr_data(member.object(ast)) {
+            ExprData::MemberExpression(method)
+                if static_name(ast, method.property(ast)).is_some_and(is_property_name_method) =>
+            {
+                let builtin = is_prototype(ast, method.object(ast), "Object", undeclared);
+                return Some((argument(0)?, argument(1)?, 1, !builtin));
+            }
+            ExprData::IdentifierReference(method) if aliases.methods.contains(method.node_id()) => {
+                return Some((argument(0)?, argument(1)?, 1, false));
+            }
+            _ => {}
+        }
     }
     let ExprData::IdentifierReference(object) = ast.expr_data(member.object(ast)) else {
         return None;
@@ -675,23 +684,29 @@ fn property_name_arguments(
     Some((argument(0)?, argument(1)?, 1, false))
 }
 
-/// Whether `expr` is `Object.prototype`, with `Object` the global, or an
-/// empty object literal, whose methods such as `hasOwnProperty` are those of
-/// `Object.prototype`.
-fn is_object_prototype(ast: &Ast<'_>, expr: Expr, undeclared: &IdSet<NodeId>) -> bool {
+/// Whether `expr` is the prototype of the global `constructor`, as
+/// `Object.prototype`, or, for `Object`, an empty object literal, whose
+/// methods such as `hasOwnProperty` are those of `Object.prototype`.
+fn is_prototype(ast: &Ast<'_>, expr: Expr, constructor: &str, undeclared: &IdSet<NodeId>) -> bool {
     match ast.expr_data(expr) {
-        ExprData::ObjectExpression(object) => object.properties(ast).is_empty(),
+        ExprData::ObjectExpression(object) => {
+            constructor == "Object" && object.properties(ast).is_empty()
+        }
         ExprData::ParenthesizedExpression(parenthesized) => {
-            is_object_prototype(ast, parenthesized.expression(ast), undeclared)
+            is_prototype(ast, parenthesized.expression(ast), constructor, undeclared)
         }
         ExprData::MemberExpression(member) => {
             static_name(ast, member.property(ast)) == Some("prototype")
-                && matches!(ast.expr_data(member.object(ast)), ExprData::IdentifierReference(object)
-                    if ast.get_utf8(object.name(ast)) == "Object"
-                        && undeclared.contains(object.node_id()))
+                && is_global(ast, member.object(ast), constructor, undeclared)
         }
         _ => false,
     }
+}
+
+/// Whether `expr` reads the global `name`.
+fn is_global(ast: &Ast<'_>, expr: Expr, name: &str, undeclared: &IdSet<NodeId>) -> bool {
+    matches!(ast.expr_data(expr), ExprData::IdentifierReference(object)
+        if ast.get_utf8(object.name(ast)) == name && undeclared.contains(object.node_id()))
 }
 
 /// The pattern of `RegExp("a")` or `new RegExp("a")`, when `RegExp` is the
@@ -742,15 +757,29 @@ fn names_property(object: &str, function: &str) -> bool {
     }
 }
 
-/// The reads of the variables that hold a function that names a property,
-/// as `get` in `const get = Reflect.get` and `const { get } = Reflect`, also
+/// The reads of the variables that hold a function that names a property.
+#[derive(Default)]
+struct FunctionAliases {
+    /// Functions that take an object and then a property name, as `get` in
+    /// `const get = Reflect.get` and `has` in
+    /// `const has = Function.call.bind(Object.prototype.hasOwnProperty)`.
+    functions: IdSet<NodeId>,
+    /// Methods of `Object.prototype` that take a property name, as `hasOwn`
+    /// in `const hasOwn = Object.prototype.hasOwnProperty`, which
+    /// `hasOwn.call(a, "b")` calls.
+    methods: IdSet<NodeId>,
+}
+
+/// Finds the variables that hold a function that names a property, as `get`
+/// in `const get = Reflect.get` and `const { get } = Reflect`, and
+/// `hasOwnProperty` in `const { hasOwnProperty } = Object.prototype`, also
 /// through another such variable, as `read` in `const read = get`, when no
 /// other value is assigned to them.
 fn function_aliases(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     undeclared: &IdSet<NodeId>,
-) -> IdSet<NodeId> {
+) -> FunctionAliases {
     // The name of a global object, when `expr` reads it.
     let global = |expr: Expr| match ast.expr_data(expr) {
         ExprData::IdentifierReference(object) if undeclared.contains(object.node_id()) => {
@@ -758,7 +787,7 @@ fn function_aliases(
         }
         _ => None,
     };
-    let mut aliases = IdSet::default();
+    let mut aliases = FunctionAliases::default();
     let add = |aliases: &mut IdSet<NodeId>, binding: NodeId| {
         let Some(symbol) = semantic.symbol_of(binding) else {
             return;
@@ -773,9 +802,9 @@ fn function_aliases(
             }
         }
     };
-    // Variables that another variable initializes, as `read` in
-    // `const read = get`.
-    let mut copies = Vec::new();
+    // Variables with the values that initialize them, which can depend on
+    // other aliases, as `read` in `const read = get`.
+    let mut candidates = Vec::new();
     for index in 0..ast.node_count() {
         let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(NodeId::from_usize(index))
         else {
@@ -785,54 +814,112 @@ fn function_aliases(
             continue;
         };
         match ast.binding_pattern_data(declarator.id(ast)) {
-            BindingPatternData::BindingIdentifier(binding) => match ast.expr_data(init) {
-                ExprData::MemberExpression(member)
-                    if global(member.object(ast)).is_some_and(|object| {
-                        static_name(ast, member.property(ast))
-                            .is_some_and(|function| names_property(object, function))
-                    }) =>
-                {
-                    add(&mut aliases, binding.node_id());
+            BindingPatternData::BindingIdentifier(binding) => {
+                if matches!(
+                    ast.expr_data(init),
+                    ExprData::MemberExpression(_)
+                        | ExprData::IdentifierReference(_)
+                        | ExprData::CallExpression(_)
+                ) {
+                    candidates.push((binding.node_id(), init));
                 }
-                ExprData::IdentifierReference(source) => {
-                    copies.push((binding.node_id(), source.node_id()));
-                }
-                _ => {}
-            },
+            }
             BindingPatternData::ObjectPattern(pattern) => {
-                let Some(object) = global(init) else {
-                    continue;
-                };
+                let object = global(init);
+                let prototype = is_prototype(ast, init, "Object", undeclared);
                 for id in pattern.properties(ast).iter() {
                     let property = ast.get_node_in_sub_range(id);
-                    if let BindingPatternData::BindingIdentifier(binding) =
-                        ast.binding_pattern_data(property.value(ast))
-                        && static_name(ast, property.key(ast))
-                            .is_some_and(|function| names_property(object, function))
-                    {
-                        add(&mut aliases, binding.node_id());
+                    let (BindingPatternData::BindingIdentifier(binding), Some(name)) = (
+                        ast.binding_pattern_data(property.value(ast)),
+                        static_name(ast, property.key(ast)),
+                    ) else {
+                        continue;
+                    };
+                    if object.is_some_and(|object| names_property(object, name)) {
+                        add(&mut aliases.functions, binding.node_id());
+                    } else if prototype && is_property_name_method(name) {
+                        add(&mut aliases.methods, binding.node_id());
                     }
                 }
             }
             _ => {}
         }
     }
-    // A copy of a copy is an alias too, so the copies are checked again
+    // Whether `expr` is such a function, `Some(true)`, or such a method,
+    // `Some(false)`.
+    let classify = |expr: Expr, aliases: &FunctionAliases| match ast.expr_data(expr) {
+        ExprData::MemberExpression(member) => {
+            let name = static_name(ast, member.property(ast))?;
+            if global(member.object(ast)).is_some_and(|object| names_property(object, name)) {
+                Some(true)
+            } else if is_property_name_method(name)
+                && is_prototype(ast, member.object(ast), "Object", undeclared)
+            {
+                Some(false)
+            } else {
+                None
+            }
+        }
+        ExprData::IdentifierReference(source) => {
+            if aliases.functions.contains(source.node_id()) {
+                Some(true)
+            } else if aliases.methods.contains(source.node_id()) {
+                Some(false)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    };
+    // A copy of a copy is an alias too, so the candidates are checked again
     // until no new alias is found.
     loop {
-        let count = copies.len();
-        copies.retain(|&(binding, source)| {
-            let alias = aliases.contains(source);
-            if alias {
-                add(&mut aliases, binding);
+        let count = candidates.len();
+        candidates.retain(|&(binding, init)| {
+            let kind = match ast.expr_data(init) {
+                // A method that `bind` makes a function of the object and
+                // the name, as in
+                // `Function.call.bind(Object.prototype.hasOwnProperty)`.
+                ExprData::CallExpression(call) => is_bound_call(ast, call, undeclared)
+                    .filter(|&method| classify(method, &aliases) == Some(false))
+                    .map(|_| true),
+                _ => classify(init, &aliases),
+            };
+            match kind {
+                Some(true) => add(&mut aliases.functions, binding),
+                Some(false) => add(&mut aliases.methods, binding),
+                None => {}
             }
-            !alias
+            kind.is_none()
         });
-        if copies.len() == count {
+        if candidates.len() == count {
             break;
         }
     }
     aliases
+}
+
+/// The method `a` of `Function.call.bind(a)` or
+/// `Function.prototype.call.bind(a)`, which calls `a` with its first argument
+/// as `this`.
+fn is_bound_call(ast: &Ast<'_>, call: CallExpression, undeclared: &IdSet<NodeId>) -> Option<Expr> {
+    let ExprData::MemberExpression(bind) = ast.expr_data(call.callee(ast)) else {
+        return None;
+    };
+    let ExprData::MemberExpression(function) = ast.expr_data(bind.object(ast)) else {
+        return None;
+    };
+    if static_name(ast, bind.property(ast)) != Some("bind")
+        || static_name(ast, function.property(ast)) != Some("call")
+        || !(is_global(ast, function.object(ast), "Function", undeclared)
+            || is_prototype(ast, function.object(ast), "Function", undeclared))
+    {
+        return None;
+    }
+    match ast.argument_data(ast.get_node_in_sub_range(call.arguments(ast).iter().next()?)) {
+        ArgumentData::Expr(method) => Some(method),
+        ArgumentData::SpreadElement(_) => None,
+    }
 }
 
 /// Calls `f` with `argument`, the name argument of a call such as

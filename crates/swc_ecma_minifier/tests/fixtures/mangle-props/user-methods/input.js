@@ -4,3 +4,9 @@ export const own = [store.hasOwnProperty("_cached"), object.hasOwnProperty("_own
 export const adapter = { hasOwnProperty(key) { return key === "_token"; } };
 export const called = [adapter.hasOwnProperty.call({ _token: 1 }, "_token"), ({}).hasOwnProperty.call(object, "_empty")];
 export const emptyObject = { _empty: 4 };
+const hasOwn = Object.prototype.hasOwnProperty;
+const { propertyIsEnumerable } = Object.prototype;
+const ownKey = Function.call.bind({}.hasOwnProperty);
+const ownAlias = Function.prototype.call.bind(hasOwn);
+export const helpers = { _option: 1, _enumerated: 2, _bound: 3, _aliased: 4 };
+export const helped = [hasOwn.call(helpers, "_option"), propertyIsEnumerable.call(helpers, "_enumerated"), ownKey(helpers, "_bound"), ownAlias(helpers, "_aliased")];

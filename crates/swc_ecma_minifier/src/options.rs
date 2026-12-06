@@ -75,8 +75,12 @@ pub struct MangleOptions {
 /// through a variable that holds one, as `get` in `const get = Reflect.get`
 /// and `read` in `const read = get`,
 /// `a.hasOwnProperty("b")`, `a.propertyIsEnumerable("b")`,
-/// `a.__lookupGetter__("b")` and the other legacy accessor methods, and the
-/// replacer array of `JSON.stringify(a, ["b"])`. When the program defines a
+/// `a.__lookupGetter__("b")` and the other legacy accessor methods, also
+/// through `call` and a variable that holds the method of
+/// `Object.prototype`, as `hasOwn.call(a, "b")` for
+/// `const hasOwn = {}.hasOwnProperty` and `has(a, "b")` for
+/// `const has = Function.call.bind(hasOwn)`, and the replacer array of
+/// `JSON.stringify(a, ["b"])`. When the program defines a
 /// method of one of these names itself, also by name, as in
 /// `Object.defineProperty(c, "hasOwnProperty", d)`, the names that calls
 /// such as `a.hasOwnProperty("b")` and `c.hasOwnProperty.call(a, "b")` pass
