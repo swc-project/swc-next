@@ -13,3 +13,12 @@ export function versions() {
   return found;
 }
 export const record = { _version: 1, _build: 2 };
+export function assigned() {
+  let record, first, fs;
+  for (record of globalThis.records);
+  [first] = globalThis.records;
+  fs = require("node:fs");
+  return [record._last, first._first, fs.readFileCustom];
+}
+export const defaulted = (io = require("node:fs")) => io.readdirDefault;
+export const assignedLocal = { _last: 1, _first: 2, readFileCustom: 3, readdirDefault: 4 };

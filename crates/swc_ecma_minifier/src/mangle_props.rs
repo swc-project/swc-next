@@ -10,7 +10,8 @@
 //! Names that a property of an undeclared global or an import reads, such as
 //! `b` in `window.b`, `const { b } = window`, `"b" in window`, or `ns.b` for
 //! `import * as ns from "a"` and `const ns = await import("a")`, are kept,
-//! also through variables that such a value initializes or destructures, as
+//! also through variables that such a value initializes, assigns, or
+//! destructures, as
 //! `app.b` for `const { app } = require("a")`, and through `this` and `super`
 //! in a class that extends such a value, and the top-level `this` of a
 //! script, unless `undeclared` is set. So
@@ -28,10 +29,11 @@ use std::{borrow::Cow, sync::OnceLock};
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::{Idx, wtf8::Wtf8};
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, ArrayPattern, AssignmentTargetData, Ast, AstUtf8, AstWtf8,
-    BinaryOperator, BindingPattern, BindingPatternData, CallExpression, Expr, ExprData,
-    ForStatementLeftData, NodeId, NodeKindData, ObjectPattern, PropertyKey, PropertyKeyData,
-    ScopeId, SimpleAssignmentTargetData, SourceType, SubRange,
+    Argument, ArgumentData, ArrayPattern, AssignmentOperator, AssignmentTarget,
+    AssignmentTargetData, Ast, AstUtf8, AstWtf8, BinaryOperator, BindingPattern,
+    BindingPatternData, CallExpression, Expr, ExprData, ForStatementLeftData,
+    FormalParameterPatternData, NodeId, NodeKindData, ObjectPattern, PropertyKey, PropertyKeyData,
+    ScopeId, SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType, SubRange, SymbolId,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags, scope::ScopeKind};
 
@@ -469,6 +471,21 @@ impl PropertyRenames {
                         occurrences.keep_pattern(ast, options, pattern.left(ast));
                     }
                 }
+                NodeKindData::FormalParameter(parameter) => {
+                    if let Some(init) = parameter.initializer(ast)
+                        && kept_object(init)
+                    {
+                        match ast.formal_parameter_pattern_data(parameter.pattern(ast)) {
+                            FormalParameterPatternData::BindingIdentifier(_) => {}
+                            FormalParameterPatternData::ArrayPattern(pattern) => {
+                                occurrences.keep_array_pattern(ast, options, pattern);
+                            }
+                            FormalParameterPatternData::ObjectPattern(pattern) => {
+                                occurrences.keep_object_pattern(ast, options, pattern);
+                            }
+                        }
+                    }
+                }
                 NodeKindData::AssignmentExpression(assignment) => {
                     match ast.assignment_target_data(assignment.left(ast)) {
                         AssignmentTargetData::ObjectAssignmentTarget(pattern) => {
@@ -869,42 +886,82 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
     }
 }
 
-/// Adds to `external` the reads of the variables that a declarator
-/// initializes or destructures from an external chain, as `ns` in
-/// `const ns = await import("a")` and `app` in
-/// `const { app } = require("electron")`, and the variables that a `for-of`
-/// statement declares for the elements of an external iterable, and the
+/// Adds to `external` the reads of the variables that a declarator, an
+/// assignment, or a default value initializes or destructures from an
+/// external chain, as `ns` in `const ns = await import("a")`, `app` in
+/// `const { app } = require("electron")`, and `fs` in `fs = require("fs")` and
+/// in `function f(fs = require("fs")) {}`, the variables that a `for-of`
+/// statement assigns the elements of an external iterable to, and the
 /// `this` and `super` expressions of a class that extends an external value
 /// and of the top level of a script. An alias of an alias is external too, as
 /// `io` in `const fs = require("fs"), io = fs.promises`, so the aliases are
 /// found again until no new one is found.
 fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
     let mut candidates = Vec::new();
-    let mut add = |pattern: BindingPattern, init: Expr| {
-        let mut bindings = Vec::new();
-        pattern_bindings(ast, pattern, &mut bindings);
-        candidates.extend(
-            bindings
-                .into_iter()
-                .filter_map(|binding| semantic.symbol_of(binding))
-                .map(|symbol| (init, symbol)),
-        );
+    let mut add = |symbols: Vec<SymbolId>, init: Expr| {
+        candidates.extend(symbols.into_iter().map(|symbol| (init, symbol)));
     };
     for index in 0..ast.node_count() {
         match ast.kind_data(NodeId::from_usize(index)) {
             NodeKindData::VariableDeclarator(declarator) => {
                 if let Some(init) = declarator.init(ast) {
-                    add(declarator.id(ast), init);
+                    add(pattern_symbols(ast, semantic, declarator.id(ast)), init);
+                }
+            }
+            // A default value, as in `const [a = b] = c`.
+            NodeKindData::AssignmentPattern(pattern) => {
+                add(
+                    pattern_symbols(ast, semantic, pattern.left(ast)),
+                    pattern.right(ast),
+                );
+            }
+            // The default value of a parameter, as in `function f(a = b) {}`.
+            NodeKindData::FormalParameter(parameter) => {
+                if let Some(init) = parameter.initializer(ast) {
+                    let mut symbols = Vec::new();
+                    match ast.formal_parameter_pattern_data(parameter.pattern(ast)) {
+                        FormalParameterPatternData::BindingIdentifier(binding) => {
+                            symbols.extend(semantic.symbol_of(binding.node_id()));
+                        }
+                        FormalParameterPatternData::ArrayPattern(pattern) => {
+                            add_array_pattern_symbols(ast, semantic, pattern, &mut symbols);
+                        }
+                        FormalParameterPatternData::ObjectPattern(pattern) => {
+                            add_object_pattern_symbols(ast, semantic, pattern, &mut symbols);
+                        }
+                    }
+                    add(symbols, init);
+                }
+            }
+            NodeKindData::AssignmentExpression(assignment) => {
+                if matches!(
+                    assignment.operator(ast),
+                    AssignmentOperator::Assign
+                        | AssignmentOperator::LogicalOrAssign
+                        | AssignmentOperator::LogicalAndAssign
+                        | AssignmentOperator::NullishAssign
+                ) {
+                    add(
+                        target_symbols(ast, semantic, assignment.left(ast)),
+                        assignment.right(ast),
+                    );
                 }
             }
             // An element of an external iterable, as `a` in
-            // `for (const a of window.b)`.
+            // `for (const a of window.b)` and `for (a of window.b)`.
             NodeKindData::ForOfStatement(statement) => {
-                if let ForStatementLeftData::VariableDeclaration(declaration) =
-                    ast.for_statement_left_data(statement.left(ast))
-                {
-                    for id in declaration.declarators(ast).iter() {
-                        add(ast.get_node_in_sub_range(id).id(ast), statement.right(ast));
+                match ast.for_statement_left_data(statement.left(ast)) {
+                    ForStatementLeftData::VariableDeclaration(declaration) => {
+                        for id in declaration.declarators(ast).iter() {
+                            let pattern = ast.get_node_in_sub_range(id).id(ast);
+                            add(
+                                pattern_symbols(ast, semantic, pattern),
+                                statement.right(ast),
+                            );
+                        }
+                    }
+                    ForStatementLeftData::AssignmentTarget(target) => {
+                        add(target_symbols(ast, semantic, target), statement.right(ast));
                     }
                 }
             }
@@ -1026,36 +1083,115 @@ fn class_receivers(ast: &Ast<'_>) -> (Vec<(Expr, Vec<NodeId>)>, Vec<NodeId>) {
     (classes, top_level)
 }
 
-/// Adds the binding identifiers of `pattern` to `bindings`.
-fn pattern_bindings(ast: &Ast<'_>, pattern: BindingPattern, bindings: &mut Vec<NodeId>) {
+/// The variables that `pattern` binds or assigns.
+fn pattern_symbols(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    pattern: BindingPattern,
+) -> Vec<SymbolId> {
+    let mut symbols = Vec::new();
+    add_pattern_symbols(ast, semantic, pattern, &mut symbols);
+    symbols
+}
+
+/// The variables that the assignment target `target` assigns, as `a` in
+/// `a = b` and in `[a] = b`.
+fn target_symbols(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    target: AssignmentTarget,
+) -> Vec<SymbolId> {
+    let mut symbols = Vec::new();
+    match ast.assignment_target_data(target) {
+        AssignmentTargetData::SimpleAssignmentTarget(target) => {
+            add_target_symbol(ast, semantic, target, &mut symbols);
+        }
+        AssignmentTargetData::ObjectAssignmentTarget(pattern) => {
+            add_object_pattern_symbols(ast, semantic, pattern, &mut symbols);
+        }
+        AssignmentTargetData::ArrayAssignmentTarget(pattern) => {
+            add_array_pattern_symbols(ast, semantic, pattern, &mut symbols);
+        }
+    }
+    symbols
+}
+
+fn add_pattern_symbols(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    pattern: BindingPattern,
+    symbols: &mut Vec<SymbolId>,
+) {
     match ast.binding_pattern_data(pattern) {
-        BindingPatternData::BindingIdentifier(binding) => bindings.push(binding.node_id()),
+        BindingPatternData::BindingIdentifier(binding) => {
+            symbols.extend(semantic.symbol_of(binding.node_id()));
+        }
+        BindingPatternData::SimpleAssignmentTarget(target) => {
+            add_target_symbol(ast, semantic, target, symbols);
+        }
         BindingPatternData::AssignmentPattern(pattern) => {
-            pattern_bindings(ast, pattern.left(ast), bindings);
+            add_pattern_symbols(ast, semantic, pattern.left(ast), symbols);
         }
         BindingPatternData::BindingRestElement(rest) => {
-            pattern_bindings(ast, rest.argument(ast), bindings);
+            add_pattern_symbols(ast, semantic, rest.argument(ast), symbols);
         }
         BindingPatternData::ArrayPattern(pattern) => {
-            for id in pattern.elements(ast).iter() {
-                if let Some(element) = ast.get_node_in_sub_range(id) {
-                    pattern_bindings(ast, element, bindings);
-                }
-            }
-            if let Some(rest) = pattern.rest(ast) {
-                pattern_bindings(ast, rest.argument(ast), bindings);
-            }
+            add_array_pattern_symbols(ast, semantic, pattern, symbols);
         }
         BindingPatternData::ObjectPattern(pattern) => {
-            for id in pattern.properties(ast).iter() {
-                let property = ast.get_node_in_sub_range(id);
-                pattern_bindings(ast, property.value(ast), bindings);
-            }
-            if let Some(rest) = pattern.rest(ast) {
-                pattern_bindings(ast, rest.argument(ast), bindings);
-            }
+            add_object_pattern_symbols(ast, semantic, pattern, symbols);
         }
-        BindingPatternData::SimpleAssignmentTarget(_) => {}
+    }
+}
+
+fn add_array_pattern_symbols(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    pattern: ArrayPattern,
+    symbols: &mut Vec<SymbolId>,
+) {
+    for id in pattern.elements(ast).iter() {
+        if let Some(element) = ast.get_node_in_sub_range(id) {
+            add_pattern_symbols(ast, semantic, element, symbols);
+        }
+    }
+    if let Some(rest) = pattern.rest(ast) {
+        add_pattern_symbols(ast, semantic, rest.argument(ast), symbols);
+    }
+}
+
+fn add_object_pattern_symbols(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    pattern: ObjectPattern,
+    symbols: &mut Vec<SymbolId>,
+) {
+    for id in pattern.properties(ast).iter() {
+        let property = ast.get_node_in_sub_range(id);
+        add_pattern_symbols(ast, semantic, property.value(ast), symbols);
+    }
+    if let Some(rest) = pattern.rest(ast) {
+        add_pattern_symbols(ast, semantic, rest.argument(ast), symbols);
+    }
+}
+
+/// Adds the variable that `target` assigns, when it is a variable.
+fn add_target_symbol(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    target: SimpleAssignmentTarget,
+    symbols: &mut Vec<SymbolId>,
+) {
+    if let SimpleAssignmentTargetData::IdentifierReference(reference) =
+        ast.simple_assignment_target_data(target)
+        && let Some(id) = semantic.reference_of(reference.node_id())
+    {
+        match semantic.reference(id).resolution() {
+            NameResolution::Resolved(symbol) | NameResolution::Uncertain { candidate: symbol } => {
+                symbols.push(symbol);
+            }
+            NameResolution::Unresolved => {}
+        }
     }
 }
 
