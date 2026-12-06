@@ -22,9 +22,9 @@ const code = await prettier.format("const answer:number=42", {
 
 Use `swc` for JavaScript and JSX, `swc-ts` for TypeScript, and `swc-tsx` for TSX. Set `filepath` instead of `parser` to infer the language, including declaration files and CommonJS extensions.
 
-Range formatting requires a Prettier host with the proposed `printer.getRangeNodes` hook. Prettier 3.10.1 supports whole-file formatting with this plugin. [Prettier proposal](https://github.com/prettier/prettier/pull/20264)
+Range formatting in both plugins requires a Prettier host with the proposed `printer.getRangeNodes` hook. Prettier 3.10.1 returns the original source unchanged for a range request. [Prettier proposal](https://github.com/prettier/prettier/pull/20264)
 
-On a host with the hook, pass `rangeStart` and `rangeEnd` as UTF-16 offsets in the original string, with an exclusive end. SWC expands the selection to complete statements and uses the surrounding program to place semicolons. Selecting a block delimiter or only whitespace between statements in a block selects the whole block. Partial range edits preserve trailing whitespace at the end of the file. Prettier handles cursor relocation, the BOM, and the configured line endings.
+On a host with the hook, pass `rangeStart` and `rangeEnd` as UTF-16 offsets in the original string, with an exclusive end. SWC expands the selection to complete statements and uses the surrounding program to place semicolons. Selecting a block delimiter or only whitespace between statements normally selects the whole block. For a class static block, selecting a delimiter selects the enclosing statement, while selecting whitespace between statements selects the braced body. Partial range edits preserve trailing whitespace at the end of the file. Prettier handles cursor relocation, the BOM, and the configured line endings.
 
 ```js
 const code = await prettier.format("const first=1;\nconst second=2;", {
@@ -62,6 +62,8 @@ For native or Wasm formatting, import `formatRange` from `@swc-next/formatter-pr
 ## Limitations
 
 Formatting runs in Node.js through native or WebAssembly bindings. Browser standalone is not packaged.
+
+With the JavaScript and Markdown plugins, Prettier's `--debug-check` checks formatting idempotence and skips AST equivalence while the plugins expose source wrappers.
 
 Both Prettier entries reject pragma options.
 
