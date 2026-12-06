@@ -12,7 +12,8 @@
 //! `import * as ns from "a"` and `const ns = await import("a")`, are kept,
 //! also through variables that such a value initializes, assigns, or
 //! destructures, as
-//! `app.b` for `const { app } = require("a")`, through a class that extends
+//! `app.b` for `const { app } = require("a")` and `(a ??= require("a")).b`,
+//! through objects that spread such a value, through a class that extends
 //! such a value, its instances, its subclasses, and `this` and `super` in
 //! it, and through the top-level `this` of a script, unless `undeclared` is
 //! set. So
@@ -33,8 +34,9 @@ use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrayPattern, AssignmentOperator, AssignmentTarget,
     AssignmentTargetData, Ast, AstUtf8, AstWtf8, BinaryOperator, BindingPattern,
     BindingPatternData, CallExpression, Expr, ExprData, ForStatementLeftData,
-    FormalParameterPatternData, NodeId, NodeKindData, ObjectPattern, PropertyKey, PropertyKeyData,
-    ScopeId, SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType, SubRange, SymbolId,
+    FormalParameterPatternData, NodeId, NodeKindData, ObjectPattern, ObjectPropertyKindData,
+    PropertyKey, PropertyKeyData, ScopeId, SimpleAssignmentTarget, SimpleAssignmentTargetData,
+    SourceType, SubRange, SymbolId,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags, scope::ScopeKind};
 
@@ -1644,7 +1646,9 @@ fn add_target_symbol(
 /// Whether the chain of property reads and calls that `expr` starts from an
 /// `external` read, as `window` in `window.a.b()`, from `import.meta`, or
 /// from `import()`. A logical or conditional expression is external when an
-/// operand that can be its value is, and a class when its base class is. `roots` memoizes the answer for each node of a chain.
+/// operand that can be its value is, an assignment when its value can be
+/// external, an object literal when it spreads an external value, and a
+/// class when its base class is. `roots` memoizes the answer for each node of a chain.
 fn external_root(ast: &Ast<'_>, expr: Expr, external: &IdSet<NodeId>, roots: &mut [u8]) -> bool {
     let mut chain = Vec::new();
     let mut expr = expr;
@@ -1682,6 +1686,40 @@ fn external_root(ast: &Ast<'_>, expr: Expr, external: &IdSet<NodeId>, roots: &mu
                     break false;
                 };
                 ast.get_node_in_sub_range(last)
+            }
+            // The value of `a = b` is `b`, and that of `a ??= b` is `a` or
+            // `b`.
+            ExprData::AssignmentExpression(assignment) => match assignment.operator(ast) {
+                AssignmentOperator::Assign => assignment.right(ast),
+                AssignmentOperator::LogicalOrAssign
+                | AssignmentOperator::LogicalAndAssign
+                | AssignmentOperator::NullishAssign => {
+                    if external_root(ast, assignment.right(ast), external, roots) {
+                        break true;
+                    }
+                    let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                        ast.assignment_target_data(assignment.left(ast))
+                    else {
+                        break false;
+                    };
+                    match ast.simple_assignment_target_data(target) {
+                        SimpleAssignmentTargetData::IdentifierReference(reference) => {
+                            break external.contains(reference.node_id());
+                        }
+                        SimpleAssignmentTargetData::MemberExpression(member) => member.object(ast),
+                        _ => break false,
+                    }
+                }
+                _ => break false,
+            },
+            // An object that spreads an external value has its properties,
+            // as `{ ...window.a }` does.
+            ExprData::ObjectExpression(object) => {
+                break object.properties(ast).iter().any(|id| {
+                    matches!(ast.object_property_kind_data(ast.get_node_in_sub_range(id)),
+                        ObjectPropertyKindData::SpreadElement(spread)
+                            if external_root(ast, spread.argument(ast), external, roots))
+                });
             }
             ExprData::IdentifierReference(_) | ExprData::ThisExpression(_) | ExprData::Super(_) => {
                 break external.contains(expr.node_id());
