@@ -521,14 +521,9 @@ fn candidate(
         return Found::Never;
     };
     // `await` in the parameters of an arrow function is an operator when the
-    // innermost enclosing function is async.
+    // enclosing function is async.
     if let ExprData::ArrowFunctionExpression(arrow) = ast.expr_data(function)
-        && let Some(&scope) = between
-            .iter()
-            .find(|&&scope| semantic.scope(scope).kind == ScopeKind::Function)
-        && let NodeKindData::ArrowFunctionExpression(enclosing) =
-            ast.kind_data(semantic.scope(scope).node)
-        && enclosing.r#async(ast)
+        && awaits_at(ast, semantic, &between, use_span)
     {
         let params = ast.span(arrow.params(ast).node_id());
         let first = awaits.partition_point(|&start| start < params.start);
@@ -786,6 +781,31 @@ enum Boundary {
     Arrow,
     /// None.
     None,
+}
+
+/// Whether `await` is an operator at a use in the innermost of the
+/// `between` scopes, if a function among them decides it. The parameters of
+/// an arrow function take the context of the enclosing function.
+fn awaits_at(ast: &Ast<'_>, semantic: &Semantic<'_>, between: &[ScopeId], use_span: Span) -> bool {
+    for &scope in between {
+        let scope = semantic.scope(scope);
+        if scope.kind != ScopeKind::Function {
+            continue;
+        }
+        match ast.kind_data(scope.node) {
+            NodeKindData::ArrowFunctionExpression(arrow) => {
+                if arrow.r#async(ast) {
+                    return true;
+                }
+                if !contains(ast.span(arrow.params(ast).node_id()), use_span) {
+                    return false;
+                }
+            }
+            NodeKindData::Function(function) => return function.r#async(ast),
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// The scopes from `inner` up to `outer`, excluding `outer`, or `None` when
