@@ -2370,10 +2370,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         boundary: StatementBoundary,
     ) -> StatementBoundary {
         let item = StatementItem::Statement(statement);
-        if item.closes_type_declaration(self.ast) {
+        let terminal = item.terminal_statement(self.ast);
+        let content = self.statement_content(terminal);
+        if matches!(content, StatementContent::Complete(_))
+            || item.closes_type_declaration(self.ast)
+        {
             return boundary.grammar_end();
         }
-        let terminal = item.terminal_statement(self.ast);
         // The grammar of do-while allows the separator to be absent even
         // before a token that could otherwise extend a preceding expression.
         // Keep a source fence that already starts a different line.
@@ -2381,10 +2384,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             && self
                 .statement_source_terminator(terminal.span(self.ast))
                 .is_none_or(|terminator| {
-                    self.source_line_breaks(
-                        self.statement_content_end(terminal),
-                        terminator.start(),
-                    ) == 0
+                    self.source_line_breaks(content.end(), terminator.start()) == 0
                 })
         {
             boundary.grammar_end()

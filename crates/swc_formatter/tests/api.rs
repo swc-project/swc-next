@@ -365,6 +365,53 @@ fn range_statement_boundaries() {
 }
 
 #[test]
+fn range_statement_start() {
+    let always = FormatOptions::prettier();
+    let as_needed = FormatOptions {
+        semicolons: Semicolons::AsNeeded,
+        ..always
+    };
+
+    for (options, terminator) in [(always, ";"), (as_needed, "")] {
+        let select = |source: &str, marker: &str| {
+            let start = source.rfind(marker).unwrap();
+            let edit = range_edit(source, start..source.len(), options).unwrap();
+            assert_eq!(edit.source_range, start..source.len());
+            let result = apply_edit(source, edit);
+            assert_eq!(statement_count(&result), statement_count(source));
+            result
+        };
+
+        let result = select("class A {}\n[ 1 ].map(f)", "[");
+        assert_eq!(result, format!("class A {{}}\n[1].map(f){terminator}"));
+
+        let result = select("function setup() {}\nx => x", "x =>");
+        assert_eq!(
+            result,
+            format!("function setup() {{}}\n(x) => x{terminator}")
+        );
+
+        let result = select("if (ready) { init(); }\nx => x", "x =>");
+        assert_eq!(
+            result,
+            format!("if (ready) {{ init(); }}\n(x) => x{terminator}")
+        );
+
+        let result = select("if (ready) init()\nx => x", "x =>");
+        assert_eq!(result, format!("if (ready) init()\n;(x) => x{terminator}"));
+
+        let result = select("const onReady = function() {}\nx => x", "x =>");
+        assert_eq!(
+            result,
+            format!("const onReady = function() {{}}\n;(x) => x{terminator}")
+        );
+
+        let result = select("if (ready) {}\n;[ 1 ].map(f)", "[");
+        assert_eq!(result, format!("if (ready) {{}}\n;[1].map(f){terminator}"));
+    }
+}
+
+#[test]
 fn range_offsets() {
     let options = FormatOptions::prettier();
     let parser = ParserOptions::default();
