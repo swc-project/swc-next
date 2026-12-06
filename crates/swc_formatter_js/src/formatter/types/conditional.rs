@@ -4,7 +4,7 @@ use swc_next_ecma_ast::{
     Comment, CommentKind, GetSpan, Span, TsConditionalType, TsTypeData, TsTypeNameData,
 };
 
-use super::compound::{PendingTypeHead, PreparedTypeContent};
+use super::compound::{PendingTypeHead, PreparedTypeContent, PreparedUnion};
 use super::context::{TypeContext, type_without_parentheses};
 use super::{
     Formatter, PreparedPrecedingTypePacket, PreparedType, RhsLayout, SuppressedTypeHead,
@@ -72,7 +72,18 @@ pub(super) struct PreparedConditionalType<'ast> {
     body: ConditionalBody<'ast>,
 }
 
-impl PreparedConditionalType<'_> {
+impl<'ast> PreparedConditionalType<'ast> {
+    pub(super) fn tuple_check_union(&mut self) -> Option<&mut PreparedUnion<'ast>> {
+        if let ConditionalCheck::Prepared(content, TypeLayout::Root) = &mut self.check
+            && let PreparedTypeContent::Union(union) = content.as_mut()
+            && union.has_indented_opening()
+        {
+            Some(union)
+        } else {
+            None
+        }
+    }
+
     pub(super) fn node(&self) -> TsConditionalType {
         self.body.node
     }
@@ -90,7 +101,7 @@ struct ConditionalBody<'ast> {
 
 enum ConditionalCheck<'ast> {
     Type(PreparedType),
-    Prepared(Box<PreparedTypeContent<'ast>>),
+    Prepared(Box<PreparedTypeContent<'ast>>, TypeLayout),
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
@@ -176,7 +187,35 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_movable_type_head(check, pending, TypeContext::ConditionalCheck, writer)?;
         let check = match content {
             PreparedTypeContent::Type(node) => ConditionalCheck::Type(node),
-            content => ConditionalCheck::Prepared(Box::new(content)),
+            content => {
+                let layout = self
+                    .continuation_type_layout(check.node.span(self.ast), content.opening_layout());
+                ConditionalCheck::Prepared(Box::new(content), layout)
+            }
+        };
+        Ok(PreparedConditionalType { check, body })
+    }
+
+    /// Prepare the check once so its own layout can account for a preceding
+    /// source line or an inline block comment.
+    pub(super) fn prepare_conditional_union_opening(
+        &self,
+        node: TsConditionalType,
+    ) -> Result<PreparedConditionalType<'ast>, FormatError> {
+        let (check, body) = self.prepare_conditional_type(node)?;
+        let check = self.tuple_opening_type(check, TypeContext::ConditionalCheck)?;
+        let check = match check.data {
+            TsTypeData::TsUnionType(union)
+                if check.source_owner.is_none()
+                    && check.source_head.is_none()
+                    && union.types(self.ast).len() > 1 =>
+            {
+                let layout =
+                    self.continuation_type_layout(check.node.span(self.ast), TypeLayout::Root);
+                let union = self.prepare_union(check, union.types(self.ast))?;
+                ConditionalCheck::Prepared(Box::new(PreparedTypeContent::Union(union)), layout)
+            }
+            _ => ConditionalCheck::Type(check),
         };
         Ok(PreparedConditionalType { check, body })
     }
@@ -305,10 +344,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         ConditionalCheck::Type(check) => {
                             let check_layout =
                                 formatter.continuation_type_layout(span, TypeLayout::Root);
-                            let check_layout = match (check_layout, layout) {
-                                (TypeLayout::Root, TypeLayout::TupleCheckOpening) => layout,
-                                _ => check_layout,
-                            };
                             formatter.format_prepared_type_body(
                                 check,
                                 TypeContext::ConditionalCheck,
@@ -316,23 +351,19 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                 writer,
                             )
                         }
-                        ConditionalCheck::Prepared(check) => {
-                            let layout =
-                                formatter.continuation_type_layout(span, check.opening_layout());
-                            formatter.format_prepared_type_content_body(
+                        ConditionalCheck::Prepared(check, layout) => formatter
+                            .format_prepared_type_content_body(
                                 *check,
                                 TypeContext::ConditionalCheck,
                                 layout,
                                 writer,
-                            )
-                        }
+                            ),
                     },
                 )?;
                 self.format_expression_tail(output.pending, writer)?;
                 let extends =
                     self.format_conditional_type_extends(head, extends, &mut question, writer)?;
-                self.format_expression_tail(extends.pending, writer)?;
-                Ok::<_, FormatError>(())
+                self.format_expression_tail(extends.pending, writer)
             };
             if !options.experimental_ternaries && layout == TypeLayout::ConditionalAlternate {
                 writer.align(2, print_head)?;

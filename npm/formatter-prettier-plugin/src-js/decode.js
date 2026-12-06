@@ -56,7 +56,6 @@ function decodeFragment(bytes, view, offset, end, count) {
       case 26:
       case 27:
       case 28:
-      case 30:
         ops.push([op]);
         break;
       case 6:
@@ -262,9 +261,6 @@ function build(
         break;
       case 28:
         append(b.cursor);
-        break;
-      case 30:
-        append(b.ifBreak("\t"));
         break;
       case 21:
         if (hasEntries(docs[second]) || hasEntries(docs[third]))

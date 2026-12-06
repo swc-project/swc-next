@@ -1,0 +1,15 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+type Inline = [A, /* check */ V1 | V2 extends null ? Map<K, V> : undefined];
+---------- Options ----------
+{"indentStyle":"space","lineWidth":30,"semicolons":"always"}
+---------- Output ----------
+type Inline = [
+  A,
+  /* check */
+  V1 | V2 extends null
+    ? Map<K, V>
+    : undefined,
+];

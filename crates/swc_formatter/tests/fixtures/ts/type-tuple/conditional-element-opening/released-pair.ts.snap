@@ -8,6 +8,7 @@ type X = [A, (V1 | V2 extends null ? Map<K, V> : undefined)];
 ---------- Output ----------
 type X = [
   A,
+
     | V1
     | V2 extends null
     ? Map<K, V>
@@ -19,6 +20,7 @@ type X = [
 ---------- Output ----------
 type X = [
   A,
+
     | V1
     | V2 extends null
     ? Map<K, V>

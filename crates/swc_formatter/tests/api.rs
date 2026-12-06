@@ -501,6 +501,52 @@ fn ignored_tuple_elements() {
 }
 
 #[test]
+fn tuple_union_boundaries() {
+    let ts = ParserOptions {
+        lang: Lang::Ts,
+        comments: CommentMode::Flat,
+        preserve_parens: true,
+        ..ParserOptions::default()
+    };
+    let check = |source, line_width| {
+        format_checked(
+            source,
+            ts,
+            FormatOptions {
+                line_width,
+                ..FormatOptions::prettier()
+            },
+        )
+    };
+
+    let source = "type X = [A,\n\n  | A | B extends C ? [D,\n\n  | F | G extends H ? I : J] : E];";
+    let output = check(source, 60);
+    assert_eq!(
+        output,
+        "type X = [\n  A,\n\n  A | B extends C ? [D, F | G extends H ? I : J] : E,\n];\n"
+    );
+
+    let source = "type X = [A, /* Input. */ A |\n  // Fallback.\n  B extends C ? D : E,\n\n  | C | D extends E ? F : G];";
+    let output = check(source, 40);
+    assert!(
+        output.starts_with("type X = [\n  A,\n  /* Input. */\n    | A\n    // Fallback.\n    | B")
+    );
+    assert!(output.contains(": E,\n\n  C | D extends E"));
+
+    let source = "type X = [A,\n  // eslint-disable-next-line @typescript-eslint/no-explicit-any\n  any | B extends C ? D : E];";
+    let output = check(source, 18);
+    assert!(output.contains(
+        "// eslint-disable-next-line @typescript-eslint/no-explicit-any\n    | any\n    | B"
+    ));
+
+    let source = "type X = [A,\n  // eslint-disable-next-line @typescript-eslint/no-explicit-any\n\n  any | B extends C ? D : E];";
+    let output = check(source, 18);
+    assert!(output.contains(
+        "// eslint-disable-next-line @typescript-eslint/no-explicit-any\n\n    | any\n    | B"
+    ));
+}
+
+#[test]
 fn member_statement_boundaries() {
     let check = format_ts_as_needed;
 

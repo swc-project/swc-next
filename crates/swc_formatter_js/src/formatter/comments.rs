@@ -130,6 +130,15 @@ impl CommentOpening {
         }
     }
 
+    fn write_gap(self, lines: usize, writer: &mut Writer<'_>) {
+        if lines == 0 {
+            self.write(writer);
+        }
+        for _ in 0..lines {
+            writer.hard_line();
+        }
+    }
+
     pub(super) fn line_suffix<'a>(
         self,
         writer: &mut Writer<'a>,
@@ -1313,26 +1322,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
 
     /// An emitted line comment must end before any following token or comment.
     pub(super) fn comment_gap_after(&self, comment: Comment, end: u32, writer: &mut Writer<'ast>) {
-        if !self.write_counted_comment_gap(Span::new(comment.span.end, end), writer) {
-            self.comment_gap_after_constraint(comment, end).write(
-                writer,
-                FlatSeparator::Space,
-                |_| {},
-            );
-        }
-    }
-
-    fn write_counted_comment_gap(&self, gap: Span, writer: &mut Writer<'ast>) -> bool {
-        let Some(lines) = self
-            .coverage_lines
-            .counted_blank_lines(self.ast.source(), gap)
-        else {
-            return false;
-        };
-        for _ in 0..lines {
-            writer.hard_line();
-        }
-        true
+        self.comment_gap_after_with_packet(comment, end, None, writer);
     }
 
     pub(super) fn comment_gap_after_constraint(
@@ -1400,22 +1390,37 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         packet: Option<&SourceSeparatorPacket<'ast>>,
         writer: &mut Writer<'ast>,
     ) {
-        if packet.is_none() {
-            self.comment_gap_after(comment, end, writer);
-            return;
-        }
-        if let Some(constraint) = self.next_line_tool_gap(comment, end) {
-            constraint.write(writer, FlatSeparator::Space, |_| {});
-            return;
-        }
-        self.comment_gap_with_packet_and_opening(
-            comment.span.end,
-            end,
-            packet,
-            CommentOpening::Needed,
-            comment.kind == CommentKind::Line,
-            writer,
-        );
+        CommentOpening::Needed
+            .write_gap(self.comment_gap_after_lines(comment, end, packet), writer);
+    }
+
+    /// The emitted line count lets a caller place the final break in a new indentation scope.
+    pub(super) fn comment_gap_after_lines(
+        &self,
+        comment: Comment,
+        end: u32,
+        packet: Option<&SourceSeparatorPacket<'ast>>,
+    ) -> usize {
+        let start = comment.span.end;
+        let Some(packet) = packet else {
+            return self
+                .coverage_lines
+                .counted_blank_lines(self.ast.source(), Span::new(start, end))
+                .unwrap_or_else(|| {
+                    self.comment_gap_after_constraint(comment, end)
+                        .required_breaks()
+                });
+        };
+        self.next_line_tool_gap(comment, end)
+            .unwrap_or_else(|| {
+                self.comment_gap_with_packet_constraint(
+                    start,
+                    end,
+                    packet,
+                    comment.kind == CommentKind::Line,
+                )
+            })
+            .required_breaks()
     }
 
     fn comment_gap_with_packet_and_opening(
@@ -1427,38 +1432,46 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         after_line: bool,
         writer: &mut Writer<'ast>,
     ) {
-        if packet.is_none() {
-            if self.write_counted_comment_gap(Span::new(start, end), writer) {
-                return;
-            }
-            let constraint = match self.comment_gap_constraint(start, end) {
-                LineConstraint::SameLine if after_line => LineConstraint::NewLine(1),
-                constraint => constraint,
-            };
-            constraint.write(writer, opening.separator(), |_| {});
-            return;
-        }
-        let (breaks, empty) = self.packet_gap_lines(start, end, packet);
-        let constraint = self.source_transition_constraint(
+        let lines = match packet {
+            Some(packet) => self
+                .comment_gap_with_packet_constraint(start, end, packet, after_line)
+                .required_breaks(),
+            None => self
+                .coverage_lines
+                .counted_blank_lines(self.ast.source(), Span::new(start, end))
+                .unwrap_or_else(|| {
+                    self.comment_gap_constraint(start, end)
+                        .required_breaks()
+                        .max(usize::from(after_line))
+                }),
+        };
+        opening.write_gap(lines, writer);
+    }
+
+    fn comment_gap_with_packet_constraint(
+        &self,
+        start: u32,
+        end: u32,
+        packet: &SourceSeparatorPacket<'ast>,
+        after_line: bool,
+    ) -> LineConstraint {
+        match self.source_transition_constraint(
             start,
             end,
-            packet.map(|packet| &packet.transition),
+            Some(&packet.transition),
             SourceSeparatorGap::WithinPacket,
-        );
-        let constraint = match constraint {
-            LineConstraint::SameLine if after_line => LineConstraint::NewLine(1),
-            constraint => constraint,
-        };
-        constraint.write(writer, opening.separator(), |writer| match breaks {
-            0 if !after_line => opening.write(writer),
-            0 | 1 => writer.hard_line(),
-            _ => {
-                writer.hard_line();
-                if empty {
-                    writer.hard_line();
+        ) {
+            LineConstraint::Unconstrained => {
+                let (breaks, empty) = self.packet_gap_lines(start, end, Some(packet));
+                match breaks {
+                    0 if !after_line => LineConstraint::SameLine,
+                    0 | 1 => LineConstraint::NewLine(1),
+                    _ => LineConstraint::NewLine(1 + u8::from(empty)),
                 }
             }
-        });
+            LineConstraint::SameLine if after_line => LineConstraint::NewLine(1),
+            constraint => constraint,
+        }
     }
 
     /// The source gap and its effective leading-comment layout share one lookup.

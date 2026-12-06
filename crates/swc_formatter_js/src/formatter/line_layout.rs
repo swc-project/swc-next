@@ -30,6 +30,14 @@ impl FlatSeparator {
 }
 
 impl LineConstraint {
+    pub(super) fn required_breaks(self) -> usize {
+        match self {
+            Self::NewLine(2) => 2,
+            Self::NewLine(_) => 1,
+            _ => 0,
+        }
+    }
+
     pub(super) fn write_breakable(self, writer: &mut Writer<'_>, flat: FlatSeparator) {
         self.write(writer, flat, |writer| flat.write_breakable(writer));
     }
@@ -47,9 +55,8 @@ impl LineConstraint {
                     writer.space();
                 }
             }
-            Self::NewLine(count) => {
-                writer.hard_line();
-                if count == 2 {
+            Self::NewLine(_) => {
+                for _ in 0..self.required_breaks() {
                     writer.hard_line();
                 }
             }

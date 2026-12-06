@@ -9,3 +9,11 @@ type AuthoredBlank = [
 ];
 
 type FlatCheck = [VeryLongFirstThatMustBreakThisTuple, A | B extends C ? D : E];
+
+type FlatCheckBlank = [VeryLongFirstThatMustBreakThisTuple,
+
+  | A | B extends C ? D : E];
+
+type ObjectCheck = [A,
+
+  | { a: A } | null extends Target ? Yes : No];

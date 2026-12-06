@@ -4525,31 +4525,23 @@ fn fill_after_separator_break() {
 }
 
 #[test]
-fn conditional_text_and_tab_indentation() {
+fn conditional_tab_text() {
     let allocator = Allocator::new();
     let options = PrintOptions {
         indent_style: IndentStyle::Tab,
         ..PrintOptions::default()
     };
-    let check = |write: fn(&mut Writer<'_>), expected| {
-        let document = || {
-            let mut writer = Writer::new(&allocator);
-            writer.indent(|writer| {
-                writer.align(2, |writer| {
-                    writer.hard_line();
-                    write(writer);
-                    writer.text("x");
-                });
-            });
-            writer.finish()
-        };
-        assert_eq!(document().print(options), expected);
-        let encoded = document().encode();
-        let decoded = Doc::decode(&allocator, &encoded).unwrap();
-        assert_eq!(decoded.print(options), expected);
-    };
-    check(|writer| writer.if_break("\t"), "\n\t  \tx");
-    check(|writer| writer.tab_indent_if_break(), "\n\t\t\tx");
+    let mut writer = Writer::new(&allocator);
+    writer.indent(|writer| {
+        writer.align(2, |writer| {
+            writer.hard_line();
+            writer.if_break("\t");
+            writer.text("x");
+        });
+    });
+    let doc = writer.finish();
+    assert_eq!(Doc { ..doc }.print(options), "\n\t  \tx");
+    assert_decoded_prints(doc, options);
 }
 
 fn remeasured_fill_continuation(depth: u8) -> String {
@@ -4938,6 +4930,57 @@ fn shared_states_layout(shared: bool) -> String {
     let doc = writer.finish();
     assert_decoded_prints(Doc { ..doc }, PrintOptions::default());
     doc.print(PrintOptions::default())
+}
+
+#[test]
+fn group_states_analysis() {
+    let allocator = Allocator::new();
+    let mut writer = Writer::new(&allocator);
+    let id = writer.next_group_id();
+    let contents = record(&mut writer, |writer| writer.text("primary"));
+    let fallback = record(&mut writer, |writer| writer.text("fallback"));
+    writer.write_group_with_states(
+        GroupRequest::Expanded,
+        Some(id),
+        contents,
+        contents,
+        &[fallback],
+    );
+    let doc = writer.finish();
+    assert!(doc.root.has_source_groups());
+    assert!(!doc.root.requires_group_analysis());
+    assert_eq!(doc.print(PrintOptions::default()), "fallback");
+
+    let mut writer = Writer::new(&allocator);
+    writer.write_group_with_states(GroupRequest::Auto, None, contents, fallback, &[]);
+    let doc = writer.finish();
+    assert!(doc.root.requires_group_analysis());
+    assert_eq!(doc.print(PrintOptions::default()), "primary");
+
+    let mut writer = Writer::new(&allocator);
+    let shared = record(&mut writer, |writer| {
+        writer.group(false, |writer| {
+            writer.text("a");
+            writer.line();
+            writer.text("b");
+            writer.break_parent();
+        });
+    });
+    let states = [shared, fallback];
+    let options = PrintOptions::default();
+    for rest in [&states[..1], &states[..]] {
+        let mut writer = Writer::new(&allocator);
+        writer.write_group_with_states(GroupRequest::Auto, None, shared, contents, rest);
+        let doc = writer.finish();
+        assert!(doc.root.has_source_groups());
+        assert!(!doc.root.requires_group_analysis());
+        assert_eq!(Doc { ..doc }.print(options), "a\nb");
+
+        let encoded = doc.encode();
+        let decoded = Doc::decode(&allocator, &encoded).unwrap();
+        assert!(!decoded.root.requires_group_analysis());
+        assert_eq!(decoded.print(options), "a\nb");
+    }
 }
 
 #[test]

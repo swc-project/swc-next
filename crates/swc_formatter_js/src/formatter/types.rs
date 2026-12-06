@@ -39,7 +39,7 @@ use super::suppression::{
 };
 use crate::{
     FormatError,
-    document::{BodyOpening, Fragment, GroupId, Writer},
+    document::{BodyOpening, Fragment, Writer},
 };
 use swc_next_ecma_ast::{
     Ast, BindingIdentifier, Comment, CommentKind, ExprData, GetSpan, IdentifierReference, Span,
@@ -342,18 +342,9 @@ pub(super) enum TypeLayout {
     AliasRhs,
     SignatureParameter,
     MultipleTupleElement,
-    /// The active tuple element can supply the check's opening.
-    TupleCheckOpening,
     ConditionalTest,
     ConditionalConsequent,
     ConditionalAlternate,
-}
-
-/// A tuple boundary may have already emitted the check union's opening line.
-#[derive(Clone, Copy)]
-pub(super) enum TupleCheckOpening {
-    Line,
-    Group(GroupId),
 }
 
 /// A complete leading packet whose ignored owner survives either line layout.
