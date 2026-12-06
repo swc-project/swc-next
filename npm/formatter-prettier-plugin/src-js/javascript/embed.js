@@ -1,5 +1,5 @@
 import { builders, utils } from "prettier/doc";
-import { interpolation } from "./templates.js";
+import { interpolationSlot } from "./templates.js";
 
 const {
   dedentToRoot,
@@ -29,7 +29,7 @@ function markInterpolations(doc, pattern, text) {
     for (const match of part.matchAll(pattern)) {
       pieces.push(
         utils.replaceEndOfLine(text(part.slice(start, match.index))),
-        interpolation(Number(match[1])),
+        interpolationSlot(Number(match[1])),
       );
       start = match.index + match[0].length;
     }
@@ -151,7 +151,7 @@ function graphql({ quasis }) {
         parts.push(mapStrings(doc, escapeCooked));
         if (!last && trailing) parts.push("");
       }
-      if (!last) parts.push(interpolation(index));
+      if (!last) parts.push(interpolationSlot(index));
     }
     return ["`", indent([hardline, join(hardline, parts)]), hardline, "`"];
   };

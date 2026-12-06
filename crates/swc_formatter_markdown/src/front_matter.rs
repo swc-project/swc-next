@@ -1,5 +1,5 @@
 use swc_next_formatter_core::{LabelId, LineEnding, PrintOptions, Writer};
-use swc_next_formatter_host::{EmbeddedError, EmbeddedOutcome, InputKind};
+use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{
     Block, BlockKind, FrontMatter, front_matter_opener, is_front_matter_closing_line,
 };
@@ -90,17 +90,17 @@ impl<'a> Formatter<'a, '_, '_> {
         }
         let outcome = self
             .context
-            .embed_with(language, InputKind::Document, |arena| {
+            .embed_text_with(language, InputKind::Document, |arena| {
                 arena.alloc_str(&body())
             })?;
         let formatted = match outcome {
             // Front matter starts at the document root. Let the guest own
             // all its line endings, including those inside a final scalar.
-            EmbeddedOutcome::Formatted(doc) => Some(doc.print(PrintOptions {
+            DispatchOutcome::Formatted(doc) => Some(doc.print(PrintOptions {
                 line_ending: LineEnding::Lf,
                 ..self.context.print_options()
             })),
-            EmbeddedOutcome::PreserveOriginal(_) => None,
+            DispatchOutcome::Fallback(_) => None,
         };
         let Some(formatted) = formatted.filter(|body| {
             !body

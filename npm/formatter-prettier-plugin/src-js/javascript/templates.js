@@ -4,7 +4,7 @@ const invalid = () => new Error("Invalid SWC embedded template record");
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const languages = ["css", "graphql", "html", "angular", "markdown"];
 const holeIndex = Symbol("SWC template interpolation");
-export const interpolation = (index) =>
+export const interpolationSlot = (index) =>
   builders.label({ [holeIndex]: index }, "");
 
 // A template record carries its language, raw quasi spans and complete Rust

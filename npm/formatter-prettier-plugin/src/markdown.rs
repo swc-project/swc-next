@@ -102,7 +102,7 @@ pub fn format_markdown_range_doc_buffer_sync(
         plugin_range_document(&ast, requested, session.context(), options)
     } else {
         let context = if include_embeds {
-            session.context_with_embedded(&builtin, Default::default())
+            session.context_with_dispatcher(&builtin, Default::default())
         } else {
             session.context()
         };

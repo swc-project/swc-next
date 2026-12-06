@@ -52,7 +52,7 @@ pub fn format_range_with_dispatcher(
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
     let session = FormatSession::new(options.into());
     let doc = session
-        .context_with_embedded(dispatcher, embedded)
+        .context_with_dispatcher(dispatcher, embedded)
         .produce_range(
             &EcmaDocumentProducer::new(parser_options),
             source,
@@ -97,7 +97,7 @@ pub fn format_ast_range_with_dispatcher(
     let doc = ast_range_to_doc(
         ast,
         requested,
-        session.context_with_embedded(dispatcher, embedded),
+        session.context_with_dispatcher(dispatcher, embedded),
         options.into(),
     )?;
     Ok(doc.and_then(|doc| printed_edit(ast.source(), doc, session.print_options())))

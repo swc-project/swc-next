@@ -76,7 +76,7 @@ pub fn format_range_with_dispatcher(
     dispatcher: &dyn EmbeddedDispatcher,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
     let session = FormatSession::new(options.layout);
-    let context = session.context_with_embedded(dispatcher, options.embedded);
+    let context = session.context_with_dispatcher(dispatcher, options.embedded);
     let doc = context.produce_range(
         &MarkdownDocumentProducer,
         source,
@@ -94,7 +94,7 @@ pub fn format_ast_range_with_dispatcher(
     dispatcher: &dyn EmbeddedDispatcher,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
     let session = FormatSession::new(options.layout);
-    let context = session.context_with_embedded(dispatcher, options.embedded);
+    let context = session.context_with_dispatcher(dispatcher, options.embedded);
     let doc =
         swc_next_formatter_markdown::ast_range_to_doc(ast, requested, context, options.syntax)?;
     Ok(doc.and_then(|doc| printed_edit(ast.source(), doc, options.layout)))
@@ -107,7 +107,7 @@ pub fn format_with_dispatcher(
     dispatcher: &dyn EmbeddedDispatcher,
 ) -> Result<String, EmbeddedError> {
     let session = FormatSession::new(options.layout);
-    let context = session.context_with_embedded(dispatcher, options.embedded);
+    let context = session.context_with_dispatcher(dispatcher, options.embedded);
     let writer = MarkdownDocumentProducer.write(context, source, options.syntax)?;
     Ok(writer.with_doc(|doc| print_markdown_document(source, doc, options.layout)))
 }
@@ -119,7 +119,7 @@ pub fn format_ast_with_dispatcher(
     dispatcher: &dyn EmbeddedDispatcher,
 ) -> Result<String, EmbeddedError> {
     let session = FormatSession::new(options.layout);
-    let context = session.context_with_embedded(dispatcher, options.embedded);
+    let context = session.context_with_dispatcher(dispatcher, options.embedded);
     let writer = ast_to_writer(ast, context, options.syntax)?;
     Ok(writer.with_doc(|doc| print_markdown_document(ast.source(), doc, options.layout)))
 }

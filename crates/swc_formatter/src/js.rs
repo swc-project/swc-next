@@ -58,7 +58,7 @@ pub fn format_with_dispatcher(
 ) -> Result<String, FormatError> {
     let session = FormatSession::new(options.into());
     let producer = EcmaDocumentProducer::new(parser_options);
-    let context = session.context_with_embedded(dispatcher, embedded);
+    let context = session.context_with_dispatcher(dispatcher, embedded);
     let writer = producer.write(context, source, options.into())?;
     Ok(writer.with_doc(|doc| print_source_document(source, doc, session.print_options())))
 }
@@ -91,7 +91,7 @@ pub fn format_ast_with_dispatcher(
     embedded: EmbeddedOptions,
 ) -> Result<String, FormatError> {
     let session = FormatSession::new(options.into());
-    let context = session.context_with_embedded(dispatcher, embedded);
+    let context = session.context_with_dispatcher(dispatcher, embedded);
     let writer = formatter::ast_to_writer(ast, context, options.into())?;
     Ok(writer.with_doc(|doc| print_source_document(ast.source(), doc, session.print_options())))
 }
@@ -474,7 +474,7 @@ pub mod bridge {
             RangeHost::Native => {
                 let builtins = super::builtins(options);
                 session
-                    .context_with_embedded(&builtins, Default::default())
+                    .context_with_dispatcher(&builtins, Default::default())
                     .produce_range(&producer, &source, bytes, &options.into())
                     .map(|doc| doc.map(Into::into))
             }

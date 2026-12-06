@@ -6,10 +6,10 @@ use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOp
 use swc_next_formatter::js::{
     FormatEdit, FormatRangeError, format, format_ast, format_ast_range, format_range,
 };
-use swc_next_formatter_core::{LineEnding, PrintOptions, Writer};
+use swc_next_formatter_core::{Doc, LineEnding, PrintOptions, Writer};
 use swc_next_formatter_host::{
-    EmbeddedDispatcher, EmbeddedError, EmbeddedOptions, EmbeddedOutcome, EmbeddedRequest,
-    FormatContext, FormatSession, InputKind, PreserveReason,
+    DispatchOutcome, DispatchResult, EmbeddedDispatcher, EmbeddedOptions, FallbackReason,
+    FormatContext, FormatSession, InputKind, TextRequest,
 };
 use swc_next_formatter_js::{
     EcmaDocumentProducer, FormatError, FormatOptions, IndentWidth, QuoteStyle, Semicolons,
@@ -731,22 +731,20 @@ struct EcmaDispatcher {
 }
 
 impl EmbeddedDispatcher for EcmaDispatcher {
-    fn dispatch<'a>(
+    fn dispatch_text<'a>(
         &self,
         context: FormatContext<'a, '_>,
-        request: EmbeddedRequest<'a, '_>,
-    ) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
+        request: TextRequest<'a, '_>,
+    ) -> DispatchResult<Doc<'a>> {
         if request.language != "typescript" || context.input_kind() != InputKind::Document {
-            return Ok(EmbeddedOutcome::PreserveOriginal(
-                PreserveReason::Unsupported,
-            ));
+            return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
         }
         match context.produce(&self.producer, request.source, &self.syntax) {
-            Ok(document) => Ok(EmbeddedOutcome::Formatted(document)),
+            Ok(document) => Ok(DispatchOutcome::Formatted(document)),
             Err(FormatError::Embedded(error)) => Err(error),
-            Err(FormatError::Parse(_) | FormatError::Unsupported { .. }) => Ok(
-                EmbeddedOutcome::PreserveOriginal(PreserveReason::Unsupported),
-            ),
+            Err(FormatError::Parse(_) | FormatError::Unsupported { .. }) => {
+                Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported))
+            }
         }
     }
 }
@@ -755,8 +753,10 @@ fn embed_ecma<'a>(
     context: FormatContext<'a, '_>,
     source: impl Into<Cow<'a, str>>,
     input_kind: InputKind,
-) -> EmbeddedOutcome<'a> {
-    context.embed("typescript", source, input_kind).unwrap()
+) -> DispatchOutcome<Doc<'a>> {
+    context
+        .embed_text("typescript", input_kind, source)
+        .unwrap()
 }
 
 #[test]
@@ -776,10 +776,10 @@ fn host_embedding() {
             ..SyntaxOptions::default()
         },
     };
-    let context = session.context_with_embedded(&dispatcher, EmbeddedOptions::default());
+    let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
     let source = String::from("const value:number=1");
     let result = embed_ecma(context, source, InputKind::Document);
-    let EmbeddedOutcome::Formatted(document) = result else {
+    let DispatchOutcome::Formatted(document) = result else {
         panic!("expected a formatted document")
     };
     let mut writer = Writer::new(context.allocator());
@@ -795,13 +795,13 @@ fn host_embedding() {
     let invalid = embed_ecma(context, "const = ;", InputKind::Document);
     assert!(matches!(
         invalid,
-        EmbeddedOutcome::PreserveOriginal(PreserveReason::Unsupported)
+        DispatchOutcome::Fallback(FallbackReason::Unsupported)
     ));
 
     let fragment = embed_ecma(context, "value: number", InputKind::Fragment);
     assert!(matches!(
         fragment,
-        EmbeddedOutcome::PreserveOriginal(PreserveReason::Unsupported)
+        DispatchOutcome::Fallback(FallbackReason::Unsupported)
     ));
 }
 
@@ -883,7 +883,7 @@ fn javascript_template_dispatch() {
 fn native_template_fallback() {
     use std::cell::RefCell;
     use swc_next_formatter::BuiltinFormatters;
-    use swc_next_formatter_host::{DispatchOutcome, TemplateDocument, TemplateRequest};
+    use swc_next_formatter_host::{TemplateDocument, TemplateRequest};
 
     #[derive(Default)]
     struct Guest(RefCell<Vec<u32>>);
@@ -892,7 +892,7 @@ fn native_template_fallback() {
             &self,
             context: FormatContext<'a, '_>,
             request: TemplateRequest<'a, '_>,
-        ) -> Result<DispatchOutcome<TemplateDocument<'a>>, EmbeddedError> {
+        ) -> DispatchResult<TemplateDocument<'a>> {
             self.0.borrow_mut().push(request.start);
             BuiltinFormatters::default().dispatch_template(context, request)
         }
@@ -900,7 +900,7 @@ fn native_template_fallback() {
 
     let session = FormatSession::default();
     let guest = Guest::default();
-    let context = session.context_with_embedded(&guest, EmbeddedOptions::default());
+    let context = session.context_with_dispatcher(&guest, EmbeddedOptions::default());
     let producer = EcmaDocumentProducer::default();
     let options = FormatOptions::prettier();
     let syntax = SyntaxOptions::from(options);
@@ -2020,16 +2020,16 @@ fn markdown_range_dispatcher() {
 
     struct Guest;
     impl EmbeddedDispatcher for Guest {
-        fn dispatch<'a>(
+        fn dispatch_text<'a>(
             &self,
             context: FormatContext<'a, '_>,
-            request: EmbeddedRequest<'a, '_>,
-        ) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
+            request: TextRequest<'a, '_>,
+        ) -> DispatchResult<Doc<'a>> {
             assert_eq!(request.source, "selected");
             let mut writer = Writer::new(context.allocator());
             writer.cursor();
             writer.text("formatted");
-            Ok(EmbeddedOutcome::Formatted(writer.finish()))
+            Ok(DispatchOutcome::Formatted(writer.finish()))
         }
     }
 
@@ -2108,15 +2108,15 @@ fn markdown_front_matter_dispatch() {
     struct Guest<'a>(&'a str);
 
     impl EmbeddedDispatcher for Guest<'_> {
-        fn dispatch<'a>(
+        fn dispatch_text<'a>(
             &self,
             context: FormatContext<'a, '_>,
-            request: EmbeddedRequest<'a, '_>,
-        ) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
+            request: TextRequest<'a, '_>,
+        ) -> DispatchResult<Doc<'a>> {
             assert!(matches!(request.language, "yaml" | "toml"));
             let mut writer = Writer::new(context.allocator());
             writer.text_copied(self.0);
-            Ok(EmbeddedOutcome::Formatted(writer.finish()))
+            Ok(DispatchOutcome::Formatted(writer.finish()))
         }
     }
 

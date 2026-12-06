@@ -5723,13 +5723,13 @@ fn document_interpolation() {
     let mut writer = Writer::new(&allocator);
     let expression = doc(&allocator, |w| w.text("value"));
     let hole = writer.import_doc(&expression);
-    let slot = doc(&allocator, |w| w.label(LabelId(0), |_| ()));
+    let slot = writer.interpolation_slot(0);
 
     let guest = doc(&allocator, |w| {
         w.group(false, |w| {
             w.text("a");
             w.line();
-            w.write_doc(&slot);
+            w.write_fragment(slot);
             w.line();
             w.text("z");
         });
@@ -5756,7 +5756,7 @@ fn document_interpolation() {
             w.line();
             w.text("b");
         });
-        w.group(false, |w| w.write_doc(&slot));
+        w.group(false, |w| w.write_fragment(slot));
     });
     let body = writer.interpolate(&guest, &[hole]).unwrap();
     assert!(body.preferred_breaks());
@@ -5766,7 +5766,6 @@ fn document_interpolation() {
 
     let mut writer = Writer::new(&allocator);
     let hole = writer.import_doc(&expression);
-    let slot = writer.import_doc(&slot);
     let empty = writer.import_doc(&doc(&allocator, |_| ()));
     let guest = doc(&allocator, |w| {
         w.if_break_doc(ConditionTarget::Current, slot, slot)

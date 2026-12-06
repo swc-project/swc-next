@@ -919,7 +919,21 @@ impl<'a> Writer<'a> {
             .then(|| self.text_fragment(self.allocator.alloc_str(&result.text)))
     }
 
-    /// Imports a guest whose label IDs represent ordered interpolation slots.
+    /// Builds a zero-based interpolation slot for a guest document.
+    /// Insert it with [`Self::write_fragment`]. [`Self::interpolate`] fills it
+    /// with the parent fragment at the same index.
+    #[must_use]
+    pub fn interpolation_slot(&self, index: u32) -> Fragment<'a> {
+        transform::summarize_array(
+            self.allocator,
+            [
+                Instruction::StartLabel(LabelId(index)),
+                Instruction::EndLabel,
+            ],
+        )
+    }
+
+    /// Imports a guest and fills its [interpolation slots](Self::interpolation_slot).
     /// Each executable layout must use every slot exactly once in source order.
     pub fn interpolate(&mut self, guest: &Doc<'a>, holes: &[Fragment<'a>]) -> Option<Fragment<'a>> {
         if !super::labels::in_order(guest.root, holes.len()) {

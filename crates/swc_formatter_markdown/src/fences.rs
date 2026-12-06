@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use swc_next_formatter_core::{Doc, LabelId, LineEnding, Writer};
-use swc_next_formatter_host::{EmbeddedError, EmbeddedOutcome, InputKind};
+use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{Block, Code, Fence};
 
 use crate::{EmbeddedBlock, FenceSlot, Formatter, Prefix, link_text};
@@ -95,10 +95,10 @@ impl<'a> Formatter<'a, '_, '_> {
 
         match self
             .context
-            .embed_with(language, InputKind::Document, |arena| {
+            .embed_text_with(language, InputKind::Document, |arena| {
                 arena.alloc_str(&code.value)
             })? {
-            EmbeddedOutcome::Formatted(guest) => {
+            DispatchOutcome::Formatted(guest) => {
                 let guest = guest.strip_trailing_hardline().replace_end_of_line();
                 let minimum = self.guest_maximum_run(&guest, info.marker) + 1;
                 writer.mark_as_root(|writer| {
@@ -109,7 +109,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     });
                 });
             }
-            EmbeddedOutcome::PreserveOriginal(_) => {
+            DispatchOutcome::Fallback(_) => {
                 self.source_fence(writer, info, code);
             }
         }

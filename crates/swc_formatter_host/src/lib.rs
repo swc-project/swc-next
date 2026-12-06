@@ -24,9 +24,9 @@ use swc_next_formatter_core::{Doc, DocumentBufferError, PrintOptions};
 
 pub use context::FormatContext;
 pub use embedded::{
-    DispatchOutcome, EmbeddedDispatcher, EmbeddedError, EmbeddedErrorKind, EmbeddedOptions,
-    EmbeddedOutcome, EmbeddedRequest, InputKind, PreserveReason, TemplateDocument, TemplateLayout,
-    TemplateQuasi, TemplateRequest,
+    DispatchOutcome, DispatchResult, EmbeddedDispatcher, EmbeddedError, EmbeddedErrorKind,
+    EmbeddedOptions, FallbackReason, InputKind, TemplateDocument, TemplateLayout, TemplateQuasi,
+    TemplateRequest, TextRequest,
 };
 pub use range::{RangeDocument, RangeDocumentProducer};
 
@@ -101,7 +101,7 @@ impl FormatSession {
     /// Documents borrow the session and their source, independently of the
     /// dispatcher lifetime. Nested producers must use the child context passed
     /// to the dispatcher to retain the recursion budget and shared services.
-    pub fn context_with_embedded<'a, 'services>(
+    pub fn context_with_dispatcher<'a, 'services>(
         &'a self,
         dispatcher: &'services dyn EmbeddedDispatcher,
         options: EmbeddedOptions,

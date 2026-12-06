@@ -1,9 +1,9 @@
 use std::cell::Cell;
 
-use swc_next_formatter_core::{LineEnding, PrintOptions, Writer};
+use swc_next_formatter_core::{Doc, LineEnding, PrintOptions, Writer};
 use swc_next_formatter_host::{
-    EmbeddedDispatcher, EmbeddedError, EmbeddedErrorKind, EmbeddedOptions, EmbeddedOutcome,
-    EmbeddedRequest, FormatContext, FormatSession, InputKind, PreserveReason,
+    DispatchOutcome, DispatchResult, EmbeddedDispatcher, EmbeddedError, EmbeddedErrorKind,
+    EmbeddedOptions, FallbackReason, FormatContext, FormatSession, InputKind, TextRequest,
 };
 use swc_next_markdown_parser::{
     BlockExtension, BlockKind, Dialect, Document, Inline, InlineKind, ParseOptions, parse,
@@ -1504,11 +1504,11 @@ struct TestDispatcher {
 }
 
 impl EmbeddedDispatcher for TestDispatcher {
-    fn dispatch<'a>(
+    fn dispatch_text<'a>(
         &self,
         context: FormatContext<'a, '_>,
-        request: EmbeddedRequest<'a, '_>,
-    ) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
+        request: TextRequest<'a, '_>,
+    ) -> DispatchResult<Doc<'a>> {
         self.calls.set(self.calls.get() + 1);
         assert_eq!(context.input_kind(), InputKind::Document);
         let mut writer = Writer::new(context.allocator());
@@ -1524,17 +1524,15 @@ impl EmbeddedDispatcher for TestDispatcher {
                     request.source,
                     &SyntaxOptions::default(),
                 )?;
-                return Ok(EmbeddedOutcome::Formatted(doc));
+                return Ok(DispatchOutcome::Formatted(doc));
             }
-            "recurse" => return context.embed("recurse", request.source, InputKind::Document),
+            "recurse" => return context.embed_text("recurse", InputKind::Document, request.source),
             "fail" => return Err(EmbeddedError::new(std::io::Error::other("provider error"))),
             _ => {
-                return Ok(EmbeddedOutcome::PreserveOriginal(
-                    PreserveReason::Unsupported,
-                ));
+                return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
             }
         }
-        Ok(EmbeddedOutcome::Formatted(writer.finish()))
+        Ok(DispatchOutcome::Formatted(writer.finish()))
     }
 }
 
@@ -1544,7 +1542,7 @@ fn fence_dispatch() {
     let dispatcher = TestDispatcher {
         calls: Cell::new(0),
     };
-    let context = session.context_with_embedded(&dispatcher, EmbeddedOptions::default());
+    let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
     let options = SyntaxOptions::default();
     let source = "> ~~~long\n> any source\n> ~~~\n\n~~~short\n```````\n~~~\n\n~~~empty\nbody to discard\n~~~\n";
     let result = format_ast(&parse(source), context, options).unwrap();
@@ -1687,7 +1685,7 @@ fn front_matter_dispatch() {
     let dispatcher = TestDispatcher {
         calls: Cell::new(0),
     };
-    let context = session.context_with_embedded(&dispatcher, EmbeddedOptions::default());
+    let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
     let source = "+++\nvalue\n+++\n";
     let result = format_ast(&parse(source), context, SyntaxOptions::default()).unwrap();
     assert_eq!(result, "+++\n+++\n");
@@ -1703,7 +1701,7 @@ fn fence_errors() {
     let dispatcher = TestDispatcher {
         calls: Cell::new(0),
     };
-    let context = session.context_with_embedded(
+    let context = session.context_with_dispatcher(
         &dispatcher,
         EmbeddedOptions {
             max_depth: 1,
@@ -1722,7 +1720,7 @@ fn fence_errors() {
     let output = format_ast(&parse(source), context, options);
     assert!(matches!(output, Err(error) if error.kind() == EmbeddedErrorKind::Provider));
 
-    let disabled = session.context_with_embedded(
+    let disabled = session.context_with_dispatcher(
         &dispatcher,
         EmbeddedOptions {
             enabled: false,
@@ -1740,7 +1738,7 @@ fn fence_slots() {
     let dispatcher = TestDispatcher {
         calls: Cell::new(0),
     };
-    let context = session.context_with_embedded(&dispatcher, EmbeddedOptions::default());
+    let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
     let source =
         "λ\n\n> ~~~short flags\n> α\n> ~~~\n\n<!-- prettier-ignore -->\n~~~short\nignored\n~~~\n";
     let (fallback, slots) =

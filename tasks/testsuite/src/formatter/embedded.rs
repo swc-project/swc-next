@@ -8,10 +8,10 @@ use swc_next_formatter::js::{
     FormatError, FormatRangeError, format_ast_range_with_dispatcher, format_ast_with_dispatcher,
     format_range_with_dispatcher, format_with_dispatcher,
 };
-use swc_next_formatter_core::{Doc, LabelId, Writer};
+use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::{
-    DispatchOutcome, EmbeddedDispatcher, EmbeddedError, EmbeddedOptions, FormatContext,
-    PreserveReason, TemplateDocument, TemplateLayout, TemplateRequest,
+    DispatchOutcome, DispatchResult, EmbeddedDispatcher, EmbeddedError, EmbeddedOptions,
+    FallbackReason, FormatContext, TemplateDocument, TemplateLayout, TemplateRequest,
 };
 
 use super::{
@@ -148,7 +148,7 @@ impl EmbeddedDispatcher for FixtureDispatcher<'_> {
         &self,
         context: FormatContext<'a, '_>,
         request: TemplateRequest<'a, '_>,
-    ) -> Result<DispatchOutcome<TemplateDocument<'a>>, EmbeddedError> {
+    ) -> DispatchResult<TemplateDocument<'a>> {
         let guests = self
             .guests
             .get_or_init(|| self.host.collect(&self.request))
@@ -185,9 +185,7 @@ impl EmbeddedDispatcher for FixtureDispatcher<'_> {
             ))));
         }
         let (Some(encoded), Some(layout)) = (&guest.document, &guest.layout) else {
-            return Ok(DispatchOutcome::PreserveOriginal(
-                PreserveReason::Unsupported,
-            ));
+            return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
         };
         let bytes = STANDARD.decode(encoded).map_err(EmbeddedError::new)?;
         let arena = context.allocator();
@@ -201,15 +199,7 @@ impl EmbeddedDispatcher for FixtureDispatcher<'_> {
             let replacements: Vec<_> = guest
                 .labels
                 .iter()
-                .map(|&id| {
-                    let (slot, ()) = writer
-                        .record_with_value(|w| {
-                            w.label(LabelId(id), |_| ());
-                            Ok::<_, std::convert::Infallible>(())
-                        })
-                        .unwrap();
-                    Some(slot)
-                })
+                .map(|&index| Some(writer.interpolation_slot(index)))
                 .collect();
             writer.write_fragment(writer.resolve_labels(root, &replacements));
             doc = writer.finish();

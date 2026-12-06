@@ -112,7 +112,7 @@ impl<'a> Formatter<'a, '_> {
             && matches!(
                 site.dispatch(*context, &mut records.guests)
                     .map_err(FormatError::Embedded)?,
-                DispatchOutcome::PreserveOriginal(_)
+                DispatchOutcome::Fallback(_)
             )
         {
             return Ok(None);

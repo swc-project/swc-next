@@ -12,8 +12,8 @@ use swc_next_allocator::CloneIn;
 use swc_next_formatter::markdown::{MarkdownDocumentProducer, SyntaxOptions};
 use swc_next_formatter_core::Doc;
 use swc_next_formatter_host::{
-    EmbeddedDispatcher, EmbeddedError, EmbeddedOutcome, EmbeddedRequest, FormatContext,
-    PreserveReason,
+    DispatchOutcome, DispatchResult, EmbeddedDispatcher, EmbeddedError, FallbackReason,
+    FormatContext, TextRequest,
 };
 
 use super::OptionSet;
@@ -247,36 +247,34 @@ impl<'a> Dispatcher<'a> {
         context: FormatContext<'session, '_>,
         source: &'session str,
         parent: Option<usize>,
-    ) -> Result<EmbeddedOutcome<'session>, EmbeddedError> {
+    ) -> DispatchResult<Doc<'session>> {
         let previous = self.parent.replace(parent);
         let document = context.produce(&MarkdownDocumentProducer, source, &self.syntax);
         self.parent.set(previous);
-        document.map(EmbeddedOutcome::Formatted)
+        document.map(DispatchOutcome::Formatted)
     }
 }
 
 impl EmbeddedDispatcher for Dispatcher<'_> {
-    fn dispatch<'a>(
+    fn dispatch_text<'a>(
         &self,
         context: FormatContext<'a, '_>,
-        request: EmbeddedRequest<'a, '_>,
-    ) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
-        let preserve = Ok(EmbeddedOutcome::PreserveOriginal(
-            PreserveReason::Unsupported,
-        ));
+        request: TextRequest<'a, '_>,
+    ) -> DispatchResult<Doc<'a>> {
+        let unsupported = Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
         let Some((ordinal, fence)) = self.next_fence(request.language, request.source) else {
             if request.language.eq_ignore_ascii_case("md")
                 || request.language.eq_ignore_ascii_case("markdown")
             {
                 return self.format_markdown(context, request.source, None);
             }
-            return preserve;
+            return unsupported;
         };
         if fence.markdown {
             return self.format_markdown(context, request.source, Some(ordinal));
         }
         let Some(bytes) = fence.doc.as_ref().filter(|_| self.use_documents) else {
-            return preserve;
+            return unsupported;
         };
         let allocator = context.allocator();
         let bytes = bytes.as_slice().clone_in(allocator);
@@ -286,7 +284,7 @@ impl EmbeddedDispatcher for Dispatcher<'_> {
                 ordinal, fence.language,
             )))
         })?;
-        Ok(EmbeddedOutcome::Formatted(document))
+        Ok(DispatchOutcome::Formatted(document))
     }
 }
 

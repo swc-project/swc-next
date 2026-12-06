@@ -8,10 +8,16 @@ Use `FormatSession` with a language-specific producer or an encoded document. La
 
 For producers that implement `RangeDocumentProducer`, call `FormatSession::produce_range` with one UTF-8 byte range. The returned `RangeDocument` carries the actual source range and layout. Call `print` for the replacement text or `into_document` to pass that layout to another printer.
 
-Implement `EmbeddedDispatcher::dispatch` for a plain embedded document such as
-a Markdown code fence. Implement `dispatch_template` for a template with
-literal segments and interpolation slots. Both calls inherit the session’s
-layout, allocator, and nesting limit.
+An `EmbeddedDispatcher` can implement either or both methods.
+
+| Parent calls | Dispatcher implements | Request | Return type |
+| --- | --- | --- | --- |
+| `embed_text` | `dispatch_text` | `TextRequest` with a source string | `DispatchResult<Doc>` |
+| `embed_template` | `dispatch_template` | `TemplateRequest` with literal segments between expressions | `DispatchResult<TemplateDocument>` |
+
+Both calls inherit the session’s layout, allocator, and nesting limit.
+`DispatchOutcome::Fallback` asks the parent to use its ordinary layout for that site.
+Construct each template slot with `Writer::interpolation_slot` and add it to the Doc with `Writer::write_fragment`.
 
 ## Testing
 
