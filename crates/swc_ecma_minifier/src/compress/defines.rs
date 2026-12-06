@@ -65,13 +65,29 @@ impl<'o> Defines<'o> {
         ast: &Ast<'_>,
         roots: &IdSet<NodeId>,
     ) -> Vec<(NodeId, Constant)> {
+        // The member accesses and calls of optional chains, which are kept.
+        let mut in_chain = IdSet::default();
+        for index in 0..ast.node_count() {
+            if let NodeKindData::ChainExpression(chain) = ast.kind_data(NodeId::from_usize(index)) {
+                let mut expr = chain.expression(ast);
+                loop {
+                    expr = skip_parentheses(ast, expr);
+                    in_chain.insert(expr.node_id());
+                    expr = match ast.expr_data(expr) {
+                        ExprData::MemberExpression(member) => member.object(ast),
+                        ExprData::CallExpression(call) => call.callee(ast),
+                        _ => break,
+                    };
+                }
+            }
+        }
         let mut reads = Vec::new();
         for index in 0..ast.node_count() {
             let node = NodeId::from_usize(index);
             let NodeKindData::MemberExpression(member) = ast.kind_data(node) else {
                 continue;
             };
-            if member.optional(ast) {
+            if in_chain.contains(node) {
                 continue;
             }
             let Some(constant) = self.chains.iter().find_map(|(root, properties, constant)| {
