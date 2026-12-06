@@ -2270,8 +2270,8 @@ impl Compressor {
 mod tests {
     use swc_next_allocator::Allocator;
     use swc_next_ecma_ast::{
-        Ast, CallExpression, Expr, ExprData, GetSpan, NodeId, NodeKindData, SetSpan, StmtData,
-        UnaryOperator,
+        Ast, AstNode, CallExpression, DUMMY_SP, Expr, ExprData, GetSpan, NodeId, NodeKindData,
+        Program, SetSpan, StmtData, UnaryOperator,
     };
     use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
     use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
@@ -2495,5 +2495,36 @@ mod tests {
     fn drop_console() {
         let output = drop_console_spans("function f(){const a=\"x\";g(a);console.log(1)}f();");
         assert_eq!(output, "function f(){g(\"x\")}f();");
+    }
+
+    /// Minifies `source` after every node loses its source span, as in an
+    /// AST from a transform.
+    fn minify_spanless(source: &str) -> String {
+        let allocator = Allocator::new();
+        let result =
+            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
+        let mut ast = result.ast;
+        // SAFETY: The handles below come from this AST, and a span can be set
+        // through a handle of any kind.
+        let tree: &mut Ast<'_> = unsafe { ast.ast_mut() };
+        for index in 0..tree.node_count() {
+            let node = unsafe { Program::from_node_id_unchecked(NodeId::from_usize(index)) };
+            node.set_span(tree, DUMMY_SP);
+        }
+        Minifier::minify(&mut ast, MinifierOptions::default());
+        let options = GeneratorOptions {
+            minify: true,
+            ..GeneratorOptions::default()
+        };
+        generate(&ast, options).code
+    }
+
+    #[test]
+    fn spanless_dead_code() {
+        // The dead branch keeps the live read of `payload`.
+        let output = minify_spanless(
+            "function read(input) { var payload = [input]; if (false) payload; return payload; }",
+        );
+        assert!(output.contains("var "), "{output}");
     }
 }

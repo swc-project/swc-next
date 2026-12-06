@@ -1321,6 +1321,10 @@ impl Reduction {
     }
 
     /// Marks the references in skipped code as removed.
+    ///
+    /// Skipped code without a source span, as from a transform, is not
+    /// recorded: every span would be in an empty one, so its references are
+    /// kept as uses.
     fn remove_dead(
         &mut self,
         ast: &Ast<'_>,
@@ -1328,7 +1332,7 @@ impl Reduction {
         span: Span,
         ready: &mut Vec<SymbolId>,
     ) {
-        if self.is_dead(span) {
+        if span.start == span.end || self.is_dead(span) {
             return;
         }
         // Keep the spans disjoint: drop the ones that `span` holds.
@@ -1344,8 +1348,12 @@ impl Reduction {
         self.remove_references(ast, semantic, span, ready);
     }
 
-    /// Whether `span` is in code that a decided branch skips.
+    /// Whether `span` is in code that a decided branch skips. Code without a
+    /// source span is not known to be skipped.
     fn is_dead(&self, span: Span) -> bool {
+        if span.start == span.end {
+            return false;
+        }
         let index = self
             .dead_spans
             .partition_point(|dead| dead.start <= span.start);
