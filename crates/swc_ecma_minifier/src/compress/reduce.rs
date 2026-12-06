@@ -163,10 +163,12 @@ pub(super) struct Declarations {
     /// `var` declarations directly in a function body or a program, or in
     /// a block or a kept branch of an `if` that runs whenever such a
     /// statement would, which run before any statement that follows them.
-    /// A repeated pass sees the same declarations here. The traversal can
-    /// join these blocks and branches into the enclosing list, but a block
-    /// with lexical declarations stays, and a function that moves out of it
-    /// must not read them; see `inline::scopes_left`.
+    /// A block or a branch counts only when the statements of the lists
+    /// that hold it are in source order. A repeated pass sees the same
+    /// declarations here. The traversal can join these blocks and branches
+    /// into the enclosing list, but a block with lexical declarations stays,
+    /// and a function that moves out of it must not read them; see
+    /// `inline::scopes_left`.
     pub(super) top_level: IdSet<NodeId>,
     /// `if` statements that run whenever a statement of a function body or a
     /// program would. The branch that a constant test keeps does too.
@@ -352,8 +354,14 @@ impl Declarations {
     /// Records the `var` declarations and `if` statements of a function
     /// body or a program, and of the blocks in it.
     fn top_level_vars(&mut self, ast: &Ast<'_>, body: SubRange<Stmt>) {
+        let ordered = in_source_order(ast, body);
         for id in body.iter() {
-            self.top_level_statement(ast, ast.get_node_in_sub_range(id), &FxHashMap::default());
+            self.top_level_statement(
+                ast,
+                ast.get_node_in_sub_range(id),
+                &FxHashMap::default(),
+                ordered,
+            );
         }
     }
 
@@ -387,11 +395,18 @@ impl Declarations {
     /// that runs whenever a statement of a function body or a program would.
     /// `branches` holds the decided `if` statements, whose kept branches run
     /// too. Returns whether it records a declaration.
+    ///
+    /// `ordered` tells whether the statements of the lists that hold
+    /// `statement` are in source order. Reads are proven to follow a
+    /// declarator by source offsets, so a `var` in a block or a branch is
+    /// recorded only when the statements around it were not reordered, as
+    /// a transform can do while it keeps their spans.
     fn top_level_statement(
         &mut self,
         ast: &Ast<'_>,
         statement: Stmt,
         branches: &FxHashMap<NodeId, bool>,
+        ordered: bool,
     ) -> bool {
         match ast.stmt_data(statement) {
             StmtData::Declaration(declaration) => match ast.decl_data(declaration) {
@@ -404,13 +419,21 @@ impl Declarations {
             },
             // A labeled block can end early.
             StmtData::BlockStatement(block) => {
+                if !ordered || !in_source_order(ast, block.body(ast)) {
+                    return false;
+                }
                 let mut changed = false;
                 for id in block.body(ast).iter() {
-                    changed |=
-                        self.top_level_statement(ast, ast.get_node_in_sub_range(id), branches);
+                    changed |= self.top_level_statement(
+                        ast,
+                        ast.get_node_in_sub_range(id),
+                        branches,
+                        true,
+                    );
                 }
                 changed
             }
+            StmtData::IfStatement(_) if !ordered => false,
             StmtData::IfStatement(if_statement) => {
                 self.top_level_ifs.insert(statement.node_id());
                 let kept = match branches.get(&statement.node_id()) {
@@ -425,7 +448,7 @@ impl Declarations {
                         None
                     }
                 };
-                kept.is_some_and(|kept| self.top_level_statement(ast, kept, branches))
+                kept.is_some_and(|kept| self.top_level_statement(ast, kept, branches, true))
             }
             _ => false,
         }
@@ -1267,7 +1290,7 @@ impl Reduction {
             if let Some(statement) = statement
                 && declarations.top_level_ifs.contains(node)
             {
-                joined |= declarations.top_level_statement(ast, statement, &self.branches);
+                joined |= declarations.top_level_statement(ast, statement, &self.branches, true);
             }
         }
         self.ready = ready;
@@ -1762,6 +1785,17 @@ impl<'a> Visit<'a> for DeadCode<'a, '_> {
         self.dead.insert(node.node_id());
         node.visit_children_with(self);
     }
+}
+
+/// Whether the statements of `list` are in source order.
+fn in_source_order(ast: &Ast<'_>, list: SubRange<Stmt>) -> bool {
+    let mut end = 0;
+    list.iter().all(|id| {
+        let span = ast.span(ast.get_node_in_sub_range(id).node_id());
+        let follows = span.start >= end;
+        end = span.end;
+        follows
+    })
 }
 
 pub(super) fn contains(outer: Span, inner: Span) -> bool {

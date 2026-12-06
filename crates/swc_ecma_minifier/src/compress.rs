@@ -2612,4 +2612,37 @@ mod tests {
         );
         assert!(output.contains("[7]"), "{output}");
     }
+
+    /// Swaps the first two statements of each function body. The statements
+    /// keep their spans.
+    fn swap_statements(ast: &mut Ast<'_>) {
+        for index in 0..ast.node_count() {
+            let NodeKindData::FunctionBody(body) = ast.kind_data(NodeId::from_usize(index)) else {
+                continue;
+            };
+            let statements = body.body(ast);
+            let slots: Vec<_> = statements.iter().take(2).collect();
+            let first = ast.get_node_in_sub_range(slots[0]);
+            let second = ast.get_node_in_sub_range(slots[1]);
+            statements.replace_slot(ast, slots[0], second);
+            statements.replace_slot(ast, slots[1], first);
+        }
+    }
+
+    #[test]
+    fn edited_statement_order() {
+        // The read runs before the `var` in the block, though its source
+        // offset follows it.
+        let output = minify_edited(
+            "function f() { { var value = 1; } console.log(value); } f();",
+            swap_statements,
+        );
+        assert!(output.contains("var "), "{output}");
+
+        let output = minify_edited(
+            "function f() { if (1) { var value = 1; } console.log(value); } f();",
+            swap_statements,
+        );
+        assert!(output.contains("var "), "{output}");
+    }
 }
