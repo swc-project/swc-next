@@ -605,6 +605,11 @@ impl Reduction {
             .unwrap_or(false)
     }
 
+    /// Whether `symbol` has uses outside removed code.
+    pub(super) fn is_used(&self, semantic: &Semantic<'_>, symbol: SymbolId) -> bool {
+        self.live_uses(semantic, symbol).next().is_some()
+    }
+
     /// The uses of `symbol` outside removed code.
     fn live_uses<'s>(
         &'s self,

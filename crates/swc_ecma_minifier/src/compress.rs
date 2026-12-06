@@ -143,6 +143,8 @@ impl Candidates {
         let mut collapse = options.collapse_vars.then(collapse::Builder::default);
         let mut local_vars = IdMap::default();
         let mut in_function = IdSet::default();
+        // Used names of function and class expressions.
+        let mut expression_names = Vec::new();
         for entry in semantic.iter_symbols() {
             // Dynamic lookup can read or write these bindings at any time.
             // Leaving them out of `in_function` also keeps reductions away.
@@ -171,7 +173,6 @@ impl Candidates {
             }
             let scope = semantic.scope(declaration.scope);
             if options.unused
-                && semantic.uses(entry.id).is_empty()
                 && (!options.keep_fnames
                     && entry
                         .symbol
@@ -180,7 +181,11 @@ impl Candidates {
                     || !options.keep_classnames
                         && entry.symbol.flags.contains(SymbolFlags::CLASS_EXPRESSION))
             {
-                candidates.unused_names.insert(declaration.node);
+                if semantic.uses(entry.id).is_empty() {
+                    candidates.unused_names.insert(declaration.node);
+                } else {
+                    expression_names.push((entry.id, declaration.node));
+                }
             }
             if options.typeofs
                 && declaration.flags == SymbolFlags::FUNCTION_SCOPED_VAR
@@ -341,6 +346,13 @@ impl Candidates {
             dropped_calls: &candidates.dropped_calls,
         };
         let mut reduction = Reduction::build(ast, &context);
+        // A name whose uses are all in removed code, such as the `console`
+        // calls that `drop_console` removes, is unused.
+        for (symbol, node) in expression_names {
+            if !reduction.is_used(&semantic, symbol) {
+                candidates.unused_names.insert(node);
+            }
+        }
         candidates.moved = std::mem::take(&mut reduction.moved);
         candidates.removed_functions = reduction.functions;
         candidates.unused.extend(&reduction.removed);

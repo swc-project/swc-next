@@ -10,3 +10,4 @@ function f(a) {
   return [b, a];
 }
 console.log(f(1));
+export const h = function render() { console.log(render); };
