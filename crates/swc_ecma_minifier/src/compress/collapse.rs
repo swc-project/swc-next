@@ -956,7 +956,7 @@ impl Compressor {
             // the rewrite removed.
             None => {
                 let &(read, repeated) = collapse.pairs.get(&binding.node_id())?;
-                if !self.removed_reads.borrow().contains(&repeated) {
+                if !self.removed_reads.borrow().contains(repeated) {
                     return None;
                 }
                 read

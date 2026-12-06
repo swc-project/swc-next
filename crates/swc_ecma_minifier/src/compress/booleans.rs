@@ -368,7 +368,32 @@ pub(super) struct Branches<'a> {
     /// the same binding; see `read_branch`.
     pub(super) local_references: &'a IdSet<NodeId>,
     /// Receives the reads that `read_branch` removes.
-    pub(super) removed_reads: &'a RefCell<Vec<NodeId>>,
+    pub(super) removed_reads: &'a RefCell<RemovedReads>,
+}
+
+/// The repeated reads of local bindings that `read_branch` removed, for
+/// `collapse_vars`; see `Collapse::pairs`.
+#[derive(Default)]
+pub(super) struct RemovedReads {
+    reads: IdSet<NodeId>,
+    /// The number of removals, which tells a caller whether a compression
+    /// removed a read.
+    len: usize,
+}
+
+impl RemovedReads {
+    fn push(&mut self, read: NodeId) {
+        self.reads.insert(read);
+        self.len += 1;
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.len
+    }
+
+    pub(super) fn contains(&self, read: NodeId) -> bool {
+        self.reads.contains(read)
+    }
 }
 
 impl Branches<'_> {

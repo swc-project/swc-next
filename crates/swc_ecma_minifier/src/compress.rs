@@ -392,7 +392,7 @@ struct Compressor {
     async_generators: Vec<bool>,
     /// Repeated reads of local bindings that the conditionals rewrite
     /// removed, for `collapse_vars`; see `Collapse::pairs`.
-    removed_reads: RefCell<Vec<NodeId>>,
+    removed_reads: RefCell<booleans::RemovedReads>,
     /// Buffer of binding identifiers.
     bindings: Vec<BindingIdentifier>,
     /// Each open scope of `var` declarations, or `None` where `hoist_vars`
