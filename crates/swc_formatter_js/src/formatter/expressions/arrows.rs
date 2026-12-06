@@ -1631,6 +1631,24 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
                 constraint => constraint,
             });
+        let embedded_body = if self.embedded_templates.is_some()
+            && mode == ContentMode::Formatted
+            && let PreparedArrowBody::Expression { expression, .. } = &body
+            && let Some(template) = self.embedded_operand(*expression, None)
+            && (leading.is_empty() || block_head.is_some())
+            && (!body_starts_line
+                || matches!(
+                    block_head,
+                    Some(ArrowBlockHead::OwnLine {
+                        following: LineConstraint::SameLine
+                    })
+                ))
+            && self.line_constraint(operator + 2, first) == LineConstraint::Unconstrained
+        {
+            Some(template)
+        } else {
+            None
+        };
         let write_exterior_head =
             |formatter: &mut Self, writer: &mut Writer<'ast>| -> Result<_, FormatError> {
                 let leading = formatter.comments.pending_suffix(leading);
@@ -1731,7 +1749,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 writer.group(false, |writer| write_pair(self, writer))
             }
         } else {
-            let write = |writer: &mut Writer<'ast>| {
+            let gap = |writer: &mut Writer<'ast>| {
                 if let Some(constraint) = leading_constraint {
                     constraint.write(writer, FlatSeparator::Space, |writer| {
                         if body_starts_line {
@@ -1743,12 +1761,46 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                         }
                     });
                 }
-                write_body(self, writer)
             };
-            if hug_body {
-                write(writer)
+            if let Some(template) = embedded_body {
+                self.template_records().start_parent();
+                let (operand, tail) = writer.record_with_value(|w| write_body(self, w))?;
+                let ordinary = |w: &mut Writer<'ast>| {
+                    gap(w);
+                    w.write_fragment(operand);
+                };
+                let fallback = crate::document::record(writer, |w| {
+                    if hug_body {
+                        ordinary(w);
+                    } else {
+                        w.indent(ordinary);
+                    }
+                });
+                self.template_records()
+                    .write_parent(template, fallback, writer, |w, _| {
+                        let hugged = crate::document::record(w, |w| {
+                            w.space();
+                            w.write_fragment(operand);
+                        });
+                        let separate = crate::document::record(w, |w| {
+                            w.indent(|w| {
+                                w.line();
+                                w.write_fragment(operand);
+                            })
+                        });
+                        Some((hugged, Some(separate)))
+                    });
+                Ok(tail)
             } else {
-                writer.indent(write)
+                let write = |w: &mut Writer<'ast>| {
+                    gap(w);
+                    write_body(self, w)
+                };
+                if hug_body {
+                    write(writer)
+                } else {
+                    writer.indent(write)
+                }
             }
         }?;
         let output = finish(self, writer, tail)?;

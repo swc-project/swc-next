@@ -4,7 +4,10 @@ use swc_next_allocator::{Allocator, vec::ArenaVec};
 
 use super::{
     AlignText, BreakEffect, ConditionTarget, Doc, Fragment, Group, GroupId, GroupRequest, IfBreak,
-    Instruction, LabelId, RichIndentKind, facts::Facts, text::Text, wire,
+    Instruction, LabelId, RichIndentKind,
+    facts::{Facts, ScopeFacts},
+    text::Text,
+    wire,
 };
 
 /// An invalid, unsupported, or resource-limited document buffer.
@@ -392,7 +395,7 @@ impl<'a> Context<'a> {
     }
 
     fn finish(self) -> (Fragment<'a>, bool) {
-        let summary = self.facts.finish(&self.elements);
+        let summary = self.facts.scope.finish(&self.elements);
         (
             Fragment::new(self.elements.into_bump_slice(), summary),
             self.requires_fill,
@@ -403,7 +406,7 @@ impl<'a> Context<'a> {
 enum ScopeFrame<'a> {
     Group {
         start: usize,
-        outer_effect: BreakEffect,
+        outer: ScopeFacts,
     },
     Indent,
     Align {
@@ -570,17 +573,14 @@ fn build<'a>(
                         ScopeFrame::Label
                     }
                     ScopeStart::Group { expanded, id } => {
-                        let outer_effect = context.facts.begin_group();
+                        let outer = context.facts.begin_group();
                         context.push(Instruction::StartGroup {
                             request: GroupRequest::from(expanded),
-                            effect: context.facts.effect(),
+                            effect: BreakEffect::default(),
                             id: group(ids, id)?,
                             end_offset: 0,
                         });
-                        ScopeFrame::Group {
-                            start,
-                            outer_effect,
-                        }
+                        ScopeFrame::Group { start, outer }
                     }
                     ScopeStart::Indent => {
                         context.push(Instruction::StartIndent);
@@ -677,10 +677,7 @@ fn build<'a>(
                 let frame = frames.pop().ok_or(DocumentBufferError::InvalidDocument)?;
                 match frame {
                     ScopeFrame::Label => context.push(Instruction::EndLabel),
-                    ScopeFrame::Group {
-                        start,
-                        outer_effect,
-                    } => {
+                    ScopeFrame::Group { start, outer } => {
                         let distance = offset(context.elements.len() - start)?;
                         let Instruction::StartGroup {
                             request,
@@ -691,10 +688,10 @@ fn build<'a>(
                         else {
                             return Err(DocumentBufferError::InvalidDocument);
                         };
-                        let effect = context.facts.end_group(*request, outer_effect);
-                        *stored = effect;
+                        let inner = context.facts.end_group(*request, outer);
+                        *stored = inner.effect();
                         *end_offset = distance;
-                        context.push(Instruction::EndGroup);
+                        context.push(Instruction::EndGroup(inner));
                     }
                     ScopeFrame::RichIndent(kind) => {
                         context.push(Instruction::EndRichIndent(kind));
@@ -840,8 +837,8 @@ fn build<'a>(
                         end_offset: 2,
                     });
                     context.push(Instruction::fragment(contents));
-                    context.push(Instruction::EndGroup);
-                    context.facts.end_group(request, outer);
+                    let inner = context.facts.end_group(request, outer);
+                    context.push(Instruction::EndGroup(inner));
                 }
             }
             Op::Simple(15) => context.push(Instruction::LineSuffixBoundary),

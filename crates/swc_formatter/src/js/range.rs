@@ -2,7 +2,7 @@ use std::ops::Range;
 
 use swc_next_ecma_ast::AstCtx;
 use swc_next_ecma_parser::Options as ParserOptions;
-use swc_next_formatter_host::FormatSession;
+use swc_next_formatter_host::{EmbeddedDispatcher, EmbeddedOptions, FormatSession};
 pub use swc_next_formatter_js::FormatRangeError;
 use swc_next_formatter_js::{EcmaDocumentProducer, ast_range_to_doc};
 
@@ -31,13 +31,34 @@ pub fn format_range(
     parser_options: ParserOptions,
     options: FormatOptions,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
-    let session = FormatSession::new(options.into());
-    let doc = session.produce_range(
-        &EcmaDocumentProducer::new(parser_options),
+    format_range_with_dispatcher(
         source,
         requested,
-        &options.into(),
-    )?;
+        parser_options,
+        options,
+        &super::builtins(options),
+        EmbeddedOptions::default(),
+    )
+}
+
+/// Format a selection and resolve its embedded languages through the supplied dispatcher.
+pub fn format_range_with_dispatcher(
+    source: &str,
+    requested: Range<usize>,
+    parser_options: ParserOptions,
+    options: FormatOptions,
+    dispatcher: &dyn EmbeddedDispatcher,
+    embedded: EmbeddedOptions,
+) -> Result<Option<FormatEdit>, FormatRangeError> {
+    let session = FormatSession::new(options.into());
+    let doc = session
+        .context_with_dispatcher(dispatcher, embedded)
+        .produce_range(
+            &EcmaDocumentProducer::new(parser_options),
+            source,
+            requested,
+            &options.into(),
+        )?;
     Ok(doc.and_then(|doc| printed_edit(source, doc, session.print_options())))
 }
 
@@ -55,7 +76,29 @@ pub fn format_ast_range(
     requested: Range<usize>,
     options: FormatOptions,
 ) -> Result<Option<FormatEdit>, FormatRangeError> {
+    format_ast_range_with_dispatcher(
+        ast,
+        requested,
+        options,
+        &super::builtins(options),
+        EmbeddedOptions::default(),
+    )
+}
+
+/// Format a selection in an existing AST under the same policy as [`format_range_with_dispatcher`].
+pub fn format_ast_range_with_dispatcher(
+    ast: &AstCtx<'_>,
+    requested: Range<usize>,
+    options: FormatOptions,
+    dispatcher: &dyn EmbeddedDispatcher,
+    embedded: EmbeddedOptions,
+) -> Result<Option<FormatEdit>, FormatRangeError> {
     let session = FormatSession::new(options.into());
-    let doc = ast_range_to_doc(ast, requested, session.context(), options.into())?;
+    let doc = ast_range_to_doc(
+        ast,
+        requested,
+        session.context_with_dispatcher(dispatcher, embedded),
+        options.into(),
+    )?;
     Ok(doc.and_then(|doc| printed_edit(ast.source(), doc, session.print_options())))
 }

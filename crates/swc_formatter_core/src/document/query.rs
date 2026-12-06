@@ -87,7 +87,7 @@ pub(super) fn minimum_flat_line_width(
                     .saturating_add(usize::from(pending_space));
                 pending_space = false;
             }
-            I::StartGroup { .. } | I::StartGroupWithFlatWidth { .. } | I::EndGroup => {}
+            I::StartGroup { .. } | I::StartGroupWithFlatWidth { .. } | I::EndGroup(_) => {}
             I::StartIndent => {
                 indent = indent.map(|width| width.saturating_add(bounds.indent_width));
             }

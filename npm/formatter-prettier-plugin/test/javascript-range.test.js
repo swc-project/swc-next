@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { printers } from "prettier/plugins/estree";
+import * as postcss from "prettier/plugins/postcss";
 import * as plugin from "@swc-next/formatter-prettier-plugin/javascript";
 
 const host = process.env.SWC_PRETTIER_RANGE_HOST;
@@ -46,6 +47,22 @@ describe("Prettier plugin range formatting", { skip }, () => {
     );
   });
 
+  test("formats only the embedded template in the selected statement", async () => {
+    const source =
+      "const a=css`p{a:b}`;\nfunction f(){\n  return css`color:${a+b};`;\n}\n";
+    const start = source.indexOf("color");
+    const actual = await prettier.format(source, {
+      ...js,
+      plugins: [plugin, postcss],
+      rangeStart: start,
+      rangeEnd: start + 1,
+    });
+    assert.equal(
+      actual,
+      source.replace("`color:${a+b};`", "`\n    color: ${a + b};\n  `"),
+    );
+  });
+
   test("range offsets follow the original JavaScript string and file type", async () => {
     const source =
       '\uFEFFconst first="😀";\r\nconst value:number=1;\r\nconst last=2;';
@@ -82,6 +99,23 @@ describe("Prettier plugin range formatting", { skip }, () => {
         rangeEnd: surrogate + 1,
       }),
       tsx.replace("node=", "node = "),
+    );
+  });
+
+  test("accepted multiline arguments refine only the selected call chain", async () => {
+    const prefix = '\uFEFFconst first="😀";\n';
+    const chain = "const chain=a.d(css`\ncolor:red\n`).e(css`\nmargin:0\n`);";
+    const suffix = "\nconst last=2;";
+    assert.equal(
+      await prettier.format(prefix + chain + suffix, {
+        ...js,
+        plugins: [plugin, postcss],
+        rangeStart: prefix.length,
+        rangeEnd: prefix.length + chain.length,
+      }),
+      prefix +
+        "const chain = a\n  .d(css`\n    color: red;\n  `)\n  .e(css`\n    margin: 0;\n  `);" +
+        suffix,
     );
   });
 

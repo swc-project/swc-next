@@ -6,9 +6,10 @@ use crate::FormatContext;
 
 /// The envelope a parent asks a child producer to format.
 ///
-/// This does not select a parser dialect or grant file-level ownership of a
-/// BOM. Producers decide which envelopes they accept; the parent owns quoting,
-/// interpolation, indentation wrappers and terminal-newline handling.
+/// The dispatcher selects the parser. The root source owns its leading BOM.
+/// For text embedding, the parent supplies the surrounding syntax. A structured
+/// [`TemplateDocument`] supplies its delimiters, and the parent supplies the
+/// interpolations.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum InputKind {
     /// A complete language document, such as the contents of a code fence.
@@ -36,67 +37,122 @@ impl Default for EmbeddedOptions {
     }
 }
 
-/// An application-selected language and source for one embedded call.
+/// Source text for an embedded document or fragment, with its language identifier.
 ///
 /// Source is valid for the session borrow; the language identifier need only
 /// survive this call. The child context carries the requested [`InputKind`].
 /// Debug output includes the language and source byte length, omitting source text.
-pub struct EmbeddedRequest<'a, 'request> {
+#[derive(Clone, Copy)]
+pub struct TextRequest<'a, 'request> {
     /// Opaque to the host. The application maps names and aliases to producers.
     pub language: &'request str,
     pub source: &'a str,
 }
 
-impl fmt::Debug for EmbeddedRequest<'_, '_> {
+impl fmt::Debug for TextRequest<'_, '_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
-            .debug_struct("EmbeddedRequest")
+            .debug_struct("TextRequest")
             .field("language", &self.language)
             .field("source_len", &self.source.len())
             .finish_non_exhaustive()
     }
 }
 
-/// A deliberate decision to retain the parent's original source representation.
+/// Why the parent uses its ordinary layout for an embedded input.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
-pub enum PreserveReason {
+pub enum FallbackReason {
     /// Embedded formatting is disabled for this operation.
     Disabled,
     /// The application did not install an embedded-language dispatcher.
     NoDispatcher,
     /// The provider declines the language, envelope or input. This includes
-    /// child parse failures when its language policy chooses preservation.
+    /// child parse failures when the provider requests fallback.
     Unsupported,
 }
 
-/// Successful dispatch, including deliberate preservation of the original input.
-///
-/// `PreserveOriginal` is not a Doc containing reformatted source. The parent
-/// keeps the syntax it would have emitted without embedding. A formatted empty
-/// document remains a successful replacement and must not trigger fallback.
-/// Debug output displays the outcome and preservation reason without traversing Docs.
-pub enum EmbeddedOutcome<'a> {
-    Formatted(Doc<'a>),
-    PreserveOriginal(PreserveReason),
+/// The outcome of an embedded formatting request.
+/// Debug output reports the choice without traversing documents.
+pub enum DispatchOutcome<T> {
+    /// Use the provider's output, including an empty document.
+    Formatted(T),
+    /// Use the layout the parent would produce for this site with embedding disabled.
+    Fallback(FallbackReason),
 }
 
-impl fmt::Debug for EmbeddedOutcome<'_> {
+/// A dispatch decision, or an operational failure from the host or provider.
+pub type DispatchResult<T> = Result<DispatchOutcome<T>, EmbeddedError>;
+
+impl<T> fmt::Debug for DispatchOutcome<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Formatted(_) => formatter.debug_tuple("Formatted").finish_non_exhaustive(),
-            Self::PreserveOriginal(reason) => formatter
-                .debug_tuple("PreserveOriginal")
-                .field(reason)
-                .finish(),
+            Self::Fallback(reason) => formatter.debug_tuple("Fallback").field(reason).finish(),
         }
     }
+}
+
+/// One literal segment between interpolations. Offsets are UTF-8 byte positions
+/// in the parent source. Raw line endings are normalized to LF.
+#[derive(Clone, Copy, Debug)]
+pub struct TemplateQuasi<'a> {
+    pub start: u32,
+    pub end: u32,
+    pub raw: &'a str,
+    /// Escape-decoded text when it can be represented as UTF-8.
+    pub cooked: Option<&'a str>,
+}
+
+/// A recognized template and its literal segments. The parent owns every expression
+/// between adjacent quasis. The UTF-8 byte range `start..end` includes the backticks
+/// and is relative to the current JavaScript input.
+/// Debug output includes the language, byte range and number of quasis.
+#[derive(Clone, Copy)]
+pub struct TemplateRequest<'a, 'request> {
+    /// Language selected by the parent, such as `css` or `angular`. The dispatcher
+    /// maps it to the guest formatter's parser.
+    pub language: &'request str,
+    pub start: u32,
+    pub end: u32,
+    pub quasis: &'request [TemplateQuasi<'a>],
+}
+
+impl fmt::Debug for TemplateRequest<'_, '_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("TemplateRequest")
+            .field("language", &self.language)
+            .field("range", &(self.start..self.end))
+            .field("quasi_count", &self.quasis.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// How a successful template participates in an enclosing call or arrow.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum TemplateLayout {
+    /// Keep the ordinary JavaScript parent layout, as for an empty template.
+    Ordinary,
+    /// Keep the template against the enclosing call or arrow when possible.
+    Hug,
+    /// Use the separate argument or arrow-body layout when available.
+    Separate,
+}
+
+/// A complete, unprinted template including its delimiters. Use
+/// [`Writer::interpolation_slot`](swc_next_formatter_core::Writer::interpolation_slot)
+/// for each interpolation. Every layout must contain each slot once, in source order.
+pub struct TemplateDocument<'a> {
+    pub doc: Doc<'a>,
+    pub layout: TemplateLayout,
 }
 
 /// Application-provided routing between language producers.
 ///
 /// The host supplies a child context with shared storage and services, inherited
 /// layout and one additional depth level. Invoke child producers through that
-/// context, and use its [`FormatContext::embed`] for further embedded calls.
+/// context. Use [`FormatContext::embed_text`] or [`FormatContext::embed_template`]
+/// for further embedded calls.
 /// Returning Docs permits structural composition before the final print; use
 /// [`Writer::import_doc`](swc_next_formatter_core::Writer::import_doc) or
 /// [`Writer::write_doc`](swc_next_formatter_core::Writer::write_doc) to remap their
@@ -104,50 +160,64 @@ impl fmt::Debug for EmbeddedOutcome<'_> {
 ///
 /// Language recognition, alias resolution, parser selection, syntax options and
 /// expected source failures belong to this application/language boundary. Return
-/// `PreserveOriginal` for deliberate refusal and `Err` for execution failures.
-/// The host does not catch panics or turn errors into successful preservation.
+/// `Fallback` for deliberate refusal and `Err` for execution failures.
+/// Provider errors propagate to the caller.
 ///
 /// ```
-/// use swc_next_formatter_core::Writer;
+/// use swc_next_formatter_core::{Doc, Writer};
 /// use swc_next_formatter_host::{
-///     EmbeddedDispatcher, EmbeddedError, EmbeddedOptions, EmbeddedOutcome,
-///     EmbeddedRequest, FormatContext, FormatSession, InputKind, PreserveReason,
+///     DispatchOutcome, DispatchResult, EmbeddedDispatcher, EmbeddedError, EmbeddedOptions,
+///     FallbackReason, FormatContext, FormatSession, InputKind, TextRequest,
 /// };
 ///
 /// struct TextDispatcher;
 /// impl EmbeddedDispatcher for TextDispatcher {
-///     fn dispatch<'a>(
+///     fn dispatch_text<'a>(
 ///         &self,
 ///         context: FormatContext<'a, '_>,
-///         request: EmbeddedRequest<'a, '_>,
-///     ) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
+///         request: TextRequest<'a, '_>,
+///     ) -> DispatchResult<Doc<'a>> {
 ///         if request.language != "text" {
-///             return Ok(EmbeddedOutcome::PreserveOriginal(PreserveReason::Unsupported));
+///             return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
 ///         }
 ///         let mut writer = Writer::new(context.allocator());
 ///         writer.literal_text(request.source);
-///         Ok(EmbeddedOutcome::Formatted(writer.finish()))
+///         Ok(DispatchOutcome::Formatted(writer.finish()))
 ///     }
 /// }
 ///
 /// let session = FormatSession::default();
 /// let dispatcher = TextDispatcher;
-/// let context = session.context_with_embedded(&dispatcher, EmbeddedOptions::default());
-/// let outcome = context.embed("text", String::from("embedded λ"), InputKind::Fragment)?;
-/// if let EmbeddedOutcome::Formatted(document) = outcome {
+/// let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
+/// let outcome = context.embed_text("text", InputKind::Fragment, String::from("embedded λ"))?;
+/// if let DispatchOutcome::Formatted(document) = outcome {
 ///     assert_eq!(document.print(context.print_options()), "embedded λ");
 /// }
 /// # Ok::<(), EmbeddedError>(())
 /// ```
 pub trait EmbeddedDispatcher {
-    fn dispatch<'a>(
+    /// Formats a plain document or fragment. Template-only providers can use the default.
+    fn dispatch_text<'a>(
         &self,
-        context: FormatContext<'a, '_>,
-        request: EmbeddedRequest<'a, '_>,
-    ) -> Result<EmbeddedOutcome<'a>, EmbeddedError>;
+        _context: FormatContext<'a, '_>,
+        _request: TextRequest<'a, '_>,
+    ) -> DispatchResult<Doc<'a>> {
+        Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported))
+    }
+
+    /// Formats a structured template on a child fragment context. A provider
+    /// can delegate guest syntax to another formatter and return its unprinted Doc.
+    /// The default selects the parent's ordinary template layout.
+    fn dispatch_template<'a>(
+        &self,
+        _context: FormatContext<'a, '_>,
+        _request: TemplateRequest<'a, '_>,
+    ) -> DispatchResult<TemplateDocument<'a>> {
+        Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported))
+    }
 }
 
-/// An operational failure, separate from deliberate preservation.
+/// An operational failure during embedded formatting.
 #[derive(Debug)]
 pub struct EmbeddedError {
     cause: ErrorCause,

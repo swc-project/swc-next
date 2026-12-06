@@ -4,6 +4,7 @@ use crate::formatter::{
     Formatter,
     coverage::CoverageLines,
     diagnostics::{DiagnosticLines, is_diagnostic_directive},
+    embedded_templates::{TemplateLanguage, annotated_templates},
     lint_lines::{LintCommentMarkers, LintLineCoverage},
     source::{is_directive_whitespace, is_source_whitespace},
 };
@@ -24,6 +25,7 @@ bitflags::bitflags! {
 
 /// Line coverage and annotation flags derived from the file's comments.
 pub(in crate::formatter) struct FileCommentAnalysis<'ast> {
+    pub(in crate::formatter) annotated_templates: Box<[(u32, TemplateLanguage)]>,
     pub(in crate::formatter) coverage_lines: CoverageLines<'ast>,
     pub(in crate::formatter) lint_lines: LintLineCoverage,
     pub(in crate::formatter) diagnostic_lines: DiagnosticLines,
@@ -36,6 +38,7 @@ impl<'ast> FileCommentAnalysis<'ast> {
     pub(in crate::formatter) fn new(
         ast: &Ast<'_>,
         allocator: &'ast swc_next_allocator::Allocator,
+        embedded: bool,
     ) -> Self {
         let source = ast.source();
         let comments = ast.comments();
@@ -44,9 +47,13 @@ impl<'ast> FileCommentAnalysis<'ast> {
         let mut has_target_annotations = false;
         let mut has_file_directives = false;
         let mut lint_markers = LintCommentMarkers::default();
-        for &comment in comments {
+        let mut markers = Vec::new();
+        for (index, &comment) in comments.iter().enumerate() {
             let span = comment.span;
             let raw = &source[span.start as usize..span.end as usize];
+            if embedded && let Some(language) = TemplateLanguage::from_comment(raw) {
+                markers.push((index, language));
+            }
             // Reference directives may contain neither tag marker.
             if raw.starts_with("///") || memchr::memchr2(b'@', b'#', raw.as_bytes()).is_some() {
                 if is_diagnostic_directive(raw, comment.kind) {
@@ -67,6 +74,11 @@ impl<'ast> FileCommentAnalysis<'ast> {
         let lint_lines = LintLineCoverage::new(source, comments, lint_markers);
         let diagnostic_lines = DiagnosticLines::new(source, comments, diagnostic_ends);
         Self {
+            annotated_templates: if markers.is_empty() {
+                Box::default()
+            } else {
+                annotated_templates(ast, &markers)
+            },
             coverage_lines,
             lint_lines,
             diagnostic_lines,

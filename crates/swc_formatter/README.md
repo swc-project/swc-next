@@ -20,6 +20,13 @@ to replace and its replacement text.
 
 Convert `PrintConfig` into `swc_next_formatter_core::PrintOptions`, or convert `js::JsFormatterConfig` into `swc_next_formatter_js::FormatOptions`. Enable `serde` for configuration deserialization and `bridge` for internal binary document transport. See the [crate API](src/lib.rs) for options and defaults.
 
+The JavaScript APIs format `md` and `markdown` templates with the built-in
+Markdown formatter. To supply guests for CSS in JS (`css`), GraphQL, HTML,
+Angular templates, or Markdown, use `js::format_with_dispatcher` or
+`js::format_ast_with_dispatcher`. The dispatcher returns a template Doc with
+interpolation slots. The JS formatter fills them with its `${…}` Docs before
+printing. Templates without a guest use ordinary JavaScript formatting.
+
 Use `markdown::format` for Markdown source and `markdown::format_ast` for a
 document produced by `swc_next_markdown_parser::parse`. JavaScript, JSX,
 TypeScript, TSX and Markdown code fences use the built-in formatters. Unknown

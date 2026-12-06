@@ -4,8 +4,10 @@ use swc_next_ecma_ast::{AstCtx, Span};
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{FormatContext, RangeDocument, RangeDocumentProducer};
 
-use super::{EcmaDocumentProducer, ast_to_writer};
-use crate::{FormatError, FormatOptions, SyntaxOptions, formatter::Formatter};
+use super::{
+    EcmaDocumentProducer, PluginDocument, ast_to_writer, prepare_document, program_formatter,
+};
+use crate::{FormatError, SyntaxOptions, formatter::EmbeddedTemplates};
 
 /// An invalid source selection or a failure to format its program.
 #[derive(Debug)]
@@ -68,7 +70,7 @@ impl RangeDocumentProducer for EcmaDocumentProducer {
 }
 
 /// Build an unprinted range document in an existing program. The AST must
-/// retain the source, parentheses, and comments described by [`ast_to_writer`].
+/// retain the source, parentheses, and comments described by [`super::ast_to_writer`].
 pub fn ast_range_to_doc<'a>(
     ast: &'a AstCtx<'_>,
     requested: Range<usize>,
@@ -99,17 +101,132 @@ fn selected_document<'a>(
 ) -> Result<Option<RangeDocument<'a>>, FormatError> {
     let source = ast.source();
     if span.start == 0 && span.end as usize == source.len() {
-        let mut doc = ast_to_writer(ast, context, syntax)?.finish();
-        if source.starts_with('\u{feff}') {
-            let mut writer = Writer::new(context.allocator());
-            writer.text("\u{feff}");
-            writer.write_doc(&doc);
-            doc = writer.finish();
-        }
-        return Ok(Some(RangeDocument::new(0..source.len(), "", "", doc)));
+        let writer = ast_to_writer(ast, context, syntax)?;
+        return Ok(Some(whole_range(source, context, writer)));
     }
-    // SAFETY: The formatter only reads handles obtained from this program.
-    let ast = unsafe { ast.ast() };
-    let options = FormatOptions::from_parts(context.print_options(), syntax);
-    Formatter::new(ast, options, context.allocator()).format_program_range(span)
+    prepare_range(
+        ast,
+        span,
+        context,
+        syntax,
+        context.embedding_enabled().then_some(&[][..]),
+    )?
+    .map(|selected| {
+        selected.resolve(context, |formatted| {
+            Ok(prepare_range(ast, span, context, syntax, Some(formatted))?
+                .expect("the same source range has already been selected"))
+        })
+    })
+    .transpose()
+}
+
+/// The selected source range, its replacement Doc, and any deferred template records.
+pub struct PluginRangeDocument<'a> {
+    selection: RangeDocument<'a>,
+    templates: Option<Box<EmbeddedTemplates<'a>>>,
+}
+
+impl<'a> From<RangeDocument<'a>> for PluginRangeDocument<'a> {
+    fn from(selection: RangeDocument<'a>) -> Self {
+        Self {
+            selection,
+            templates: None,
+        }
+    }
+}
+
+impl<'a> PluginRangeDocument<'a> {
+    pub fn source_range(&self) -> Range<usize> {
+        self.selection.source_range()
+    }
+
+    /// Append the host's UTF-16 bounds after the template records.
+    pub fn encode(self, range_record: [u8; 8]) -> Result<Vec<u8>, FormatError> {
+        super::encode_plugin_doc(
+            self.selection.into_document(),
+            self.templates.as_deref(),
+            Some(range_record),
+        )
+    }
+
+    fn resolve(
+        self,
+        context: FormatContext<'a, '_>,
+        with_call_layouts: impl FnOnce(&'a [u32]) -> Result<Self, FormatError>,
+    ) -> Result<RangeDocument<'a>, FormatError> {
+        let Some(templates) = self.templates.filter(|templates| !templates.is_empty()) else {
+            return Ok(self.selection);
+        };
+        self.selection.try_map_document(|doc| {
+            templates
+                .resolve(doc, context, |formatted| {
+                    let selected = with_call_layouts(formatted)?;
+                    Ok((
+                        selected.selection.into_document(),
+                        selected.templates.expect("collecting embedded templates"),
+                    ))
+                })
+                .map(Writer::finish)
+        })
+    }
+}
+
+fn whole_range<'a>(
+    source: &'a str,
+    context: FormatContext<'a, '_>,
+    writer: Writer<'a>,
+) -> RangeDocument<'a> {
+    let mut doc = writer.finish();
+    if source.starts_with('\u{feff}') {
+        let mut writer = Writer::new(context.allocator());
+        writer.text("\u{feff}");
+        writer.write_doc(&doc);
+        doc = writer.finish();
+    }
+    RangeDocument::new(0..source.len(), "", "", doc)
+}
+
+fn prepare_range<'a>(
+    ast: &'a AstCtx<'_>,
+    span: Span,
+    context: FormatContext<'a, '_>,
+    syntax: SyntaxOptions,
+    formatted_arguments: Option<&'a [u32]>,
+) -> Result<Option<PluginRangeDocument<'a>>, FormatError> {
+    let source = ast.source();
+    if span.start == 0 && span.end as usize == source.len() {
+        let PluginDocument { writer, templates } =
+            prepare_document(ast, context, syntax, formatted_arguments)?;
+        return Ok(Some(PluginRangeDocument {
+            selection: whole_range(source, context, writer),
+            templates,
+        }));
+    }
+    let mut formatter = program_formatter(ast, context, syntax, formatted_arguments);
+    let selected = formatter.format_program_range(span)?;
+    Ok(selected.map(|selection| PluginRangeDocument {
+        selection,
+        templates: formatter.embedded_templates,
+    }))
+}
+
+impl EcmaDocumentProducer {
+    /// Selects the same range as the native host and exports the templates inside that edit.
+    /// Pass `None` to disable embedding or an empty slice to collect the initial document.
+    /// On a second pass, supply the sorted UTF-8 byte offsets of the opening backticks
+    /// for multiline call arguments whose embedded documents the host accepted.
+    pub fn produce_range_for_plugin<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        requested: Range<usize>,
+        syntax: SyntaxOptions,
+        formatted_arguments: Option<&'a [u32]>,
+    ) -> Result<Option<PluginRangeDocument<'a>>, FormatRangeError> {
+        let Some(span) = checked_span(source, requested)? else {
+            return Ok(None);
+        };
+        let ast = self.parse_in(context, source)?;
+        prepare_range(ast, span, context, syntax, formatted_arguments).map_err(Into::into)
+    }
 }

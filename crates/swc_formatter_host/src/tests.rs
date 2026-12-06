@@ -1,10 +1,11 @@
-use std::{borrow::Cow, cell::RefCell, convert::Infallible, error::Error, io};
+use std::{cell::RefCell, convert::Infallible, error::Error, io};
 
 use swc_next_formatter_core::{Doc, LineEnding, PrintOptions, Writer};
 
 use crate::{
-    DocumentProducer, EmbeddedDispatcher, EmbeddedError, EmbeddedErrorKind, EmbeddedOptions,
-    EmbeddedOutcome, EmbeddedRequest, FormatContext, FormatSession, InputKind, PreserveReason,
+    DispatchOutcome, DispatchResult, DocumentProducer, EmbeddedDispatcher, EmbeddedError,
+    EmbeddedErrorKind, EmbeddedOptions, FallbackReason, FormatContext, FormatSession, InputKind,
+    TemplateQuasi, TemplateRequest, TextRequest,
 };
 
 struct TextProducer;
@@ -47,12 +48,12 @@ impl DocumentProducer for ParentProducer {
         source: &'a str,
         options: &ParentOptions,
     ) -> Result<Doc<'a>, Self::Error> {
-        let outcome = context.embed(options.language, source, options.input_kind)?;
+        let outcome = context.embed_text(options.language, options.input_kind, source)?;
         let mut writer = Writer::new(context.allocator());
         writer.text("[");
         match outcome {
-            EmbeddedOutcome::Formatted(document) => writer.write_doc(&document),
-            EmbeddedOutcome::PreserveOriginal(_) => writer.literal_text(source),
+            DispatchOutcome::Formatted(document) => writer.write_doc(&document),
+            DispatchOutcome::Fallback(_) => writer.literal_text(source),
         }
         writer.text("]");
         Ok(writer.finish())
@@ -73,11 +74,11 @@ struct Dispatcher {
 }
 
 impl EmbeddedDispatcher for Dispatcher {
-    fn dispatch<'a>(
+    fn dispatch_text<'a>(
         &self,
         context: FormatContext<'a, '_>,
-        request: EmbeddedRequest<'a, '_>,
-    ) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
+        request: TextRequest<'a, '_>,
+    ) -> DispatchResult<Doc<'a>> {
         self.calls.borrow_mut().push(Call {
             language: request.language.to_owned(),
             depth: context.depth(),
@@ -87,29 +88,27 @@ impl EmbeddedDispatcher for Dispatcher {
         match request.language {
             "text" => {
                 let document = context.produce(&TextProducer, request.source, &()).unwrap();
-                Ok(EmbeddedOutcome::Formatted(document))
+                Ok(DispatchOutcome::Formatted(document))
             }
             "empty" => {
                 let document = context.produce(&TextProducer, "", &()).unwrap();
-                Ok(EmbeddedOutcome::Formatted(document))
+                Ok(DispatchOutcome::Formatted(document))
             }
             "nested" => {
                 let document = context.produce(&ParentProducer, request.source, &TEXT)?;
-                Ok(EmbeddedOutcome::Formatted(document))
+                Ok(DispatchOutcome::Formatted(document))
             }
-            "recursive" => context.embed("recursive", request.source, InputKind::Document),
-            "nested-error" => context.embed("error", request.source, InputKind::Fragment),
+            "recursive" => context.embed_text("recursive", InputKind::Document, request.source),
+            "nested-error" => context.embed_text("error", InputKind::Fragment, request.source),
             "error" => Err(EmbeddedError::new(io::Error::from(
                 io::ErrorKind::BrokenPipe,
             ))),
             "boxed-error" => {
                 let result: Result<Doc<'a>, Box<dyn Error + Send + Sync>> =
                     Err(Box::new(io::Error::from(io::ErrorKind::PermissionDenied)));
-                Ok(EmbeddedOutcome::Formatted(result?))
+                Ok(DispatchOutcome::Formatted(result?))
             }
-            _ => Ok(EmbeddedOutcome::PreserveOriginal(
-                PreserveReason::Unsupported,
-            )),
+            _ => Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported)),
         }
     }
 }
@@ -122,19 +121,10 @@ fn parent<'a>(
     context.produce(&ParentProducer, source, options)
 }
 
-fn embed<'a>(
-    context: FormatContext<'a, '_>,
-    language: &str,
-    source: impl Into<Cow<'a, str>>,
-    input_kind: InputKind,
-) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
-    context.embed(language, source, input_kind)
-}
-
-fn formatted(outcome: EmbeddedOutcome<'_>) -> Doc<'_> {
+fn formatted(outcome: DispatchOutcome<Doc<'_>>) -> Doc<'_> {
     match outcome {
-        EmbeddedOutcome::Formatted(document) => document,
-        EmbeddedOutcome::PreserveOriginal(_) => panic!("expected a formatted document"),
+        DispatchOutcome::Formatted(document) => document,
+        DispatchOutcome::Fallback(_) => panic!("expected a formatted document"),
     }
 }
 
@@ -172,7 +162,7 @@ fn session_documents() {
 fn embedded_dispatch() {
     let session = FormatSession::default();
     let dispatcher = Dispatcher::default();
-    let context = session.context_with_embedded(&dispatcher, EmbeddedOptions::default());
+    let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
     let layout = context.print_options();
     assert_eq!(context.depth(), 0);
     assert_eq!(context.input_kind(), InputKind::Document);
@@ -223,11 +213,11 @@ fn embedded_fallbacks() {
     let session = FormatSession::default();
     let missing = session
         .context()
-        .embed_with("text", InputKind::Fragment, |_| unreachable!())
+        .embed_text_with("text", InputKind::Fragment, |_| unreachable!())
         .unwrap();
     assert!(matches!(
         missing,
-        EmbeddedOutcome::PreserveOriginal(PreserveReason::NoDispatcher)
+        DispatchOutcome::Fallback(FallbackReason::NoDispatcher)
     ));
 
     let original = session.produce(&ParentProducer, "  raw  ", &TEXT).unwrap();
@@ -238,21 +228,23 @@ fn embedded_fallbacks() {
         enabled: false,
         max_depth: 0,
     };
-    let context = session.context_with_embedded(&dispatcher, disabled);
+    let context = session.context_with_dispatcher(&dispatcher, disabled);
     let result = context
-        .embed_with("text", InputKind::Fragment, |_| unreachable!())
+        .embed_text_with("text", InputKind::Fragment, |_| unreachable!())
         .unwrap();
     assert!(matches!(
         result,
-        EmbeddedOutcome::PreserveOriginal(PreserveReason::Disabled)
+        DispatchOutcome::Fallback(FallbackReason::Disabled)
     ));
     assert!(dispatcher.calls.borrow().is_empty());
 
-    let context = session.context_with_embedded(&dispatcher, EmbeddedOptions::default());
-    let result = embed(context, "unknown", "raw", InputKind::Document).unwrap();
+    let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
+    let result = context
+        .embed_text("unknown", InputKind::Document, "raw")
+        .unwrap();
     assert!(matches!(
         result,
-        EmbeddedOutcome::PreserveOriginal(PreserveReason::Unsupported)
+        DispatchOutcome::Fallback(FallbackReason::Unsupported)
     ));
 
     let unsupported = ParentOptions {
@@ -274,7 +266,7 @@ fn embedded_fallbacks() {
 fn embedded_errors() {
     let session = FormatSession::default();
     let dispatcher = Dispatcher::default();
-    let context = session.context_with_embedded(&dispatcher, EmbeddedOptions::default());
+    let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
     let failure = ParentOptions {
         language: "nested-error",
         input_kind: InputKind::Fragment,
@@ -296,8 +288,10 @@ fn embedded_errors() {
         max_depth: 2,
         ..EmbeddedOptions::default()
     };
-    let context = session.context_with_embedded(&dispatcher, limited);
-    let error = embed(context, "recursive", "raw", InputKind::Document).unwrap_err();
+    let context = session.context_with_dispatcher(&dispatcher, limited);
+    let error = context
+        .embed_text("recursive", InputKind::Document, "raw")
+        .unwrap_err();
     assert_eq!(error.kind(), EmbeddedErrorKind::DepthLimit { max_depth: 2 });
     assert!(error.source().is_none());
     assert_eq!(
@@ -319,9 +313,9 @@ fn embedded_errors() {
         max_depth: 0,
         ..EmbeddedOptions::default()
     };
-    let context = session.context_with_embedded(&dispatcher, disabled_budget);
+    let context = session.context_with_dispatcher(&dispatcher, disabled_budget);
     let error = context
-        .embed_with("text", InputKind::Fragment, |_| unreachable!())
+        .embed_text_with("text", InputKind::Fragment, |_| unreachable!())
         .unwrap_err();
     assert_eq!(error.kind(), EmbeddedErrorKind::DepthLimit { max_depth: 0 });
     assert!(dispatcher.calls.borrow().is_empty());
@@ -345,9 +339,9 @@ fn provider_errors() {
 fn debug_output() {
     let session = FormatSession::default();
     let dispatcher = Dispatcher::default();
-    let context = session.context_with_embedded(&dispatcher, EmbeddedOptions::default());
+    let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
     let source = "private_source_marker";
-    let request = EmbeddedRequest {
+    let request = TextRequest {
         language: "text",
         source,
     };
@@ -358,8 +352,24 @@ fn debug_output() {
     let output = format!("{request:?}");
     assert!(!output.contains(source));
 
+    let end = source.len() as u32 + 1;
+    let quasi = TemplateQuasi {
+        start: 1,
+        end,
+        raw: source,
+        cooked: Some(source),
+    };
+    let request = TemplateRequest {
+        language: "text",
+        start: 0,
+        end: end + 1,
+        quasis: &[quasi],
+    };
+    let output = format!("{request:?}");
+    assert!(!output.contains(source));
+
     let document = context.produce(&TextProducer, source, &()).unwrap();
-    let outcome = EmbeddedOutcome::Formatted(document);
+    let outcome = DispatchOutcome::Formatted(document);
     let output = format!("{outcome:?}");
     assert!(!output.contains(source));
     assert_eq!(formatted(outcome).print(context.print_options()), source);
@@ -371,14 +381,16 @@ fn embedded_storage() {
     let (owned, prepared) = {
         let dispatcher = Dispatcher::default();
         let language = String::from("text");
-        let context = session.context_with_embedded(&dispatcher, EmbeddedOptions::default());
+        let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
         let source = String::from("temporary λ");
         let prepared = context
-            .embed_with(&language, InputKind::Fragment, |arena| {
+            .embed_text_with(&language, InputKind::Fragment, |arena| {
                 arena.alloc_str(&source)
             })
             .unwrap();
-        let owned = embed(context, &language, source, InputKind::Fragment).unwrap();
+        let owned = context
+            .embed_text(&language, InputKind::Fragment, source)
+            .unwrap();
         (formatted(owned), formatted(prepared))
     };
     assert_eq!(owned.print(session.print_options()), "temporary λ");
@@ -389,7 +401,7 @@ fn embedded_storage() {
 fn embedded_layout() {
     let session = FormatSession::default();
     let dispatcher = Dispatcher::default();
-    let context = session.context_with_embedded(&dispatcher, EmbeddedOptions::default());
+    let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
     let layout = PrintOptions {
         line_width: 20,
         line_ending: LineEnding::CrLf,

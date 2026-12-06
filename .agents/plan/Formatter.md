@@ -19,7 +19,8 @@ nodes. Fragment roots are outside this contract.
 
 `FormatOptions` is independent of parser options. Native defaults use tabs and a
 120-column width; `FormatOptions::prettier` selects Prettier defaults.
-Unsupported syntax returns `FormatError::Unsupported` with its source location.
+For unsupported syntax, `FormatError::kind()` exposes
+`FormatErrorKind::Unsupported` with the source location.
 
 ## Responsibilities and data flow
 

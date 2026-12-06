@@ -4,9 +4,9 @@ use swc_next_allocator::Allocator;
 use swc_next_formatter_core::{Doc, PrintOptions};
 
 use crate::{
-    DocumentProducer, EmbeddedDispatcher, EmbeddedError, EmbeddedOptions, EmbeddedOutcome,
-    EmbeddedRequest, FormatSession, InputKind, PreserveReason, RangeDocument,
-    RangeDocumentProducer,
+    DispatchOutcome, DispatchResult, DocumentProducer, EmbeddedDispatcher, EmbeddedError,
+    EmbeddedOptions, FallbackReason, FormatSession, InputKind, RangeDocument,
+    RangeDocumentProducer, TemplateDocument, TemplateRequest, TextRequest,
 };
 
 /// Per-input view of a formatting session and its embedded-language services.
@@ -74,6 +74,11 @@ impl<'a, 'services> FormatContext<'a, 'services> {
         self.depth
     }
 
+    /// Whether embedded inputs can reach a dispatcher in this context.
+    pub fn embedding_enabled(self) -> bool {
+        self.embedded_options.enabled && self.dispatcher.is_some()
+    }
+
     /// Produces a document without resetting the current embedding context.
     pub fn produce<P: DocumentProducer + ?Sized>(
         self,
@@ -101,23 +106,21 @@ impl<'a, 'services> FormatContext<'a, 'services> {
     /// once, allowing a producer's temporary transformed input to outlive the
     /// call. Language identifiers are only borrowed for the dispatch call.
     ///
-    /// Disabled dispatch and missing dispatchers preserve the original input
-    /// without invoking a provider or copying source. Providers decide which
-    /// languages and inputs they support. Preservation returns no substitute
-    /// Doc: the parent retains its original syntax, escaping and whitespace.
-    /// Formatted Docs are not trimmed, printed or otherwise rewritten here.
+    /// Disabled dispatch and missing dispatchers select the parent's fallback
+    /// before copying source. A provider can also request that fallback.
+    /// The parent composes a formatted Doc using its own syntax and layout.
     ///
     /// # Errors
     ///
     /// Returns a depth-limit error before invoking a provider beyond the budget.
     /// Provider errors propagate unchanged; they are never converted to fallback.
-    pub fn embed(
+    pub fn embed_text(
         self,
         language: &str,
-        source: impl Into<Cow<'a, str>>,
         input_kind: InputKind,
-    ) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
-        self.embed_with(language, input_kind, |arena| match source.into() {
+        source: impl Into<Cow<'a, str>>,
+    ) -> DispatchResult<Doc<'a>> {
+        self.embed_text_with(language, input_kind, |arena| match source.into() {
             Cow::Borrowed(source) => source,
             Cow::Owned(source) => arena.alloc_str(&source),
         })
@@ -129,32 +132,53 @@ impl<'a, 'services> FormatContext<'a, 'services> {
     /// dispatcher. The closure can borrow session-lived text or copy temporary
     /// text into the supplied arena for use by the returned Doc.
     ///
-    /// Disabled or missing dispatchers preserve the original input. The depth
-    /// limit and provider errors follow the same rules as [`Self::embed`].
-    pub fn embed_with(
+    /// Disabled or missing dispatchers select the parent's fallback. The depth
+    /// limit and provider errors follow the same rules as [`Self::embed_text`].
+    pub fn embed_text_with(
         self,
         language: &str,
         input_kind: InputKind,
         prepare_source: impl FnOnce(&'a Allocator) -> &'a str,
-    ) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
+    ) -> DispatchResult<Doc<'a>> {
+        self.dispatch(input_kind, |child, dispatcher| {
+            let source = prepare_source(child.allocator());
+            dispatcher.dispatch_text(child, TextRequest { language, source })
+        })
+    }
+
+    /// Dispatches one structured template under the same depth and fallback
+    /// policy as [`Self::embed_text`].
+    pub fn embed_template(
+        self,
+        request: TemplateRequest<'a, '_>,
+    ) -> DispatchResult<TemplateDocument<'a>> {
+        self.dispatch(InputKind::Fragment, |child, dispatcher| {
+            dispatcher.dispatch_template(child, request)
+        })
+    }
+
+    fn dispatch<T>(
+        self,
+        input_kind: InputKind,
+        run: impl FnOnce(Self, &dyn EmbeddedDispatcher) -> DispatchResult<T>,
+    ) -> DispatchResult<T> {
         if !self.embedded_options.enabled {
-            return Ok(EmbeddedOutcome::PreserveOriginal(PreserveReason::Disabled));
+            return Ok(DispatchOutcome::Fallback(FallbackReason::Disabled));
         }
         let Some(dispatcher) = self.dispatcher else {
-            return Ok(EmbeddedOutcome::PreserveOriginal(
-                PreserveReason::NoDispatcher,
-            ));
+            return Ok(DispatchOutcome::Fallback(FallbackReason::NoDispatcher));
         };
         if self.depth >= self.embedded_options.max_depth {
             return Err(EmbeddedError::depth_limit(self.embedded_options.max_depth));
         }
-        let source = prepare_source(self.allocator());
-        let child = Self {
-            input_kind,
-            depth: self.depth + 1,
-            ..self
-        };
-        dispatcher.dispatch(child, EmbeddedRequest { language, source })
+        run(
+            Self {
+                input_kind,
+                depth: self.depth + 1,
+                ..self
+            },
+            dispatcher,
+        )
     }
 }
 

@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 
 use swc_next_formatter_core::{Doc, LabelId, LineEnding, Writer};
-use swc_next_formatter_host::{EmbeddedError, EmbeddedOutcome, InputKind};
+use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{Block, Code, Fence};
 
 use crate::{EmbeddedBlock, FenceSlot, Formatter, Prefix, link_text};
@@ -13,15 +13,18 @@ struct FenceInfo<'source> {
     marker: u8,
 }
 
-impl<'a> FenceInfo<'a> {
-    fn new(head: &'a str, meta: Option<&'a str>) -> Self {
-        // A backtick fence cannot contain backticks in its printed info string.
-        let marker = if head.contains('`') || meta.is_some_and(|text| text.contains('`')) {
+impl<'a> Formatter<'a, '_, '_> {
+    fn fence_info(&self, head: &'a str, meta: Option<&'a str>) -> FenceInfo<'a> {
+        // Tildes can be written directly inside a template and can enclose any info string.
+        let marker = if self.context.input_kind() == InputKind::Fragment
+            || head.contains('`')
+            || meta.is_some_and(|text| text.contains('`'))
+        {
             b'~'
         } else {
             b'`'
         };
-        Self { head, meta, marker }
+        FenceInfo { head, meta, marker }
     }
 }
 
@@ -64,8 +67,8 @@ impl<'a> Formatter<'a, '_, '_> {
             .filter(|_| keep_spelling)
             .map(|span| self.text(span));
         let info = match source_info {
-            Some(raw) => FenceInfo::new(raw, None),
-            None => FenceInfo::new(language, meta),
+            Some(raw) => self.fence_info(raw, None),
+            None => self.fence_info(language, meta),
         };
         let code = &fence.code;
 
@@ -92,10 +95,10 @@ impl<'a> Formatter<'a, '_, '_> {
 
         match self
             .context
-            .embed_with(language, InputKind::Document, |arena| {
+            .embed_text_with(language, InputKind::Document, |arena| {
                 arena.alloc_str(&code.value)
             })? {
-            EmbeddedOutcome::Formatted(guest) => {
+            DispatchOutcome::Formatted(guest) => {
                 let guest = guest.strip_trailing_hardline().replace_end_of_line();
                 let minimum = self.guest_maximum_run(&guest, info.marker) + 1;
                 writer.mark_as_root(|writer| {
@@ -106,7 +109,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     });
                 });
             }
-            EmbeddedOutcome::PreserveOriginal(_) => {
+            DispatchOutcome::Fallback(_) => {
                 self.source_fence(writer, info, code);
             }
         }
@@ -136,7 +139,7 @@ impl<'a> Formatter<'a, '_, '_> {
     }
 
     pub(super) fn unlabelled_fence(&self, code: &Code, writer: &mut Writer<'a>) {
-        self.source_fence(writer, FenceInfo::new("", None), code);
+        self.source_fence(writer, self.fence_info("", None), code);
     }
 
     fn source_fence(&self, writer: &mut Writer<'a>, info: FenceInfo<'a>, code: &Code) {

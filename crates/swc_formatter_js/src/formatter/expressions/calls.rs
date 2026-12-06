@@ -351,9 +351,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return Ok(false);
         }
-        Ok(self
-            .source_call(call, context)?
-            .has_multiline_template_frame())
+        Ok(self.multiline_argument_owns_callee(&self.source_call(call, context)?))
     }
 
     pub(super) fn format_call(
@@ -454,12 +452,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         {
             return Ok(None);
         }
-        let content = self.expression_content(expression);
-        if content.has_parentheses_comments() {
-            return Ok(None);
-        }
-        let data = content.data;
-        let ExprData::MemberExpression(member) = data else {
+        let Some(data @ ExprData::MemberExpression(member)) =
+            self.uncommented_operand_data(expression)
+        else {
             return Ok(None);
         };
         match self.fluent_chain_eligibility(data, context, self.expression_layout(expression)) {
@@ -499,6 +494,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         };
         let mut arguments =
             source.ok_or_else(|| self.unsupported("call opening boundary", call))?;
+        arguments.call = Some(call);
         arguments.allow_composition = !matches!(context.position, ExpressionPosition::Decorator);
         // Keep Boolean coercion operands aligned with ! and !!.
         // https://github.com/prettier/prettier/commit/c93e014c288aa94c22aa5641a71bf8d8be76d4ce

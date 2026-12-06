@@ -6,14 +6,14 @@ use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOp
 use swc_next_formatter::js::{
     FormatEdit, FormatRangeError, format, format_ast, format_ast_range, format_range,
 };
-use swc_next_formatter_core::{LineEnding, PrintOptions, Writer};
+use swc_next_formatter_core::{Doc, LineEnding, PrintOptions, Writer};
 use swc_next_formatter_host::{
-    EmbeddedDispatcher, EmbeddedError, EmbeddedOptions, EmbeddedOutcome, EmbeddedRequest,
-    FormatContext, FormatSession, InputKind, PreserveReason,
+    DispatchOutcome, DispatchResult, EmbeddedDispatcher, EmbeddedOptions, FallbackReason,
+    FormatContext, FormatSession, InputKind, TextRequest,
 };
 use swc_next_formatter_js::{
-    EcmaDocumentProducer, FormatError, FormatOptions, IndentWidth, QuoteStyle, Semicolons,
-    SyntaxOptions,
+    EcmaDocumentProducer, FormatError, FormatErrorKind, FormatOptions, IndentWidth, QuoteStyle,
+    Semicolons, SyntaxOptions,
 };
 
 #[test]
@@ -71,14 +71,14 @@ fn layout_configuration() {
 fn parser_options() {
     let options = FormatOptions::prettier();
     let invalid = format("const = ;", ParserOptions::default(), options);
-    assert!(matches!(invalid, Err(FormatError::Parse(_))));
+    assert!(invalid.is_err_and(|error| matches!(error.kind(), FormatErrorKind::Parse(_))));
 
     let module = ParserOptions {
         source_type: SourceType::Module,
         ..ParserOptions::default()
     };
     let reserved = format("await;", module, options);
-    assert!(matches!(reserved, Err(FormatError::Parse(_))));
+    assert!(reserved.is_err_and(|error| matches!(error.kind(), FormatErrorKind::Parse(_))));
 
     let script = ParserOptions {
         source_type: SourceType::Script,
@@ -86,8 +86,8 @@ fn parser_options() {
     };
     let identifier = format("await;", script, options);
     assert!(matches!(
-        identifier,
-        Ok(_) | Err(FormatError::Unsupported { .. })
+        identifier.map_err(FormatError::into_kind),
+        Ok(_) | Err(FormatErrorKind::Unsupported { .. })
     ));
 }
 
@@ -484,7 +484,7 @@ fn range_offsets() {
     let invalid = format_range("const a=1;\nconst =;", 0..5, parser, options);
     assert!(matches!(
         invalid,
-        Err(FormatRangeError::Format(FormatError::Parse(_)))
+        Err(FormatRangeError::Format(error)) if matches!(error.kind(), FormatErrorKind::Parse(_))
     ));
 }
 
@@ -520,6 +520,12 @@ fn edited_numeric_literal() {
     assert_eq!(edit.replacement, "2.5;");
 }
 
+fn is_unsupported<T>(result: &Result<T, FormatError>) -> bool {
+    result
+        .as_ref()
+        .is_err_and(|error| matches!(error.kind(), FormatErrorKind::Unsupported { .. }))
+}
+
 #[test]
 fn nesting_limits() {
     let parser = ParserOptions::default();
@@ -527,35 +533,19 @@ fn nesting_limits() {
 
     let input = format!("{}1{}", "[".repeat(depth), "]".repeat(depth));
     let result = formatting_results(&input, parser);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 
     let input = format!("{}1{}", "f(".repeat(depth), ")".repeat(depth));
     let result = formatting_results(&input, parser);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 
     let input = format!("{};{}", "{".repeat(depth), "}".repeat(depth));
     let result = formatting_results(&input, parser);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 
     let input = format!("{};", "if (value)".repeat(depth));
     let result = formatting_results(&input, parser);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 
     let input = format!(
         "let {}value{} = source;",
@@ -563,11 +553,7 @@ fn nesting_limits() {
         "]".repeat(depth)
     );
     let result = formatting_results(&input, parser);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 
     let input = format!(
         "{}value{} = source;",
@@ -575,11 +561,7 @@ fn nesting_limits() {
         ")".repeat(depth)
     );
     let result = formatting_results(&input, parser);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 
     let typescript = ParserOptions {
         lang: Lang::Ts,
@@ -587,19 +569,11 @@ fn nesting_limits() {
     };
     let input = format!("type T = {}number{};", "(".repeat(depth), ")".repeat(depth));
     let result = formatting_results(&input, typescript);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 
     let input = format!("type T = Root{};", ".Member".repeat(depth));
     let result = formatting_results(&input, typescript);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 
     let jsx = ParserOptions {
         lang: Lang::Jsx,
@@ -607,11 +581,7 @@ fn nesting_limits() {
     };
     let input = format!("{}value{}", "<>".repeat(depth), "</>".repeat(depth));
     let result = formatting_results(&input, jsx);
-    assert!(
-        result
-            .iter()
-            .all(|result| matches!(result, Err(FormatError::Unsupported { .. })))
-    );
+    assert!(result.iter().all(is_unsupported));
 }
 
 #[test]
@@ -645,7 +615,7 @@ fn nesting_controls() {
     let syntax = SyntaxOptions::from(options);
     let input = format!("{}1{}", "[".repeat(256), "]".repeat(256));
     let result = session.produce(&producer, &input, &syntax);
-    assert!(matches!(result, Err(FormatError::Unsupported { .. })));
+    assert!(is_unsupported(&result));
 
     let document = session
         .produce(&producer, "const value=1", &syntax)
@@ -664,7 +634,7 @@ fn assert_available_round_trips(results: [Result<String, FormatError>; 3], parse
                     assert_eq!(second.unwrap(), first);
                 }
             }
-            Err(error) => assert!(matches!(error, FormatError::Unsupported { .. })),
+            Err(error) => assert!(matches!(error.kind(), FormatErrorKind::Unsupported { .. })),
         }
     }
 }
@@ -717,7 +687,7 @@ fn host_documents() {
     let producer = EcmaDocumentProducer::default();
     let syntax = SyntaxOptions::default();
     let invalid = session.produce(&producer, "const = ;", &syntax);
-    assert!(matches!(invalid, Err(FormatError::Parse(_))));
+    assert!(invalid.is_err_and(|error| matches!(error.kind(), FormatErrorKind::Parse(_))));
 
     let next = session
         .produce(&producer, "const value=1", &syntax)
@@ -731,21 +701,23 @@ struct EcmaDispatcher {
 }
 
 impl EmbeddedDispatcher for EcmaDispatcher {
-    fn dispatch<'a>(
+    fn dispatch_text<'a>(
         &self,
         context: FormatContext<'a, '_>,
-        request: EmbeddedRequest<'a, '_>,
-    ) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
+        request: TextRequest<'a, '_>,
+    ) -> DispatchResult<Doc<'a>> {
         if request.language != "typescript" || context.input_kind() != InputKind::Document {
-            return Ok(EmbeddedOutcome::PreserveOriginal(
-                PreserveReason::Unsupported,
-            ));
+            return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
         }
-        match context.produce(&self.producer, request.source, &self.syntax) {
-            Ok(document) => Ok(EmbeddedOutcome::Formatted(document)),
-            Err(FormatError::Parse(_) | FormatError::Unsupported { .. }) => Ok(
-                EmbeddedOutcome::PreserveOriginal(PreserveReason::Unsupported),
-            ),
+        match context
+            .produce(&self.producer, request.source, &self.syntax)
+            .map_err(FormatError::into_kind)
+        {
+            Ok(document) => Ok(DispatchOutcome::Formatted(document)),
+            Err(FormatErrorKind::Embedded(error)) => Err(error),
+            Err(FormatErrorKind::Parse(_) | FormatErrorKind::Unsupported { .. }) => {
+                Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported))
+            }
         }
     }
 }
@@ -754,8 +726,10 @@ fn embed_ecma<'a>(
     context: FormatContext<'a, '_>,
     source: impl Into<Cow<'a, str>>,
     input_kind: InputKind,
-) -> EmbeddedOutcome<'a> {
-    context.embed("typescript", source, input_kind).unwrap()
+) -> DispatchOutcome<Doc<'a>> {
+    context
+        .embed_text("typescript", input_kind, source)
+        .unwrap()
 }
 
 #[test]
@@ -775,10 +749,10 @@ fn host_embedding() {
             ..SyntaxOptions::default()
         },
     };
-    let context = session.context_with_embedded(&dispatcher, EmbeddedOptions::default());
+    let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
     let source = String::from("const value:number=1");
     let result = embed_ecma(context, source, InputKind::Document);
-    let EmbeddedOutcome::Formatted(document) = result else {
+    let DispatchOutcome::Formatted(document) = result else {
         panic!("expected a formatted document")
     };
     let mut writer = Writer::new(context.allocator());
@@ -794,14 +768,227 @@ fn host_embedding() {
     let invalid = embed_ecma(context, "const = ;", InputKind::Document);
     assert!(matches!(
         invalid,
-        EmbeddedOutcome::PreserveOriginal(PreserveReason::Unsupported)
+        DispatchOutcome::Fallback(FallbackReason::Unsupported)
     ));
 
     let fragment = embed_ecma(context, "value: number", InputKind::Fragment);
     assert!(matches!(
         fragment,
-        EmbeddedOutcome::PreserveOriginal(PreserveReason::Unsupported)
+        DispatchOutcome::Fallback(FallbackReason::Unsupported)
     ));
+}
+
+#[test]
+fn javascript_template_dispatch() {
+    use swc_next_formatter::{BuiltinFormatters, js::format_with_dispatcher};
+    use swc_next_formatter_host::EmbeddedErrorKind;
+
+    let parser = ParserOptions {
+        comments: CommentMode::Flat,
+        preserve_parens: true,
+        ..Default::default()
+    };
+    let options = FormatOptions::prettier();
+    let builtins = BuiltinFormatters::default();
+
+    let source = "markdown`\n    \\`code\\` and \\${literal}\n\n    * one\n`";
+    let output = format_checked(source, parser, options);
+    assert_eq!(
+        output,
+        "markdown`\n  \\`code\\` and \\${literal}\n\n  - one\n`;\n"
+    );
+
+    let source = "md`\n    \\`\\`\\`js\n    const n=1\n    \\`\\`\\`\n`";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, "md`\n  ~~~js\n  const n = 1;\n  ~~~\n`;\n");
+
+    let nested = "const B = `${p => p.active && md`# hi`}`;";
+    let output = format_checked(nested, parser, options);
+    assert_eq!(
+        output,
+        "const B = `${(p) =>\n  p.active &&\n  md`\n# hi\n  `}`;\n"
+    );
+
+    let narrow = FormatOptions {
+        line_width: 30,
+        ..options
+    };
+    let nested = "const B = `${aVeryLongName && md``}`;";
+    let output = format_checked(nested, parser, narrow);
+    assert_eq!(output, "const B = `${aVeryLongName && md``}`;\n");
+
+    let limited = EmbeddedOptions {
+        max_depth: 1,
+        ..Default::default()
+    };
+    let result = format_with_dispatcher(source, parser, options, &builtins, limited);
+    assert!(
+        matches!(result.map_err(FormatError::into_kind), Err(FormatErrorKind::Embedded(e)) if e.kind() == EmbeddedErrorKind::DepthLimit { max_depth: 1 })
+    );
+
+    let disabled = EmbeddedOptions {
+        enabled: false,
+        ..limited
+    };
+    let output = format_with_dispatcher(source, parser, options, &builtins, disabled).unwrap();
+    assert_eq!(output, format!("{source};\n"));
+
+    let source = "const a=md`* before`;\nfunction f(){\n  return md`\n    * after\n  `;\n}\n";
+    let start = source.find("after").unwrap();
+    let edit = range_edit(source, start..start + 1, options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        source.replace("* after", "- after")
+    );
+
+    let edit = range_edit(source, 0..source.len(), options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        format(source, parser, options).unwrap()
+    );
+
+    let single = FormatOptions {
+        quote_style: QuoteStyle::Single,
+        ..options
+    };
+    let source = "md`\n  [link](https://example.com \"title\")\n`";
+    let output = format_checked(source, parser, single);
+    assert_eq!(output, "md`\n  [link](https://example.com 'title')\n`;\n");
+    let edit = range_edit(source, 0..source.len(), single).unwrap();
+    assert_eq!(apply_edit(source, edit), output);
+
+    let source = "css`color:${a+b};`";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, "css`color:${a + b};`;\n");
+}
+
+#[test]
+fn javascript_template_host_errors() {
+    use std::{error::Error, io};
+    use swc_next_formatter::js::{format_range_with_dispatcher, format_with_dispatcher};
+    use swc_next_formatter_host::{EmbeddedError, TemplateDocument, TemplateRequest};
+
+    struct FailingGuest;
+    impl EmbeddedDispatcher for FailingGuest {
+        fn dispatch_template<'a>(
+            &self,
+            _: FormatContext<'a, '_>,
+            _: TemplateRequest<'a, '_>,
+        ) -> DispatchResult<TemplateDocument<'a>> {
+            Err(EmbeddedError::new(io::Error::from_raw_os_error(42)))
+        }
+    }
+
+    fn assert_provider_error(error: FormatError) {
+        assert!(error.source().unwrap().is::<EmbeddedError>());
+        let FormatErrorKind::Embedded(host) = error.into_kind() else {
+            panic!("expected a host error")
+        };
+        let cause = host.source().unwrap().downcast_ref::<io::Error>().unwrap();
+        assert_eq!(cause.raw_os_error(), Some(42));
+    }
+
+    let parser = ParserOptions::default();
+    let options = FormatOptions::prettier();
+    let embedded = EmbeddedOptions::default();
+    let source = "function f() { return graphql(`query{x}`); }";
+    let error =
+        format_with_dispatcher(source, parser, options, &FailingGuest, embedded).unwrap_err();
+    assert_provider_error(error);
+
+    let start = source.find("query").unwrap();
+    let error = format_range_with_dispatcher(
+        source,
+        start..start + 1,
+        parser,
+        options,
+        &FailingGuest,
+        embedded,
+    )
+    .unwrap_err();
+    let FormatRangeError::Format(error) = error else {
+        panic!("expected a formatter error")
+    };
+    assert_provider_error(error);
+}
+
+#[test]
+fn native_template_fallback() {
+    use std::cell::RefCell;
+    use swc_next_formatter::BuiltinFormatters;
+    use swc_next_formatter_host::{TemplateDocument, TemplateRequest};
+
+    #[derive(Default)]
+    struct Guest(RefCell<Vec<u32>>);
+    impl EmbeddedDispatcher for Guest {
+        fn dispatch_template<'a>(
+            &self,
+            context: FormatContext<'a, '_>,
+            request: TemplateRequest<'a, '_>,
+        ) -> DispatchResult<TemplateDocument<'a>> {
+            self.0.borrow_mut().push(request.start);
+            BuiltinFormatters::default().dispatch_template(context, request)
+        }
+    }
+
+    let session = FormatSession::default();
+    let guest = Guest::default();
+    let context = session.context_with_dispatcher(&guest, EmbeddedOptions::default());
+    let producer = EcmaDocumentProducer::default();
+    let options = FormatOptions::prettier();
+    let syntax = SyntaxOptions::from(options);
+    let select = |source: &'static str, needle: &str| {
+        let offset = source.find(needle).unwrap();
+        context
+            .produce_range(&producer, source, offset..offset + 1, &syntax)
+            .unwrap()
+            .unwrap()
+            .into_document()
+    };
+    let has_labels = |doc: &_| {
+        Writer::new(session.allocator())
+            .import_doc(doc)
+            .has_labels()
+    };
+
+    let source = "const B = styled.button`${p => p.active && css`color:red;`}`;";
+    let fallback = session
+        .produce(&producer, source, &syntax)
+        .unwrap()
+        .print(options.into());
+    let doc = context.produce(&producer, source, &syntax).unwrap();
+    assert!(!has_labels(&doc));
+    assert_eq!(doc.print(options.into()), fallback);
+    assert_eq!(guest.0.take().len(), 2);
+
+    let doc = select(source, "color");
+    assert!(!has_labels(&doc));
+    assert_eq!(doc.print(options.into()), fallback.trim_end());
+    assert_eq!(guest.0.take().len(), 2);
+
+    let source = "const before = md`before`;\nfunction f() { return css`color:${md`* one`}`; }";
+    let edit = select(source, "one");
+    assert!(edit.print(options.into()).contains("- one"));
+    assert_eq!(
+        guest.0.take(),
+        [
+            source.find("`* one").unwrap() as u32,
+            source.find("`color").unwrap() as u32
+        ]
+    );
+
+    let source = "const chain = a.d(css`\n  color: red;\n`).e(md`\n  * one\n`);";
+    let doc = context.produce(&producer, source, &syntax).unwrap();
+    assert!(doc.print(options.into()).contains("- one"));
+    let mut calls = guest.0.take();
+    calls.sort_unstable();
+    assert_eq!(
+        calls,
+        [
+            source.find('`').unwrap() as u32,
+            source.find("md`").unwrap() as u32 + 2
+        ]
+    );
 }
 
 fn format_checked(input: &str, parser: ParserOptions, options: FormatOptions) -> String {
@@ -1671,7 +1858,9 @@ fn ambient_module_attribute_recovery() {
     let parsed = Parser::init(&allocator, source, parser_options, NoTokenParserConfig).parse();
     assert_eq!(parsed.diagnostics.len(), 1);
     let result = format(source, parser_options, FormatOptions::prettier());
-    assert!(matches!(result, Err(FormatError::Parse(errors)) if errors.len() == 1));
+    assert!(
+        matches!(result.map_err(FormatError::into_kind), Err(FormatErrorKind::Parse(errors)) if errors.len() == 1)
+    );
 
     for (line_width, semicolons, expected) in [
         (
@@ -1879,16 +2068,16 @@ fn markdown_range_dispatcher() {
 
     struct Guest;
     impl EmbeddedDispatcher for Guest {
-        fn dispatch<'a>(
+        fn dispatch_text<'a>(
             &self,
             context: FormatContext<'a, '_>,
-            request: EmbeddedRequest<'a, '_>,
-        ) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
+            request: TextRequest<'a, '_>,
+        ) -> DispatchResult<Doc<'a>> {
             assert_eq!(request.source, "selected");
             let mut writer = Writer::new(context.allocator());
             writer.cursor();
             writer.text("formatted");
-            Ok(EmbeddedOutcome::Formatted(writer.finish()))
+            Ok(DispatchOutcome::Formatted(writer.finish()))
         }
     }
 
@@ -1967,15 +2156,15 @@ fn markdown_front_matter_dispatch() {
     struct Guest<'a>(&'a str);
 
     impl EmbeddedDispatcher for Guest<'_> {
-        fn dispatch<'a>(
+        fn dispatch_text<'a>(
             &self,
             context: FormatContext<'a, '_>,
-            request: EmbeddedRequest<'a, '_>,
-        ) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
+            request: TextRequest<'a, '_>,
+        ) -> DispatchResult<Doc<'a>> {
             assert!(matches!(request.language, "yaml" | "toml"));
             let mut writer = Writer::new(context.allocator());
             writer.text_copied(self.0);
-            Ok(EmbeddedOutcome::Formatted(writer.finish()))
+            Ok(DispatchOutcome::Formatted(writer.finish()))
         }
     }
 

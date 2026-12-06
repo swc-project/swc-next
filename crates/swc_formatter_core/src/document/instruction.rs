@@ -115,7 +115,8 @@ pub(super) enum Instruction<'a> {
         /// Distance to `EndGroup`; internal scope metadata, not a Doc field.
         end_offset: u32,
     },
-    EndGroup,
+    /// Facts of the complete inline scope, before merging into its parent.
+    EndGroup(super::facts::ScopeFacts),
     /// Opens Prettier `indent(contents)`, adding one configured indentation level.
     StartIndent,
     /// Root-relative indentation, expressed through standard Doc compositions.

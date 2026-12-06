@@ -238,7 +238,7 @@ impl<'a> Normalizer<'a> {
                 | I::StartFillPart { .. }
                 | I::StartLineSuffix { .. }
                 | I::StartLabel(_) => scopes.push((element, std::mem::take(&mut pieces))),
-                I::EndGroup
+                I::EndGroup(_)
                 | I::EndIndent
                 | I::EndAlign { .. }
                 | I::EndRichIndent(_)

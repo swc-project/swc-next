@@ -442,27 +442,21 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     }
 
     fn condition_is_inline(&self, expression: Expr) -> bool {
-        let content = self.expression_content(expression);
-        if content.has_parentheses_comments() {
+        let Some(mut data) = self.uncommented_operand_data(expression) else {
             return false;
-        }
-        let mut expression = content.expression;
+        };
         let mut negations = 0;
         while negations < 2 {
-            let ExprData::UnaryExpression(unary) = self.ast.expr_data(expression) else {
+            let ExprData::UnaryExpression(unary) = data else {
                 break;
             };
             if unary.operator(self.ast) != UnaryOperator::LogicalNot {
                 break;
             }
-            expression = self.expression_content(unary.argument(self.ast)).expression;
+            data = self.expression_data(unary.argument(self.ast));
             negations += 1;
         }
-        negations != 0
-            && matches!(
-                self.ast.expr_data(expression),
-                ExprData::LogicalExpression(_)
-            )
+        negations != 0 && matches!(data, ExprData::LogicalExpression(_))
     }
 
     fn format_condition(

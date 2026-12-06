@@ -136,7 +136,7 @@ pub(super) fn flat_fits_at_column(
             column,
             remeasure_group: false,
         },
-        options,
+        usize::from(options.line_width),
         Mode::Flat,
         &[],
     )
@@ -283,7 +283,7 @@ impl FillStack {
         entry: FillEntry<'a, '_>,
         parents: &[GroupState],
         output: &OutputView,
-        options: PrintOptions,
+        line_width: usize,
         committed_groups: &[Option<Mode>],
     ) -> Mode {
         let FillEntry {
@@ -325,7 +325,7 @@ impl FillStack {
                     completed_entries: 0,
                     can_batch: !output.remeasure_group && !has_line_suffix,
                     next_item_in_bounds: true,
-                    line_width: usize::from(options.line_width),
+                    line_width,
                 },
                 has_line_suffix,
                 fills: &[],
@@ -333,7 +333,7 @@ impl FillStack {
             },
             parents,
             output,
-            options,
+            line_width,
             incoming_mode,
             committed_groups,
         );
@@ -745,19 +745,21 @@ impl<'a> IndentModel<'a> for indent::Rich<'a> {
 pub(super) fn print<'a>(
     doc: Doc<'a>,
     options: PrintOptions,
+    line_width: usize,
     track_cursor: bool,
     capacity: usize,
 ) -> Result<PrintResult, CursorError> {
     if doc.root.extended_print() || track_cursor {
-        print_for::<true, 1>(doc, options, track_cursor, capacity)
+        print_for::<true, 1>(doc, options, line_width, track_cursor, capacity)
     } else {
-        print_for::<false, 0>(doc, options, false, capacity)
+        print_for::<false, 0>(doc, options, line_width, false, capacity)
     }
 }
 
 fn print_for<'a, const EXTENDED: bool, const INDENT_SLOTS: usize>(
     doc: Doc<'a>,
     options: PrintOptions,
+    line_width: usize,
     track_cursor: bool,
     capacity: usize,
 ) -> Result<PrintResult, CursorError> {
@@ -767,24 +769,28 @@ fn print_for<'a, const EXTENDED: bool, const INDENT_SLOTS: usize>(
         (false, false) => print_impl::<false, EXTENDED, INDENT_SLOTS, SimpleIndent>(
             doc,
             options,
+            line_width,
             track_cursor,
             text,
         ),
         (true, false) => print_impl::<true, EXTENDED, INDENT_SLOTS, SimpleIndent>(
             doc,
             options,
+            line_width,
             track_cursor,
             text,
         ),
         (false, true) => print_impl::<false, EXTENDED, INDENT_SLOTS, indent::Rich<'a>>(
             doc,
             options,
+            line_width,
             track_cursor,
             text,
         ),
         (true, true) => print_impl::<true, EXTENDED, INDENT_SLOTS, indent::Rich<'a>>(
             doc,
             options,
+            line_width,
             track_cursor,
             text,
         ),
@@ -802,6 +808,7 @@ fn print_impl<
 >(
     doc: Doc<'a>,
     options: PrintOptions,
+    line_width: usize,
     track_cursor: bool,
     text: String,
 ) -> Result<PrintResult, CursorError> {
@@ -895,7 +902,7 @@ fn print_impl<
                         },
                         &modes,
                         &output.view,
-                        options,
+                        line_width,
                         mode,
                         group_modes,
                     )
@@ -924,7 +931,7 @@ fn print_impl<
                         },
                         &modes,
                         &output.view,
-                        options,
+                        line_width,
                         mode,
                         group_modes,
                     )
@@ -1085,7 +1092,7 @@ fn print_impl<
                             },
                             &modes,
                             &output.view,
-                            options,
+                            line_width,
                             mode,
                             group_modes,
                         ));
@@ -1112,7 +1119,7 @@ fn print_impl<
                 };
                 let flat = inherit_flat
                     || if EXTENDED {
-                        probe.fits(request, &modes, &output.view, options, mode, group_modes)
+                        probe.fits(request, &modes, &output.view, line_width, mode, group_modes)
                     } else {
                         probe.fits(
                             ProbeRequest {
@@ -1129,7 +1136,7 @@ fn print_impl<
                             },
                             &modes,
                             &output.view,
-                            options,
+                            line_width,
                             mode,
                             group_modes,
                         )
@@ -1138,7 +1145,7 @@ fn print_impl<
                 modes.push(GroupState { restore_mode: mode });
                 mode = group_mode;
             }
-            Instruction::EndGroup => {
+            Instruction::EndGroup(_) => {
                 mode = modes
                     .pop()
                     .expect("group scopes must close after opening")
@@ -1233,7 +1240,7 @@ fn print_impl<
                     },
                     &modes,
                     &output.view,
-                    options,
+                    line_width,
                     group_modes,
                 );
                 entries.push(mode);
@@ -1458,7 +1465,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
         request: ProbeRequest<'a, '_, K>,
         parents: &[GroupState],
         output: &OutputView,
-        options: PrintOptions,
+        line_width: usize,
         incoming_mode: Mode,
         committed_groups: &[Option<Mode>],
     ) -> bool {
@@ -1510,7 +1517,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
             parent_len: pending_frames.len(),
         };
         let mut parent_len = parents.len();
-        if column > usize::from(options.line_width) {
+        if column > line_width {
             return false;
         }
         // Active text and committed flat line spaces advance the probe column.
@@ -1560,7 +1567,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                         };
                     }
                     column = Text::from_source_parts(source, width).advance_column(column);
-                    if column > usize::from(options.line_width) {
+                    if column > line_width {
                         return false;
                     }
                 }
@@ -1633,7 +1640,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                     }
                     if !EXTENDED && mode == Mode::Flat {
                         column = summary.advance(column, &mut pending_line_space);
-                        if column > usize::from(options.line_width) {
+                        if column > line_width {
                             return false;
                         }
                         cursor.current.remaining = &cursor.current.remaining[end_offset as usize..];
@@ -1641,7 +1648,7 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                         modes.push(GroupState { restore_mode: mode });
                     }
                 }
-                Instruction::EndGroup => {
+                Instruction::EndGroup(_) => {
                     if let Some(group) = modes.pop() {
                         mode = group.restore_mode;
                     } else {
@@ -1800,6 +1807,6 @@ impl<'a, const SOURCE: bool, const EXTENDED: bool> Probe<'a, SOURCE, EXTENDED> {
                 | Instruction::EndRichIndent(_) => {}
             }
         }
-        column <= usize::from(options.line_width)
+        column <= line_width
     }
 }

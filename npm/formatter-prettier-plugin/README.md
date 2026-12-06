@@ -22,6 +22,18 @@ const code = await prettier.format("const answer:number=42", {
 
 Use `swc` for JavaScript and JSX, `swc-ts` for TypeScript, and `swc-tsx` for TSX. Set `filepath` instead of `parser` to infer the language, including declaration files and CommonJS extensions.
 
+Prettier formats these embedded languages. SWC formats the surrounding JavaScript or TypeScript and each `${…}` interpolation.
+
+| Language | Recognized templates |
+| --- | --- |
+| CSS (SCSS parser) | `css`, `css.global`, `css.resolve`, styled-components tags such as `styled.button`, JSX `css` props, `<style jsx>`, and Angular component `styles` |
+| GraphQL | `gql`, `graphql`, `graphql.experimental`, template arguments to `graphql()`, and `/* GraphQL */` |
+| HTML | `html` and `/* HTML */` |
+| Angular | The `template` property in `@Component({...})` |
+| Markdown | `md` and `markdown` templates without interpolations |
+
+Set `embeddedLanguageFormatting: "off"` to preserve template text. If a guest parser fails or its document loses or reorders an interpolation, SWC uses the ordinary JS template layout.
+
 Range formatting in both plugins requires a Prettier host with the proposed `printer.getRangeNodes` hook. Prettier 3.10.1 returns the original source unchanged for a range request. [Prettier proposal](https://github.com/prettier/prettier/pull/20264)
 
 On a host with the hook, pass `rangeStart` and `rangeEnd` as UTF-16 offsets in the original string, with an exclusive end. SWC expands the selection to complete statements and uses the surrounding program to place semicolons. Selecting a block delimiter or only whitespace between statements normally selects the whole block. For a class static block, selecting a delimiter selects the enclosing statement, while selecting whitespace between statements selects the braced body. Partial range edits preserve trailing whitespace at the end of the file. Prettier handles cursor relocation, the BOM, and the configured line endings.

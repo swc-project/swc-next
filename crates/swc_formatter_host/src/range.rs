@@ -46,6 +46,15 @@ impl<'a> RangeDocument<'a> {
         self.source_range.clone()
     }
 
+    /// Transform the selected Doc while retaining its original range and line context.
+    pub fn try_map_document<E>(
+        mut self,
+        map: impl FnOnce(Doc<'a>) -> Result<Doc<'a>, E>,
+    ) -> Result<Self, E> {
+        self.document = map(self.document)?;
+        Ok(self)
+    }
+
     /// Take the replacement Doc for a host that supplies the surrounding indentation.
     pub fn into_document(self) -> Doc<'a> {
         self.document

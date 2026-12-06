@@ -1,10 +1,15 @@
+mod markdown_template;
+
 use swc_next_ecma_ast::{Lang, SourceType};
 use swc_next_ecma_parser::Options as ParserOptions;
+use swc_next_formatter_core::Doc;
 use swc_next_formatter_host::{
-    EmbeddedDispatcher, EmbeddedError, EmbeddedOutcome, EmbeddedRequest, FormatContext, InputKind,
-    PreserveReason,
+    DispatchOutcome, DispatchResult, EmbeddedDispatcher, FallbackReason, FormatContext, InputKind,
+    TemplateDocument, TemplateRequest, TextRequest,
 };
-use swc_next_formatter_js::{EcmaDocumentProducer, SyntaxOptions as JsSyntaxOptions};
+use swc_next_formatter_js::{
+    EcmaDocumentProducer, FormatError, FormatErrorKind, SyntaxOptions as JsSyntaxOptions,
+};
 use swc_next_formatter_markdown::{
     MarkdownDocumentProducer, SyntaxOptions as MarkdownSyntaxOptions,
 };
@@ -19,20 +24,20 @@ pub struct BuiltinFormatters {
 }
 
 impl EmbeddedDispatcher for BuiltinFormatters {
-    fn dispatch<'a>(
+    fn dispatch_text<'a>(
         &self,
         context: FormatContext<'a, '_>,
-        request: EmbeddedRequest<'a, '_>,
-    ) -> Result<EmbeddedOutcome<'a>, EmbeddedError> {
-        let preserve = EmbeddedOutcome::PreserveOriginal(PreserveReason::Unsupported);
+        request: TextRequest<'a, '_>,
+    ) -> DispatchResult<Doc<'a>> {
+        let unsupported = DispatchOutcome::Fallback(FallbackReason::Unsupported);
         if context.input_kind() != InputKind::Document {
-            return Ok(preserve);
+            return Ok(unsupported);
         }
         let (lang, source_type) = match request.language.to_ascii_lowercase().as_str() {
             "md" | "markdown" => {
                 return context
                     .produce(&MarkdownDocumentProducer, request.source, &self.markdown)
-                    .map(EmbeddedOutcome::Formatted);
+                    .map(DispatchOutcome::Formatted);
             }
             "js" | "javascript" | "jsx" => (Lang::Jsx, SourceType::Unambiguous),
             "mjs" => (Lang::Jsx, SourceType::Module),
@@ -41,16 +46,31 @@ impl EmbeddedDispatcher for BuiltinFormatters {
             "mts" => (Lang::Ts, SourceType::Module),
             "cts" => (Lang::Ts, SourceType::CommonJs),
             "tsx" => (Lang::Tsx, SourceType::Unambiguous),
-            _ => return Ok(preserve),
+            _ => return Ok(unsupported),
         };
         let producer = EcmaDocumentProducer::new(ParserOptions {
             lang,
             source_type,
             ..Default::default()
         });
-        Ok(match context.produce(&producer, request.source, &self.js) {
-            Ok(doc) => EmbeddedOutcome::Formatted(doc),
-            Err(_) => preserve,
-        })
+        match context
+            .produce(&producer, request.source, &self.js)
+            .map_err(FormatError::into_kind)
+        {
+            Ok(doc) => Ok(DispatchOutcome::Formatted(doc)),
+            Err(FormatErrorKind::Embedded(error)) => Err(error),
+            Err(_) => Ok(unsupported),
+        }
+    }
+
+    fn dispatch_template<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        request: TemplateRequest<'a, '_>,
+    ) -> DispatchResult<TemplateDocument<'a>> {
+        match (request.language, request.quasis) {
+            ("markdown", [quasi]) => markdown_template::format(context, *quasi, self.markdown),
+            _ => Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported)),
+        }
     }
 }

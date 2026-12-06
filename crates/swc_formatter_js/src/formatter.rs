@@ -18,6 +18,7 @@ mod comments;
 mod coverage;
 mod decorators;
 mod diagnostics;
+mod embedded_templates;
 mod es5_identifier;
 mod expressions;
 mod functions;
@@ -51,14 +52,18 @@ use self::comments::{CommentCursor, FileCommentAnalysis};
 use self::range::RangeFormatting;
 use self::statements::{StatementItems, StatementSequenceKind};
 use crate::{FormatError, FormatOptions, document::Writer};
+pub(crate) use embedded_templates::EmbeddedTemplates;
 
 const MAX_RECURSION_DEPTH: usize = if cfg!(debug_assertions) { 32 } else { 128 };
 
-pub(crate) struct Formatter<'ast, 'source> {
-    ast: &'ast Ast<'source>,
-    allocator: &'ast swc_next_allocator::Allocator,
+pub(crate) struct Formatter<'ast, 'host> {
+    ast: &'ast Ast<'ast>,
+    pub(crate) template_host: Option<&'host swc_next_formatter_host::FormatContext<'ast, 'host>>,
+    pub(crate) allocator: &'ast swc_next_allocator::Allocator,
     options: FormatOptions,
     range: Option<Box<RangeFormatting<'ast>>>,
+    pub(crate) embedded_templates: Option<Box<EmbeddedTemplates<'ast>>>,
+    annotated_templates: Box<[(u32, embedded_templates::TemplateLanguage)]>,
     comments: CommentCursor<'ast>,
     diagnostic_lines: diagnostics::DiagnosticLines,
     lint_lines: lint_lines::LintLineCoverage,
@@ -163,19 +168,30 @@ impl Drop for RecursionScope<'_> {
 }
 
 impl<'ast, 'source> Formatter<'ast, 'source> {
+    #[cfg(test)]
     pub(crate) fn new(
-        ast: &'ast Ast<'source>,
+        ast: &'ast Ast<'ast>,
         options: FormatOptions,
         allocator: &'ast swc_next_allocator::Allocator,
     ) -> Self {
+        Self::for_program(ast, options, allocator, None)
+    }
+
+    pub(crate) fn for_program(
+        ast: &'ast Ast<'ast>,
+        options: FormatOptions,
+        allocator: &'ast swc_next_allocator::Allocator,
+        embedded_templates: Option<Box<EmbeddedTemplates<'ast>>>,
+    ) -> Self {
         let FileCommentAnalysis {
+            annotated_templates,
             lint_lines,
             coverage_lines,
             diagnostic_lines,
             has_type_casts,
             has_target_annotations,
             has_file_directives,
-        } = FileCommentAnalysis::new(ast, allocator);
+        } = FileCommentAnalysis::new(ast, allocator, embedded_templates.is_some());
         let has_suppression = lint_lines.has_suppressions();
         let terminal_close = diagnostic_lines.document_close(ast.source());
         let expression_line_context = if diagnostic_lines.is_empty() && coverage_lines.is_empty() {
@@ -188,6 +204,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             allocator,
             options,
             range: None,
+            embedded_templates,
+            annotated_templates,
+            template_host: None,
             comments: CommentCursor::new(ast.comments()),
             diagnostic_lines,
             lint_lines,
@@ -253,11 +272,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         (formatted != original).then_some(barrier)
     }
 
-    pub(crate) fn format_program(mut self, writer: &mut Writer<'ast>) -> Result<(), FormatError> {
-        self.write_program(writer)
-    }
-
-    fn write_program(&mut self, writer: &mut Writer<'ast>) -> Result<(), FormatError> {
+    pub(crate) fn format_program(&mut self, writer: &mut Writer<'ast>) -> Result<(), FormatError> {
         let program = self.ast.root_program();
         // With no comment-owning child, an ignore directive belongs to the program.
         if self.has_suppression

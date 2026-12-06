@@ -1279,7 +1279,10 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let start = transferred
                     .first()
                     .map_or(next_start, |comment| comment.span.start.min(next_start));
-                range.as_mut().unwrap().begin(start, self.allocator);
+                range
+                    .as_mut()
+                    .unwrap()
+                    .begin(start, self.allocator, &mut self.embedded_templates);
             }
             let writer = StatementRange::writer(range.as_mut(), outer_writer);
             if !transferred.is_empty() {
@@ -1515,10 +1518,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let end = statement_end
                     .max(printed.boundary.end())
                     .max(self.comments.claimed_end());
-                range
-                    .as_mut()
-                    .unwrap()
-                    .finish(end, outer_writer, self.range.as_mut().unwrap());
+                range.as_mut().unwrap().finish(
+                    end,
+                    outer_writer,
+                    self.range.as_mut().unwrap(),
+                    &mut self.embedded_templates,
+                );
                 if let Some(separator) = range_separator {
                     self.format_verbatim(Span::new(end, statement_span.end), outer_writer)?;
                     printed.boundary = StatementBoundary::SourceTerminator {
@@ -2669,12 +2674,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if let Some(range) = self.range.as_deref_mut()
             && let Some(span) = source.select_block(self.ast, range)
         {
-            let mut block = Writer::new(self.allocator);
-            self.write_braced_body(source, mode, inherited_lines, &mut block)?;
-            self.range
-                .as_mut()
-                .unwrap()
-                .finish_block(span, block, writer);
+            let mut block = super::range::RangeCapture::begin(
+                self.allocator,
+                &mut self.embedded_templates,
+                range.formatted_arguments,
+            );
+            self.write_braced_body(source, mode, inherited_lines, &mut block.writer)?;
+            self.range.as_mut().unwrap().finish_block(
+                span,
+                block,
+                writer,
+                &mut self.embedded_templates,
+            );
             return Ok(());
         }
         self.write_braced_body(source, mode, inherited_lines, writer)

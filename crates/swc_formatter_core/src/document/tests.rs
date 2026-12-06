@@ -77,6 +77,36 @@ fn resumed_scopes() {
     assert_eq!(expanded, "A(\n  x\n  y\n)!");
 }
 
+#[test]
+fn group_line_observations() {
+    let allocator = Allocator::new();
+    let mut writer = Writer::new(&allocator);
+    let group = writer.begin_group(GroupRequest::Auto, None);
+    writer.hard_line_without_break_parent();
+    let (_, observed) = writer
+        .write_with_intrinsic_lines(|w| {
+            w.end_group(group);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+    assert!(!observed);
+
+    writer.label(LabelId(0), |w| w.text("tail"));
+    let source = writer.finish();
+    let mut writer = Writer::new(&allocator);
+    let root = writer.import_doc(&source);
+    assert!(writer.resolve_labels(root, &[]).has_intrinsic_lines());
+
+    let (group, observed) = writer
+        .write_with_intrinsic_lines(|w| {
+            w.hard_line();
+            Ok::<_, ()>(w.begin_group(GroupRequest::Auto, None))
+        })
+        .unwrap();
+    assert!(observed);
+    writer.end_group(group);
+}
+
 fn line_request_document<'a>(
     allocator: &'a Allocator,
     line: impl FnOnce(&mut Writer<'a>),
@@ -1303,6 +1333,21 @@ fn rich_indentation() {
         indent_style: IndentStyle::Tab,
         ..spaces
     };
+
+    let allocator = Allocator::new();
+    let reset = doc(&allocator, |w| {
+        w.indent(|w| {
+            w.dedent_to_root(|w| {
+                w.hard_line();
+                w.text("root");
+            });
+            w.hard_line();
+            w.text("outer");
+        });
+    });
+    assert!(!reset.root.rich_indent());
+    assert_decoded_prints(Doc { ..reset }, tabs);
+    assert_eq!(reset.print(tabs), "\nroot\n\touter");
 
     let output = rich_indentation_document(spaces, |w| {
         w.align_text("> ", |w| {
@@ -5715,6 +5760,110 @@ fn document_composition_layout() {
         writer.write_flat_fragment(fragment.try_flat().unwrap());
     });
     assert_eq!(document.print(options), "F ");
+}
+
+#[test]
+fn document_interpolation() {
+    let allocator = Allocator::new();
+    let mut writer = Writer::new(&allocator);
+    let expression = doc(&allocator, |w| w.text("value"));
+    let hole = writer.import_doc(&expression);
+    let slot = writer.interpolation_slot(0);
+
+    let guest = doc(&allocator, |w| {
+        w.group(false, |w| {
+            w.text("a");
+            w.line();
+            w.write_fragment(slot);
+            w.line();
+            w.text("z");
+        });
+    });
+    let body = writer.interpolate(&guest, &[hole]).unwrap();
+    writer.write_fragment(body);
+    let result = writer.finish();
+    let wide = PrintOptions {
+        line_width: 9,
+        ..Default::default()
+    };
+    let narrow = PrintOptions {
+        line_width: 8,
+        ..wide
+    };
+    assert_eq!(Doc { ..result }.print(wide), "a value z");
+    assert_eq!(result.print(narrow), "a\nvalue\nz");
+
+    let mut writer = Writer::new(&allocator);
+    let hole = writer.import_doc(&expression);
+    let guest = doc(&allocator, |w| {
+        w.group(true, |w| {
+            w.text("a");
+            w.line();
+            w.text("b");
+        });
+        w.group(false, |w| w.write_fragment(slot));
+    });
+    let encoded = guest.encode();
+    let decoded = Doc::decode(&allocator, &encoded).unwrap();
+    let body = writer.interpolate(&decoded, &[hole]).unwrap();
+    assert!(body.preferred_breaks());
+    assert!(!body.has_labels());
+    writer.write_fragment(body);
+    assert_eq!(writer.finish().print(wide), "a\nbvalue");
+
+    let mut writer = Writer::new(&allocator);
+    let hole = writer.import_doc(&expression);
+    let empty = writer.import_doc(&doc(&allocator, |_| ()));
+    let guest = doc(&allocator, |w| {
+        w.if_break_doc(ConditionTarget::Current, slot, slot)
+    });
+    assert!(writer.interpolate(&guest, &[hole]).is_some());
+
+    let guest = doc(&allocator, |w| {
+        w.if_break_doc(ConditionTarget::Current, slot, empty)
+    });
+    assert!(writer.interpolate(&guest, &[hole]).is_none());
+
+    let guest = doc(&allocator, |w| {
+        w.write_group_with_states(GroupRequest::Auto, None, slot, empty, &[])
+    });
+    assert!(writer.interpolate(&guest, &[hole]).is_none());
+
+    let guest = doc(&allocator, |w| {
+        w.write_fragment(slot);
+        w.write_fragment(slot);
+    });
+    assert!(writer.interpolate(&guest, &[hole]).is_none());
+
+    let guest = doc(&allocator, |w| {
+        w.label(LabelId(1), |_| ());
+        w.write_fragment(slot);
+    });
+    assert!(writer.interpolate(&guest, &[hole, hole]).is_none());
+
+    let guest = doc(&allocator, |w| w.line_suffix(|w| w.write_fragment(slot)));
+    assert!(writer.interpolate(&guest, &[hole]).is_none());
+
+    let guest = doc(&allocator, |w| {
+        let parent = w.named_group(true, |w| w.text("p"));
+        w.flat(|w| {
+            w.indent_if_break(parent, |w| {
+                w.line();
+                w.if_break_doc(ConditionTarget::Group(parent), slot, slot);
+            });
+            w.soft_line();
+            w.text("!");
+        });
+    });
+    let expression = doc(&allocator, |w| {
+        w.text("a");
+        w.hard_line();
+        w.text("b");
+    });
+    let hole = writer.import_doc(&expression);
+    let result = writer.interpolate(&guest, &[hole]).unwrap();
+    writer.write_fragment(result);
+    assert_eq!(writer.finish().print(PrintOptions::default()), "p a\n  b!");
 }
 
 #[test]

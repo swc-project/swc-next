@@ -354,6 +354,17 @@ impl<'a> Ast<'a> {
         *self.nodes.kind(node_id)
     }
 
+    /// Returns whether the node table contains this kind, including detached nodes.
+    pub fn contains_node_kind(&self, kind: NodeKind) -> bool {
+        memchr::memchr(kind as u8, self.node_kind_bytes()).is_some()
+    }
+
+    fn node_kind_bytes(&self) -> &[u8] {
+        const { assert!(size_of::<NodeKind>() == 1) };
+        // SAFETY: The kind column has one initialized repr(u8) value per stored node.
+        unsafe { std::slice::from_raw_parts(self.nodes.kind.as_ptr().cast(), self.node_count()) }
+    }
+
     /// Returns the source span stored for `node_id`.
     #[inline]
     pub fn span(&self, node_id: NodeId) -> Span {

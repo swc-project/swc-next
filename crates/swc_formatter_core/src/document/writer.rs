@@ -8,9 +8,13 @@ use super::{
     AlignText, BreakEffect, ConditionTarget, Doc, FlatFragment, FlatLineBounds, Fragment,
     FragmentCapabilities, FragmentSummary, Group, GroupId, GroupRequest, IfBreak,
     IndentIfBreakOptions, Instruction, LabelId, LineOptions, NeutralFragment, RecordedGroup,
-    RichIndentKind, facts::Facts, query, text::Text, transform,
+    RichIndentKind,
+    facts::{Facts, ScopeFacts},
+    query,
+    text::Text,
+    transform,
 };
-use crate::PrintOptions;
+use crate::{LineEnding, PrintOptions};
 
 pub struct Writer<'a> {
     allocator: &'a Allocator,
@@ -30,7 +34,7 @@ pub struct Writer<'a> {
 pub struct GroupScope {
     start: usize,
     request: GroupRequest,
-    outer_effect: BreakEffect,
+    outer: ScopeFacts,
 }
 
 /// An open indentation scope belonging to the writer that created it.
@@ -262,7 +266,7 @@ impl<'a> Writer<'a> {
             facts.nonempty_text(text);
             self.allocator.alloc([Instruction::text(text)])
         };
-        Fragment::new(elements, facts.finish(elements))
+        Fragment::new(elements, facts.scope.finish(elements))
     }
 
     /// Both branches contribute break effects, including the unselected branch.
@@ -360,17 +364,17 @@ impl<'a> Writer<'a> {
     #[inline]
     pub fn begin_group(&mut self, request: GroupRequest, id: Option<GroupId>) -> GroupScope {
         let start = self.elements.len();
-        let outer_effect = self.facts.begin_group();
+        let outer = self.facts.begin_group();
         self.elements.push(Instruction::StartGroup {
             request,
-            effect: self.facts.effect(),
+            effect: BreakEffect::default(),
             id,
             end_offset: 0,
         });
         GroupScope {
             start,
             request,
-            outer_effect,
+            outer,
         }
     }
 
@@ -391,9 +395,10 @@ impl<'a> Writer<'a> {
         let GroupScope {
             start,
             request,
-            outer_effect,
+            outer,
         } = scope;
-        let effect = self.facts.end_group(request, outer_effect);
+        let inner = self.facts.end_group(request, outer);
+        let effect = inner.effect();
         let distance = instruction_offset(self.elements.len() - start);
         let Instruction::StartGroup {
             effect: group_effect,
@@ -420,7 +425,7 @@ impl<'a> Writer<'a> {
             // An enclosing summary cannot cross a child without flat measurements.
             self.last_unmeasured_group_end = self.elements.len() + 1;
         }
-        self.elements.push(Instruction::EndGroup);
+        self.elements.push(Instruction::EndGroup(inner));
     }
 
     /// Removes optional layout breaks in one complete scope. Required source
@@ -561,7 +566,8 @@ impl<'a> Writer<'a> {
     }
 
     pub fn dedent_to_root<T>(&mut self, write: impl FnOnce(&mut Self) -> T) -> T {
-        self.facts.require_rich_indent();
+        // Reading the default root needs no indentation history. A marked root
+        // requests that history at its own declaration.
         self.elements.push(Instruction::StartDedentToRoot);
         let previous = std::mem::take(&mut self.indent_levels);
         let result = write(self);
@@ -676,10 +682,10 @@ impl<'a> Writer<'a> {
         &mut self,
         write: impl FnOnce(&mut Self) -> Result<T, E>,
     ) -> Result<(T, bool), E> {
-        let outer = self.facts.take_intrinsic_lines();
+        let outer = mem::take(&mut self.facts.observed_line);
         let result = write(self);
-        let intrinsic_lines = self.facts.has_intrinsic_lines();
-        self.facts.include_intrinsic_lines(outer);
+        let intrinsic_lines = self.facts.observed_line;
+        self.facts.observed_line |= outer;
         result.map(|value| (value, intrinsic_lines))
     }
 
@@ -693,7 +699,7 @@ impl<'a> Writer<'a> {
         child.group_count = self.group_count;
         let value = write(&mut child)?;
         self.group_count = child.group_count;
-        let summary = child.facts.finish(&child.elements);
+        let summary = child.facts.scope.finish(&child.elements);
         let fragment = Self::seal_fragment(self.allocator, &child.elements, summary);
         child.elements.clear();
         self.recording_buffer = child.elements;
@@ -720,7 +726,7 @@ impl<'a> Writer<'a> {
         let [
             Instruction::StartGroup { id: None, .. } | Instruction::StartGroupWithFlatWidth { .. },
             ..,
-            Instruction::EndGroup,
+            Instruction::EndGroup(_),
         ] = grouped.elements()
         else {
             unreachable!("recorded group retains its complete anonymous outer scope");
@@ -809,6 +815,9 @@ impl<'a> Writer<'a> {
         } else {
             inner_capabilities
         };
+        let mut facts = Facts::default();
+        facts.fragment(fragment);
+        facts.include_request(request);
         let elements = self.allocator.alloc([
             Instruction::StartGroup {
                 request,
@@ -817,12 +826,9 @@ impl<'a> Writer<'a> {
                 end_offset: 2,
             },
             Instruction::fragment(fragment),
-            Instruction::EndGroup,
+            Instruction::EndGroup(facts.scope),
         ]);
-        let mut facts = Facts::default();
-        facts.fragment(fragment);
-        facts.include_request(request);
-        Fragment::new(elements, facts.finish_with_capabilities(capabilities))
+        Fragment::new(elements, facts.scope.finish_with_capabilities(capabilities))
     }
 
     /// Writes a group with independent contents and at least one expanded state.
@@ -876,13 +882,92 @@ impl<'a> Writer<'a> {
         self.write_fragment(fragment);
     }
 
+    /// Resolves labels in a fragment from this writer. Missing replacements
+    /// keep their fallback contents. The result consumes the label namespace.
+    pub fn resolve_labels(
+        &self,
+        root: Fragment<'a>,
+        replacements: &[Option<Fragment<'a>>],
+    ) -> Fragment<'a> {
+        if !root.summary.has_labels() {
+            return root;
+        }
+        transform::rewrite(
+            self.allocator,
+            root,
+            transform::Operation::Labels(replacements),
+        )
+    }
+
+    /// Renders a complete fragment in this writer's group namespace at unlimited width.
+    /// Returns its text as a fragment only when the selected layout fits on one line.
+    pub fn single_line_fragment(
+        &self,
+        fragment: Fragment<'a>,
+        options: PrintOptions,
+    ) -> Option<Fragment<'a>> {
+        // The probe's group modes and indentation stacks can be released before
+        // the outer document is printed.
+        let scratch = Allocator::new();
+        let doc = Doc {
+            allocator: &scratch,
+            root: fragment,
+            group_count: self.group_count,
+            label_data: &[],
+        };
+        let options = PrintOptions {
+            line_ending: LineEnding::Lf,
+            ..options
+        };
+        let result = super::printer::print(doc, options, usize::MAX, false, 0)
+            .expect("cursor collection is disabled");
+        (!result.text.contains('\n'))
+            .then(|| self.text_fragment(self.allocator.alloc_str(&result.text)))
+    }
+
+    /// Builds a zero-based interpolation slot for a guest document.
+    /// Insert it with [`Self::write_fragment`]. [`Self::interpolate`] fills it
+    /// with the parent fragment at the same index.
+    #[must_use]
+    pub fn interpolation_slot(&self, index: u32) -> Fragment<'a> {
+        transform::summarize_array(
+            self.allocator,
+            [
+                Instruction::StartLabel(LabelId(index)),
+                Instruction::EndLabel,
+            ],
+        )
+    }
+
+    /// Imports a guest and fills its [interpolation slots](Self::interpolation_slot).
+    /// Each executable layout must use every slot exactly once in source order.
+    pub fn interpolate(&mut self, guest: &Doc<'a>, holes: &[Fragment<'a>]) -> Option<Fragment<'a>> {
+        if !guest.has_interpolation_slots(holes.len()) {
+            return None;
+        }
+        let guest = self.import_doc(guest);
+        let replacements: Vec<_> = holes.iter().copied().map(Some).collect();
+        Some(self.resolve_labels(guest, &replacements))
+    }
+
     /// Appends a fragment created or imported in this writer's group namespace.
     pub fn write_fragment(&mut self, fragment: Fragment<'a>) {
         self.facts.fragment(fragment);
         self.elements.push(Instruction::fragment(fragment));
     }
 
+    #[cold]
+    #[inline(never)]
+    fn write_labeled_flat_fragment(&mut self, fragment: FlatFragment<'a>) {
+        self.write_fragment(super::labels::project(self.allocator, fragment));
+    }
+
+    #[inline]
     pub fn write_flat_fragment(&mut self, fragment: FlatFragment<'a>) {
+        if fragment.0.summary.has_labels() {
+            self.write_labeled_flat_fragment(fragment);
+            return;
+        }
         self.facts.flat_fragment(fragment.0);
         self.elements.push(Instruction::flat_fragment(fragment));
     }
@@ -927,7 +1012,7 @@ impl<'a> Writer<'a> {
 
     pub fn finish(self) -> Doc<'a> {
         drop(self.recording_buffer);
-        let summary = self.facts.finish(&self.elements);
+        let summary = self.facts.scope.finish(&self.elements);
         Doc {
             allocator: self.allocator,
             group_count: self.group_count,
@@ -939,7 +1024,7 @@ impl<'a> Writer<'a> {
     /// Consumes a document while its root instructions are still in the writer's buffer.
     pub fn with_doc<T>(self, consume: impl FnOnce(Doc<'_>) -> T) -> T {
         drop(self.recording_buffer);
-        let root = Fragment::new(&self.elements, self.facts.finish(&self.elements));
+        let root = Fragment::new(&self.elements, self.facts.scope.finish(&self.elements));
         consume(Doc {
             allocator: self.allocator,
             group_count: self.group_count,
