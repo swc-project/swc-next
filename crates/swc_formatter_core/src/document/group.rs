@@ -112,7 +112,10 @@ pub(super) trait Group<'a>: Copy {
     /// The primary may contain groups absent from the propagation traversal.
     #[inline]
     fn has_independent_contents(self) -> bool {
-        Self::SOURCE_FIELDS && !same(self.primary(), self.stored_states()[0])
+        Self::SOURCE_FIELDS
+            && !self
+                .expanded_states()
+                .any(|state| same(self.primary(), state))
     }
 
     #[inline(always)]

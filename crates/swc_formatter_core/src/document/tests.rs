@@ -4956,6 +4956,31 @@ fn group_states_analysis() {
     let doc = writer.finish();
     assert!(doc.root.requires_group_analysis());
     assert_eq!(doc.print(PrintOptions::default()), "primary");
+
+    let mut writer = Writer::new(&allocator);
+    let shared = record(&mut writer, |writer| {
+        writer.group(false, |writer| {
+            writer.text("a");
+            writer.line();
+            writer.text("b");
+            writer.break_parent();
+        });
+    });
+    let states = [shared, fallback];
+    let options = PrintOptions::default();
+    for rest in [&states[..1], &states[..]] {
+        let mut writer = Writer::new(&allocator);
+        writer.write_group_with_states(GroupRequest::Auto, None, shared, contents, rest);
+        let doc = writer.finish();
+        assert!(doc.root.has_source_groups());
+        assert!(!doc.root.requires_group_analysis());
+        assert_eq!(Doc { ..doc }.print(options), "a\nb");
+
+        let encoded = doc.encode();
+        let decoded = Doc::decode(&allocator, &encoded).unwrap();
+        assert!(!decoded.root.requires_group_analysis());
+        assert_eq!(decoded.print(options), "a\nb");
+    }
 }
 
 #[test]
