@@ -142,6 +142,62 @@ impl<'a> AstCtx<'a> {
     }
 }
 
+impl<'a> AstCtx<'a> {
+    /// Runs `f` with a safely branded, immutable view of the AST.
+    #[cfg(feature = "safe")]
+    #[inline]
+    pub fn with<R>(&self, f: impl for<'id> FnOnce(&crate::safe::Ast<'a, 'id>) -> R) -> R {
+        // SAFETY: `safe::Ast<'a, 'id>` is `#[repr(transparent)]` over `Ast<'a>`,
+        // and `'id` is fresh and invariant for this invocation.
+        let ast = unsafe { &*(&raw const self.ast as *const crate::safe::Ast<'a, '_>) };
+        f(ast)
+    }
+
+    /// Runs `f` with a safely branded, mutable view of the AST.
+    #[cfg(feature = "safe")]
+    #[inline]
+    pub fn with_mut<R>(
+        &mut self,
+        f: impl for<'id> FnOnce(&mut crate::safe::Ast<'a, 'id>) -> R,
+    ) -> R {
+        // SAFETY: `safe::Ast<'a, 'id>` is `#[repr(transparent)]` over `Ast<'a>`,
+        // `'id` is fresh and invariant, and `&mut self` guarantees exclusive access.
+        let ast = unsafe { &mut *(&raw mut self.ast as *mut crate::safe::Ast<'a, '_>) };
+        f(ast)
+    }
+
+    /// Borrows a safely branded, immutable view of the AST tied to `guard`.
+    #[cfg(feature = "safe")]
+    #[inline]
+    pub fn borrow<'b, 'id>(
+        &'b self,
+        _guard: crate::safe::Guard<'id>,
+    ) -> &'b crate::safe::Ast<'a, 'id> {
+        // SAFETY: `guard` is linearly consumed and pins a unique invariant `'id`.
+        unsafe { &*(&raw const self.ast as *const crate::safe::Ast<'a, 'id>) }
+    }
+
+    /// Mutably borrows a safely branded view of the AST tied to `guard`.
+    #[cfg(feature = "safe")]
+    #[inline]
+    pub fn borrow_mut<'b, 'id>(
+        &'b mut self,
+        _guard: crate::safe::Guard<'id>,
+    ) -> &'b mut crate::safe::Ast<'a, 'id> {
+        // SAFETY: `guard` is linearly consumed, pins a unique invariant `'id`,
+        // and `&mut self` guarantees exclusive access.
+        unsafe { &mut *(&raw mut self.ast as *mut crate::safe::Ast<'a, 'id>) }
+    }
+
+    /// Converts this context into a safely branded owned AST tied to `guard`.
+    #[cfg(feature = "safe")]
+    #[inline]
+    pub fn open<'id>(self, _guard: crate::safe::Guard<'id>) -> crate::safe::Ast<'a, 'id> {
+        // SAFETY: `guard` is linearly consumed and pins a unique invariant `'id`.
+        crate::safe::Ast::from_raw_in_scope(self.ast)
+    }
+}
+
 impl<'a> From<Ast<'a>> for AstCtx<'a> {
     fn from(ast: Ast<'a>) -> Self {
         Self { ast }

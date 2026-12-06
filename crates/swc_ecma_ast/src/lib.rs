@@ -9,6 +9,8 @@ pub mod ffi;
 #[doc(hidden)]
 pub mod ffi2;
 mod node_id;
+#[cfg(feature = "safe")]
+pub mod safe;
 mod semantic;
 mod strings;
 mod syntax;

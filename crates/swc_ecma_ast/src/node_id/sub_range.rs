@@ -177,11 +177,21 @@ impl<T: SubRangeNode> SubRange<T> {
     }
 }
 
-#[derive(Clone)]
 pub struct SubRangeIterator<T> {
     cur: ExtraDataId,
     end: ExtraDataId,
     _phantom: PhantomData<T>,
+}
+
+impl<T> Clone for SubRangeIterator<T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        Self {
+            cur: self.cur,
+            end: self.end,
+            _phantom: PhantomData,
+        }
+    }
 }
 
 impl<T> Iterator for SubRangeIterator<T> {
@@ -203,7 +213,15 @@ impl<T> Iterator for SubRangeIterator<T> {
             _phantom: PhantomData,
         })
     }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let len = self.end.index() - self.cur.index();
+        (len, Some(len))
+    }
 }
+
+impl<T> ExactSizeIterator for SubRangeIterator<T> {}
 
 impl<T> DoubleEndedIterator for SubRangeIterator<T> {
     fn next_back(&mut self) -> Option<Self::Item> {
@@ -225,11 +243,20 @@ impl<T> DoubleEndedIterator for SubRangeIterator<T> {
 }
 
 /// A typed index for a value inside a [`SubRange`].
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub struct NodeExtraDataId<T> {
     inner: ExtraDataId,
     _phantom: PhantomData<T>,
 }
+
+impl<T> Clone for NodeExtraDataId<T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for NodeExtraDataId<T> {}
 
 impl<'a> Ast<'a> {
     pub fn get_node_in_sub_range<T: SubRangeNode>(&self, id: NodeExtraDataId<T>) -> T {

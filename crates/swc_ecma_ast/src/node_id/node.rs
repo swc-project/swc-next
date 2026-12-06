@@ -3,7 +3,7 @@ use super::sealed::AstNode as SealedAstNode;
 swc_next_allocator::define_index_type! {
     #[repr(transparent)]
     pub struct NodeId = u32;
-    MAX_INDEX = u32::MAX as usize;
+    MAX_INDEX = (u32::MAX - 1) as usize;
 }
 
 /// A generated AST handle. Implementations are restricted to this crate.
