@@ -1844,23 +1844,32 @@ fn in_sloppy_code(semantic: &Semantic<'_>, node: NodeId) -> bool {
 /// Whether the heritage of `class` keeps the class: removing the class
 /// would move code other than reads out of strict code, see
 /// `effects::heritage_runs_code`, or would leave a read of the name of a
-/// class expression, as in `class C extends f(() => C) {}`.
+/// class expression, as in `class C extends f(() => C) {}`, which a direct
+/// `eval` can make too.
 pub(super) fn keeps_heritage(ast: &Ast<'_>, semantic: &Semantic<'_>, class: Class) -> bool {
     let Some(heritage) = class.super_class(ast) else {
         return false;
     };
-    in_sloppy_code(semantic, class.node_id()) && heritage_runs_code(ast, heritage)
-        || class
-            .id(ast)
-            .and_then(|binding| semantic.symbol_of(binding.node_id()))
-            .is_some_and(|symbol| {
-                semantic.uses(symbol).iter().any(|&id| {
-                    contains(
-                        ast.span(heritage.node_id()),
-                        ast.span(semantic.reference(id).node),
-                    )
-                })
-            })
+    if in_sloppy_code(semantic, class.node_id()) && heritage_runs_code(ast, heritage) {
+        return true;
+    }
+    let Some(symbol) = class
+        .id(ast)
+        .and_then(|binding| semantic.symbol_of(binding.node_id()))
+    else {
+        return false;
+    };
+    let mut finder = References {
+        ast,
+        semantic,
+        found: Vec::new(),
+    };
+    heritage.visit_with(&mut finder);
+    finder.found.iter().any(|&id| {
+        let reference = semantic.reference(id);
+        matches!(reference.resolution(), NameResolution::Resolved(read) if read == symbol)
+            || ast.get_utf8(reference.name).as_bytes() == b"eval"
+    })
 }
 
 /// Finds the references in the parts of `expr` that

@@ -8,3 +8,4 @@ function l(d) { var n = "N", s = Symbol.for(n), _a; var E = class extends d.B { 
 function m(d) { class C extends d(() => C) {} }
 function n(d) { "use strict"; var a = class C extends d(() => C) {}; return 1; }
 function o(d) { var a = class { static ["prototype"]() {} }; return 1; }
+function p(d, code) { "use strict"; (class C extends d(() => eval(code)) {}); return 1; }
