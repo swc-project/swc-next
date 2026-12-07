@@ -94,7 +94,7 @@ fn function_declarations_annex_b() {
     assert_eq!(actual, [(34, 47)]);
 
     let actual = error_spans("label: function f() { \"use strict\"; }", ts_script);
-    assert_eq!(actual, []);
+    assert_eq!(actual, [(0, 5)]);
 
     let actual = error_spans("function outer() {\n  if (true) function f() { \"use strict\"; }\n}", ts_script);
     assert_eq!(actual, []);
@@ -103,7 +103,7 @@ fn function_declarations_annex_b() {
     assert_eq!(actual, [(24, 39)]);
 
     let actual = error_spans("\"use strict\";\nlabel: function f() {}", ts_script);
-    assert_eq!(actual, [(21, 36)]);
+    assert_eq!(actual, [(21, 36), (14, 19)]);
 
     let actual = error_spans("if (true) function f() { \"use strict\"; }", js_module);
     assert_eq!(actual, [(10, 40)]);
@@ -115,7 +115,7 @@ fn function_declarations_annex_b() {
     assert_eq!(actual, [(10, 40)]);
 
     let actual = error_spans("label: function f() { \"use strict\"; }", ts_module);
-    assert_eq!(actual, [(7, 37)]);
+    assert_eq!(actual, [(7, 37), (0, 5)]);
 }
 
 #[test]
@@ -774,4 +774,45 @@ fn regular_expression_diagnostics() {
 
     let actual = error_spans(" /a/gg;", without_regexp);
     assert_eq!(actual, []);
+}
+
+#[test]
+#[rustfmt::skip]
+fn ts_labeled_declarations() {
+    let js_script = TestOptions::new(Lang::Js, SourceType::Script);
+    let js_module = TestOptions::new(Lang::Js, SourceType::Module);
+    let ts_script = TestOptions::new(Lang::Ts, SourceType::Script);
+    let ts_module = TestOptions::new(Lang::Ts, SourceType::Module);
+    let ts_module_without_labeled = TestOptions::new(Lang::Ts, SourceType::Module).syntax(SyntaxChecks::all() - SyntaxChecks::TS_LABELED_DECLARATIONS);
+
+    for options in [ts_script, ts_module] {
+        let actual = error_spans("x: var b = 10;", options);
+        assert_eq!(actual, [(0, 1)]);
+
+        let actual = error_spans("x: type T = 1;", options);
+        assert_eq!(actual, [(0, 1)]);
+
+        let actual = error_spans("x: interface I {}", options);
+        assert_eq!(actual, [(0, 1)]);
+
+        let actual = error_spans("x: enum E {}", options);
+        assert_eq!(actual, [(0, 1)]);
+
+        let actual = error_spans("x: y: var b = 1;", options);
+        assert_eq!(actual, [(3, 4)]);
+
+        let actual = error_spans("x: { var b = 1; }", options);
+        assert_eq!(actual, []);
+
+        let actual = error_spans("x: for (;;) break x;", options);
+        assert_eq!(actual, []);
+    }
+
+    let actual = error_spans("x: interface I {}", ts_module_without_labeled);
+    assert_eq!(actual, []);
+
+    for options in [js_script, js_module] {
+        let actual = error_spans("x: var b = 10;", options);
+        assert_eq!(actual, []);
+    }
 }

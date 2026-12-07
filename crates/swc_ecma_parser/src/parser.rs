@@ -7041,10 +7041,20 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 }
             }
             TokenTag::Keyof | TokenTag::Unique | TokenTag::Readonly if !token.is_escaped() => {
-                return self.parse_type_operator().map(from_type);
+                self.advance()?;
+                if self.current_token.tag() == TokenTag::Dot {
+                    let name = self.parse_entity_name_from_token(token)?;
+                    return from_reference(self, token.start(), name);
+                }
+                return self.parse_type_operator_after_keyword(token).map(from_type);
             }
             TokenTag::Infer if !token.is_escaped() => {
-                return self.parse_infer_type().map(from_type);
+                self.advance()?;
+                if self.current_token.tag() == TokenTag::Dot {
+                    let name = self.parse_entity_name_from_token(token)?;
+                    return from_reference(self, token.start(), name);
+                }
+                return self.parse_infer_type_after_keyword(token).map(from_type);
             }
             TokenTag::Typeof if !token.is_escaped() => {
                 return self.parse_type_query().map(from_type);
@@ -7351,15 +7361,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(TsType::TsRestType(self.ast.ts_rest_type(span, inner)))
     }
 
-    fn parse_type_operator(&mut self) -> Option<TsType> {
-        let token = self.current_token;
+    fn parse_type_operator_after_keyword(&mut self, token: Token) -> Option<TsType> {
         let operator = match token.tag() {
             TokenTag::Keyof => TsTypeOperatorKind::Keyof,
             TokenTag::Unique => TsTypeOperatorKind::Unique,
             TokenTag::Readonly => TsTypeOperatorKind::Readonly,
             _ => unreachable!(),
         };
-        self.advance()?;
         let type_annotation = self.parse_postfix_type()?;
         let span = Span::new(token.start(), type_annotation.span(&self.ast).end);
         Some(TsType::TsTypeOperator(self.ast.ts_type_operator(
@@ -7369,10 +7377,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )))
     }
 
-    fn parse_infer_type(&mut self) -> Option<TsType> {
-        debug_assert_eq!(self.current_token.tag(), TokenTag::Infer);
-        let start = self.current_token.start();
-        self.advance()?;
+    fn parse_infer_type_after_keyword(&mut self, token: Token) -> Option<TsType> {
+        debug_assert_eq!(token.tag(), TokenTag::Infer);
+        let start = token.start();
         let name_start = self.current_token.start();
         let name = self.parse_type_binding_identifier()?;
         let constraint = self.parse_infer_constraint()?;
@@ -16562,6 +16569,27 @@ mod tests {
         assert!(parsed.diagnostics.is_empty());
 
         let parsed = parse_tokens(&allocator, "type A = typeof a.b;");
+        assert!(parsed.diagnostics.is_empty());
+
+        let parsed = parse_tokens(&allocator, "type A = keyof.Option;");
+        assert!(parsed.diagnostics.is_empty());
+
+        let parsed = parse_tokens(&allocator, "type A = unique.Option<number>;");
+        assert!(parsed.diagnostics.is_empty());
+
+        let parsed = parse_tokens(&allocator, "type A = readonly.Option;");
+        assert!(parsed.diagnostics.is_empty());
+
+        let parsed = parse_tokens(&allocator, "type A = keyof keyof.Option;");
+        assert!(parsed.diagnostics.is_empty());
+
+        let parsed = parse_tokens(&allocator, "type A = readonly readonly.Option[];");
+        assert!(parsed.diagnostics.is_empty());
+
+        let parsed = parse_tokens(
+            &allocator,
+            "type A = infer.Option extends [infer T] ? T : never;",
+        );
         assert!(parsed.diagnostics.is_empty());
     }
 
