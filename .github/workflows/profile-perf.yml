@@ -32,7 +32,7 @@ jobs:
   warm-base:
     name: Build base Gungraun cache
     if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -92,7 +92,7 @@ jobs:
   gungraun:
     name: Measure Gungraun instruction counts
     if: github.event_name != 'push'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     env:
       BENCHMARK_FILTER: ${{ inputs.filter }}
@@ -533,7 +533,7 @@ jobs:
     concurrency:
       group: profile-perf-comment-${{ github.event.pull_request.number }}
       cancel-in-progress: false
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       pull-requests: write
     steps:

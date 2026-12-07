@@ -47,7 +47,7 @@ concurrency:
 jobs:
   measure:
     name: Measure output size
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     outputs:
       changed: ${{ steps.compare.outputs.changed }}
@@ -187,7 +187,7 @@ jobs:
     concurrency:
       group: minifier-size-comment-${{ github.event.pull_request.number }}
       cancel-in-progress: false
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       pull-requests: write
     steps:
@@ -236,7 +236,7 @@ jobs:
     name: Comment on commit
     needs: measure
     if: github.event_name == 'push' && needs.measure.outputs.changed == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
     steps:

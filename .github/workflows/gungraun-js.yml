@@ -28,7 +28,7 @@ concurrency:
 jobs:
   prepare:
     name: Build shared benchmark inputs
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     outputs:
       matrix: ${{ steps.prepare.outputs.matrix }}
@@ -94,7 +94,7 @@ jobs:
   measure:
     name: Profile ${{ matrix.case }}
     needs: prepare
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -137,7 +137,7 @@ jobs:
     name: Collect JavaScript API comparison
     if: always() && needs.prepare.result == 'success'
     needs: [prepare, measure]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       pull-requests: write
