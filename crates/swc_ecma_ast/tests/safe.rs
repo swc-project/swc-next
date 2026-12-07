@@ -43,19 +43,13 @@ fn const_decl<'a, 'id>(ast: &mut Ast<'a, 'id>, name: &str, init: Key<'id, Expr>)
     ast.stmt_decl_variable_declaration(DUMMY_SP, VariableKind::Const, declarators, false)
 }
 
-fn first_declarator<'id>(
-    ast: &Ast<'_, 'id>,
-    stmt: Key<'id, Stmt>,
-) -> Key<'id, VariableDeclarator> {
+fn first_declarator<'id>(ast: &Ast<'_, 'id>, stmt: Key<'id, Stmt>) -> Key<'id, VariableDeclarator> {
     let decl = stmt.as_declaration(ast).unwrap();
     let var = decl.as_variable_declaration(ast).unwrap();
     var.declarators(ast).get_node(ast, 0).unwrap()
 }
 
-fn first_binding_id<'id>(
-    ast: &Ast<'_, 'id>,
-    stmt: Key<'id, Stmt>,
-) -> Key<'id, BindingIdentifier> {
+fn first_binding_id<'id>(ast: &Ast<'_, 'id>, stmt: Key<'id, Stmt>) -> Key<'id, BindingIdentifier> {
     first_declarator(ast, stmt)
         .id(ast)
         .as_binding_identifier(ast)

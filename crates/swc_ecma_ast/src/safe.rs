@@ -74,11 +74,10 @@ use swc_next_allocator::{
 use crate::{
     Accessibility, AssignmentOperator, AstCtx, AstNode, AstUtf8, AstWtf8, BigIntLiteral,
     BinaryOperator, BindingPattern, ClassType, Comment, CommentKind, CommentPosition, Expr,
-    FormalParameterKind,
-    FormalParameterPattern, FunctionType, ImportOrExportKind, ImportPhase, Lang, LogicalOperator,
-    MethodDefinitionKind, NodeId, NodeKind, Program, PropertyKind, SourceType, Span, Stmt,
-    SubRange, TsMappedTypeModifier, TsMethodSignatureKind, TsModuleDeclarationKind,
-    TsTypeOperatorKind, UnaryOperator, UpdateOperator, VariableKind,
+    FormalParameterKind, FormalParameterPattern, FunctionType, ImportOrExportKind, ImportPhase,
+    Lang, LogicalOperator, MethodDefinitionKind, NodeId, NodeKind, Program, PropertyKind,
+    SourceType, Span, Stmt, SubRange, TsMappedTypeModifier, TsMethodSignatureKind,
+    TsModuleDeclarationKind, TsTypeOperatorKind, UnaryOperator, UpdateOperator, VariableKind,
     node_id::{NodeExtraDataId, SubRangeIterator as RawSubRangeIterator, SubRangeNode},
 };
 
@@ -712,10 +711,7 @@ impl<'a, 'id> Ast<'a, 'id> {
     }
 
     #[inline]
-    pub fn set_attached_comments(
-        &mut self,
-        comments: impl IntoIterator<Item = Key<'id, Comment>>,
-    ) {
+    pub fn set_attached_comments(&mut self, comments: impl IntoIterator<Item = Key<'id, Comment>>) {
         let iter = comments.into_iter();
         let mut raw = ArenaVec::with_capacity_in(iter.size_hint().0, self.allocator());
         for comment in iter {
