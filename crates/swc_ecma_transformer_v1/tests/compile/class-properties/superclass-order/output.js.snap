@@ -1,0 +1,16 @@
+---
+source: crates/swc_ecma_transformer_v1/tests/compile.rs
+---
+var _define_property = require("@swc/helpers/_/_define_property");
+let _key;
+let _base = base(), _key1 = key();
+class C extends _base {
+  constructor(...args) {
+    super(...args), _define_property._(this, _key1, 1);
+  }
+}
+const K = (_key = key(), class Inner1 extends base(() => Inner) {
+  constructor(...args) {
+    super(...args), _define_property._(this, _key, 1);
+  }
+});

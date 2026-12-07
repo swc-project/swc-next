@@ -15,6 +15,7 @@ mod class_properties;
 mod class_static_block;
 pub(crate) mod optional_chaining_impl;
 mod private_property_in_object;
+mod temporary_vars;
 
 /// Selects ES2022 transforms. All transforms are disabled by default.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

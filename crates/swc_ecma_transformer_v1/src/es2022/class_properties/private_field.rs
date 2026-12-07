@@ -2,9 +2,14 @@ use super::Config;
 use crate::{
     common::{TraverseCtx, build as b},
     es2020::OptionalChainingOptions,
-    es2022::optional_chaining_impl,
+    es2022::{
+        optional_chaining_impl,
+        temporary_vars::{
+            ScopedVisitor, TempScope, TempVarVisitor, declare_inline_temps, visit_mut_temp_scopes,
+        },
+    },
 };
-use std::{collections::HashMap, mem};
+use std::collections::HashMap;
 use swc_next_ecma_ast::*;
 
 #[derive(Clone, Copy, Default)]
@@ -66,9 +71,10 @@ impl PrivateRecord {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum PrivateAccessType {
     Get,
+    GetWithReceiver,
     DestructureSet,
     Update,
 }
@@ -78,6 +84,19 @@ pub(super) struct PrivateAccessVisitor<'a, 'ast, 'r> {
     pub private: &'a PrivateRecord,
     pub options: Config,
     pub vars: Vec<VariableDeclarator>,
+    pub temp_scope: TempScope,
+}
+
+impl<'ast> ScopedVisitor<'ast> for PrivateAccessVisitor<'_, 'ast, '_> {
+    fn temp_scope(&mut self) -> &mut TempScope {
+        &mut self.temp_scope
+    }
+}
+
+impl<'ast> TempVarVisitor<'ast> for PrivateAccessVisitor<'_, 'ast, '_> {
+    fn temp_vars(&mut self) -> &mut Vec<VariableDeclarator> {
+        &mut self.vars
+    }
 }
 impl PrivateAccessVisitor<'_, '_, '_> {
     fn info(
@@ -124,7 +143,7 @@ impl PrivateAccessVisitor<'_, '_, '_> {
         let reference = self.ctx.resolver.reference(self.ast, binding);
         Some(b::computed(self.ast, object, reference))
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L585>.
+    /// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L604>.
     fn convert_private_member(
         &mut self,
         member: MemberExpression,
@@ -137,28 +156,35 @@ impl PrivateAccessVisitor<'_, '_, '_> {
         let (kind, class, binding, method) = self.info(&name);
         let object = member.object(self.ast);
         let reference = self.ctx.resolver.reference(self.ast, binding);
+        let is_get = matches!(
+            access,
+            PrivateAccessType::Get | PrivateAccessType::GetWithReceiver
+        );
         if kind.is_static {
             let class = self.ctx.resolver.reference(self.ast, class);
             let helper = match access {
                 PrivateAccessType::DestructureSet => "class_static_private_field_destructure",
                 PrivateAccessType::Update => "class_static_private_field_update",
-                PrivateAccessType::Get if kind.is_method() => "class_static_private_method_get",
+                PrivateAccessType::Get | PrivateAccessType::GetWithReceiver if kind.is_method() => {
+                    "class_static_private_method_get"
+                }
                 _ => "class_static_private_field_spec_get",
             };
-            let third = if matches!(access, PrivateAccessType::Get) && kind.is_method() {
+            let third = if is_get && kind.is_method() {
                 self.ctx.resolver.reference(self.ast, method)
             } else {
                 reference
             };
-            let class_copy = b::clone_expr(self.ast, self.ctx.resolver, class);
+            let receiver = (access == PrivateAccessType::GetWithReceiver)
+                .then(|| b::clone_expr(self.ast, self.ctx.resolver, class));
             let result = self.helper(helper, [object, class, third]);
-            return if matches!(access, PrivateAccessType::Get) {
-                (result, Some(class_copy))
+            return if is_get {
+                (result, receiver)
             } else {
                 (b::member(self.ast, result, "value"), None)
             };
         }
-        if !matches!(access, PrivateAccessType::Get) {
+        if !is_get {
             let helper = if matches!(access, PrivateAccessType::DestructureSet) {
                 "class_private_field_destructure"
             } else {
@@ -170,26 +196,21 @@ impl PrivateAccessVisitor<'_, '_, '_> {
         if kind.is_writeonly() {
             let name = b::string(self.ast, &format!("#{name}"));
             let error = self.helper("write_only_error", [name]);
-            let receiver = b::clone_expr(self.ast, self.ctx.resolver, object);
-            return (b::sequence(self.ast, vec![object, error]), Some(receiver));
+            let receiver = (access == PrivateAccessType::GetWithReceiver)
+                .then(|| b::clone_expr(self.ast, self.ctx.resolver, object));
+            return (b::sequence(self.ast, vec![object, error]), receiver);
         }
-        let (object, receiver) = if object.is_this_expression(self.ast) {
-            let receiver = self.ast.expr_this_expression(DUMMY_SP);
-            (object, receiver)
-        } else if let Some(alias) = alias {
-            (
-                self.ctx.resolver.reference(self.ast, alias),
-                self.ctx.resolver.reference(self.ast, alias),
-            )
-        } else if object.is_identifier_reference(self.ast) {
-            (object, b::clone_expr(self.ast, self.ctx.resolver, object))
+        let (object, receiver) = if access == PrivateAccessType::GetWithReceiver {
+            let (object, receiver) = self.memoize_call_receiver(object);
+            (object, Some(receiver))
         } else {
-            let alias = self.temp(object);
-            let reference = self.ctx.resolver.reference(self.ast, alias);
-            (
-                b::assign(self.ast, reference, object),
-                self.ctx.resolver.reference(self.ast, alias),
-            )
+            let object = match alias {
+                Some(alias) if !object.is_this_expression(self.ast) => {
+                    self.ctx.resolver.reference(self.ast, alias)
+                }
+                _ => object,
+            };
+            (object, None)
         };
         let mut args = vec![object, reference];
         let helper = if kind.is_method() {
@@ -198,7 +219,26 @@ impl PrivateAccessVisitor<'_, '_, '_> {
         } else {
             "class_private_field_get"
         };
-        (self.helper(helper, args), Some(receiver))
+        (self.helper(helper, args), receiver)
+    }
+
+    /// A call uses the object both to read the member and as its receiver.
+    /// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L766>.
+    fn memoize_call_receiver(&mut self, object: Expr) -> (Expr, Expr) {
+        if object.is_this_expression(self.ast) {
+            let receiver = self.ast.expr_this_expression(DUMMY_SP);
+            return (object, receiver);
+        }
+        if object.is_identifier_reference(self.ast) {
+            let receiver = b::clone_expr(self.ast, self.ctx.resolver, object);
+            return (object, receiver);
+        }
+        let alias = self.temp(object);
+        let reference = self.ctx.resolver.reference(self.ast, alias);
+        (
+            b::assign(self.ast, reference, object),
+            self.ctx.resolver.reference(self.ast, alias),
+        )
     }
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L282>.
     fn assignment(&mut self, assign: AssignmentExpression, member: MemberExpression) -> Expr {
@@ -296,22 +336,25 @@ impl PrivateAccessVisitor<'_, '_, '_> {
         Expr::ChainExpression(chain)
     }
 }
-/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L195>.
+/// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L196>.
 impl<'ast> VisitMut<'ast> for PrivateAccessVisitor<'_, 'ast, '_> {
     const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
-    fn visit_mut_function(&mut self, node: Function) -> Option<Function> {
-        let old = mem::take(&mut self.vars);
-        node.visit_mut_children_with(self);
-        if !self.vars.is_empty() {
-            let decl = b::declaration(self.ast, VariableKind::Var, mem::take(&mut self.vars));
-            let body = node.body(self.ast);
-            let stmts = b::prepend_stmts(self.ast, [decl], body.body(self.ast));
-            body.set_body(self.ast, stmts);
-        }
-        self.vars = old;
+
+    visit_mut_temp_scopes!();
+
+    fn visit_mut_arrow_function_body(
+        &mut self,
+        body: ArrowFunctionBody,
+    ) -> Option<ArrowFunctionBody> {
+        self.visit_arrow_body_with_temps(body)
+    }
+
+    fn visit_mut_function_body(&mut self, body: FunctionBody) -> Option<FunctionBody> {
+        let stmts = self.visit_stmts_with_temps(body.body(self.ast));
+        body.set_body(self.ast, stmts);
         None
     }
     fn visit_mut_simple_assignment_target(
@@ -349,6 +392,13 @@ impl<'ast> VisitMut<'ast> for PrivateAccessVisitor<'_, 'ast, '_> {
         None
     }
     fn visit_mut_expr(&mut self, node: Expr) -> Option<Expr> {
+        if self.temp_scope == TempScope::Inline {
+            // Keep the chain and its private receiver in one evaluation.
+            let (expr, vars) =
+                self.collect_inline_temps(|visitor| visitor.visit_mut_expr(node).unwrap_or(node));
+            return Some(declare_inline_temps(self.ast, expr, vars));
+        }
+
         let node = if let Some(chain) = node.as_chain_expression(self.ast) {
             self.lower_private_chain(chain)
         } else {
@@ -385,7 +435,7 @@ impl<'ast> VisitMut<'ast> for PrivateAccessVisitor<'_, 'ast, '_> {
             let args = call.arguments(self.ast);
             let args = args.visit_mut_with(self).unwrap_or(args);
             let (callee, receiver) =
-                self.convert_private_member(member, PrivateAccessType::Get, None);
+                self.convert_private_member(member, PrivateAccessType::GetWithReceiver, None);
             let (callee, args) = if let Some(receiver) = receiver {
                 let callee = b::member(self.ast, callee, "call");
                 let mut arguments = Vec::with_capacity(args.len() + 1);
@@ -404,7 +454,8 @@ impl<'ast> VisitMut<'ast> for PrivateAccessVisitor<'_, 'ast, '_> {
         {
             member.visit_mut_children_with(self);
             tagged.quasi(self.ast).visit_mut_with(self);
-            let (tag, receiver) = self.convert_private_member(member, PrivateAccessType::Get, None);
+            let (tag, receiver) =
+                self.convert_private_member(member, PrivateAccessType::GetWithReceiver, None);
             let tag = if let Some(receiver) = receiver {
                 let callee = b::member(self.ast, tag, "bind");
                 b::call(self.ast, callee, [receiver], false)
@@ -447,21 +498,9 @@ impl<'ast> VisitMut<'ast> for BrandCheckHandler<'_, 'ast, '_> {
         }
         let name = binary.left(self.ast).as_private_identifier(self.ast)?;
         let name = self.ast.get_utf8(name.name(self.ast));
-        let current = self.private.curr_class();
         let right = binary.right(self.ast);
-        if right.as_identifier_reference(self.ast).is_some_and(|id| {
-            self.ctx
-                .resolver
-                .same_symbol(id.node_id(), current.class_name.node_id())
-        }) {
-            let left = self.ctx.resolver.reference(self.ast, current.class_name);
-            return Some(self.ast.expr_binary_expression(
-                DUMMY_SP,
-                left,
-                right,
-                BinaryOperator::StrictEqual,
-            ));
-        }
+        // Do not treat `#x in Class` as `true` for the current class: the
+        // class constructor has only the static private names of the class.
         let private = self.private.get(name);
         if private.ident[name].is_static {
             let class = self.ctx.resolver.reference(self.ast, private.class_name);
@@ -488,13 +527,16 @@ impl<'ast> VisitMut<'ast> for BrandCheckHandler<'_, 'ast, '_> {
     }
 }
 
-/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L566>.
-pub(super) fn visit_private_in_expr(
-    expr: Expr,
-    mut visitor: PrivateAccessVisitor<'_, '_, '_>,
-) -> (Expr, Vec<VariableDeclarator>) {
-    let expr = expr.visit_mut_with(&mut visitor).unwrap_or(expr);
-    (expr, visitor.vars)
+/// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L583>.
+pub(super) fn visit_private_accesses<'a, 'ast, 'r, N>(
+    node: N,
+    mut visitor: PrivateAccessVisitor<'a, 'ast, 'r>,
+) -> (N, Vec<VariableDeclarator>)
+where
+    N: VisitMutWith<'ast, PrivateAccessVisitor<'a, 'ast, 'r>> + Copy,
+{
+    let node = node.visit_mut_with(&mut visitor).unwrap_or(node);
+    (node, visitor.vars)
 }
 
 // SWC Atom::is_reserved_in_any, used for moved private-method declarations.

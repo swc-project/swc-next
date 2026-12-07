@@ -1,0 +1,6 @@
+{
+  "filename": "input.js",
+  "transformer": {
+    "target": "es2020"
+  }
+}

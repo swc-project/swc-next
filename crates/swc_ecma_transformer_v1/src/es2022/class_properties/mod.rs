@@ -20,6 +20,9 @@ use crate::common::{
     TraverseCtx, build as b, constructor, resolver::context::Resolver,
     super_field::SuperFieldAccessFolder,
 };
+use crate::es2022::temporary_vars::{
+    ScopedVisitor, TempScope, visit_arrow_body, visit_mut_temp_scopes,
+};
 use class_name_tdz::ClassNameTdzFolder;
 use member_init::{MemberInit, MemberInitRecord, PrivAccessor, PrivMethod, PrivProp, PubProp};
 use private_field::{Private, PrivateKind, PrivateRecord};
@@ -41,7 +44,24 @@ struct ClassExtra {
     stmts: Vec<Stmt>,
 }
 impl ClassExtra {
-    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L109>.
+    fn is_empty(&self) -> bool {
+        self.vars.is_empty() && self.lets.is_empty() && self.stmts.is_empty()
+    }
+
+    fn prepend_with(self, ast: &mut Ast<'_>, stmts: Vec<Stmt>) -> Vec<Stmt> {
+        let mut output = Vec::new();
+        if !self.lets.is_empty() {
+            output.push(b::declaration(ast, VariableKind::Let, self.lets));
+        }
+        if !self.vars.is_empty() {
+            output.push(b::declaration(ast, VariableKind::Var, self.vars));
+        }
+        output.extend(stmts);
+        output.extend(self.stmts);
+        output
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L121>.
     fn merge_with(self, ast: &mut Ast<'_>, output: &mut Vec<Stmt>, class: Stmt) {
         if !self.vars.is_empty() {
             output.push(b::declaration(ast, VariableKind::Var, self.vars));
@@ -59,7 +79,15 @@ struct ClassProperties<'a, 'ast, 'r> {
     options: Config,
     private: PrivateRecord,
     extra: ClassExtra,
+    temp_scope: TempScope,
+    in_loop: bool,
     diagnostics: Vec<Diagnostic>,
+}
+
+impl<'ast> ScopedVisitor<'ast> for ClassProperties<'_, 'ast, '_> {
+    fn temp_scope(&mut self) -> &mut TempScope {
+        &mut self.temp_scope
+    }
 }
 /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L45>.
 pub(crate) fn class_properties(
@@ -97,19 +125,71 @@ pub(crate) fn class_properties(
         options,
         private: PrivateRecord::default(),
         extra: ClassExtra::default(),
+        temp_scope: TempScope::default(),
+        in_loop: false,
         diagnostics: Vec::new(),
     };
     program.visit_mut_with(&mut pass);
     pass.diagnostics
 }
 impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
-    fn accessor(&mut self) -> private_field::PrivateAccessVisitor<'_, 'ast, 'r> {
+    fn accessor(
+        &mut self,
+        temp_scope: TempScope,
+    ) -> private_field::PrivateAccessVisitor<'_, 'ast, 'r> {
         private_field::PrivateAccessVisitor {
             ast: self.ast,
             ctx: self.ctx,
             private: &self.private,
             options: self.options,
             vars: Vec::new(),
+            temp_scope,
+        }
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L401>.
+    fn visit_mut_loop_body(&mut self, body: Stmt) -> Stmt {
+        let old_in_loop = mem::replace(&mut self.in_loop, true);
+        let body = if body.is_block_statement(self.ast) {
+            body.visit_mut_with(self).unwrap_or(body)
+        } else {
+            let outer = mem::take(&mut self.extra);
+            let body = body.visit_mut_with(self).unwrap_or(body);
+            let extra = mem::replace(&mut self.extra, outer);
+            if !extra.is_empty() {
+                let stmts = extra.prepend_with(self.ast, vec![body]);
+                let stmts = self.ast.add_sub_range(stmts);
+                self.ast.stmt_block_statement(DUMMY_SP, stmts)
+            } else {
+                body
+            }
+        };
+        self.in_loop = old_in_loop;
+        body
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L432>.
+    fn push_class_storage(
+        &self,
+        vars: &mut Vec<VariableDeclarator>,
+        storage_lets: &mut Vec<VariableDeclarator>,
+        decl: VariableDeclarator,
+    ) {
+        if self.in_loop {
+            storage_lets.push(decl);
+        } else {
+            vars.push(decl);
+        }
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L445>.
+    fn lowered_field_scope(&self, is_static: bool) -> TempScope {
+        // Static initializers run during class evaluation. An instance
+        // initializer runs later, once for each construction.
+        if is_static {
+            self.temp_scope
+        } else {
+            TempScope::Inline
         }
     }
     fn super_fields(
@@ -148,8 +228,18 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
         };
         b::declarator(self.ast, binding, Some(init))
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L418>.
+    /// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L566>.
     fn visit_mut_class_as_decl(&mut self, class: Class, class_id: BindingIdentifier) -> ClassExtra {
+        self.visit_mut_class_with_name(class, class_id, None)
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L579>.
+    fn visit_mut_class_with_name(
+        &mut self,
+        class: Class,
+        class_id: BindingIdentifier,
+        class_expr_name: Option<BindingIdentifier>,
+    ) -> ClassExtra {
         let mut names: HashMap<String, PrivateKind> = HashMap::new();
         for slot in class.body(self.ast).body(self.ast).iter() {
             let member = self.ast.get_node_in_sub_range(slot);
@@ -227,6 +317,7 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
                     _ => false,
                 });
         let mut extra = ClassExtra::default();
+        let mut storage_lets = Vec::new();
         let mut constructor_inits = MemberInitRecord::default();
         let mut static_inits = MemberInitRecord::default();
         let mut functions = Vec::new();
@@ -234,6 +325,7 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
         let mut constructor = None;
         let mut used_keys = Vec::new();
         let mut superclass = None;
+        let mut has_hoisted_key = false;
         for member in members {
             match self.ast.class_element_data(member) {
                 ClassElementData::MethodDefinition(method)
@@ -287,7 +379,8 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
                             }
                         };
                         if let Some(collection) = collection {
-                            extra.vars.push(self.weak(binding, collection));
+                            let decl = self.weak(binding, collection);
+                            self.push_class_storage(&mut extra.vars, &mut storage_lets, decl);
                         }
                         let function = method.value(self.ast);
                         function
@@ -299,8 +392,11 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
                         if method.computed(self.ast) && cache_method_names {
                             let mut key = method.key(self.ast).as_expr(self.ast).unwrap();
                             if !b::is_literal(self.ast, key) {
-                                let (expression, vars) =
-                                    private_field::visit_private_in_expr(key, self.accessor());
+                                let scope = self.temp_scope;
+                                let (expression, vars) = private_field::visit_private_accesses(
+                                    key,
+                                    self.accessor(scope),
+                                );
                                 key = expression;
                                 extra.vars.extend(vars);
                                 key = key
@@ -312,6 +408,7 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
                                     .unwrap_or(key);
                                 let name = b::alias_ident_for(self.ast, key, "tmp");
                                 let binding = self.ctx.resolver.private_binding(self.ast, &name);
+                                has_hoisted_key = true;
                                 extra.lets.push(b::declarator(self.ast, binding, Some(key)));
                                 let reference = self.ctx.resolver.reference(self.ast, binding);
                                 method.set_key(self.ast, PropertyKey::Expr(reference));
@@ -343,8 +440,11 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
                         if prop.computed(self.ast) {
                             let key = prop.key(self.ast).as_expr(self.ast).unwrap();
                             if !b::is_literal(self.ast, key) {
-                                let (key, vars) =
-                                    private_field::visit_private_in_expr(key, self.accessor());
+                                let scope = self.temp_scope;
+                                let (key, vars) = private_field::visit_private_accesses(
+                                    key,
+                                    self.accessor(scope),
+                                );
                                 extra.vars.extend(vars);
                                 let aliased = !key.is_identifier_reference(self.ast)
                                     || key.as_identifier_reference(self.ast).is_some_and(|id| {
@@ -353,6 +453,7 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
                                         })
                                     });
                                 let key = if aliased {
+                                    has_hoisted_key = true;
                                     let name = b::alias_ident_for(self.ast, key, "_ref");
                                     let binding =
                                         self.ctx.resolver.private_binding(self.ast, &name);
@@ -372,8 +473,9 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
                         .visit_mut_with(&mut NewTargetInProp { ast: self.ast })
                         .unwrap_or(value);
                     if private.is_none() {
+                        let scope = self.lowered_field_scope(prop.r#static(self.ast));
                         let (expression, vars) =
-                            private_field::visit_private_in_expr(value, self.accessor());
+                            private_field::visit_private_accesses(value, self.accessor(scope));
                         value = expression;
                         extra.vars.extend(vars);
                     }
@@ -390,7 +492,8 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
                             } else {
                                 let name = b::alias_ident_for(self.ast, super_, "_ref");
                                 let binding = self.ctx.resolver.private_binding(self.ast, &name);
-                                extra.vars.push(b::declarator(self.ast, binding, None));
+                                let decl = b::declarator(self.ast, binding, None);
+                                self.push_class_storage(&mut extra.vars, &mut storage_lets, decl);
                                 let reference = self.ctx.resolver.reference(self.ast, binding);
                                 let assignment = b::assign(self.ast, reference, super_);
                                 class.set_super_class(self.ast, Some(assignment));
@@ -403,8 +506,9 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
                             .unwrap_or(value);
                     }
                     if private.is_some() {
+                        let scope = self.lowered_field_scope(prop.r#static(self.ast));
                         let (expression, vars) =
-                            private_field::visit_private_in_expr(value, self.accessor());
+                            private_field::visit_private_accesses(value, self.accessor(scope));
                         value = expression;
                         extra.vars.extend(vars);
                     }
@@ -426,7 +530,8 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
                         }
                         let binding = self.binding(&format!("_{name}"));
                         if self.options.private_as_properties || !prop.r#static(self.ast) {
-                            extra.vars.push(self.weak(binding, "WeakMap"));
+                            let decl = self.weak(binding, "WeakMap");
+                            self.push_class_storage(&mut extra.vars, &mut storage_lets, decl);
                         }
                         MemberInit::PrivProp(PrivProp {
                             name: binding,
@@ -448,6 +553,21 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
                 _ => output.push(member),
             }
         }
+        if has_hoisted_key
+            && let Some(super_class) = class.super_class(self.ast)
+            && let Some(hoisted) = hoist_super_class(
+                self.ast,
+                self.ctx.resolver,
+                super_class,
+                class_id,
+                class_expr_name,
+                &mut extra.lets,
+            )
+        {
+            class.set_super_class(self.ast, Some(hoisted));
+        }
+        extra.lets.splice(0..0, storage_lets);
+
         if !constructor_inits.is_empty() && constructor.is_none() {
             constructor = Some(constructor::default_constructor(
                 self.ast,
@@ -465,15 +585,26 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
             );
             output.push(ClassElement::MethodDefinition(constructor));
         }
-        for statement in &functions {
-            statement.visit_mut_with(&mut self.accessor());
+        let scope = self.temp_scope;
+        for statement in &mut functions {
+            let (updated, vars) =
+                private_field::visit_private_accesses(*statement, self.accessor(scope));
+            *statement = updated;
+            extra.vars.extend(vars);
         }
-        extra.stmts = static_inits.into_init_static(self.ast, self.ctx, self.options, class_id);
+        extra.stmts = static_inits.into_init_static(
+            self.ast,
+            self.ctx,
+            self.options,
+            class_id,
+            self.in_loop.then_some(&mut extra.lets),
+        );
         extra.stmts.extend(functions);
         for member in &mut output {
-            if let Some(replacement) = member.visit_mut_with(&mut self.accessor()) {
-                *member = replacement;
-            }
+            let (updated, vars) =
+                private_field::visit_private_accesses(*member, self.accessor(scope));
+            *member = updated;
+            extra.vars.extend(vars);
         }
         let output = self.ast.add_sub_range(output);
         body.set_body(self.ast, output);
@@ -555,41 +686,44 @@ impl<'ast, 'r> ClassProperties<'_, 'ast, 'r> {
             }
         }
         let extra = mem::replace(&mut self.extra, old);
-        let mut prefix = Vec::new();
-        if !extra.lets.is_empty() {
-            prefix.push(b::declaration(self.ast, VariableKind::Let, extra.lets));
-        }
-        if !extra.vars.is_empty() {
-            prefix.push(b::declaration(self.ast, VariableKind::Var, extra.vars));
-        }
-        prefix.extend(output);
-        prefix.extend(extra.stmts);
+        let prefix = extra.prepend_with(self.ast, output);
         self.ast.add_sub_range(prefix)
     }
 }
-/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L140>.
+/// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L162>.
 impl<'ast> VisitMut<'ast> for ClassProperties<'_, 'ast, '_> {
     const VISIT_TS_TYPES: bool = false;
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
+
+    visit_mut_temp_scopes!();
+
     fn visit_mut_program(&mut self, node: Program) -> Option<Program> {
-        let body = self.visit_mut_stmt_like(node.body(self.ast));
+        let body = self.with_temp_scope(TempScope::StatementList, |visitor| {
+            visitor.visit_mut_stmt_like(node.body(visitor.ast))
+        });
         node.set_body(self.ast, body);
         None
     }
     fn visit_mut_block_statement(&mut self, node: BlockStatement) -> Option<BlockStatement> {
-        let body = self.visit_mut_stmt_like(node.body(self.ast));
+        let body = self.with_temp_scope(TempScope::StatementList, |visitor| {
+            visitor.visit_mut_stmt_like(node.body(visitor.ast))
+        });
         node.set_body(self.ast, body);
         None
     }
     fn visit_mut_function_body(&mut self, node: FunctionBody) -> Option<FunctionBody> {
-        let body = self.visit_mut_stmt_like(node.body(self.ast));
+        let body = self.with_temp_scope(TempScope::StatementList, |visitor| {
+            visitor.visit_mut_stmt_like(node.body(visitor.ast))
+        });
         node.set_body(self.ast, body);
         None
     }
     fn visit_mut_static_block(&mut self, node: StaticBlock) -> Option<StaticBlock> {
-        let body = self.visit_mut_stmt_like(node.body(self.ast));
+        let body = self.with_temp_scope(TempScope::StatementList, |visitor| {
+            visitor.visit_mut_stmt_like(node.body(visitor.ast))
+        });
         node.set_body(self.ast, body);
         None
     }
@@ -598,23 +732,82 @@ impl<'ast> VisitMut<'ast> for ClassProperties<'_, 'ast, '_> {
             let test = test.visit_mut_with(self).unwrap_or(test);
             node.set_test(self.ast, Some(test));
         }
-        let body = self.visit_mut_stmt_like(node.consequent(self.ast));
+        let body = self.with_temp_scope(TempScope::StatementList, |visitor| {
+            visitor.visit_mut_stmt_like(node.consequent(visitor.ast))
+        });
         node.set_consequent(self.ast, body);
         None
     }
-    fn visit_mut_arrow_function_expression(
-        &mut self,
-        node: ArrowFunctionExpression,
-    ) -> Option<ArrowFunctionExpression> {
+    fn visit_mut_function(&mut self, node: Function) -> Option<Function> {
+        let old = mem::replace(&mut self.in_loop, false);
         node.visit_mut_children_with(self);
-        node.set_expression(self.ast, node.body(self.ast).is_expr(self.ast));
+        self.in_loop = old;
+        None
+    }
+    fn visit_mut_for_statement(&mut self, node: ForStatement) -> Option<ForStatement> {
+        if let Some(init) = node.init(self.ast)
+            && let Some(init) = init.visit_mut_with(self)
+        {
+            node.set_init(self.ast, Some(init));
+        }
+        if let Some(test) = node.test(self.ast)
+            && let Some(test) = test.visit_mut_with(self)
+        {
+            node.set_test(self.ast, Some(test));
+        }
+        if let Some(update) = node.update(self.ast)
+            && let Some(update) = update.visit_mut_with(self)
+        {
+            node.set_update(self.ast, Some(update));
+        }
+        let body = self.visit_mut_loop_body(node.body(self.ast));
+        node.set_body(self.ast, body);
+        None
+    }
+    fn visit_mut_for_in_statement(&mut self, node: ForInStatement) -> Option<ForInStatement> {
+        if let Some(left) = node.left(self.ast).visit_mut_with(self) {
+            node.set_left(self.ast, left);
+        }
+        if let Some(right) = node.right(self.ast).visit_mut_with(self) {
+            node.set_right(self.ast, right);
+        }
+        let body = self.visit_mut_loop_body(node.body(self.ast));
+        node.set_body(self.ast, body);
+        None
+    }
+    fn visit_mut_for_of_statement(&mut self, node: ForOfStatement) -> Option<ForOfStatement> {
+        if let Some(left) = node.left(self.ast).visit_mut_with(self) {
+            node.set_left(self.ast, left);
+        }
+        if let Some(right) = node.right(self.ast).visit_mut_with(self) {
+            node.set_right(self.ast, right);
+        }
+        let body = self.visit_mut_loop_body(node.body(self.ast));
+        node.set_body(self.ast, body);
+        None
+    }
+    fn visit_mut_while_statement(&mut self, node: WhileStatement) -> Option<WhileStatement> {
+        if let Some(test) = node.test(self.ast).visit_mut_with(self) {
+            node.set_test(self.ast, test);
+        }
+        let body = self.visit_mut_loop_body(node.body(self.ast));
+        node.set_body(self.ast, body);
+        None
+    }
+    fn visit_mut_do_while_statement(&mut self, node: DoWhileStatement) -> Option<DoWhileStatement> {
+        let body = self.visit_mut_loop_body(node.body(self.ast));
+        node.set_body(self.ast, body);
+        if let Some(test) = node.test(self.ast).visit_mut_with(self) {
+            node.set_test(self.ast, test);
+        }
         None
     }
     fn visit_mut_arrow_function_body(
         &mut self,
         node: ArrowFunctionBody,
     ) -> Option<ArrowFunctionBody> {
-        if let Some(class) = node
+        let old_in_loop = mem::replace(&mut self.in_loop, false);
+        let result = if let Some(class) = node
             .as_expr(self.ast)
             .and_then(|expr| expr.as_class(self.ast))
         {
@@ -628,14 +821,22 @@ impl<'ast> VisitMut<'ast> for ClassProperties<'_, 'ast, '_> {
             extra.merge_with(self.ast, &mut body, Stmt::Declaration(Decl::Class(class)));
             let reference = self.ctx.resolver.reference(self.ast, id);
             body.push(self.ast.stmt_return_statement(DUMMY_SP, Some(reference)));
-            return Some(ArrowFunctionBody::FunctionBody(b::function_body(
+            Some(ArrowFunctionBody::FunctionBody(b::function_body(
                 self.ast, body,
-            )));
-        }
-        node.visit_mut_children_with(self);
-        None
+            )))
+        } else {
+            visit_arrow_body(node, self, |visitor, expr| {
+                let outer = mem::take(&mut visitor.extra);
+                let expr = expr.visit_mut_with(visitor).unwrap_or(expr);
+                let extra = mem::replace(&mut visitor.extra, outer);
+                let stmts = extra.prepend_with(visitor.ast, Vec::new());
+                (expr, stmts)
+            })
+        };
+        self.in_loop = old_in_loop;
+        result
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L194>.
+    /// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L265>.
     fn visit_mut_expr(&mut self, node: Expr) -> Option<Expr> {
         let Some(class) = node.as_class(self.ast) else {
             node.visit_mut_children_with(self);
@@ -647,7 +848,7 @@ impl<'ast> VisitMut<'ast> for ClassProperties<'_, 'ast, '_> {
             |id| format!("_{}", self.ast.get_utf8(id.name(self.ast))),
         );
         let id = self.ctx.resolver.private_binding(self.ast, &name);
-        let extra = self.visit_mut_class_as_decl(class, id);
+        let extra = self.visit_mut_class_with_name(class, id, original);
         let mut expressions = Vec::new();
         for (kind, declarations) in [
             (VariableKind::Var, extra.vars),
@@ -665,7 +866,12 @@ impl<'ast> VisitMut<'ast> for ClassProperties<'_, 'ast, '_> {
         if extra.stmts.is_empty() {
             expressions.push(node);
         } else {
-            self.extra.vars.push(b::declarator(self.ast, id, None));
+            let decl = b::declarator(self.ast, id, None);
+            if self.in_loop {
+                self.extra.lets.push(decl);
+            } else {
+                self.extra.vars.push(decl);
+            }
             let reference = self.ctx.resolver.reference(self.ast, id);
             expressions.push(b::assign(self.ast, reference, node));
             for statement in extra.stmts {
@@ -678,10 +884,15 @@ impl<'ast> VisitMut<'ast> for ClassProperties<'_, 'ast, '_> {
                     .as_declaration(self.ast)
                     .and_then(|decl| decl.as_variable_declaration(self.ast))
                 {
+                    let is_let = declaration.kind(self.ast) == VariableKind::Let;
                     for slot in declaration.declarators(self.ast).iter() {
                         let declarator = self.ast.get_node_in_sub_range(slot);
                         expressions.extend(self.take_initializer(declarator));
-                        self.extra.vars.push(declarator);
+                        if is_let {
+                            self.extra.lets.push(declarator);
+                        } else {
+                            self.extra.vars.push(declarator);
+                        }
                     }
                 } else {
                     self.extra.stmts.push(statement);
@@ -691,6 +902,97 @@ impl<'ast> VisitMut<'ast> for ClassProperties<'_, 'ast, '_> {
         }
         Some(b::sequence(self.ast, expressions))
     }
+}
+
+/// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L1285>.
+fn hoist_super_class(
+    ast: &mut Ast<'_>,
+    resolver: &mut Resolver,
+    super_class: Expr,
+    class_ident: BindingIdentifier,
+    class_expr_name: Option<BindingIdentifier>,
+    lets: &mut Vec<VariableDeclarator>,
+) -> Option<Expr> {
+    if super_class.is_identifier_reference(ast)
+        || b::is_literal(ast, super_class)
+        || contains_ident(ast, resolver, super_class, class_ident)
+        || class_expr_name
+            .is_some_and(|name| contains_ident_sym(ast, super_class, ast.get_utf8(name.name(ast))))
+    {
+        return None;
+    }
+    let name = b::alias_ident_for(ast, super_class, "_super");
+    let ident = resolver.private_binding(ast, &name);
+    lets.insert(0, b::declarator(ast, ident, Some(super_class)));
+    Some(resolver.reference(ast, ident))
+}
+
+fn contains_ident(
+    ast: &Ast<'_>,
+    resolver: &Resolver,
+    expr: Expr,
+    target: BindingIdentifier,
+) -> bool {
+    struct Finder<'a, 'ast> {
+        ast: &'a Ast<'ast>,
+        resolver: &'a Resolver,
+        target: BindingIdentifier,
+        found: bool,
+    }
+    impl<'ast> Visit<'ast> for Finder<'_, 'ast> {
+        const VISIT_TS_TYPES: bool = false;
+        fn ast(&self) -> &Ast<'ast> {
+            self.ast
+        }
+        fn visit_identifier_reference(&mut self, id: IdentifierReference) {
+            if self
+                .resolver
+                .same_symbol(id.node_id(), self.target.node_id())
+            {
+                self.found = true;
+            }
+        }
+    }
+    let mut finder = Finder {
+        ast,
+        resolver,
+        target,
+        found: false,
+    };
+    expr.visit_with(&mut finder);
+    finder.found
+}
+
+/// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/mod.rs#L1326>.
+fn contains_ident_sym(ast: &Ast<'_>, expr: Expr, sym: &str) -> bool {
+    struct Finder<'a, 'ast> {
+        ast: &'a Ast<'ast>,
+        sym: &'a str,
+        found: bool,
+    }
+    impl<'ast> Visit<'ast> for Finder<'_, 'ast> {
+        const VISIT_TS_TYPES: bool = false;
+        fn ast(&self) -> &Ast<'ast> {
+            self.ast
+        }
+        fn visit_identifier_reference(&mut self, id: IdentifierReference) {
+            if self.ast.get_utf8(id.name(self.ast)) == self.sym {
+                self.found = true;
+            }
+        }
+        fn visit_binding_identifier(&mut self, id: BindingIdentifier) {
+            if self.ast.get_utf8(id.name(self.ast)) == self.sym {
+                self.found = true;
+            }
+        }
+    }
+    let mut finder = Finder {
+        ast,
+        sym,
+        found: false,
+    };
+    expr.visit_with(&mut finder);
+    finder.found
 }
 fn contains_super<'a, 'ast>(ast: &'a Ast<'ast>, key: PropertyKey) -> bool {
     struct SuperVisitor<'a, 'ast> {

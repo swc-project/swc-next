@@ -142,13 +142,14 @@ impl MemberInitRecord {
         normal_init.extend(value_init);
         normal_init
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/member_init.rs#L197>.
+    /// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/member_init.rs#L197>.
     pub(super) fn into_init_static(
         self,
         ast: &mut Ast<'_>,
         ctx: &mut TraverseCtx<'_>,
         options: Config,
         class: BindingIdentifier,
+        mut loop_storage: Option<&mut Vec<VariableDeclarator>>,
     ) -> Vec<Stmt> {
         let mut normal_init = Vec::new();
         let mut value_init = Vec::new();
@@ -201,13 +202,7 @@ impl MemberInitRecord {
                         );
                         ast.stmt_expression_statement(DUMMY_SP, expression)
                     } else {
-                        Stmt::Declaration(b::variable(
-                            ast,
-                            VariableKind::Var,
-                            name,
-                            Some(descriptor),
-                            DUMMY_SP,
-                        ))
+                        private_storage(ast, ctx, name, descriptor, loop_storage.as_deref_mut())
                     }
                 }
             };
@@ -298,4 +293,29 @@ fn get_accessor_desc(
 fn obj_def_prop(ast: &mut Ast<'_>, ctx: &mut TraverseCtx<'_>) -> Expr {
     let object = ctx.resolver.marked_reference(ast, "Object", true);
     b::member(ast, object, "defineProperty")
+}
+
+/// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/member_init.rs#L390>.
+fn private_storage(
+    ast: &mut Ast<'_>,
+    ctx: &mut TraverseCtx<'_>,
+    name: BindingIdentifier,
+    descriptor: Expr,
+    loop_storage: Option<&mut Vec<VariableDeclarator>>,
+) -> Stmt {
+    match loop_storage {
+        Some(lets) => {
+            lets.push(b::declarator(ast, name, None));
+            let reference = ctx.resolver.reference(ast, name);
+            let assign = b::assign(ast, reference, descriptor);
+            ast.stmt_expression_statement(DUMMY_SP, assign)
+        }
+        None => Stmt::Declaration(b::variable(
+            ast,
+            VariableKind::Var,
+            name,
+            Some(descriptor),
+            DUMMY_SP,
+        )),
+    }
 }
