@@ -1161,8 +1161,9 @@ impl Reduction {
     }
 
     /// Records the writes of the removed `symbol` in `dropped_writes`, and
-    /// removes the reads in the values of the live writes that have no side
-    /// effects, which the traversal drops.
+    /// removes the reads that the traversal drops with the values of the
+    /// live writes: all reads in a value without side effects, and the reads
+    /// in the dropped parts of other values; see `dropped_parts`.
     fn drop_writes(
         &mut self,
         ast: &Ast<'_>,
@@ -1192,14 +1193,19 @@ impl Reduction {
                             !in_nested_code(semantic, semantic.reference(read).scope, scope)
                         })
             };
-            if may_have_side_effects_with(ast, write.value, &replaced) {
-                continue;
-            }
             let mut finder = References {
                 ast,
                 semantic,
                 found: Vec::new(),
             };
+            if may_have_side_effects_with(ast, write.value, &replaced) {
+                // The traversal keeps only the side effects of the value.
+                dropped_parts(ast, write.value, &mut finder);
+                for id in finder.found {
+                    self.remove_reference(ast, semantic, id, worklist);
+                }
+                continue;
+            }
             write.value.visit_with(&mut finder);
             for id in finder.found {
                 self.dropped_reads.insert(semantic.reference(id).node);
