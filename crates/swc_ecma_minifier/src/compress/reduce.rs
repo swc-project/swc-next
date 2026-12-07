@@ -1821,6 +1821,10 @@ impl Reduction {
             {
                 Some(Value::Undefined)
             }
+            ExprData::TemplateLiteral(template) if options.evaluate => {
+                let value = |expr| self.constant(ast, context, expr);
+                Value::template(ast, template, value, |_| 0).map(|(value, _)| value)
+            }
             ExprData::SequenceExpression(sequence) if options.side_effects => {
                 let mut items = sequence.expressions(ast).iter();
                 let last = ast.get_node_in_sub_range(items.next_back()?);
@@ -2002,6 +2006,13 @@ fn may_become_constant(ast: &Ast<'_>, context: &Context<'_, '_>, expr: Expr) -> 
             .is_some_and(|id| may_become_constant(ast, context, ast.get_node_in_sub_range(id))),
         ExprData::CallExpression(_) | ExprData::ChainExpression(_) => {
             context.dropped_calls.contains(expr.node_id())
+        }
+        ExprData::TemplateLiteral(template) => {
+            context.options.evaluate
+                && template
+                    .expressions(ast)
+                    .iter()
+                    .all(|id| may_become_constant(ast, context, ast.get_node_in_sub_range(id)))
         }
         _ => Value::of(ast, expr).is_some(),
     }

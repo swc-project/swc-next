@@ -2705,6 +2705,22 @@ impl Compressor {
             {
                 self.fold(ast, node)
             }
+            // A template without expressions prints as itself.
+            ExprData::TemplateLiteral(template)
+                if self.options.evaluate && !template.expressions(ast).is_empty() =>
+            {
+                let (value, length) = Value::template(
+                    ast,
+                    template,
+                    |expr| Value::of(ast, expr),
+                    |value| self.cost(value),
+                )?;
+                if self.cost(value) > length {
+                    return None;
+                }
+                let span = node.span(ast);
+                self.value_expr(ast, span, value)
+            }
             ExprData::NewExpression(new) if self.options.pristine_globals => {
                 self.drop_new(ast, node, new)
             }
