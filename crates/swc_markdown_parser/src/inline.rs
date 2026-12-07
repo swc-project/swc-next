@@ -443,6 +443,18 @@ enum InactiveLink {
     Shortcut,
 }
 
+struct ExplicitLink {
+    label_end: usize,
+    next: usize,
+    target: LinkTarget,
+}
+
+struct LinkLabel {
+    end: usize,
+    emphasis_closers: SmallVec<[Span; 2]>,
+    fallback: Option<ExplicitLink>,
+}
+
 struct Parser<'a> {
     store: &'a mut InlineStore,
     input: &'a Input<'a>,
@@ -621,14 +633,13 @@ impl<'a> Parser<'a> {
                     crate::reference::length(&self.input.text[p..end])
                         .map(|n| (p, p + n, InlineKind::Extension(InlineExtension::Entity)))
                 }
-                b'$' if self.options.dialect == Dialect::Extended => {
-                    let width = run(bytes, p, end);
-                    let matched = self.math(p, end, width, &mut no_single_math_closer);
-                    if matched.is_none() {
-                        p += width;
+                b'{' | b'$' => {
+                    let (next, kind) = self.delimited_inline(p, end, &mut no_single_math_closer);
+                    let Some(kind) = kind else {
+                        p = next;
                         continue;
-                    }
-                    matched
+                    };
+                    Some((p, next, kind))
                 }
                 b'!' if p + 1 < end && bytes[p + 1] == b'[' => {
                     self.link(p, end, depth, true, &openings, autolinks)
@@ -643,18 +654,6 @@ impl<'a> Parser<'a> {
                     };
                     (p, next, kind)
                 }),
-                b'{' if matches!(bytes.get(p + 1), Some(b'{' | b'%')) => {
-                    let close = if bytes[p + 1] == b'{' { "}}" } else { "%}" };
-                    self.delimited(
-                        p,
-                        end,
-                        close,
-                        InlineKind::Extension(InlineExtension::Liquid),
-                    )
-                }
-                b'$' if bytes.get(p + 1) == Some(&b'$') => {
-                    self.delimited(p, end, "$$", InlineKind::Raw)
-                }
                 b if autolink::EMAIL_LOCAL_BYTES.contains(b)
                     && (b != b'+' || self.options.dialect == Dialect::Extended) =>
                 {
@@ -786,18 +785,39 @@ impl<'a> Parser<'a> {
         ))
     }
 
-    fn delimited(
+    fn delimited_inline(
         &mut self,
         p: usize,
         end: usize,
-        close: &str,
-        kind: InlineKind,
-    ) -> Option<(usize, usize, InlineKind)> {
-        if p + 2 > end {
-            return None;
+        no_single_math_closer: &mut bool,
+    ) -> (usize, Option<InlineKind>) {
+        let bytes = self.input.text.as_bytes();
+        if bytes[p] == b'$' && self.options.dialect == Dialect::Extended {
+            let width = run(bytes, p, end);
+            return match self.math(p, end, width, no_single_math_closer) {
+                Some(next) => (
+                    next,
+                    Some(InlineKind::Extension(InlineExtension::Math {
+                        display: width == 2,
+                    })),
+                ),
+                None => (p + width, None),
+            };
         }
-        let next = self.find(p + 2, end, close)? + close.len();
-        Some((p, next, kind))
+        if p + 2 > end {
+            return (p + 1, None);
+        }
+        let liquid = InlineKind::Extension(InlineExtension::Liquid);
+        let (close, kind) = match &bytes[p..p + 2] {
+            b"{{" => ("}}", liquid),
+            b"{%" => ("%}", liquid),
+            b"$$" => ("$$", InlineKind::Raw),
+            _ => return (p + 1, None),
+        };
+        match self.find(p + 2, end, close) {
+            Some(next) => (next + close.len(), Some(kind)),
+            None => (p + 1, None),
+        }
     }
     fn math(
         &mut self,
@@ -805,7 +825,7 @@ impl<'a> Parser<'a> {
         end: usize,
         width: usize,
         no_single_closer: &mut bool,
-    ) -> Option<(usize, usize, InlineKind)> {
+    ) -> Option<usize> {
         let bytes = self.input.text.as_bytes();
         let body = p + width;
         if width > 2
@@ -828,13 +848,7 @@ impl<'a> Parser<'a> {
                             || !bytes[i - 1].is_ascii_whitespace()
                                 && !bytes.get(after).is_some_and(u8::is_ascii_digit))
                     {
-                        return Some((
-                            p,
-                            after,
-                            InlineKind::Extension(InlineExtension::Math {
-                                display: width == 2,
-                            }),
-                        ));
+                        return Some(after);
                     }
                     i = after;
                 }
@@ -1016,30 +1030,27 @@ impl<'a> Parser<'a> {
         None
     }
 
-    fn link(
+    fn scan_link_label(
         &mut self,
-        p: usize,
+        mut pos: usize,
         end: usize,
-        depth: usize,
-        image: bool,
+        mut nested: usize,
         openings: &[Opening],
-        autolinks: LiteralAutolinks,
-    ) -> Option<(usize, usize, InlineKind)> {
-        let inactive = self.inactive_links.get(&p).copied();
-        if matches!(inactive, Some(InactiveLink::All)) {
-            return None;
-        }
+        opaque_extensions: bool,
+    ) -> Option<LinkLabel> {
         let bytes = self.input.text.as_bytes();
-        let open = p + usize::from(image);
-        let mut pos = open + 1;
-        let mut nested = 0usize;
-        let mut closing_delimiters = SmallVec::<[Span; 2]>::new();
+        let mut emphasis_closers = SmallVec::new();
+        let mut fallback = None;
+        let mut no_single_math_closer = false;
         const LABEL_MARKERS: AsciiByteSet = AsciiByteSet::new(b"\\\x60<[]");
         const LABEL_AND_EMPHASIS: AsciiByteSet = LABEL_MARKERS.with_bytes(b"*_~");
-        let markers = if openings.is_empty() {
-            &LABEL_MARKERS
-        } else {
-            &LABEL_AND_EMPHASIS
+        const LABEL_AND_EXTENSIONS: AsciiByteSet = LABEL_MARKERS.with_bytes(b"{$");
+        const LABEL_WITH_ALL: AsciiByteSet = LABEL_AND_EMPHASIS.with_bytes(b"{$");
+        let markers = match (openings.is_empty(), opaque_extensions) {
+            (true, false) => &LABEL_MARKERS,
+            (false, false) => &LABEL_AND_EMPHASIS,
+            (true, true) => &LABEL_AND_EXTENSIONS,
+            (false, true) => &LABEL_WITH_ALL,
         };
         while pos < end {
             if self.work == 0 {
@@ -1074,7 +1085,7 @@ impl<'a> Parser<'a> {
                     if self.can_delimit(mark, width) {
                         let (can_open, can_close) = self.delimiter_flanks(pos, width, mark);
                         if can_close && self.opener(openings, mark, width, can_open).is_some() {
-                            closing_delimiters.push(self.input.span(pos, pos + width));
+                            emphasis_closers.push(self.input.span(pos, pos + width));
                         }
                     }
                     pos += width;
@@ -1087,6 +1098,21 @@ impl<'a> Parser<'a> {
                         continue;
                     }
                 }
+                b'{' | b'$' if opaque_extensions => {
+                    let (next, kind) = self.delimited_inline(pos, end, &mut no_single_math_closer);
+                    if kind.is_some() && fallback.is_none() && self.find(pos, next, "](").is_some()
+                    {
+                        // A candidate extension can cross an otherwise complete
+                        // link. Keep that boundary if the opaque scan finds no
+                        // explicit target of its own.
+                        let literal = self.scan_link_label(pos, next, nested, &[], false)?;
+                        if literal.end < next {
+                            fallback = self.explicit_link_at(literal.end, end);
+                        }
+                    }
+                    pos = next;
+                    continue;
+                }
                 b'[' => nested += 1,
                 b']' if nested == 0 => break,
                 b']' => nested -= 1,
@@ -1094,25 +1120,57 @@ impl<'a> Parser<'a> {
             }
             pos += 1;
         }
-        if pos == end {
+        Some(LinkLabel {
+            end: pos,
+            emphasis_closers,
+            fallback,
+        })
+    }
+
+    fn explicit_link_at(&mut self, label_end: usize, end: usize) -> Option<ExplicitLink> {
+        let after = label_end + 1;
+        if after >= end || self.input.text.as_bytes()[after] != b'(' {
             return None;
         }
+        let (next, destination, title) = self.inline_link_fields(after + 1, end)?;
+        Some(ExplicitLink {
+            label_end,
+            next,
+            target: LinkTarget::Inline {
+                destination: self.input.span(destination.start, destination.end),
+                title: title.map(|s| self.input.span(s.start, s.end)),
+            },
+        })
+    }
+
+    fn link(
+        &mut self,
+        p: usize,
+        end: usize,
+        depth: usize,
+        image: bool,
+        openings: &[Opening],
+        autolinks: LiteralAutolinks,
+    ) -> Option<(usize, usize, InlineKind)> {
+        let inactive = self.inactive_links.get(&p).copied();
+        if matches!(inactive, Some(InactiveLink::All)) {
+            return None;
+        }
+        let open = p + usize::from(image);
+        let scanned = self.scan_link_label(open + 1, end, 0, openings, true)?;
+        let checkpoint = self.store.checkpoint();
+        let (pos, next, target) =
+            if let Some(link) = self.explicit_link_at(scanned.end, end).or(scanned.fallback) {
+                (link.label_end, link.next, link.target)
+            } else if scanned.end < end {
+                let (next, target) = self.reference_target(open + 1, scanned.end, end)?;
+                (scanned.end, next, target)
+            } else {
+                return None;
+            };
+        let bytes = self.input.text.as_bytes();
         let label = self.input.span(open + 1, pos);
         let after = pos + 1;
-        let checkpoint = self.store.checkpoint();
-        let (next, target) = if bytes[after..end].first() == Some(&b'(')
-            && let Some((next, destination, title)) = self.inline_link_fields(after + 1, end)
-        {
-            (
-                next,
-                LinkTarget::Inline {
-                    destination: self.input.span(destination.start, destination.end),
-                    title: title.map(|s| self.input.span(s.start, s.end)),
-                },
-            )
-        } else {
-            self.reference_target(open + 1, pos, end)?
-        };
         if matches!(inactive, Some(InactiveLink::Shortcut))
             && matches!(
                 target,
@@ -1173,7 +1231,7 @@ impl<'a> Parser<'a> {
             }
             self.link_openers.pop();
         }
-        let crosses_left = has_text_delimiter(&children, &closing_delimiters);
+        let crosses_left = has_text_delimiter(&children, &scanned.emphasis_closers);
         let crosses_right = next < end && !label_openers.is_empty();
         let full_reference = matches!(
             target,

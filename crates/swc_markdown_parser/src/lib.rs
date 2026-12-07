@@ -2061,6 +2061,79 @@ mod tests {
     }
 
     #[test]
+    fn extension_link_labels() {
+        fn label<'a>(doc: &'a Document<'_>, expected: &str) -> &'a [Inline] {
+            let nodes = paragraph(doc, &doc.blocks[0]);
+            let InlineKind::Link(id) = nodes[0].kind else {
+                panic!()
+            };
+            let link = doc.link(id);
+            let LinkTarget::Inline { destination, .. } = link.target else {
+                panic!()
+            };
+            assert_eq!(doc.text(destination), expected);
+            doc.inlines(link.children)
+        }
+
+        let doc = parse("[the interval $$[0,1)$$](/intervals)");
+        let nodes = label(&doc, "/intervals");
+        assert!(matches!(nodes[1].kind, InlineKind::Raw));
+        assert_eq!(doc.text(nodes[1].span), "$$[0,1)$$");
+
+        let doc = parse_extended("[the interval $(0,1]$](/intervals)");
+        let nodes = label(&doc, "/intervals");
+        assert!(matches!(
+            nodes[1].kind,
+            InlineKind::Extension(InlineExtension::Math { display: false })
+        ));
+        assert_eq!(doc.text(nodes[1].span), "$(0,1]$");
+
+        let doc = parse_extended("[$[0,1)$ costs $5](/prices) then $x$");
+        let nodes = label(&doc, "/prices");
+        assert!(matches!(
+            nodes[0].kind,
+            InlineKind::Extension(InlineExtension::Math { display: false })
+        ));
+        assert_eq!(doc.text(nodes[1].span), " costs $5");
+        assert!(matches!(
+            paragraph(&doc, &doc.blocks[0]).last().unwrap().kind,
+            InlineKind::Extension(InlineExtension::Math { display: false })
+        ));
+
+        for dialect in [Dialect::Markdown, Dialect::Extended] {
+            let options = ParseOptions {
+                dialect,
+                ..Default::default()
+            };
+
+            let doc = parse_with_options(r#"[{{ name | replace: "[", "" }}](/guide)"#, options);
+            let nodes = label(&doc, "/guide");
+            assert!(matches!(
+                nodes[0].kind,
+                InlineKind::Extension(InlineExtension::Liquid)
+            ));
+            assert_eq!(doc.text(nodes[0].span), r#"{{ name | replace: "[", "" }}"#);
+
+            let doc = parse_with_options(
+                r#"[{% assign name = "](/old)" %}{{ name }}](/guide)"#,
+                options,
+            );
+            let nodes = label(&doc, "/guide");
+            assert_eq!(nodes.len(), 2);
+            assert!(
+                nodes.iter().all(|node| matches!(
+                    node.kind,
+                    InlineKind::Extension(InlineExtension::Liquid)
+                ))
+            );
+
+            let doc = parse_with_options("[{{ name](/guide)", options);
+            let nodes = label(&doc, "/guide");
+            assert!(matches!(nodes[0].kind, InlineKind::Text));
+        }
+    }
+
+    #[test]
     fn recovery() {
         let limited = ParseOptions {
             max_inline_steps: Some(22),
