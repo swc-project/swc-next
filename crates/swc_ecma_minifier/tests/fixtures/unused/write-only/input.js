@@ -1,0 +1,8 @@
+function f(d) { var a; a = d; return 1; }
+function g(d) { let a = 1; a = d(), a = 2; return 1; }
+function h(d) { var a, b = d.b; a = b; function k() { a = 1; } return k; }
+function i(d) { var a; a = d; return a; }
+function j(d) { var a; a += d; return 1; }
+function k(d) { var a; return a = d; }
+function l(d) { const a = 1; d(() => { a = 2; }); }
+function m(d) { var s = d.s, t = s, a; a = t; return 1; }

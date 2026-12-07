@@ -448,6 +448,9 @@ pub struct CompressOptions {
     /// a = f()` to `var b = g(); f()`, and `let a = f()` to `f()`. Such a
     /// variable stays when a kept variable without an initializer follows
     /// it, as in `var a = f(), b`.
+    /// A `var` or `let` variable that only plain assignments whose values
+    /// are unused write, as in `a = f();`, is removed too, and each
+    /// assignment is replaced with its value.
     /// Enabled by default.
     pub unused: bool,
 }
