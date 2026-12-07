@@ -69,3 +69,20 @@ TARGET=next cargo run -p benchmark --release --example transformer_comparison
 ```
 
 Use `TARGET=oxc` or `TARGET=swc` for the other implementations.
+
+## Minifier comparison
+
+The minifier comparison example minifies scripts with the SWC Next minifier
+and with the `swc_ecma_minifier` crate, both with default options. It records
+the minify time of each, and reports an output that does not parse or that
+reads a global name that the input does not read, which usually means that a
+used declaration was removed. The summary script compares the raw, gzip, and
+Brotli sizes of the inputs that both minifiers handle.
+
+```sh
+cargo run --release -p benchmark --example minifier_comparison -- <out-dir> <input>...
+node tasks/benchmark/examples/minifier_comparison/summarize.mjs <out-dir>
+```
+
+Each input is a `.js` file or a directory to search for them, such as a
+checkout of [swc-minifier-inputs](https://github.com/kdy1/swc-minifier-inputs).
