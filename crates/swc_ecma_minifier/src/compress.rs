@@ -1,6 +1,6 @@
 use std::cell::{Cell, RefCell};
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, AssignmentPattern,
     AssignmentTargetData, Ast, AstCtx, AstUtf8, BinaryExpression, BinaryOperator,
@@ -388,6 +388,7 @@ impl Candidates {
         candidates.moved = std::mem::take(&mut reduction.moved);
         candidates.removed_functions = reduction.functions;
         candidates.unused.extend(&reduction.removed);
+        candidates.unused.extend(&reduction.extracted);
         for &node in reduction.inlined.keys() {
             candidates.replaced.insert(node);
         }
@@ -516,6 +517,8 @@ pub(super) fn compress(
         removed_reads: RefCell::default(),
         bindings: Vec::new(),
         var_scopes: vec![None],
+        extracted: IdSet::default(),
+        trailing: FxHashSet::default(),
     };
     let _ = program.traverse_mut_with(&mut compressor, &mut TraverseMutCtx::new(ast, ()));
 }
@@ -587,6 +590,15 @@ struct Compressor {
     /// Each open scope of `var` declarations, or `None` where `hoist_vars`
     /// does not apply: the program and class static blocks.
     var_scopes: Vec<Option<vars::Scope>>,
+    /// Unused declarators whose initializers can have side effects. When
+    /// the traversal exits their statement, each is replaced with the side
+    /// effects of its initializer; see `extract_unused`.
+    extracted: IdSet<NodeId>,
+    /// Unused declarators with side effects at the end of a declaration
+    /// that keeps other declarators. When the statement list that holds the
+    /// declaration is compressed, their side effects move into a statement
+    /// after it; see `split_trailing`.
+    trailing: FxHashSet<NodeId>,
 }
 
 /// A `"u" < typeof a` comparison of a local `var` binding.
@@ -764,6 +776,194 @@ impl Compressor {
                     let replaced = |node: NodeId| self.candidates.replaced.contains(node);
                     !effects::may_have_side_effects_with(ast, expr, &replaced)
                 })
+    }
+
+    /// Whether `declarator` binds an unused name with an initializer that
+    /// can have side effects, which `removable` keeps.
+    fn extractable(&self, ast: &Ast<'_>, declarator: VariableDeclarator) -> bool {
+        matches!(ast.binding_pattern_data(declarator.id(ast)),
+            BindingPatternData::BindingIdentifier(binding)
+                if self.candidates.unused.contains(binding.node_id()))
+            && declarator.init(ast).is_some()
+            && !self.removable(ast, declarator)
+    }
+
+    /// Records the declarators of a declaration statement that
+    /// `extract_unused` replaces with the side effects of their initializers.
+    /// The side effects move into the initializer of the next declarator
+    /// that is kept, or into an expression statement when no declarator is
+    /// kept. The declarators at the end of a declaration that keeps others
+    /// are recorded in `trailing` instead.
+    fn mark_extracted(&mut self, ast: &Ast<'_>, declarators: SubRange<VariableDeclarator>) {
+        let declarators: Vec<_> = declarators
+            .iter()
+            .map(|id| ast.get_node_in_sub_range(id))
+            .collect();
+        let extractable: Vec<_> = declarators
+            .iter()
+            .map(|declarator| self.extractable(ast, *declarator))
+            .collect();
+        if !extractable.contains(&true) {
+            return;
+        }
+        let all = declarators
+            .iter()
+            .zip(&extractable)
+            .all(|(declarator, extractable)| *extractable || self.removable(ast, *declarator));
+        // Whether a kept initializer follows, and whether only removed
+        // declarators follow.
+        let mut followed = all;
+        let mut tail = true;
+        for (declarator, extractable) in declarators.iter().zip(extractable).rev() {
+            if extractable {
+                if followed {
+                    self.extracted.insert(declarator.node_id());
+                } else if tail {
+                    self.trailing.insert(declarator.node_id());
+                }
+            } else if !self.removable(ast, *declarator) {
+                tail = false;
+                followed |= declarator.init(ast).is_some();
+            }
+        }
+    }
+
+    /// Moves the side effects of the declarators in `trailing` into an
+    /// expression statement after their declarations in `list`, and
+    /// removes a declaration that keeps no declarator. Values moved into
+    /// later reads before the list is compressed, so the declaration can
+    /// have lost the declarators that it kept.
+    fn split_trailing(
+        &mut self,
+        ast: &mut Ast<'_>,
+        list: SubRange<Stmt>,
+    ) -> Option<SubRange<Stmt>> {
+        if self.trailing.is_empty() {
+            return None;
+        }
+        let statements: Vec<Stmt> = list
+            .iter()
+            .map(|id| ast.get_node_in_sub_range(id))
+            .collect();
+        let mut result = Vec::with_capacity(statements.len());
+        let mut changed = false;
+        for statement in statements {
+            result.push(statement);
+            let StmtData::Declaration(declaration) = ast.stmt_data(statement) else {
+                continue;
+            };
+            let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
+                continue;
+            };
+            let declarators: Vec<_> = declaration
+                .declarators(ast)
+                .iter()
+                .map(|id| ast.get_node_in_sub_range(id))
+                .collect();
+            if !declarators
+                .iter()
+                .any(|declarator| self.trailing.contains(&declarator.node_id()))
+            {
+                continue;
+            }
+            changed = true;
+            let mut kept = Vec::with_capacity(declarators.len());
+            let mut effects = Vec::new();
+            for declarator in declarators {
+                if !self.trailing.remove(&declarator.node_id()) {
+                    kept.push(declarator);
+                    continue;
+                }
+                let init = declarator.init(ast).unwrap();
+                let init = if self.options.side_effects {
+                    self.drop_value(ast, init)
+                } else {
+                    Some(init)
+                };
+                effects.extend(init);
+            }
+            let span = statement.span(ast);
+            if kept.is_empty() {
+                result.pop();
+                // A removed declaration cannot declare the `var` names of
+                // the function; see `vars::declare`.
+                let declarators = ast.add_sub_range(kept);
+                declaration.set_declarators(ast, declarators);
+                if let Some(Some(scope)) = self.var_scopes.last_mut()
+                    && scope.target == Some(declaration)
+                {
+                    scope.target = None;
+                }
+            } else {
+                let declarators = ast.add_sub_range(kept);
+                declaration.set_declarators(ast, declarators);
+            }
+            if !effects.is_empty() {
+                let expression = statements::sequence(ast, &effects);
+                result.push(ast.stmt_expression_statement(span, expression));
+            }
+        }
+        changed.then(|| ast.add_sub_range(result))
+    }
+
+    /// Replaces the declarators that `mark_extracted` recorded with the side
+    /// effects of their initializers, after the initializers are compressed.
+    /// Returns the expression statement or empty statement that replaces a
+    /// declaration without kept declarators.
+    fn extract_unused(&mut self, ast: &mut Ast<'_>, node: Stmt) -> Option<Stmt> {
+        let StmtData::Declaration(declaration) = ast.stmt_data(node) else {
+            return None;
+        };
+        let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
+            return None;
+        };
+        let declarators: Vec<_> = declaration
+            .declarators(ast)
+            .iter()
+            .map(|id| ast.get_node_in_sub_range(id))
+            .collect();
+        if !declarators
+            .iter()
+            .any(|declarator| self.extracted.contains(declarator.node_id()))
+        {
+            return None;
+        }
+        let mut effects = Vec::new();
+        let mut kept = Vec::with_capacity(declarators.len());
+        for declarator in declarators {
+            if self.extracted.remove(declarator.node_id()) {
+                let init = declarator.init(ast).unwrap();
+                let init = if self.options.side_effects {
+                    self.drop_value(ast, init)
+                } else {
+                    Some(init)
+                };
+                effects.extend(init);
+                continue;
+            }
+            if !effects.is_empty()
+                && let Some(init) = declarator.init(ast)
+            {
+                effects.push(init);
+                let init = statements::sequence(ast, &effects);
+                declarator.set_init(ast, Some(init));
+                effects.clear();
+            }
+            kept.push(declarator);
+        }
+        let span = node.span(ast);
+        if kept.is_empty() {
+            return Some(if effects.is_empty() {
+                ast.stmt_empty_statement(span)
+            } else {
+                let expression = statements::sequence(ast, &effects);
+                ast.stmt_expression_statement(span, expression)
+            });
+        }
+        debug_assert!(effects.is_empty());
+        let declarators = ast.add_sub_range(kept);
+        declaration.set_declarators(ast, declarators);
+        None
     }
 
     fn global(&mut self, ast: &mut Ast<'_>, node: Expr) -> Option<Expr> {
@@ -1103,10 +1303,10 @@ impl Compressor {
             return;
         };
         if matches!(ast.stmt_data(node), StmtData::Declaration(_))
-            && declaration
-                .declarators(ast)
-                .iter()
-                .all(|id| self.removable(ast, ast.get_node_in_sub_range(id)))
+            && declaration.declarators(ast).iter().all(|id| {
+                let declarator = ast.get_node_in_sub_range(id);
+                self.removable(ast, declarator) || self.extractable(ast, declarator)
+            })
         {
             return;
         }
@@ -1213,6 +1413,8 @@ impl Compressor {
         list: SubRange<Stmt>,
         hoist_functions: bool,
     ) -> Option<SubRange<Stmt>> {
+        let split = self.split_trailing(ast, list);
+        let list = split.unwrap_or(list);
         let async_generator = self.async_generator();
         let hoist_vars = self.set_var_target();
         let branches = Branches {
@@ -1236,7 +1438,7 @@ impl Compressor {
         {
             self.collapse_leading_sequences(ast, list);
         }
-        list
+        list.or(split)
     }
 
     /// Passes the target of the innermost function's `var` names to the
@@ -1482,6 +1684,58 @@ impl Compressor {
             Value::BigInt => return None,
         })
     }
+
+    /// The rewrites of a statement whose children are final.
+    fn exit_statement(&mut self, ast: &mut Ast<'_>, node: Stmt) -> TraverseAction<Stmt> {
+        if self.options.drop_debugger
+            && let StmtData::DebuggerStatement(_) = ast.stmt_data(node)
+        {
+            let span = node.span(ast);
+            return TraverseAction::ReplaceSkip(ast.stmt_empty_statement(span));
+        }
+        if self.options.dead_code
+            && let Some(replacement) = self.exit_branch(ast, node)
+        {
+            return TraverseAction::ReplaceSkip(replacement);
+        }
+        if self.options.if_return
+            && !self.async_generator()
+            && let Some(replacement) = conditionals::return_undefined(ast, node)
+        {
+            return TraverseAction::ReplaceSkip(replacement);
+        }
+        if (self.options.side_effects || self.options.negate_iife)
+            && let Some(replacement) = self.drop_statement_values(ast, node)
+        {
+            return TraverseAction::ReplaceSkip(replacement);
+        }
+        if self.options.if_return {
+            self.compress_loop_tail(ast, node);
+        }
+        if self.options.hoist_vars && self.hoisting_vars() {
+            self.hoist_loop_head(ast, node);
+        }
+        if self.options.blocks {
+            self.compress_bodies(ast, node);
+        }
+        if self.options.loops
+            && let Some(replacement) = self.compress_loop(ast, node)
+        {
+            return TraverseAction::ReplaceSkip(replacement);
+        }
+        if self.options.conditionals
+            && let Some(replacement) = self.compress_if(ast, node)
+        {
+            let replacement = if self.options.side_effects || self.options.negate_iife {
+                self.drop_statement_values(ast, replacement)
+                    .unwrap_or(replacement)
+            } else {
+                replacement
+            };
+            return TraverseAction::ReplaceSkip(replacement);
+        }
+        TraverseAction::Continue
+    }
 }
 
 fn unary_operator_cost(operator: UnaryOperator) -> usize {
@@ -1616,6 +1870,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             }
         }
 
+        self.mark_extracted(ast, original);
         if !original
             .iter()
             .any(|id| self.removable(ast, ast.get_node_in_sub_range(id)))
@@ -1645,54 +1900,13 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Stmt> {
         self.exit_lexical(node.node_id());
-        if self.options.drop_debugger
-            && let StmtData::DebuggerStatement(_) = ctx.ast.stmt_data(node)
-        {
-            let span = node.span(ctx.ast);
-            return TraverseAction::ReplaceSkip(ctx.ast.stmt_empty_statement(span));
+        match self.extract_unused(ctx.ast, node) {
+            Some(replacement) => match self.exit_statement(ctx.ast, replacement) {
+                TraverseAction::Continue => TraverseAction::ReplaceSkip(replacement),
+                action => action,
+            },
+            None => self.exit_statement(ctx.ast, node),
         }
-        if self.options.dead_code
-            && let Some(replacement) = self.exit_branch(ctx.ast, node)
-        {
-            return TraverseAction::ReplaceSkip(replacement);
-        }
-        if self.options.if_return
-            && !self.async_generator()
-            && let Some(replacement) = conditionals::return_undefined(ctx.ast, node)
-        {
-            return TraverseAction::ReplaceSkip(replacement);
-        }
-        if (self.options.side_effects || self.options.negate_iife)
-            && let Some(replacement) = self.drop_statement_values(ctx.ast, node)
-        {
-            return TraverseAction::ReplaceSkip(replacement);
-        }
-        if self.options.if_return {
-            self.compress_loop_tail(ctx.ast, node);
-        }
-        if self.options.hoist_vars && self.hoisting_vars() {
-            self.hoist_loop_head(ctx.ast, node);
-        }
-        if self.options.blocks {
-            self.compress_bodies(ctx.ast, node);
-        }
-        if self.options.loops
-            && let Some(replacement) = self.compress_loop(ctx.ast, node)
-        {
-            return TraverseAction::ReplaceSkip(replacement);
-        }
-        if self.options.conditionals
-            && let Some(replacement) = self.compress_if(ctx.ast, node)
-        {
-            let replacement = if self.options.side_effects || self.options.negate_iife {
-                self.drop_statement_values(ctx.ast, replacement)
-                    .unwrap_or(replacement)
-            } else {
-                replacement
-            };
-            return TraverseAction::ReplaceSkip(replacement);
-        }
-        TraverseAction::Continue
     }
 
     fn enter_block_statement(

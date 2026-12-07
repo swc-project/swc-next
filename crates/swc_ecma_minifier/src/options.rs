@@ -442,6 +442,12 @@ pub struct CompressOptions {
     /// unused local function declarations, and the unused names of function
     /// and class expressions; see `keep_fnames` and `keep_classnames`.
     /// Declarations whose only uses are in removed code are removed too.
+    /// An unused variable that no other code references and whose
+    /// initializer can have side effects is replaced with those side effects,
+    /// as in `var a = f(), b = g()` to `var b = (f(), g())`, `var b = g(),
+    /// a = f()` to `var b = g(); f()`, and `let a = f()` to `f()`. Such a
+    /// variable stays when a kept variable without an initializer follows
+    /// it, as in `var a = f(), b`.
     /// Enabled by default.
     pub unused: bool,
 }

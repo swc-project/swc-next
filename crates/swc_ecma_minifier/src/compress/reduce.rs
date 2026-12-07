@@ -56,6 +56,10 @@ pub(super) struct Reduction {
     pub(super) removed: IdSet<NodeId>,
     /// Names of the removed function declarations.
     pub(super) functions: IdSet<NodeId>,
+    /// Bindings without uses outside removed code whose initializers can
+    /// have side effects. The traversal replaces their declarators with
+    /// the side effects; see `Compressor::extract_unused`.
+    pub(super) extracted: IdSet<NodeId>,
     /// Symbols of a kind whose declarations can be removed when they lose
     /// their uses. The kind does not depend on where the declaration is, so
     /// moving it does not change how a repeated pass treats its reads.
@@ -656,6 +660,15 @@ impl Reduction {
                 .contains(SymbolFlags::FUNCTION)
             {
                 reduction.functions.insert(declaration.node);
+            }
+        }
+        // The remaining candidates have initializers with side effects.
+        for &symbol in &reduction.pending {
+            let declaration = semantic.declarations(symbol).next().unwrap();
+            if declarations.statement(declaration.node).is_some()
+                && !reduction.is_used(semantic, symbol)
+            {
+                reduction.extracted.insert(declaration.node);
             }
         }
         if options.collapse_vars {
