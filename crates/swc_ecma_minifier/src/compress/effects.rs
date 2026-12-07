@@ -151,7 +151,15 @@ pub(super) fn heritage_runs_code(ast: &Ast<'_>, heritage: Expr) -> bool {
             heritage_runs_code(ast, member.object(ast))
                 || match ast.property_key_data(member.property(ast)) {
                     PropertyKeyData::IdentifierName(_) => false,
-                    PropertyKeyData::Expr(key) => heritage_runs_code(ast, key),
+                    // `ToPropertyKey` can call a method that an object
+                    // created in the key defines, as in `a[{ toString() {} }]`.
+                    PropertyKeyData::Expr(key) => {
+                        heritage_runs_code(ast, key)
+                            || !matches!(
+                                ast.expr_data(key),
+                                ExprData::IdentifierReference(_) | ExprData::MemberExpression(_)
+                            ) && Value::of(ast, key).is_none()
+                    }
                 }
         }
         ExprData::SequenceExpression(sequence) => sequence
