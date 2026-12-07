@@ -452,10 +452,10 @@ pub struct CompressOptions {
     /// a class whose heritage runs code other than reads is kept, because
     /// the heritage runs as strict code, and so is a class whose heritage
     /// reads its name, as in `class C extends f(() => C) {}`. Like terser
-    /// and swc, this assumes
-    /// that the heritage is a constructor or `null`, and that reading its
-    /// `prototype` property runs no code, as for a function or a class, but
-    /// not for a proxy with a `get` trap.
+    /// and swc, this assumes that the heritage is `null` or a constructor
+    /// whose `prototype` property is an object or `null` and runs no code
+    /// when it is read, as for a function or a class, but not for a bound
+    /// function or a proxy with a `get` trap.
     /// A `var` variable that only plain assignments whose values are unused
     /// write, as in `a = f();`, is removed too, and each assignment is
     /// replaced with its value.
