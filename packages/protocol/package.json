@@ -1,6 +1,6 @@
 {
   "name": "@swc-next/protocol",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Shared source for SWC Next internal JavaScript transport protocols",
   "repository": {
     "type": "git",
