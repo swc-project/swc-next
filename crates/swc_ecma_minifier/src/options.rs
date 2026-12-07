@@ -450,9 +450,9 @@ pub struct CompressOptions {
     /// other code: no decorator, computed key that is not a constant, static
     /// initializer with side effects, or static block. Like terser and swc,
     /// this assumes that the heritage is a constructor or `null`.
-    /// A `var` or `let` variable that only plain assignments whose values
-    /// are unused write, as in `a = f();`, is removed too, and each
-    /// assignment is replaced with its value.
+    /// A `var` variable that only plain assignments whose values are unused
+    /// write, as in `a = f();`, is removed too, and each assignment is
+    /// replaced with its value.
     /// Enabled by default.
     pub unused: bool,
 }

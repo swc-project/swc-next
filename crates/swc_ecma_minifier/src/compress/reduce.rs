@@ -1114,9 +1114,10 @@ impl Reduction {
         }
     }
 
-    /// Collects the removable bindings that `write_only` holds: `var` and
-    /// `let` bindings declared by a declaration statement and written by
-    /// plain writes whose values are unused. A write whose value is used,
+    /// Collects the removable bindings that `write_only` holds: `var`
+    /// bindings declared by a declaration statement and written by plain
+    /// writes whose values are unused. A write to a `let` binding can throw
+    /// in its temporal dead zone, as in `f(() => { a = 1 }); let a`. A write whose value is used,
     /// as in `return a = b` or `(a = b).c`, keeps its binding: `collapse_vars`
     /// moves writes into such positions, and a repeated pass would remove
     /// the bindings that it leaves. Removing a write changes which value an
@@ -1134,9 +1135,7 @@ impl Reduction {
             };
             if declarations
                 .statement(declaration.node)
-                .is_some_and(|declarator| {
-                    matches!(declarator.kind, VariableKind::Var | VariableKind::Let)
-                })
+                .is_some_and(|declarator| declarator.kind == VariableKind::Var)
                 && semantic
                     .uses(symbol)
                     .iter()
