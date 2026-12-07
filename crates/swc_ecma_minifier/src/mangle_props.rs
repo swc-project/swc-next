@@ -458,9 +458,9 @@ impl PropertyRenames {
                             self.property_name_calls.insert(node, argument);
                         }
                         let kept = options.keep_quoted || external;
-                        for_each_name(ast, name, &constants.reads, &mut |name, read| {
+                        for_each_name(ast, name, &constants.reads, &mut |name, reads| {
                             occurrences.strings(ast, name, kept, index);
-                            if let Some(read) = read {
+                            for &read in reads {
                                 name_reads.insert(read);
                             }
                         });
@@ -1079,23 +1079,26 @@ fn is_bound_call(ast: &Ast<'_>, call: CallExpression, undeclared: &IdSet<NodeId>
 /// `JSON.stringify(a, c ? ["b"] : ["d"])`, of the array that a read in
 /// `constants` reads, as `b` in `const keys = ["b"]` for
 /// `JSON.stringify(a, keys)`, and of the arrays that an array spreads, as in
-/// `JSON.stringify(a, [...keys])`. The second argument of `f` is the read of
-/// such a constant when the name is an element of it.
+/// `JSON.stringify(a, [...keys])`. The second argument of `f` holds the
+/// reads of such constants that lead to the name, outermost first, as the
+/// reads of `keys` and `base` for `"b"` in `const base = ["b"]` and
+/// `const keys = [...base]`.
 fn for_each_name(
     ast: &Ast<'_>,
     argument: Expr,
     constants: &FxHashMap<NodeId, Expr>,
-    f: &mut impl FnMut(Expr, Option<NodeId>),
+    f: &mut impl FnMut(Expr, &[NodeId]),
 ) {
-    /// `active` holds the constant arrays that are visited, which an
-    /// array can spread again, as in `var a = [...a]`.
+    /// `arrays` holds the constant arrays that are visited, which an array
+    /// can spread again, as in `var a = [...a]`, and `reads` the reads that
+    /// lead to them.
     fn visit(
         ast: &Ast<'_>,
         argument: Expr,
         constants: &FxHashMap<NodeId, Expr>,
-        constant: Option<NodeId>,
-        active: &mut Vec<Expr>,
-        f: &mut impl FnMut(Expr, Option<NodeId>),
+        arrays: &mut Vec<Expr>,
+        reads: &mut Vec<NodeId>,
+        f: &mut impl FnMut(Expr, &[NodeId]),
     ) {
         match ast.expr_data(argument) {
             ExprData::ArrayExpression(array) => {
@@ -1104,7 +1107,7 @@ fn for_each_name(
                         continue;
                     };
                     match ast.argument_data(element) {
-                        ArgumentData::Expr(element) => f(element, constant),
+                        ArgumentData::Expr(element) => f(element, reads),
                         ArgumentData::SpreadElement(spread) => {
                             let spread = spread.argument(ast);
                             // A spread string gives its characters, not a
@@ -1113,7 +1116,7 @@ fn for_each_name(
                                 ast.expr_data(spread),
                                 ExprData::ArrayExpression(_) | ExprData::IdentifierReference(_)
                             ) {
-                                visit(ast, spread, constants, constant, active, f);
+                                visit(ast, spread, constants, arrays, reads, f);
                             }
                         }
                     }
@@ -1124,27 +1127,20 @@ fn for_each_name(
                     ast,
                     conditional.consequent(ast),
                     constants,
-                    constant,
-                    active,
+                    arrays,
+                    reads,
                     f,
                 );
-                visit(
-                    ast,
-                    conditional.alternate(ast),
-                    constants,
-                    constant,
-                    active,
-                    f,
-                );
+                visit(ast, conditional.alternate(ast), constants, arrays, reads, f);
             }
             ExprData::LogicalExpression(logical) => {
-                visit(ast, logical.left(ast), constants, constant, active, f);
-                visit(ast, logical.right(ast), constants, constant, active, f);
+                visit(ast, logical.left(ast), constants, arrays, reads, f);
+                visit(ast, logical.right(ast), constants, arrays, reads, f);
             }
             ExprData::SequenceExpression(sequence) => {
                 if let Some(last) = sequence.expressions(ast).iter().next_back() {
                     let last = ast.get_node_in_sub_range(last);
-                    visit(ast, last, constants, constant, active, f);
+                    visit(ast, last, constants, arrays, reads, f);
                 }
             }
             ExprData::ParenthesizedExpression(parenthesized) => {
@@ -1152,24 +1148,32 @@ fn for_each_name(
                     ast,
                     parenthesized.expression(ast),
                     constants,
-                    constant,
-                    active,
+                    arrays,
+                    reads,
                     f,
                 );
             }
             ExprData::IdentifierReference(reference) => match constants.get(&reference.node_id()) {
-                Some(&array) if !active.contains(&array) => {
-                    active.push(array);
-                    let read = Some(reference.node_id());
-                    visit(ast, array, constants, read, active, f);
-                    active.pop();
+                Some(&array) if !arrays.contains(&array) => {
+                    arrays.push(array);
+                    reads.push(reference.node_id());
+                    visit(ast, array, constants, arrays, reads, f);
+                    reads.pop();
+                    arrays.pop();
                 }
-                _ => f(argument, constant),
+                _ => f(argument, reads),
             },
-            _ => f(argument, constant),
+            _ => f(argument, reads),
         }
     }
-    visit(ast, argument, constants, None, &mut Vec::new(), f);
+    visit(
+        ast,
+        argument,
+        constants,
+        &mut Vec::new(),
+        &mut Vec::new(),
+        f,
+    );
 }
 
 /// The arrays that variables hold, as `["a"]` in `const keys = ["a"]`.

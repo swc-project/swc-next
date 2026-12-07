@@ -5,3 +5,7 @@ export const redeclaredValue = getter(redeclaredConfig, "redeclared");
 var reflected = Reflect;
 var reflected = { get: (o, key) => key };
 export const redeclaredObject = reflected.get(redeclaredConfig, "redeclared");
+const baseKeys = ["spreadShared"];
+const spreadKeys = [...baseKeys];
+export const spreadJson = JSON.stringify({ spreadShared: 2, spreadOther: 3 }, spreadKeys);
+export const spreadIncluded = spreadKeys.includes("spreadShared");
