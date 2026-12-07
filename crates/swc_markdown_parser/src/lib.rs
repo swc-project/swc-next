@@ -1408,6 +1408,133 @@ mod tests {
     }
 
     #[test]
+    fn delimited_containers() {
+        fn quoted_paragraph<'a>(doc: &'a Document<'_>) -> &'a Block {
+            let [quote] = doc.blocks.as_slice() else {
+                panic!();
+            };
+            let BlockKind::BlockQuote(children) = &quote.kind else {
+                panic!();
+            };
+            let [block] = children.as_slice() else {
+                panic!();
+            };
+            assert!(matches!(block.kind, BlockKind::Paragraph(_)));
+            block
+        }
+
+        fn leaf<'a>(doc: &'a Document<'_>) -> &'a BlockKind {
+            let [container, outside] = doc.blocks.as_slice() else {
+                panic!();
+            };
+            assert!(matches!(outside.kind, BlockKind::Paragraph(_)));
+            assert_eq!(doc.text(outside.span), "Outside.");
+            let children = match &container.kind {
+                BlockKind::BlockQuote(children) => children.as_slice(),
+                BlockKind::List(list) => list.items[0].blocks.as_slice(),
+                _ => panic!(),
+            };
+            let [block] = children else { panic!() };
+            &block.kind
+        }
+
+        let doc = parse("> $$$\n> x^2\n> $$\nOutside.");
+        let BlockKind::Extension(BlockExtension::Math { body, closing, .. }) = leaf(&doc) else {
+            panic!();
+        };
+        assert!(closing.is_none());
+        assert_eq!(body.len(), 2);
+        assert_eq!(doc.text(body[1].content), "$$");
+
+        let doc = parse("- $$\n  x^2\nOutside.");
+        assert!(matches!(
+            leaf(&doc),
+            BlockKind::Extension(BlockExtension::Math { body, closing: None, .. })
+                if body.len() == 1 && doc.text(body[0].content) == "x^2"
+        ));
+
+        let doc = parse("> $$\n> x^2\n> $$$\nOutside.");
+        assert!(matches!(
+            leaf(&doc),
+            BlockKind::Extension(BlockExtension::Math { closing: Some(span), .. })
+                if doc.text(*span) == "$$$"
+        ));
+
+        let doc = parse_extended("> $$\n> x^2\n> $$\nOutside.");
+        assert!(matches!(
+            leaf(&doc),
+            BlockKind::Extension(BlockExtension::Math { body, closing: Some(_), .. })
+                if body.len() == 1 && doc.text(body[0].content) == "x^2"
+        ));
+
+        let doc = parse_extended("> $$\n> x^2\nOutside.\n> $$");
+        let [quote, outside, _] = doc.blocks.as_slice() else {
+            panic!();
+        };
+        let BlockKind::BlockQuote(children) = &quote.kind else {
+            panic!();
+        };
+        assert!(matches!(children[0].kind, BlockKind::Paragraph(_)));
+        assert!(matches!(outside.kind, BlockKind::Paragraph(_)));
+        assert_eq!(doc.text(outside.span), "Outside.");
+
+        let doc = parse_extended("> Intro.\n> $$\nInside.");
+        let block = quoted_paragraph(&doc);
+        assert!(block.lines[2].lazy);
+        assert_eq!(doc.text(block.lines[2].content), "Inside.");
+
+        for dialect in [Dialect::Markdown, Dialect::Extended] {
+            let options = ParseOptions {
+                dialect,
+                ..Default::default()
+            };
+
+            let doc = parse_with_options("> {% assign\n> name = 'Guide' %}\nOutside.", options);
+            assert!(matches!(
+                leaf(&doc),
+                BlockKind::Extension(BlockExtension::Liquid { .. })
+            ));
+
+            let doc = parse_with_options("- {{ page.title\n  | escape }}\nOutside.", options);
+            assert!(matches!(
+                leaf(&doc),
+                BlockKind::Extension(BlockExtension::Liquid { .. })
+            ));
+
+            let doc = parse_with_options("> {{ page.title\n> | escape }} again\nInside.", options);
+            let block = quoted_paragraph(&doc);
+            assert!(block.lines[2].lazy);
+
+            let doc = parse_with_options("> {{ page.title\n| escape }} in the sidebar.", options);
+            let block = quoted_paragraph(&doc);
+            assert!(block.lines[1].lazy);
+            assert!(
+                paragraph(&doc, block).iter().any(|node| matches!(
+                    node.kind,
+                    InlineKind::Extension(InlineExtension::Liquid)
+                ))
+            );
+
+            let doc = parse_with_options("> {{ page.title\n| escape }}", options);
+            let [quote, outside] = doc.blocks.as_slice() else {
+                panic!()
+            };
+            assert!(matches!(quote.kind, BlockKind::BlockQuote(_)));
+            assert!(matches!(outside.kind, BlockKind::Paragraph(_)));
+            assert_eq!(doc.text(outside.span), "| escape }}");
+
+            let doc = parse_with_options("> {{ page.title\n| escape\n> }}", options);
+            let [quote, outside, later_quote] = doc.blocks.as_slice() else {
+                panic!()
+            };
+            assert!(matches!(quote.kind, BlockKind::BlockQuote(_)));
+            assert!(matches!(outside.kind, BlockKind::Paragraph(_)));
+            assert_eq!(doc.text(outside.span), "| escape");
+            assert!(matches!(later_quote.kind, BlockKind::BlockQuote(_)));
+        }
+    }
+
+    #[test]
     fn footnote_paragraphs() {
         let doc = parse_extended("[^n]: first\ncontinued\n\noutside");
         let tree = doc.syntax();

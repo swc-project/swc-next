@@ -2,12 +2,14 @@
 //! open-container and leaf state needed to recognize unmarked paragraph continuations.
 
 use crate::ItemBlocks;
-use std::ops::Range;
+use std::{iter, ops::Range};
 
 use super::{
     BlockScope, FenceMark, HtmlEnd, Marker, ParagraphContinuation, Parser, alert_label,
-    can_continue, complete_html_tag, extent, fence_close, fence_open, html_mode, lazy_candidate,
-    list_marker, paragraph_continuation, quote, table, thematic, visible,
+    can_continue, complete_html_tag,
+    delimited::{DelimitedBlock, DelimitedBlocks, MathFence},
+    extent, fence_close, fence_open, html_mode, lazy_candidate, list_marker,
+    paragraph_continuation, quote, table, thematic, visible,
 };
 use crate::{
     Block, BlockExtension, BlockKind, Dialect, List, ListItem, MAX_DEPTH, SourceLine, SourceLines,
@@ -103,7 +105,7 @@ impl Parser<'_> {
         parent: Option<ContainerCursor<'_>>,
     ) -> ContainerBody {
         let source = self.source;
-        let mut scan = ContainerScan::new(depth, prefix, first);
+        let mut scan = ContainerScan::new(depth, prefix, first, self.options.dialect);
         let mut local = ContainerCursor {
             scan: &mut scan,
             lines,
@@ -334,6 +336,10 @@ enum OpenLeaf {
     Table,
     Fence(FenceMark),
     Html(HtmlEnd),
+    Math(MathFence),
+    Delimited {
+        end: usize,
+    },
 }
 
 struct ContainerBody {
@@ -397,11 +403,12 @@ impl ContainerCursor<'_> {
         while scan.records.len() <= row {
             let i = scan.records.len();
             let line = self.lines[i];
+            let following = &self.lines[i + 1..];
             let record = if i == 0 {
-                scan.observe(source, scan.first);
+                scan.observe(source, scan.first, i, following);
                 ContainerLine::Opened(0..(1 + scan.stack.len()) as u8)
-            } else if let Some(child) = scan.prefix.strip(source, line) {
-                scan.observe(source, child)
+            } else if let Some(child) = scan.root.prefix.strip(source, line) {
+                scan.observe(source, child, i, following)
             } else if lazy_candidate(source, line) && scan.continue_paragraph(source, line) {
                 ContainerLine::Lazy(0..(1 + scan.stack.len()) as u8)
             } else {
@@ -423,20 +430,36 @@ enum ContainerLine {
 /// AST builder can revisit earlier rows at another depth without replaying their prefixes.
 struct ContainerScan {
     depth: usize,
-    prefix: ContainerPrefix,
+    root: OpenContainer,
     first: SourceLine,
-    stack: Vec<ContainerPrefix>,
+    dialect: Dialect,
+    stack: Vec<OpenContainer>,
     leaf: OpenLeaf,
     records: Vec<ContainerLine>,
     reached_limit: bool,
 }
 
+struct OpenContainer {
+    prefix: ContainerPrefix,
+    delimited: DelimitedBlocks,
+}
+
+impl OpenContainer {
+    fn new(prefix: ContainerPrefix) -> Self {
+        Self {
+            prefix,
+            delimited: DelimitedBlocks::default(),
+        }
+    }
+}
+
 impl ContainerScan {
-    fn new(depth: usize, prefix: ContainerPrefix, first: SourceLine) -> Self {
+    fn new(depth: usize, prefix: ContainerPrefix, first: SourceLine, dialect: Dialect) -> Self {
         Self {
             depth,
-            prefix,
+            root: OpenContainer::new(prefix),
             first,
+            dialect,
             stack: Vec::new(),
             leaf: OpenLeaf::None,
             records: Vec::new(),
@@ -456,9 +479,15 @@ impl ContainerScan {
         true
     }
 
-    fn observe(&mut self, source: &str, mut line: SourceLine) -> ContainerLine {
+    fn observe(
+        &mut self,
+        source: &str,
+        mut line: SourceLine,
+        row: usize,
+        following: &[SourceLine],
+    ) -> ContainerLine {
         for i in 0..self.stack.len() {
-            let Some(child) = self.stack[i].strip(source, line) else {
+            let Some(child) = self.stack[i].prefix.strip(source, line) else {
                 if lazy_candidate(source, line) && self.continue_paragraph(source, line) {
                     return ContainerLine::Lazy((1 + i) as u8..(1 + self.stack.len()) as u8);
                 }
@@ -479,6 +508,18 @@ impl ContainerScan {
             }
             OpenLeaf::Fence(mark) => {
                 if fence_close(source, line, mark.byte, mark.run.len()).is_some() {
+                    self.leaf = OpenLeaf::None;
+                }
+                return ContainerLine::None;
+            }
+            OpenLeaf::Math(fence) => {
+                if fence.closing(source, line).is_some() {
+                    self.leaf = OpenLeaf::None;
+                }
+                return ContainerLine::None;
+            }
+            OpenLeaf::Delimited { end } => {
+                if row == end {
                     self.leaf = OpenLeaf::None;
                 }
                 return ContainerLine::None;
@@ -512,29 +553,91 @@ impl ContainerScan {
             } else {
                 break;
             };
-            self.stack.push(prefix);
+            self.stack.push(OpenContainer::new(prefix));
             line = child;
         }
-        self.leaf = if let Some(mark) = fence_open(source, line) {
-            OpenLeaf::Fence(mark)
-        } else if let Some(mode) =
-            visible(source, line).and_then(|line| html_mode(line.content.text(source)))
-        {
-            if mode.closes_on(source, line) {
-                OpenLeaf::None
-            } else {
-                OpenLeaf::Html(mode)
-            }
-        } else if line.indent(source) < 4 && can_continue(source, line) {
-            OpenLeaf::Paragraph(line)
-        } else {
-            OpenLeaf::None
-        };
+        self.leaf = self.open_leaf(source, line, row, following);
         if self.stack.len() > matched {
             self.reached_limit |= self.stack.len() == MAX_DEPTH;
             ContainerLine::Opened((1 + matched) as u8..(1 + self.stack.len()) as u8)
         } else {
             ContainerLine::None
         }
+    }
+
+    fn open_leaf(
+        &mut self,
+        source: &str,
+        line: SourceLine,
+        row: usize,
+        following: &[SourceLine],
+    ) -> OpenLeaf {
+        if let Some(mark) = fence_open(source, line) {
+            return OpenLeaf::Fence(mark);
+        }
+        let Some(visible) = visible(source, line) else {
+            return OpenLeaf::None;
+        };
+        let text = visible.content.text(source);
+        if let Some(mode) = html_mode(text) {
+            if mode.closes_on(source, line) {
+                return OpenLeaf::None;
+            }
+            return OpenLeaf::Html(mode);
+        }
+        if matches!(text.as_bytes().first(), Some(b'{' | b'$')) {
+            let Some(block) = self.delimited_block(source, visible, row, following) else {
+                return OpenLeaf::Paragraph(line);
+            };
+            let end = match block {
+                DelimitedBlock::Math {
+                    fence,
+                    closing: None,
+                } => return OpenLeaf::Math(fence),
+                DelimitedBlock::Liquid { end, .. }
+                | DelimitedBlock::Math {
+                    closing: Some((end, _)),
+                    ..
+                } => end,
+                DelimitedBlock::Interrupted { first_lazy } => first_lazy - 1,
+            };
+            return if end == row {
+                OpenLeaf::None
+            } else {
+                OpenLeaf::Delimited { end }
+            };
+        }
+        if can_continue(source, line) {
+            OpenLeaf::Paragraph(line)
+        } else {
+            OpenLeaf::None
+        }
+    }
+
+    fn delimited_block(
+        &mut self,
+        source: &str,
+        first: SourceLine,
+        row: usize,
+        following: &[SourceLine],
+    ) -> Option<DelimitedBlock> {
+        let root = self.root.prefix;
+        let (delimited, ancestors, inner) = match self.stack.split_last_mut() {
+            Some((frame, ancestors)) => (&mut frame.delimited, &*ancestors, Some(frame.prefix)),
+            None => (&mut self.root.delimited, &[][..], None),
+        };
+        let following = following.iter().copied().map_while(|mut line| {
+            let prefixes =
+                iter::once(root).chain(ancestors.iter().map(|frame| frame.prefix).chain(inner));
+            for prefix in prefixes {
+                let Some(child) = prefix.strip(source, line) else {
+                    return lazy_candidate(source, line)
+                        .then_some(SourceLine { lazy: true, ..line });
+                };
+                line = child;
+            }
+            Some(line)
+        });
+        delimited.open(source, first, row, following, self.dialect)
     }
 }

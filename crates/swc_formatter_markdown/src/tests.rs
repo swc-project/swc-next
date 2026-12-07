@@ -1313,6 +1313,24 @@ fn block_quotes() {
 
     let source = ">     [!NOTE] text in a code block\n";
     assert_eq!(format_extended(source, layout, syntax), source);
+
+    let source = "> {% assign\n> name = 'Guide' %}\nOutside.\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "> {% assign\n> name = 'Guide' %}\n\nOutside.\n"
+    );
+
+    let source = "> $$\n> x^2\nOutside.\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "> $$\n> x^2\n> $$\n\nOutside.\n"
+    );
+
+    let source = "> $$\n> x^2\nOutside.\n> $$\n";
+    assert_eq!(
+        format_extended(source, layout, syntax),
+        "> $$\n> x^2\n\nOutside.\n\n> $$\n"
+    );
 }
 
 #[test]
