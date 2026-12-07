@@ -212,7 +212,7 @@ unsafe extern "C" fn ast_set_root(ctx: &mut OwnedAst, node: u32) {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_node_kind(ctx: &OwnedAst, node: u32) -> NodeKind {
-    unsafe { ctx.ast() }.node_kind(NodeId::from_raw(node))
+    unsafe { storage::node_kind_unchecked(ctx.ast(), NodeId::from_raw(node)) }
 }
 
 #[unsafe(no_mangle)]
@@ -224,7 +224,7 @@ unsafe extern "C" fn ast_kind_slots(ctx: &OwnedAst) -> u64 {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_span(ctx: &OwnedAst, node: u32) -> u64 {
-    unsafe { ctx.ast() }.span(NodeId::from_raw(node)).encode()
+    storage::span(unsafe { ctx.ast() }, NodeId::from_raw(node)).encode()
 }
 
 #[unsafe(no_mangle)]
@@ -362,6 +362,12 @@ unsafe extern "C" fn ast_add_wtf8(ctx: &mut OwnedAst, ptr: *const u8, len: usize
     unsafe { ctx.ast_mut() }
         .add_wtf8(Wtf8::from_bytes(bytes).unwrap())
         .encode()
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ast_comments(ctx: &OwnedAst) -> u64 {
+    let comments = unsafe { ctx.ast() }.comments();
+    pack(comments.as_ptr() as u32, comments.len() as u32)
 }
 
 #[unsafe(no_mangle)]

@@ -43,7 +43,9 @@ fn provider() -> Prepared {
 }
 
 fn guest() -> Vec<u8> {
-    wat::parse_str(
+    // Exceed the call-count heuristic so the accessor is inlined at link time.
+    let gets = "local.get 0 call $get drop\n".repeat(32);
+    wat::parse_str(format!(
         r#"(module
             (import "swc_ast_v1" "ast_array_pattern_get_rest" (func $get (param i32) (result i32)))
             (import "swc_ast_v1" "ast_test_alloc" (func $alloc (param i32) (result i32)))
@@ -52,9 +54,9 @@ fn guest() -> Vec<u8> {
             (func (export "swc_ast_guest_alloc") (param i32 i32) (result i32)
                 local.get 0 local.get 1 i32.add)
             (func (export "swc_ast_transform") (param i32)
-                i32.const 32
-                local.get 0 call $get call $alloc i32.store))"#,
-    )
+                {gets}i32.const 32
+                local.get 0 call $get call $alloc i32.store))"#
+    ))
     .unwrap()
 }
 

@@ -12,7 +12,8 @@ use crate::{Ast, AstCtx, Comment, ExtraDataUnit, NodeId, NodeKind, NodePayload, 
 #[doc(hidden)]
 pub struct Input<'a> {
     allocator: &'a Allocator,
-    tables: [(NonNull<u8>, usize); SECTION_COUNT],
+    /// Pointer, live byte length and allocated byte capacity of each table.
+    tables: [(NonNull<u8>, usize, usize); SECTION_COUNT],
 }
 
 impl<'a> Input<'a> {
@@ -24,29 +25,55 @@ impl<'a> Input<'a> {
         strings: usize,
         comments: usize,
     ) -> Self {
+        // Match the parser's spare capacity so the first plugin mutation does
+        // not immediately grow and copy a full table. Keep every table within
+        // the wasm32 addressable range.
+        let nodes_cap = nodes
+            .saturating_add(nodes.div_ceil(2))
+            .min(u32::MAX as usize / size_of::<Span>());
+        let extra_cap = extra
+            .saturating_add(extra.div_ceil(5))
+            .min(u32::MAX as usize / size_of::<ExtraDataUnit>());
+        let strings_cap = strings.saturating_add(strings.div_ceil(4));
+        let comments_cap = comments
+            .saturating_add(comments.div_ceil(4))
+            .min(u32::MAX as usize / size_of::<Comment>());
         let layouts = [
-            Layout::array::<Span>(nodes).unwrap(),
-            Layout::array::<NodeKind>(nodes).unwrap(),
-            Layout::array::<u8>(nodes).unwrap(),
-            Layout::array::<NodePayload>(nodes).unwrap(),
-            Layout::array::<ExtraDataUnit>(extra).unwrap(),
+            Layout::array::<Span>(nodes_cap).unwrap(),
+            Layout::array::<NodeKind>(nodes_cap).unwrap(),
+            Layout::array::<u8>(nodes_cap).unwrap(),
+            Layout::array::<NodePayload>(nodes_cap).unwrap(),
+            Layout::array::<ExtraDataUnit>(extra_cap).unwrap(),
             Layout::array::<u8>(source).unwrap(),
-            Layout::array::<u8>(strings).unwrap(),
-            Layout::array::<Comment>(comments).unwrap(),
+            Layout::array::<u8>(strings_cap).unwrap(),
+            Layout::array::<Comment>(comments_cap).unwrap(),
         ];
-        let tables = layouts.map(|layout| {
+        let lengths = [
+            nodes * size_of::<Span>(),
+            nodes * size_of::<NodeKind>(),
+            nodes,
+            nodes * size_of::<NodePayload>(),
+            extra * size_of::<ExtraDataUnit>(),
+            source,
+            strings,
+            comments * size_of::<Comment>(),
+        ];
+        let tables = std::array::from_fn(|index| {
+            let layout = layouts[index];
+            let len = lengths[index];
             let ptr = if layout.size() == 0 {
                 NonNull::new(std::ptr::without_provenance_mut(layout.align())).unwrap()
             } else {
                 allocator.alloc_layout(layout)
             };
-            (ptr, layout.size())
+            (ptr, len, layout.size())
         });
         Self { allocator, tables }
     }
 
+    /// Live table ranges used by the host to copy the AST into this input.
     pub fn tables(&self) -> [(NonNull<u8>, usize); SECTION_COUNT] {
-        self.tables
+        self.tables.map(|(ptr, len, _)| (ptr, len))
     }
 
     /// Takes ownership of the initialized tables without copying them.
@@ -57,12 +84,12 @@ impl<'a> Input<'a> {
     /// tables must be exclusively available to the returned AST.
     pub unsafe fn into_ast(self, root: u32, flags: u32) -> AstCtx<'a> {
         let [
-            (spans, _),
-            (kinds, count),
-            (node_flags, _),
-            (payloads, _),
+            (spans, _, _),
+            (kinds, count, kinds_cap),
+            (node_flags, _, _),
+            (payloads, _, _),
             extra,
-            (source, source_size),
+            (source, source_size, _),
             strings,
             comments,
         ] = self.tables;
@@ -79,7 +106,7 @@ impl<'a> Input<'a> {
             ast.nodes.flags = node_flags.cast();
             ast.nodes.data = payloads.cast();
             ast.nodes.len = count as u32;
-            ast.nodes.cap = ast.nodes.len;
+            ast.nodes.cap = kinds_cap as u32;
             ast.extra_data = ArenaIndexVec::from_vec(take_vec(extra, arena));
             ast.strings.set_plugin_extra(take_vec(strings, arena));
             ast.attached_comments = take_vec(comments, arena);
@@ -89,10 +116,11 @@ impl<'a> Input<'a> {
 }
 
 unsafe fn take_vec<'a, T>(
-    (ptr, bytes): (NonNull<u8>, usize),
+    (ptr, len, cap): (NonNull<u8>, usize, usize),
     allocator: &'a Allocator,
 ) -> ArenaVec<'a, T> {
-    let count = bytes / size_of::<T>();
+    let count = len / size_of::<T>();
+    let capacity = cap / size_of::<T>();
     // SAFETY: The allocation and its initialized elements belong to the vector.
-    unsafe { ArenaVec::from_raw_parts_in(ptr.cast::<T>().as_ptr(), count, count, allocator) }
+    unsafe { ArenaVec::from_raw_parts_in(ptr.cast::<T>().as_ptr(), count, capacity, allocator) }
 }

@@ -57,7 +57,12 @@ pub(super) fn compose(provider: &Prepared, guest_bytes: &[u8]) -> Result<Vec<u8>
         },
         &ConstExpr::i32_const(stack),
     );
-    let accessors = Accessors::find(provider_info, &provider.bytes, &guest_map.imports)?;
+    let accessors = Accessors::find(
+        provider_info,
+        &provider.bytes,
+        guest_bytes,
+        &guest_map.imports,
+    )?;
     sections.add(
         provider_info,
         &provider.bytes,
