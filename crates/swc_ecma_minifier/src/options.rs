@@ -427,8 +427,9 @@ pub struct CompressOptions {
     /// and reads that can throw are kept. A call or `new` expression with a
     /// `/* @__PURE__ */` or `/* #__PURE__ */` annotation, which the parser
     /// keeps only with comments, has only the side effects of its arguments,
-    /// so `/* #__PURE__ */ f(a())` becomes `a()` and an unused variable that
-    /// it initializes is removed too. The annotation of a removed expression
+    /// so `/* #__PURE__ */ f(a())` becomes `a()`. With `unused`, an unused
+    /// variable that such a call initializes is removed too, also when this
+    /// option is disabled. The annotation of a removed expression
     /// is removed, so it cannot mark other code, and so is the annotation of
     /// a `new` expression, which the output cannot keep with the expression
     /// when compression moves code. Enabled by default.
