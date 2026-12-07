@@ -81,7 +81,7 @@ pub(super) fn trailing_parameters(
         dynamic,
         options,
         name_length,
-        arguments: None,
+        own_arguments: context.own_arguments,
         shorthand_values: None,
         undefined: Vec::new(),
     };
@@ -161,9 +161,8 @@ struct Context<'s, 'a> {
     options: &'s CompressOptions,
     /// The printed length of each binding's name.
     name_length: &'s dyn Fn(&Ast<'_>, NodeId) -> usize,
-    /// Functions whose own `arguments` object is referenced, collected when
-    /// first needed.
-    arguments: Option<IdSet<NodeId>>,
+    /// Functions whose own `arguments` object is referenced.
+    own_arguments: &'s IdSet<NodeId>,
     /// The values of shorthand properties, collected when first needed.
     shorthand_values: Option<IdSet<NodeId>>,
     /// Removed parameters whose reads are `undefined`.
@@ -263,10 +262,10 @@ impl Context<'_, '_> {
             }
             break;
         }
-        // `arguments.callee.length` reads the number of parameters. Few
-        // functions lose parameters, so `arguments` is looked up last.
+        // `arguments.callee.length` reads the number of parameters.
         if kept.items == items.len() && kept.rest == params.rest(ast).is_some()
-            || ast.node_kind(function) == NodeKind::Function && self.uses_arguments(function)
+            || ast.node_kind(function) == NodeKind::Function
+                && self.own_arguments.contains(function)
         {
             self.undefined.truncate(undefined_start);
             return None;
@@ -318,32 +317,5 @@ impl Context<'_, '_> {
             .filter(|id| values.contains(semantic.reference(**id).node))
             .count();
         count * (name + 1)
-    }
-
-    fn uses_arguments(&mut self, function: NodeId) -> bool {
-        let semantic = self.semantic;
-        let ast = self.ast;
-        self.arguments
-            .get_or_insert_with(|| {
-                let mut functions = IdSet::default();
-                for entry in semantic.iter_references() {
-                    let reference = entry.reference;
-                    if ast.get_utf8(reference.name).as_bytes() != b"arguments" {
-                        continue;
-                    }
-                    // Arrow functions do not have their own `arguments`.
-                    let mut scope = Some(reference.scope);
-                    while let Some(id) = scope {
-                        let node = semantic.scope(id).node;
-                        if ast.node_kind(node) == NodeKind::Function {
-                            functions.insert(node);
-                            break;
-                        }
-                        scope = semantic.scope(id).parent;
-                    }
-                }
-                functions
-            })
-            .contains(function)
     }
 }

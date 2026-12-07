@@ -425,13 +425,15 @@ fn jump_guard(ast: &Ast<'_>, statement: Stmt, jump: Jump) -> Option<(Expr, Vec<S
     let StmtData::BlockStatement(block) = ast.stmt_data(consequent) else {
         return None;
     };
-    let mut body: Vec<_> = block
-        .body(ast)
+    let list = block.body(ast);
+    // Most blocks do not end with the jump.
+    if !jump.is(ast, ast.get_node_in_sub_range(list.iter().next_back()?)) {
+        return None;
+    }
+    let mut body: Vec<_> = list
         .iter()
         .map(|id| ast.get_node_in_sub_range(id))
         .collect();
-    if !jump.is(ast, body.pop()?) {
-        return None;
-    }
+    body.pop();
     Some((branch.test(ast), body))
 }
