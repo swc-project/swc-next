@@ -779,13 +779,22 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
                 if !should_visit_type(ast.inner_type_id, schema) {
                     continue;
                 }
-                traverse_child(ty, schema, walk_prefix, quote!(self), true)
+                quote! {
+                    if let Some(child) = self {
+                        child.traverse_with(traverser, ctx);
+                    }
+                }
             }
             AstType::SubRange(ast) => {
                 if !should_visit_type(ast.inner_type_id, schema) {
                     continue;
                 }
-                traverse_child(ty, schema, walk_prefix, quote!(self), true)
+                quote! {
+                    for child_idx in self.iter() {
+                        let child = ctx.ast.get_node_in_sub_range(child_idx);
+                        child.traverse_with(traverser, ctx);
+                    }
+                }
             }
             AstType::Primitive(_) => continue,
         };

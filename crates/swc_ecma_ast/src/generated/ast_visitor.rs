@@ -21894,12 +21894,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<Directive> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_directive(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -21912,14 +21907,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<Stmt> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_stmt(child, ctx);
-                walk_stmt(child, traverser, ctx);
-                traverser.exit_stmt(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -21931,12 +21919,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<Hashbang> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_hashbang(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -21949,12 +21932,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<TemplateElement> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_template_element(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -21967,14 +21945,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<Expr> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_expr(child, ctx);
-                walk_expr(child, traverser, ctx);
-                traverser.exit_expr(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -21986,14 +21957,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<BindingPattern> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_binding_pattern(child, ctx);
-                walk_binding_pattern(child, traverser, ctx);
-                traverser.exit_binding_pattern(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22006,16 +21970,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<Option<BindingPattern>> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            if let Some(child) = child {
-                {
-                    let node_id = (child).node_id();
-                    traverser.enter_node(node_id, ctx);
-                    traverser.enter_binding_pattern(child, ctx);
-                    walk_binding_pattern(child, traverser, ctx);
-                    traverser.exit_binding_pattern(child, ctx);
-                    traverser.exit_node(node_id, ctx);
-                }
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22027,12 +21982,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<BindingRestElement> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_binding_rest_element(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22045,12 +21995,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<BindingProperty> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_binding_property(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22063,12 +22008,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<VariableDeclarator> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_variable_declarator(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22080,12 +22020,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<TsTypeAnnotation> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_ts_type_annotation(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22097,14 +22032,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<Expr> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_expr(child, ctx);
-                walk_expr(child, traverser, ctx);
-                traverser.exit_expr(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22116,14 +22044,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<Stmt> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_stmt(child, ctx);
-                walk_stmt(child, traverser, ctx);
-                traverser.exit_stmt(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22136,12 +22057,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<SwitchCase> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_switch_case(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22153,14 +22069,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<ForStatementInit> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_for_statement_init(child, ctx);
-                walk_for_statement_init(child, traverser, ctx);
-                traverser.exit_for_statement_init(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22172,12 +22081,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<CatchClause> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_catch_clause(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22189,12 +22093,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<BlockStatement> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_block_statement(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22206,12 +22105,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<LabelIdentifier> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_label_identifier(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22224,12 +22118,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<Decorator> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_decorator(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22241,12 +22130,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<BindingIdentifier> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_binding_identifier(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22258,12 +22142,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<TsTypeParameterDeclaration> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_ts_type_parameter_declaration(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22275,12 +22154,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<TsTypeParameterInstantiation>
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_ts_type_parameter_instantiation(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22293,12 +22167,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<TsClassImplements> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_ts_class_implements(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22311,14 +22180,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<ClassElement> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_class_element(child, ctx);
-                walk_class_element(child, traverser, ctx);
-                traverser.exit_class_element(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22330,12 +22192,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<TsThisParameter> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_ts_this_parameter(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22348,14 +22205,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<FormalParameterItem> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_formal_parameter_item(child, ctx);
-                walk_formal_parameter_item(child, traverser, ctx);
-                traverser.exit_formal_parameter_item(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22367,12 +22217,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<FormalParameterRest> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_formal_parameter_rest(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22384,14 +22229,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<Argument> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_argument(child, ctx);
-                walk_argument(child, traverser, ctx);
-                traverser.exit_argument(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22404,16 +22242,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<Option<Argument>> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            if let Some(child) = child {
-                {
-                    let node_id = (child).node_id();
-                    traverser.enter_node(node_id, ctx);
-                    traverser.enter_argument(child, ctx);
-                    walk_argument(child, traverser, ctx);
-                    traverser.exit_argument(child, ctx);
-                    traverser.exit_node(node_id, ctx);
-                }
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22426,14 +22255,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<ObjectPropertyKind> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_object_property_kind(child, ctx);
-                walk_object_property_kind(child, traverser, ctx);
-                traverser.exit_object_property_kind(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22446,14 +22268,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<Argument> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_argument(child, ctx);
-                walk_argument(child, traverser, ctx);
-                traverser.exit_argument(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22466,14 +22281,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<ImportDeclarationSpecifier>
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_import_declaration_specifier(child, ctx);
-                walk_import_declaration_specifier(child, traverser, ctx);
-                traverser.exit_import_declaration_specifier(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22486,12 +22294,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<ImportAttribute> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_import_attribute(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22503,14 +22306,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<Decl> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_decl(child, ctx);
-                walk_decl(child, traverser, ctx);
-                traverser.exit_decl(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22523,12 +22319,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<ExportSpecifier> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_export_specifier(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22540,12 +22331,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<StringLiteral> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_string_literal(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22557,14 +22343,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<ModuleExportName> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_module_export_name(child, ctx);
-                walk_module_export_name(child, traverser, ctx);
-                traverser.exit_module_export_name(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22576,14 +22355,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<TsImportTypeQualifier> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_ts_import_type_qualifier(child, ctx);
-                walk_ts_import_type_qualifier(child, traverser, ctx);
-                traverser.exit_ts_import_type_qualifier(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22595,14 +22367,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<TsType> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_ts_type(child, ctx);
-                walk_ts_type(child, traverser, ctx);
-                traverser.exit_ts_type(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22615,12 +22380,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<TsTypeParameter> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_ts_type_parameter(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22633,14 +22393,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<TsType> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_ts_type(child, ctx);
-                walk_ts_type(child, traverser, ctx);
-                traverser.exit_ts_type(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22653,14 +22406,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<TsTupleElement> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_ts_tuple_element(child, ctx);
-                walk_ts_tuple_element(child, traverser, ctx);
-                traverser.exit_ts_tuple_element(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22673,14 +22419,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<TsTypeElement> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_ts_type_element(child, ctx);
-                walk_ts_type_element(child, traverser, ctx);
-                traverser.exit_ts_type_element(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22693,12 +22432,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<TsIndexSignatureParameter> 
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_ts_index_signature_parameter(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22711,12 +22445,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<TsInterfaceHeritage> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_ts_interface_heritage(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22729,12 +22458,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<TsEnumMember> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_ts_enum_member(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22746,12 +22470,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<TsTypeLiteral> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_ts_type_literal(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22763,14 +22482,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<TsModuleBody> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_ts_module_body(child, ctx);
-                walk_ts_module_body(child, traverser, ctx);
-                traverser.exit_ts_module_body(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22783,14 +22495,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<JsxChild> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_jsx_child(child, ctx);
-                walk_jsx_child(child, traverser, ctx);
-                traverser.exit_jsx_child(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22802,12 +22507,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<JsxClosingElement> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                walk_jsx_closing_element(child, traverser, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22820,14 +22520,7 @@ impl<'a, State> TraverseWith<'a, State> for SubRange<JsxAttributeItem> {
     ) {
         for child_idx in self.iter() {
             let child = ctx.ast.get_node_in_sub_range(child_idx);
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_jsx_attribute_item(child, ctx);
-                walk_jsx_attribute_item(child, traverser, ctx);
-                traverser.exit_jsx_attribute_item(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
@@ -22839,14 +22532,7 @@ impl<'a, State> TraverseWith<'a, State> for Option<JsxAttributeValue> {
         ctx: &mut TraverseCtx<'_, 'a, State>,
     ) {
         if let Some(child) = self {
-            {
-                let node_id = (child).node_id();
-                traverser.enter_node(node_id, ctx);
-                traverser.enter_jsx_attribute_value(child, ctx);
-                walk_jsx_attribute_value(child, traverser, ctx);
-                traverser.exit_jsx_attribute_value(child, ctx);
-                traverser.exit_node(node_id, ctx);
-            }
+            child.traverse_with(traverser, ctx);
         }
     }
 }
