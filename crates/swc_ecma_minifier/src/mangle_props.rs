@@ -9,7 +9,8 @@
 //!
 //! Names that a property of an undeclared global or an import reads, such as
 //! `b` in `window.b`, `const { b } = window`, `"b" in window`, or `ns.b` for
-//! `import * as ns from "a"` and `const ns = await import("a")`, are kept,
+//! `import * as ns from "a"`, `const ns = await import("a")`, and
+//! `import("a").then(ns => ns.b)`, are kept,
 //! also through variables that such a value initializes, assigns, or
 //! destructures, as
 //! `app.b` for `const { app } = require("a")` and `(a ??= require("a")).b`,
@@ -33,9 +34,10 @@ use swc_next_allocator::{Idx, wtf8::Wtf8};
 use swc_next_ecma_ast::{
     ArgumentData, ArrayPattern, AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast,
     AstUtf8, AstWtf8, BinaryOperator, BindingPattern, BindingPatternData, CallExpression, Expr,
-    ExprData, ForStatementLeftData, FormalParameterPatternData, NodeId, NodeKindData,
-    ObjectPattern, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
-    SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType, SymbolId,
+    ExprData, ForStatementLeftData, FormalParameter, FormalParameterItemData,
+    FormalParameterPatternData, NodeId, NodeKindData, ObjectPattern, ObjectPropertyKindData,
+    PropertyKey, PropertyKeyData, ScopeId, SimpleAssignmentTarget, SimpleAssignmentTargetData,
+    SourceType, SymbolId,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags, scope::ScopeKind};
 
@@ -167,6 +169,25 @@ impl<'a> Occurrences<'a> {
         }
         if let Some(rest) = pattern.rest(ast) {
             self.keep_pattern(ast, options, rest.argument(ast));
+        }
+    }
+
+    /// Keeps the names of the property keys that the parameter `parameter`
+    /// destructures, as in `function f({ a } = window) {}`.
+    fn keep_parameter(
+        &mut self,
+        ast: &Ast<'a>,
+        options: &PropertyMangleOptions,
+        parameter: FormalParameter,
+    ) {
+        match ast.formal_parameter_pattern_data(parameter.pattern(ast)) {
+            FormalParameterPatternData::BindingIdentifier(_) => {}
+            FormalParameterPatternData::ArrayPattern(pattern) => {
+                self.keep_array_pattern(ast, options, pattern);
+            }
+            FormalParameterPatternData::ObjectPattern(pattern) => {
+                self.keep_object_pattern(ast, options, pattern);
+            }
         }
     }
 
@@ -432,6 +453,13 @@ impl PropertyRenames {
                     occurrences.strings(ast, binary.left(ast), kept, index);
                 }
                 NodeKindData::CallExpression(call) => {
+                    // The keys that the callback of `import("a").then`
+                    // destructures from the module namespace.
+                    if let Some((parameter, import)) = import_callback_parameter(ast, call)
+                        && kept_object(import)
+                    {
+                        occurrences.keep_parameter(ast, options, parameter);
+                    }
                     if let Some((object, name, argument, method)) =
                         property_name_arguments(ast, call, undeclared, functions)
                     {
@@ -505,15 +533,7 @@ impl PropertyRenames {
                     if let Some(init) = parameter.initializer(ast)
                         && kept_object(init)
                     {
-                        match ast.formal_parameter_pattern_data(parameter.pattern(ast)) {
-                            FormalParameterPatternData::BindingIdentifier(_) => {}
-                            FormalParameterPatternData::ArrayPattern(pattern) => {
-                                occurrences.keep_array_pattern(ast, options, pattern);
-                            }
-                            FormalParameterPatternData::ObjectPattern(pattern) => {
-                                occurrences.keep_object_pattern(ast, options, pattern);
-                            }
-                        }
+                        occurrences.keep_parameter(ast, options, parameter);
                     }
                 }
                 NodeKindData::AssignmentExpression(assignment) => {
@@ -1412,7 +1432,9 @@ fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut
 /// assignment, or a default value initializes or destructures from an
 /// external chain, as `ns` in `const ns = await import("a")`, `app` in
 /// `const { app } = require("electron")`, and `fs` in `fs = require("fs")` and
-/// in `function f(fs = require("fs")) {}`, the variables that a `for-of`
+/// in `function f(fs = require("fs")) {}`, the parameter of the callback of
+/// `import("a").then`, as `ns` in `import("a").then(ns => ns.b)`, the
+/// variables that a `for-of`
 /// statement assigns the elements of an external iterable to, the classes
 /// that extend an external value, as `A` in `class A extends Base {}`, and
 /// the `this` and `super` expressions of such a class and of the top level
@@ -1441,19 +1463,14 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
             // The default value of a parameter, as in `function f(a = b) {}`.
             NodeKindData::FormalParameter(parameter) => {
                 if let Some(init) = parameter.initializer(ast) {
-                    let mut symbols = Vec::new();
-                    match ast.formal_parameter_pattern_data(parameter.pattern(ast)) {
-                        FormalParameterPatternData::BindingIdentifier(binding) => {
-                            symbols.extend(semantic.symbol_of(binding.node_id()));
-                        }
-                        FormalParameterPatternData::ArrayPattern(pattern) => {
-                            add_array_pattern_symbols(ast, semantic, pattern, &mut symbols);
-                        }
-                        FormalParameterPatternData::ObjectPattern(pattern) => {
-                            add_object_pattern_symbols(ast, semantic, pattern, &mut symbols);
-                        }
-                    }
-                    add(symbols, init);
+                    add(parameter_symbols(ast, semantic, parameter), init);
+                }
+            }
+            // The module namespace that the callback of `import("a").then`
+            // gets, as `ns` in `import("a").then(ns => ns.b)`.
+            NodeKindData::CallExpression(call) => {
+                if let Some((parameter, import)) = import_callback_parameter(ast, call) {
+                    add(parameter_symbols(ast, semantic, parameter), import);
                 }
             }
             NodeKindData::AssignmentExpression(assignment) => {
@@ -1650,6 +1667,64 @@ fn class_receivers(ast: &Ast<'_>) -> (Vec<(Expr, Vec<NodeId>)>, Vec<NodeId>) {
     }
     classes.retain(|(_, nodes)| !nodes.is_empty());
     (classes, top_level)
+}
+
+/// The first parameter of the callback of `import("a").then(callback)`, which
+/// gets the module namespace, as `ns` in `import("a").then(ns => ns.b)`, with
+/// the `import()` expression.
+fn import_callback_parameter(
+    ast: &Ast<'_>,
+    call: CallExpression,
+) -> Option<(FormalParameter, Expr)> {
+    let ExprData::MemberExpression(member) = ast.expr_data(call.callee(ast)) else {
+        return None;
+    };
+    let mut import = member.object(ast);
+    while let ExprData::ParenthesizedExpression(parenthesized) = ast.expr_data(import) {
+        import = parenthesized.expression(ast);
+    }
+    if static_name(ast, member.property(ast)) != Some("then")
+        || !matches!(ast.expr_data(import), ExprData::ImportExpression(_))
+    {
+        return None;
+    }
+    let ArgumentData::Expr(callback) =
+        ast.argument_data(ast.get_node_in_sub_range(call.arguments(ast).iter().next()?))
+    else {
+        return None;
+    };
+    let parameters = match ast.expr_data(callback) {
+        ExprData::ArrowFunctionExpression(arrow) => arrow.params(ast),
+        ExprData::Function(function) => function.params(ast),
+        _ => return None,
+    };
+    match ast
+        .formal_parameter_item_data(ast.get_node_in_sub_range(parameters.items(ast).iter().next()?))
+    {
+        FormalParameterItemData::FormalParameter(parameter) => Some((parameter, import)),
+        FormalParameterItemData::TsParameterProperty(_) => None,
+    }
+}
+
+/// The variables that the parameter `parameter` binds.
+fn parameter_symbols(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    parameter: FormalParameter,
+) -> Vec<SymbolId> {
+    let mut symbols = Vec::new();
+    match ast.formal_parameter_pattern_data(parameter.pattern(ast)) {
+        FormalParameterPatternData::BindingIdentifier(binding) => {
+            symbols.extend(semantic.symbol_of(binding.node_id()));
+        }
+        FormalParameterPatternData::ArrayPattern(pattern) => {
+            add_array_pattern_symbols(ast, semantic, pattern, &mut symbols);
+        }
+        FormalParameterPatternData::ObjectPattern(pattern) => {
+            add_object_pattern_symbols(ast, semantic, pattern, &mut symbols);
+        }
+    }
+    symbols
 }
 
 /// The variables that `pattern` binds or assigns.

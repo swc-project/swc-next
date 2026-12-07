@@ -98,7 +98,8 @@ pub struct MangleOptions {
 /// property name, such as `a[name]`, for a mangled name, and never read one
 /// from data, such as parsed JSON. Names that a property of an undeclared
 /// global or of an import reads, such as `b` in `window.b` or in `ns.b` for
-/// `import * as ns from "a"`, also through a class that extends one, its
+/// `import * as ns from "a"` and `import("a").then(ns => ns.b)`, also
+/// through a class that extends one, its
 /// instances and subclasses, and `this` and `super` in it, and through the
 /// top-level `this` of a script, are kept unless
 /// `undeclared` is set, and so are
@@ -113,7 +114,9 @@ pub struct MangleOptions {
 /// external class, as `componentDidMount` in
 /// `class extends Component { componentDidMount() {} }`, and the keys that
 /// the program destructures from values that external code passes to its
-/// callbacks, as `b` in `lib.load().then(({ b }) => b)`.
+/// callbacks, as `b` in `lib.load().then(({ b }) => b)`. The module
+/// namespace that `import("a").then` passes to its callback is not such a
+/// value: its names are kept.
 ///
 /// Each minification chooses the names from its own input, and no name
 /// cache carries them to another one. Code that is minified separately but
@@ -143,7 +146,8 @@ pub struct PropertyMangleOptions {
     /// and of `import.meta`, imports, and `import()` results, also through a
     /// variable that one initializes, assigns, or destructures, also as a
     /// default value, as `app` in `const { app } = require("electron")` and
-    /// `fs` in `function f(fs = require("fs")) {}`, of the elements that
+    /// `fs` in `function f(fs = require("fs")) {}`, of the module namespace
+    /// that `import("a").then` passes to its callback, of the elements that
     /// `for-of` reads from one, of a class that extends one, its instances
     /// and subclasses, and `this` and `super` in it, as `b` in
     /// `class extends Base { a() { super.b() } }`, and of the top-level
