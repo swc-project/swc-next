@@ -3,13 +3,18 @@
 //! This crate follows the standard library's API and semantics so that, once
 //! portable SIMD is stabilized, `std::simd` can serve as a drop-in replacement.
 //!
-//! The optional `memchr` module extends the `memchr` crate with searches for any
-//! of four bytes.
+//! The [`search`] module scans long inputs with the widest SIMD level of the running CPU,
+//! and the optional `memchr` module extends the `memchr` crate with searches built on it.
 
 pub mod cmp;
 
 #[cfg(feature = "memchr")]
 pub mod memchr;
+pub mod search;
+
+/// The SIMD library that [`search`] is generic over, for implementations of
+/// [`search::ByteSearch`].
+pub use fearless_simd;
 
 use cmp::{SimdOrd, SimdPartialEq, SimdPartialOrd};
 use std::ops::{BitAnd, BitOr, Not, Shr, Sub};
@@ -399,7 +404,31 @@ mod bits {
     }
 }
 
-/// Native backend built on `fearless_simd`, with the SIMD level that the build target enables.
+/// The SIMD level that the build target enables, which code can use without
+/// `#[target_feature]` and inline into any caller.
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_feature = "neon"),
+    all(target_arch = "wasm32", target_feature = "simd128")
+))]
+mod native {
+    #[cfg(target_arch = "x86_64")]
+    pub(crate) type Level = fearless_simd::x86::Sse2;
+    #[cfg(target_arch = "aarch64")]
+    pub(crate) type Level = fearless_simd::aarch64::Neon;
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) type Level = fearless_simd::wasm32::WasmSimd128;
+
+    // SAFETY: SSE2 and FXSR are mandatory on x86-64, and this module is compiled for AArch64 only
+    // when the build target enables NEON.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) const LEVEL: Level = unsafe { Level::assume_supported() };
+    // This module is compiled for WebAssembly only when the build target enables SIMD128.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) const LEVEL: Level = Level::assume_supported();
+}
+
+/// Native backend built on `fearless_simd`, at the [`native`] level.
 ///
 /// Every operation uses the baseline level of the target, so no runtime detection or dispatch
 /// is necessary, and the operations inline into callers without `#[target_feature]`.
@@ -409,22 +438,8 @@ mod bits {
     all(target_arch = "wasm32", target_feature = "simd128")
 ))]
 mod backend {
+    use crate::native::{LEVEL, Level};
     use fearless_simd::{Select, SimdFrom, mask8x16, prelude::*, u8x16};
-
-    #[cfg(target_arch = "x86_64")]
-    type Level = fearless_simd::x86::Sse2;
-    #[cfg(target_arch = "aarch64")]
-    type Level = fearless_simd::aarch64::Neon;
-    #[cfg(target_arch = "wasm32")]
-    type Level = fearless_simd::wasm32::WasmSimd128;
-
-    // SAFETY: SSE2 and FXSR are mandatory on x86-64, and this module is compiled for AArch64 only
-    // when the build target enables NEON.
-    #[cfg(not(target_arch = "wasm32"))]
-    const LEVEL: Level = unsafe { Level::assume_supported() };
-    // This module is compiled for WebAssembly only when the build target enables SIMD128.
-    #[cfg(target_arch = "wasm32")]
-    const LEVEL: Level = Level::assume_supported();
 
     #[inline(always)]
     fn vector(value: [u8; 16]) -> u8x16<Level> {
