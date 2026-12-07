@@ -20,7 +20,10 @@ pub use reference::character_reference;
 mod syntax;
 pub use syntax::{SyntaxCursor, SyntaxKind, SyntaxPart, SyntaxRole, SyntaxView};
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 pub use source::{SourceLine, SourceLines, Span};
 
@@ -64,11 +67,17 @@ pub enum RecoveryReason {
     InputSize,
 }
 
+#[derive(Default)]
+struct DefinitionIndex {
+    links: HashMap<String, usize>,
+    footnotes: HashSet<String>,
+}
+
 pub fn parse_with_options(source: &str, mut options: ParseOptions) -> Document<'_> {
     options.max_nesting = options.max_nesting.min(MAX_DEPTH);
     let lines = SourceLines::from(source::lines(source));
     let mut inline_store = inline_store::InlineStore::default();
-    let (mut blocks, definitions, first_definitions, needs_lookup) = {
+    let (mut blocks, definitions, definition_index, needs_lookup) = {
         let mut parser = block::Parser::new(source, options, &mut inline_store);
         let blocks = if options
             .max_input_bytes
@@ -85,16 +94,16 @@ pub fn parse_with_options(source: &str, mut options: ParseOptions) -> Document<'
         (
             blocks,
             parser.definitions,
-            parser.first_definitions,
+            parser.definition_index,
             parser.needs_reference_lookup.get(),
         )
     };
     if needs_lookup {
-        // Forward definitions can change the winner between a link and an emphasis opener.
+        // Forward definitions can change link, emphasis and footnote precedence.
         drop(blocks);
         inline_store = inline_store::InlineStore::default();
         blocks = block::Parser::new(source, options, &mut inline_store)
-            .with_reference_definitions(&first_definitions)
+            .with_definition_index(&definition_index)
             .blocks(lines.clone());
     }
     Document {
@@ -103,7 +112,7 @@ pub fn parse_with_options(source: &str, mut options: ParseOptions) -> Document<'
         lines,
         blocks,
         definitions,
-        first_definitions,
+        first_definitions: definition_index.links,
         inline_store,
     }
 }
@@ -1658,6 +1667,41 @@ mod tests {
 
         let fields = link_fields("See [^](/anchors) for details.");
         assert_eq!(fields, ("^", "/anchors"));
+
+        let fields = link_fields("See [^top](#toc) for details.");
+        assert_eq!(fields, ("^top", "#toc"));
+
+        let fields = link_fields("See [^1](#fn-1).\n\n[^2]: Another note.");
+        assert_eq!(fields, ("^1", "#fn-1"));
+
+        let doc = parse_extended("[^TOP](#toc)\n\n[^top]: The note.");
+        let nodes = paragraph(&doc, &doc.blocks[0]);
+        assert!(matches!(
+            nodes[0].kind,
+            InlineKind::Extension(InlineExtension::Footnote { .. })
+        ));
+        assert_eq!(doc.text(nodes[1].span), "(#toc)");
+
+        let doc = parse_extended("[^top]: The note.\n\n[^TOP](#toc)");
+        let nodes = paragraph(&doc, &doc.blocks[2]);
+        assert!(matches!(
+            nodes[0].kind,
+            InlineKind::Extension(InlineExtension::Footnote { .. })
+        ));
+
+        let doc = parse_extended("[^top](<unterminated)");
+        let nodes = paragraph(&doc, &doc.blocks[0]);
+        assert!(matches!(
+            nodes[0].kind,
+            InlineKind::Extension(InlineExtension::Footnote { .. })
+        ));
+
+        let doc = parse_extended("[^top]");
+        let nodes = paragraph(&doc, &doc.blocks[0]);
+        assert!(matches!(
+            nodes[0].kind,
+            InlineKind::Extension(InlineExtension::Footnote { .. })
+        ));
 
         let doc = parse_extended("Read the note[^error\\]code].\n\n[^error\\]code]: A note.");
         let nodes = paragraph(&doc, &doc.blocks[0]);

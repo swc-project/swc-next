@@ -13,8 +13,8 @@ use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCa
 use crate::inline_store::{Checkpoint, InlineStore};
 use crate::link;
 use crate::{
-    Dialect, Inline, InlineExtension, InlineKind, InlineNodes, Link, LinkTarget, ParseOptions,
-    RecoveryReason, ReferenceKind, SourceLine, Span,
+    DefinitionIndex, Dialect, Inline, InlineExtension, InlineKind, InlineNodes, Link, LinkTarget,
+    ParseOptions, RecoveryReason, ReferenceKind, SourceLine, Span,
 };
 
 // A page contains at most this many line starts, even in a paragraph of empty lines.
@@ -217,17 +217,25 @@ impl<'a> Input<'a> {
 #[derive(Clone, Copy)]
 pub(crate) enum References<'a> {
     Pending(&'a Cell<bool>),
-    Indexed(&'a HashMap<String, usize>),
+    Indexed(&'a DefinitionIndex),
 }
 
 impl References<'_> {
     fn may_resolve(self, identifier: &str) -> bool {
+        self.contains(|index| index.links.contains_key(identifier))
+    }
+
+    fn may_resolve_footnote(self, label: &str) -> bool {
+        self.contains(|index| index.footnotes.contains(&link::identifier(label)))
+    }
+
+    fn contains(self, matches: impl FnOnce(&DefinitionIndex) -> bool) -> bool {
         match self {
             Self::Pending(needs_lookup) => {
                 needs_lookup.set(true);
                 true
             }
-            Self::Indexed(definitions) => definitions.contains_key(identifier),
+            Self::Indexed(index) => matches(index),
         }
     }
 }
@@ -443,7 +451,7 @@ enum InactiveLink {
     Shortcut,
 }
 
-struct ExplicitLink {
+struct ParsedLink {
     label_end: usize,
     next: usize,
     target: LinkTarget,
@@ -452,7 +460,15 @@ struct ExplicitLink {
 struct LinkLabel {
     end: usize,
     emphasis_closers: SmallVec<[Span; 2]>,
-    fallback: Option<ExplicitLink>,
+    fallback: Option<ParsedLink>,
+}
+
+struct LinkContext {
+    start: usize,
+    end: usize,
+    depth: usize,
+    image: bool,
+    autolinks: LiteralAutolinks,
 }
 
 struct Parser<'a> {
@@ -644,9 +660,13 @@ impl<'a> Parser<'a> {
                 b'!' if p + 1 < end && bytes[p + 1] == b'[' => {
                     self.link(p, end, depth, true, &openings, autolinks)
                 }
-                b'[' => self
-                    .bracket_extension(p, end)
-                    .or_else(|| self.link(p, end, depth, false, &openings, autolinks)),
+                b'[' => match bytes[..end].get(p + 1) {
+                    Some(b'^') if self.options.dialect == Dialect::Extended => {
+                        self.footnote_or_link(p, end, depth, &openings, autolinks)
+                    }
+                    Some(b'[') if let Some(wiki) = self.wiki_link(p, end) => Some(wiki),
+                    _ => self.link(p, end, depth, false, &openings, autolinks),
+                },
                 b'<' => self.angle(p, end).map(|(next, kind)| {
                     let kind = match kind {
                         AngleKind::Html => InlineKind::Html,
@@ -731,32 +751,54 @@ impl<'a> Parser<'a> {
         hit.map(|n| start + n)
     }
 
-    fn bracket_extension(
+    #[cold]
+    fn footnote_or_link(
         &mut self,
         start: usize,
         end: usize,
+        depth: usize,
+        openings: &[Opening],
+        autolinks: LiteralAutolinks,
     ) -> Option<(usize, usize, InlineKind)> {
         let bytes = self.input.text.as_bytes();
-        match &bytes[start..end] {
-            [b'[', b'[', ..] => self.wiki_link(start, end),
-            [b'[', b'^', ..] if self.options.dialect == Dialect::Extended => {
-                let body = start + 2;
-                let limit = end.min(body.saturating_add(self.work));
-                let scanned = crate::footnote::scan_label(&bytes[body..limit]);
-                self.work -= match scanned {
-                    Ok(length) | Err(length) => length,
-                };
-                let next = body + scanned.ok()?;
-                Some((
-                    start,
-                    next,
-                    InlineKind::Extension(InlineExtension::Footnote {
-                        label: self.input.span(body, next - 1),
-                    }),
-                ))
+        let body = start + 2;
+        let limit = end.min(body.saturating_add(self.work));
+        let length = match crate::footnote::scan_label(&bytes[body..limit]) {
+            Ok(length) => length,
+            Err(length) => {
+                self.work -= length;
+                return self.link(start, end, depth, false, openings, autolinks);
             }
-            _ => None,
+        };
+        self.work -= length;
+        let next = body + length;
+        let label = self.input.span(body, next - 1);
+        if next < end
+            && bytes[next] == b'('
+            && !matches!(self.inactive_links.get(&start), Some(InactiveLink::All))
+            && !self
+                .references
+                .may_resolve_footnote(label.text(self.source))
+            && let Some(link) = self.explicit_link_at(next - 1, end)
+        {
+            return self.finish_link(
+                LinkContext {
+                    start,
+                    end,
+                    depth,
+                    image: false,
+                    autolinks,
+                },
+                link,
+                &[],
+                self.store.checkpoint(),
+            );
         }
+        Some((
+            start,
+            next,
+            InlineKind::Extension(InlineExtension::Footnote { label }),
+        ))
     }
 
     fn wiki_link(&mut self, start: usize, end: usize) -> Option<(usize, usize, InlineKind)> {
@@ -1127,13 +1169,13 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn explicit_link_at(&mut self, label_end: usize, end: usize) -> Option<ExplicitLink> {
+    fn explicit_link_at(&mut self, label_end: usize, end: usize) -> Option<ParsedLink> {
         let after = label_end + 1;
         if after >= end || self.input.text.as_bytes()[after] != b'(' {
             return None;
         }
         let (next, destination, title) = self.inline_link_fields(after + 1, end)?;
-        Some(ExplicitLink {
+        Some(ParsedLink {
             label_end,
             next,
             target: LinkTarget::Inline {
@@ -1159,21 +1201,22 @@ impl<'a> Parser<'a> {
         let open = p + usize::from(image);
         let scanned = self.scan_link_label(open + 1, end, 0, openings, true)?;
         let checkpoint = self.store.checkpoint();
-        let (pos, next, target) =
-            if let Some(link) = self.explicit_link_at(scanned.end, end).or(scanned.fallback) {
-                (link.label_end, link.next, link.target)
-            } else if scanned.end < end {
-                let (next, target) = self.reference_target(open + 1, scanned.end, end)?;
-                (scanned.end, next, target)
-            } else {
-                return None;
-            };
-        let bytes = self.input.text.as_bytes();
-        let label = self.input.span(open + 1, pos);
-        let after = pos + 1;
+        let link = if let Some(link) = self.explicit_link_at(scanned.end, end).or(scanned.fallback)
+        {
+            link
+        } else if scanned.end < end {
+            let (next, target) = self.reference_target(open + 1, scanned.end, end)?;
+            ParsedLink {
+                label_end: scanned.end,
+                next,
+                target,
+            }
+        } else {
+            return None;
+        };
         if matches!(inactive, Some(InactiveLink::Shortcut))
             && matches!(
-                target,
+                link.target,
                 LinkTarget::Reference {
                     kind: ReferenceKind::Shortcut,
                     ..
@@ -1183,6 +1226,44 @@ impl<'a> Parser<'a> {
             self.store.rewind(checkpoint);
             return None;
         }
+        self.finish_link(
+            LinkContext {
+                start: p,
+                end,
+                depth,
+                image,
+                autolinks,
+            },
+            link,
+            &scanned.emphasis_closers,
+            checkpoint,
+        )
+    }
+
+    #[inline(always)]
+    fn finish_link(
+        &mut self,
+        context: LinkContext,
+        link: ParsedLink,
+        emphasis_closers: &[Span],
+        checkpoint: Checkpoint,
+    ) -> Option<(usize, usize, InlineKind)> {
+        let LinkContext {
+            start,
+            end,
+            depth,
+            image,
+            autolinks,
+        } = context;
+        let ParsedLink {
+            label_end: pos,
+            next,
+            target,
+        } = link;
+        let open = start + usize::from(image);
+        let bytes = self.input.text.as_bytes();
+        let label = self.input.span(open + 1, pos);
+        let after = pos + 1;
         let opener = (!image).then_some(open);
         if let Some(open) = opener {
             self.link_openers.push(open);
@@ -1231,7 +1312,7 @@ impl<'a> Parser<'a> {
             }
             self.link_openers.pop();
         }
-        let crosses_left = has_text_delimiter(&children, &scanned.emphasis_closers);
+        let crosses_left = has_text_delimiter(&children, emphasis_closers);
         let crosses_right = next < end && !label_openers.is_empty();
         let full_reference = matches!(
             target,
@@ -1281,7 +1362,7 @@ impl<'a> Parser<'a> {
             target,
         });
         Some((
-            p,
+            start,
             next,
             if image {
                 InlineKind::Image(link)

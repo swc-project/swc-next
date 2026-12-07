@@ -3,7 +3,7 @@ mod delimited;
 mod html;
 mod table;
 
-use std::{borrow::Cow, cell::Cell, collections::HashMap};
+use std::{borrow::Cow, cell::Cell};
 
 use self::container::ContainerCursor;
 use self::delimited::{DelimitedBlocks, math_open};
@@ -13,23 +13,23 @@ pub use self::html::{html_interrupts_paragraph, is_standalone_html_tag};
 pub use self::table::is_table_delimiter_row;
 use crate::ItemBlocks;
 use crate::{
-    Block, BlockExtension, BlockKind, Code, Definition, DefinitionEntry, Description,
-    DescriptionEntry, Dialect, Fence, FrontMatter, Heading, Ignore, ParseOptions, RecoveryReason,
-    SourceLine, SourceLines, Span, Task, inline, link,
+    Block, BlockExtension, BlockKind, Code, Definition, DefinitionEntry, DefinitionIndex,
+    Description, DescriptionEntry, Dialect, Fence, FrontMatter, Heading, Ignore, ParseOptions,
+    RecoveryReason, SourceLine, SourceLines, Span, Task, inline, link,
 };
 use std::sync::Arc;
 
 pub(crate) struct Parser<'a> {
     source: &'a str,
     options: ParseOptions,
-    reference_definitions: Option<&'a HashMap<String, usize>>,
+    indexed_definitions: Option<&'a DefinitionIndex>,
     /// Reused to collect one container's projected rows before building its children.
     projected_lines: Vec<SourceLine>,
     inline_scratch: inline::PendingNodes,
     inline_store: &'a mut crate::inline_store::InlineStore,
     pub needs_reference_lookup: Cell<bool>,
     pub definitions: Vec<DefinitionEntry>,
-    pub first_definitions: HashMap<String, usize>,
+    pub definition_index: DefinitionIndex,
 }
 
 enum BlockScope<'a> {
@@ -50,16 +50,16 @@ impl<'a> Parser<'a> {
             options,
             inline_store,
             inline_scratch: Default::default(),
-            reference_definitions: None,
+            indexed_definitions: None,
             projected_lines: Vec::new(),
             needs_reference_lookup: Cell::new(false),
             definitions: Vec::new(),
-            first_definitions: HashMap::new(),
+            definition_index: DefinitionIndex::default(),
         }
     }
 
-    pub fn with_reference_definitions(mut self, definitions: &'a HashMap<String, usize>) -> Self {
-        self.reference_definitions = Some(definitions);
+    pub fn with_definition_index(mut self, definitions: &'a DefinitionIndex) -> Self {
+        self.indexed_definitions = Some(definitions);
         self
     }
 
@@ -69,7 +69,7 @@ impl<'a> Parser<'a> {
             store: self.inline_store,
             scratch: &mut self.inline_scratch,
             table_cell: false,
-            references: match self.reference_definitions {
+            references: match self.indexed_definitions {
                 Some(definitions) => inline::References::Indexed(definitions),
                 None => inline::References::Pending(&self.needs_reference_lookup),
             },
@@ -239,8 +239,9 @@ impl<'a> Parser<'a> {
     fn definition(&mut self, lines: &[SourceLine]) -> Option<(usize, BlockKind)> {
         let (n, definition) = parse_definition(self.source, lines)?;
         let definition = Arc::new(definition);
-        if self.reference_definitions.is_none() {
-            self.first_definitions
+        if self.indexed_definitions.is_none() {
+            self.definition_index
+                .links
                 .entry(definition.identifier.clone())
                 .or_insert(self.definitions.len());
             self.definitions.push(DefinitionEntry {
@@ -931,6 +932,11 @@ impl Parser<'_> {
     ) -> Option<(usize, BlockKind)> {
         let first = visible(self.source, lines[0])?;
         let label = footnote_label(first.content.text(self.source))?;
+        if self.options.dialect == Dialect::Extended && self.indexed_definitions.is_none() {
+            self.definition_index
+                .footnotes
+                .insert(link::identifier(label));
+        }
         let label = Span::new(
             first.content.start + 2,
             first.content.start + 2 + label.len(),
