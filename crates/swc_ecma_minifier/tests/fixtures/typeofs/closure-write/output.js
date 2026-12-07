@@ -1,1 +1,1 @@
-function f(){function e(){n=source}var n=1;return[e,"u"<typeof n]}
+function f(){var n=1;return[function(){n=source},"u"<typeof n]}

@@ -1,7 +1,8 @@
 {
   "minify": {
     "compress": {
-      "hoist_funs": false
+      "hoist_funs": false,
+      "reduce_funcs": false
     }
   }
 }

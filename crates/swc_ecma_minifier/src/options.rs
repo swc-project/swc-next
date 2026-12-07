@@ -54,7 +54,9 @@ pub struct CompressOptions {
     /// becomes `"k"`. A value with comments in the AST stays, and so does a
     /// value whose declaration follows a `/* #__PURE__ */` or
     /// `/* #__NO_SIDE_EFFECTS__ */` annotation, because the comments would
-    /// print in front of the code that takes the value. Enabled by default.
+    /// print in front of the code that takes the value. A function or an
+    /// arrow function does not move to a call annotated with
+    /// `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/`. Enabled by default.
     pub collapse_vars: bool,
     /// Shorten comparisons: `===` to `==` when both operands have the same
     /// type, as in `typeof a === "b"` and `"a" === (b ? "c" : "d")`, and
@@ -163,6 +165,21 @@ pub struct CompressOptions {
     /// Shorten property names: `a["b"]` to `a.b`, and `{ "a": b }` to
     /// `{ a: b }`. Only ASCII names are converted. Enabled by default.
     pub properties: bool,
+    /// Move a local function that is referenced once to its reference:
+    /// `function f(a){} f(b)` becomes `(function(a){})(b)`, and so does a
+    /// binding initialized with a function or an arrow function. A function
+    /// used once as a value, as in `a.b = f`, moves only when the use runs
+    /// at most once each time the declaration runs, so the function is still
+    /// created once. No function moves into a loop, to a use that 64
+    /// functions or more would enclose, or to a call annotated with
+    /// `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/`, which is seen only when
+    /// the parser keeps comments. A function with a `/* #__PURE__ */` or
+    /// `/* #__NO_SIDE_EFFECTS__ */` annotation in its declaration, or right
+    /// before it, stays, because the annotation would print in front of the
+    /// statement of the use. The moved function loses its name, which is
+    /// otherwise visible only through `.name` and `arguments.callee`.
+    /// Enabled by default.
+    pub reduce_funcs: bool,
     /// Replace the reads of a local binding that is initialized with a
     /// constant and never assigned with the constant, when the reads run
     /// after the initialization and the output gets shorter, and remove
@@ -212,6 +229,7 @@ impl Default for CompressOptions {
             negate_iife: true,
             pristine_globals: true,
             properties: true,
+            reduce_funcs: true,
             reduce_vars: true,
             sequences: true,
             side_effects: true,
@@ -244,6 +262,7 @@ impl CompressOptions {
             negate_iife: false,
             pristine_globals: false,
             properties: false,
+            reduce_funcs: false,
             reduce_vars: false,
             sequences: false,
             side_effects: false,
