@@ -1695,11 +1695,28 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         TraverseAction::Continue
     }
 
+    fn enter_block_statement(
+        &mut self,
+        node: BlockStatement,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<BlockStatement> {
+        // `enter_stmt` sees only blocks in statement positions, not the
+        // blocks of a `try` statement or a `catch` clause.
+        if let Some(Some(scope)) = self.var_scopes.last_mut()
+            && scope.lexical.last() != Some(&node.node_id())
+            && statements::declares_lexical(ctx.ast, node)
+        {
+            scope.lexical.push(node.node_id());
+        }
+        TraverseAction::Continue
+    }
+
     fn exit_block_statement(
         &mut self,
         node: BlockStatement,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<BlockStatement> {
+        self.exit_lexical(node.node_id());
         // A block without block-scoped declarations is compressed by the
         // node that holds it; see `compress_held_block`.
         let ast = &mut *ctx.ast;
