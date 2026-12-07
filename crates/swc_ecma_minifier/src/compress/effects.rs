@@ -5,7 +5,7 @@ use swc_next_ecma_ast::{
     ObjectPropertyKindData, PropertyKey, PropertyKeyData, UnaryOperator,
 };
 
-use super::value::Value;
+use super::value::{Value, skip_parentheses};
 
 /// Returns whether evaluating `expr` may be observable: it may throw or run
 /// code that reads or writes state.
@@ -153,7 +153,13 @@ pub(super) fn heritage_runs_code(ast: &Ast<'_>, heritage: Expr) -> bool {
             heritage_runs_code(ast, parenthesized.expression(ast))
         }
         ExprData::MemberExpression(member) => {
-            heritage_runs_code(ast, member.object(ast))
+            let object = member.object(ast);
+            // A read can call a getter that an object created in the
+            // heritage defines, as in `({ get a() {} }).a`.
+            !matches!(
+                ast.expr_data(skip_parentheses(ast, object)),
+                ExprData::IdentifierReference(_) | ExprData::MemberExpression(_)
+            ) || heritage_runs_code(ast, object)
                 || match ast.property_key_data(member.property(ast)) {
                     PropertyKeyData::IdentifierName(_) => false,
                     // `ToPropertyKey` can call a method that an object
