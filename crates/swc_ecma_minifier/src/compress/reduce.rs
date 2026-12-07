@@ -242,6 +242,9 @@ pub(super) struct Declarations {
     pub(super) functions: FxHashMap<NodeId, Option<Function>>,
     /// Each class declaration, by its name.
     classes: FxHashMap<NodeId, Option<Class>>,
+    /// Calls with `/* #__PURE__ */` annotations whose values expression
+    /// statements leave unused. The traversal keeps only their arguments.
+    unused_calls: Vec<Expr>,
     /// References that are the callee of a call that is not optional.
     pub(super) callees: IdSet<NodeId>,
     /// The calls whose callee is a reference, optional or not, with their
@@ -419,6 +422,7 @@ impl Declarations {
             }
             NodeKindData::ExpressionStatement(statement) => {
                 self.unused_value(ast, statement.expression(ast));
+                self.unused_calls(ast, statement.expression(ast));
             }
             NodeKindData::CallExpression(call) => {
                 let callee = skip_parentheses(ast, call.callee(ast));
@@ -481,6 +485,25 @@ impl Declarations {
                 if let Some(id) = sequence.expressions(ast).iter().next_back() {
                     self.unused_value(ast, ast.get_node_in_sub_range(id));
                 }
+            }
+            _ => {}
+        }
+    }
+
+    /// Records the annotated calls in the expression of an expression
+    /// statement; see `unused_calls`.
+    fn unused_calls(&mut self, ast: &Ast<'_>, expr: Expr) {
+        let expr = skip_parentheses(ast, expr);
+        match ast.expr_data(expr) {
+            ExprData::SequenceExpression(sequence) => {
+                for id in sequence.expressions(ast).iter() {
+                    self.unused_calls(ast, ast.get_node_in_sub_range(id));
+                }
+            }
+            ExprData::CallExpression(_) | ExprData::NewExpression(_)
+                if pure_arguments(ast, expr).is_some() =>
+            {
+                self.unused_calls.push(expr);
             }
             _ => {}
         }
@@ -723,6 +746,20 @@ impl Reduction {
             }
             for id in finder.found {
                 reduction.remove_reference(ast, context.semantic, id, &mut ready);
+            }
+        }
+        // The traversal keeps only the arguments of unused annotated calls.
+        if options.side_effects {
+            for &call in &declarations.unused_calls {
+                let mut finder = References {
+                    ast,
+                    semantic: context.semantic,
+                    found: Vec::new(),
+                };
+                dropped_parts(ast, call, &mut finder);
+                for id in finder.found {
+                    reduction.remove_reference(ast, context.semantic, id, &mut ready);
+                }
             }
         }
         reduction.ready = ready;
