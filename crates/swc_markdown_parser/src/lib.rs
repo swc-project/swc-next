@@ -2144,6 +2144,29 @@ mod tests {
             InlineKind::Extension(InlineExtension::Math { display: false })
         ));
 
+        let doc = parse_extended("[Basic $5][PRICING] or use $n$ seats.\n\n[pricing]: /prices");
+        let nodes = paragraph(&doc, &doc.blocks[0]);
+        let InlineKind::Link(id) = nodes[0].kind else {
+            panic!()
+        };
+        let link = doc.link(id);
+        let LinkTarget::Reference {
+            identifier,
+            kind: ReferenceKind::Full,
+            ..
+        } = link.target
+        else {
+            panic!()
+        };
+        let definition = doc.reference_definition(identifier).unwrap();
+        assert_eq!(doc.text(definition.definition.destination), "/prices");
+        assert_eq!(doc.text(link.label), "Basic $5");
+        assert!(matches!(
+            nodes[2].kind,
+            InlineKind::Extension(InlineExtension::Math { display: false })
+        ));
+        assert_eq!(doc.text(nodes[2].span), "$n$");
+
         for dialect in [Dialect::Markdown, Dialect::Extended] {
             let options = ParseOptions {
                 dialect,

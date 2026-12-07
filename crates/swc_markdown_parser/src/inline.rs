@@ -225,6 +225,10 @@ impl References<'_> {
         self.contains(|index| index.links.contains_key(identifier))
     }
 
+    fn may_resolve_label(self, label: &str) -> bool {
+        self.contains(|index| index.links.contains_key(&link::identifier(label)))
+    }
+
     fn may_resolve_footnote(self, label: &str) -> bool {
         self.contains(|index| index.footnotes.contains(&link::identifier(label)))
     }
@@ -457,10 +461,32 @@ struct ParsedLink {
     target: LinkTarget,
 }
 
-struct LinkLabel {
-    end: usize,
+struct ReferenceTarget<'a> {
+    next: usize,
+    label: Option<Span>,
+    raw: &'a str,
+    kind: ReferenceKind,
+}
+
+impl ReferenceTarget<'_> {
+    fn into_link(self, label_end: usize, store: &mut InlineStore) -> ParsedLink {
+        ParsedLink {
+            label_end,
+            next: self.next,
+            target: LinkTarget::Reference {
+                label: self.label,
+                identifier: store.push_identifier(self.raw),
+                kind: self.kind,
+            },
+        }
+    }
+}
+
+#[derive(Default)]
+struct LabelLookahead {
     emphasis_closers: SmallVec<[Span; 2]>,
-    fallback: Option<ParsedLink>,
+    crossed_closes: SmallVec<[usize; 1]>,
+    no_single_math_closer: bool,
 }
 
 struct LinkContext {
@@ -468,6 +494,7 @@ struct LinkContext {
     end: usize,
     depth: usize,
     image: bool,
+    plain_label: bool,
     autolinks: LiteralAutolinks,
 }
 
@@ -492,6 +519,10 @@ struct Parser<'a> {
 }
 const INLINE_MARKER_BYTES: &[u8] = b"\\\n\x60*_~&[$!<{";
 const INLINE_MARKERS: AsciiByteSet = AsciiByteSet::new(INLINE_MARKER_BYTES);
+const PLAIN_LABEL_MARKERS: AsciiByteSet = INLINE_MARKERS.with_bytes(b"@]");
+const LABEL_MARKERS: AsciiByteSet = AsciiByteSet::new(b"\\\x60<[]");
+const LABEL_AND_EXTENSIONS: AsciiByteSet = LABEL_MARKERS.with_bytes(b"{$");
+const LABEL_WITH_ALL: AsciiByteSet = LABEL_AND_EXTENSIONS.with_bytes(b"*_~");
 // A scheme needs a colon, while a www link or an email needs a dot.
 const INLINE_MARKERS_OR_AUTOLINK: AsciiByteSet = INLINE_MARKERS.with_bytes(b":.");
 
@@ -787,6 +818,7 @@ impl<'a> Parser<'a> {
                     end,
                     depth,
                     image: false,
+                    plain_label: false,
                     autolinks,
                 },
                 link,
@@ -1074,26 +1106,48 @@ impl<'a> Parser<'a> {
 
     fn scan_link_label(
         &mut self,
+        start: usize,
+        end: usize,
+        openings: &[Opening],
+        lookahead: &mut LabelLookahead,
+    ) -> Option<(usize, bool)> {
+        let bytes = self.input.text.as_bytes();
+        let limit = end.min(start.saturating_add(self.work));
+        let plain = &bytes[start..limit];
+        let length = PLAIN_LABEL_MARKERS.find(plain).unwrap_or(plain.len());
+        let pos = start + length;
+        self.work -= length;
+        if pos == end {
+            return Some((pos, false));
+        }
+        if self.work == 0 {
+            return None;
+        }
+        if bytes[pos] == b']' {
+            // The same scan found the boundary and ruled out inline syntax.
+            self.work -= 1;
+            return Some((pos, true));
+        }
+        let markers = if openings.is_empty() {
+            &LABEL_AND_EXTENSIONS
+        } else {
+            &LABEL_WITH_ALL
+        };
+        self.scan_label_markers(pos, end, 0, openings, lookahead, markers)
+            .map(|close| (close, false))
+    }
+
+    #[inline(never)]
+    fn scan_label_markers(
+        &mut self,
         mut pos: usize,
         end: usize,
         mut nested: usize,
         openings: &[Opening],
-        opaque_extensions: bool,
-    ) -> Option<LinkLabel> {
+        lookahead: &mut LabelLookahead,
+        markers: &AsciiByteSet,
+    ) -> Option<usize> {
         let bytes = self.input.text.as_bytes();
-        let mut emphasis_closers = SmallVec::new();
-        let mut fallback = None;
-        let mut no_single_math_closer = false;
-        const LABEL_MARKERS: AsciiByteSet = AsciiByteSet::new(b"\\\x60<[]");
-        const LABEL_AND_EMPHASIS: AsciiByteSet = LABEL_MARKERS.with_bytes(b"*_~");
-        const LABEL_AND_EXTENSIONS: AsciiByteSet = LABEL_MARKERS.with_bytes(b"{$");
-        const LABEL_WITH_ALL: AsciiByteSet = LABEL_AND_EMPHASIS.with_bytes(b"{$");
-        let markers = match (openings.is_empty(), opaque_extensions) {
-            (true, false) => &LABEL_MARKERS,
-            (false, false) => &LABEL_AND_EMPHASIS,
-            (true, true) => &LABEL_AND_EXTENSIONS,
-            (false, true) => &LABEL_WITH_ALL,
-        };
         while pos < end {
             if self.work == 0 {
                 return None;
@@ -1120,14 +1174,16 @@ impl<'a> Parser<'a> {
                         .map_or(pos + n, |c| c + n);
                     continue;
                 }
-                mark @ (b'*' | b'_' | b'~') if !openings.is_empty() => {
+                mark @ (b'*' | b'_' | b'~') => {
                     let limit = pos.saturating_add(self.work).saturating_add(1).min(end);
                     let width = run(bytes, pos, limit);
                     self.work -= width - 1;
                     if self.can_delimit(mark, width) {
                         let (can_open, can_close) = self.delimiter_flanks(pos, width, mark);
                         if can_close && self.opener(openings, mark, width, can_open).is_some() {
-                            emphasis_closers.push(self.input.span(pos, pos + width));
+                            lookahead
+                                .emphasis_closers
+                                .push(self.input.span(pos, pos + width));
                         }
                     }
                     pos += width;
@@ -1140,19 +1196,8 @@ impl<'a> Parser<'a> {
                         continue;
                     }
                 }
-                b'{' | b'$' if opaque_extensions => {
-                    let (next, kind) = self.delimited_inline(pos, end, &mut no_single_math_closer);
-                    if kind.is_some() && fallback.is_none() && self.find(pos, next, "](").is_some()
-                    {
-                        // A candidate extension can cross an otherwise complete
-                        // link. Keep that boundary if the opaque scan finds no
-                        // explicit target of its own.
-                        let literal = self.scan_link_label(pos, next, nested, &[], false)?;
-                        if literal.end < next {
-                            fallback = self.explicit_link_at(literal.end, end);
-                        }
-                    }
-                    pos = next;
+                b'{' | b'$' => {
+                    pos = self.skip_label_extension(pos, end, nested, lookahead)?;
                     continue;
                 }
                 b'[' => nested += 1,
@@ -1162,11 +1207,28 @@ impl<'a> Parser<'a> {
             }
             pos += 1;
         }
-        Some(LinkLabel {
-            end: pos,
-            emphasis_closers,
-            fallback,
-        })
+        Some(pos)
+    }
+
+    #[cold]
+    fn skip_label_extension(
+        &mut self,
+        pos: usize,
+        end: usize,
+        nested: usize,
+        lookahead: &mut LabelLookahead,
+    ) -> Option<usize> {
+        let (next, kind) = self.delimited_inline(pos, end, &mut lookahead.no_single_math_closer);
+        if kind.is_some() && self.find(pos, next, "]").is_some() {
+            // An extension can extend beyond the link label. Find the bracket
+            // that would close it if the extension were ordinary inline text.
+            let literal =
+                self.scan_label_markers(pos, next, nested, &[], lookahead, &LABEL_MARKERS)?;
+            if literal < next {
+                lookahead.crossed_closes.push(literal);
+            }
+        }
+        Some(next)
     }
 
     fn explicit_link_at(&mut self, label_end: usize, end: usize) -> Option<ParsedLink> {
@@ -1199,48 +1261,90 @@ impl<'a> Parser<'a> {
             return None;
         }
         let open = p + usize::from(image);
-        let scanned = self.scan_link_label(open + 1, end, 0, openings, true)?;
+        let mut lookahead = LabelLookahead::default();
+        let (label_end, plain_label) =
+            self.scan_link_label(open + 1, end, openings, &mut lookahead)?;
         let checkpoint = self.store.checkpoint();
-        let link = if let Some(link) = self.explicit_link_at(scanned.end, end).or(scanned.fallback)
-        {
-            link
-        } else if scanned.end < end {
-            let (next, target) = self.reference_target(open + 1, scanned.end, end)?;
-            ParsedLink {
-                label_end: scanned.end,
-                next,
-                target,
-            }
-        } else {
-            return None;
-        };
-        if matches!(inactive, Some(InactiveLink::Shortcut))
-            && matches!(
-                link.target,
-                LinkTarget::Reference {
-                    kind: ReferenceKind::Shortcut,
-                    ..
-                }
-            )
-        {
-            self.store.rewind(checkpoint);
-            return None;
-        }
+        let link = self.select_link_target(
+            open + 1,
+            label_end,
+            end,
+            &lookahead.crossed_closes,
+            !matches!(inactive, Some(InactiveLink::Shortcut)),
+        )?;
         self.finish_link(
             LinkContext {
                 start: p,
                 end,
                 depth,
                 image,
+                plain_label,
                 autolinks,
             },
             link,
-            &scanned.emphasis_closers,
+            &lookahead.emphasis_closers,
             checkpoint,
         )
     }
 
-    #[inline(always)]
+    fn select_link_target(
+        &mut self,
+        label_start: usize,
+        label_end: usize,
+        end: usize,
+        crossed_closes: &[usize],
+        allow_shortcut: bool,
+    ) -> Option<ParsedLink> {
+        if let Some(link) = self.explicit_link_at(label_end, end) {
+            return Some(link);
+        }
+        if !crossed_closes.is_empty() {
+            return self.select_crossed_target(
+                label_start,
+                label_end,
+                end,
+                crossed_closes,
+                allow_shortcut,
+            );
+        }
+        let reference = self.reference_target(label_start, label_end, end, allow_shortcut)?;
+        Some(reference.into_link(label_end, self.store))
+    }
+
+    #[cold]
+    fn select_crossed_target(
+        &mut self,
+        label_start: usize,
+        label_end: usize,
+        end: usize,
+        crossed_closes: &[usize],
+        allow_shortcut: bool,
+    ) -> Option<ParsedLink> {
+        if let Some(link) = crossed_closes
+            .iter()
+            .find_map(|&close| self.explicit_link_at(close, end))
+        {
+            return Some(link);
+        }
+        let primary = self.reference_target(label_start, label_end, end, allow_shortcut);
+        // Keep a resolvable reference after the opaque label. Otherwise a
+        // reference at a crossed bracket can win if it has a definition.
+        if primary
+            .as_ref()
+            .is_none_or(|reference| !self.references.may_resolve_label(reference.raw))
+        {
+            for &close in crossed_closes {
+                if let Some(reference) =
+                    self.reference_target(label_start, close, end, allow_shortcut)
+                    && self.references.may_resolve_label(reference.raw)
+                {
+                    return Some(reference.into_link(close, self.store));
+                }
+            }
+        }
+        primary.map(|reference| reference.into_link(label_end, self.store))
+    }
+
     fn finish_link(
         &mut self,
         context: LinkContext,
@@ -1253,6 +1357,7 @@ impl<'a> Parser<'a> {
             end,
             depth,
             image,
+            plain_label,
             autolinks,
         } = context;
         let ParsedLink {
@@ -1264,24 +1369,21 @@ impl<'a> Parser<'a> {
         let bytes = self.input.text.as_bytes();
         let label = self.input.span(open + 1, pos);
         let after = pos + 1;
-        let opener = (!image).then_some(open);
-        if let Some(open) = opener {
-            self.link_openers.push(open);
-        }
         let mut children = PendingNodes::new();
         let raw = &self.input.text[open + 1..pos];
         // GFM skips bare URLs in bracketed labels. Emails can still become links
         // in ordinary text when a reference fails, or in an image description.
         let label_autolinks = LiteralAutolinks {
             urls: false,
-            emails: autolinks.emails
+            emails: !plain_label
+                && autolinks.emails
                 && raw.contains('@')
                 && (image || !self.link_may_resolve(&target)),
         };
         let label_openers = if !raw.is_empty()
             && depth + 1 < self.options.max_nesting
             && self.work >= raw.len()
-            && label_autolinks.starts().find(raw.as_bytes()).is_none()
+            && (plain_label || label_autolinks.starts().find(raw.as_bytes()).is_none())
         {
             // The label scan already mapped the source span. Plain text charges
             // the same scalar budget as the ordinary inline traversal.
@@ -1296,22 +1398,27 @@ impl<'a> Parser<'a> {
             });
             SmallVec::new()
         } else {
-            self.nodes(
+            let opener = (!image).then_some(open);
+            if let Some(open) = opener {
+                self.link_openers.push(open);
+            }
+            let openers = self.nodes(
                 open + 1,
                 pos,
                 depth + 1,
                 opener,
                 label_autolinks,
                 &mut children,
-            )
-        };
-        if let Some(open) = opener {
-            if self.link_openers.last() != Some(&open) {
-                self.store.rewind(checkpoint);
-                return None;
+            );
+            if let Some(open) = opener {
+                if self.link_openers.last() != Some(&open) {
+                    self.store.rewind(checkpoint);
+                    return None;
+                }
+                self.link_openers.pop();
             }
-            self.link_openers.pop();
-        }
+            openers
+        };
         let crosses_left = has_text_delimiter(&children, emphasis_closers);
         let crosses_right = next < end && !label_openers.is_empty();
         let full_reference = matches!(
@@ -1378,12 +1485,8 @@ impl<'a> Parser<'a> {
         if self.input.text.as_bytes()[after] == b'(' {
             return self.inline_link_fields(after + 1, end).is_some();
         }
-        let checkpoint = self.store.checkpoint();
-        let resolves = self
-            .reference_target(start + 1, after - 1, end)
-            .is_some_and(|(next, target)| next > after && self.link_may_resolve(&target));
-        self.store.rewind(checkpoint);
-        resolves
+        self.reference_target(start + 1, after - 1, end, false)
+            .is_some_and(|reference| self.references.may_resolve_label(reference.raw))
     }
 
     fn link_may_resolve(&self, target: &LinkTarget) -> bool {
@@ -1418,8 +1521,12 @@ impl<'a> Parser<'a> {
         label_start: usize,
         close: usize,
         end: usize,
-    ) -> Option<(usize, LinkTarget)> {
-        let text = &self.input.text;
+        allow_shortcut: bool,
+    ) -> Option<ReferenceTarget<'a>> {
+        if close >= end {
+            return None;
+        }
+        let text: &'a str = &self.input.text;
         let after = close + 1;
         let mut raw = label_start..close;
         let (next, label, kind) = if text.as_bytes()[after..end].first() == Some(&b'[')
@@ -1447,14 +1554,15 @@ impl<'a> Parser<'a> {
             }
             Err(_) => return None,
         };
-        Some((
+        if !allow_shortcut && kind == ReferenceKind::Shortcut {
+            return None;
+        }
+        Some(ReferenceTarget {
             next,
-            LinkTarget::Reference {
-                label,
-                identifier: self.store.push_identifier(raw),
-                kind,
-            },
-        ))
+            label,
+            raw,
+            kind,
+        })
     }
 
     fn reference_label_end(&mut self, mut pos: usize, end: usize) -> Option<usize> {
