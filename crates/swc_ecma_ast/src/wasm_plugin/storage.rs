@@ -33,13 +33,24 @@ pub unsafe fn node_kind_unchecked(ast: &Ast<'_>, node: NodeId) -> NodeKind {
 }
 
 #[inline]
-pub fn set_span(ast: &mut Ast<'_>, node: NodeId, span: Span) {
-    *ast.nodes.span_mut(node) = span;
+pub fn span(ast: &Ast<'_>, node: NodeId) -> Span {
+    unsafe { ast.span_unchecked(node) }
 }
 
+/// # Safety
+///
+/// `node` must be a live node in this AST.
+#[inline]
+pub fn set_span(ast: &mut Ast<'_>, node: NodeId, span: Span) {
+    unsafe { ast.set_span_unchecked(node, span) }
+}
+
+/// # Safety
+///
+/// `slot` must be a live list slot in this AST.
 #[inline]
 pub fn read_list_slot(ast: &Ast<'_>, slot: ExtraDataId) -> u32 {
-    unsafe { ast.extra_data[slot].optional_node_id }
+    unsafe { ast.extra_data.get_unchecked(slot).optional_node_id }
 }
 
 /// # Safety
@@ -55,7 +66,9 @@ pub unsafe fn extra_data_start(ast: &Ast<'_>, node: NodeId) -> ExtraDataId {
 /// The value must be valid for the given list slot in this AST.
 #[inline]
 pub unsafe fn write_list_slot(ast: &mut Ast<'_>, slot: ExtraDataId, value: u32) {
-    ast.extra_data[slot] = ExtraDataUnit::from_raw_node_id(value);
+    unsafe {
+        *ast.extra_data.get_unchecked_mut(slot) = ExtraDataUnit::from_raw_node_id(value);
+    }
 }
 
 /// # Safety
@@ -82,5 +95,8 @@ pub fn push_comment(ast: &mut Ast<'_>, comment: Comment) {
 
 #[inline]
 pub fn set_comment_attachment(ast: &mut Ast<'_>, index: usize, offset: u32) {
-    ast.attached_comments[index].attached_to = offset;
+    // SAFETY: The trusted guest passes a live comment index.
+    unsafe {
+        ast.attached_comments.get_unchecked_mut(index).attached_to = offset;
+    }
 }

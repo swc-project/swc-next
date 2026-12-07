@@ -83,6 +83,7 @@ unsafe extern "C" {
     fn ast_get_string(ctx: u32, id: u64) -> u64;
     fn ast_add_utf8(ctx: u32, ptr: *const u8, len: usize) -> u64;
     fn ast_add_wtf8(ctx: u32, ptr: *const u8, len: usize) -> u64;
+    fn ast_comments(ctx: u32) -> u64;
     fn ast_comment_count(ctx: u32) -> u32;
     fn ast_comment(ctx: u32, index: u32) -> Comment;
     fn ast_push_comment(ctx: u32, comment: &Comment);
@@ -250,12 +251,21 @@ impl<'a, B> Ast<'a, B> {
 
     pub fn comments(&self) -> &[Comment] {
         self.comments.get_or_init(|| {
-            let len = unsafe { ast_comment_count(self.handle) };
-            let mut comments = ArenaVec::with_capacity_in(len as usize, self.allocator);
-            for index in 0..len {
-                comments.push(self.comment_at(index));
+            let (ptr, len) = unpack(unsafe { ast_comments(self.handle) });
+            if len == 0 {
+                return &[];
             }
-            comments.into_bump_slice()
+            // SAFETY: The provider returns its live comment table, which stays
+            // in place until a guest comment mutation invalidates this cache.
+            let comments = unsafe { slice::from_raw_parts(ptr as *const Comment, len as usize) };
+            if self.owned {
+                // A guest-owned AST can be dropped before its allocator.
+                let mut copy = ArenaVec::with_capacity_in(comments.len(), self.allocator);
+                copy.extend_from_slice_copy(comments);
+                copy.into_bump_slice()
+            } else {
+                comments
+            }
         })
     }
 
