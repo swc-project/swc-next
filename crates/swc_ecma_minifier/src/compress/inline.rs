@@ -771,7 +771,16 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
             Some((start, applies_to)) if start == first => applies_to,
             _ => first,
         };
-        kept[index] = !is_pure(&comment) || starts.contains(&applies_to);
+        // An annotation before parentheses, as in `/* #__PURE__ */ (f())`,
+        // applies to the call in them.
+        let rest = &source[applies_to as usize..];
+        let parenthesized = applies_to
+            + rest
+                .iter()
+                .position(|byte| *byte != b'(' && !byte.is_ascii_whitespace())
+                .unwrap_or(rest.len()) as u32;
+        kept[index] =
+            !is_pure(&comment) || starts.contains(&applies_to) || starts.contains(&parenthesized);
         next = Some((comment.span.start, applies_to));
     }
     if kept.iter().all(|kept| *kept) {

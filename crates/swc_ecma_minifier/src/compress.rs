@@ -2841,6 +2841,9 @@ mod tests {
 
         let output = minify_with_comments("function f(g){return /*#__PURE__*/g()}");
         assert!(output.contains("return /* #__PURE__ */ "), "{output}");
+
+        let output = minify_with_comments("function f(g){return /*#__PURE__*/(g())}");
+        assert!(output.contains("return /* #__PURE__ */ "), "{output}");
     }
 
     #[test]
