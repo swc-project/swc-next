@@ -5,7 +5,8 @@ use std::{
 
 use memchr::memchr2;
 use rustc_hash::FxHashMap;
-use swc_next_simd::prelude::*;
+use swc_next_simd::fearless_simd::Simd;
+use swc_next_simd::search::{ByteSearch, ByteVector, load, scan};
 
 use crate::util::next_code_point;
 
@@ -84,37 +85,35 @@ impl SourceMap<&str> {
 
 const LOWER_HEX: &[u8; 16] = b"0123456789abcdef";
 
+/// Bytes that a JSON string must escape.
+#[derive(Clone, Copy)]
+struct JsonSpecial;
+
+impl ByteSearch for JsonSpecial {
+    #[inline(always)]
+    fn lanes<S: Simd, V: ByteVector<S>>(self, simd: S, bytes: &[u8]) -> V::Mask {
+        let bytes = load::<S, V>(simd, bytes);
+        bytes.simd_lt(0x20) | bytes.simd_eq(b'"') | bytes.simd_eq(b'\\')
+    }
+}
+
+#[inline]
+fn is_json_special(byte: u8) -> bool {
+    byte < 0x20 || byte == b'"' || byte == b'\\'
+}
+
 fn push_json_string(out: &mut Vec<u8>, bytes: &[u8]) {
     out.push(b'"');
     let mut start = 0;
     let mut i = 0;
     let len = bytes.len();
     while i < len {
-        let mut found = false;
-        while let Some(chunk) = bytes[i..].first_chunk::<16>() {
-            let v = u8x16::from_array(*chunk);
-            let special = v.simd_lt(u8x16::splat(0x20))
-                | v.simd_eq(u8x16::splat(b'"'))
-                | v.simd_eq(u8x16::splat(b'\\'));
-            let run = special.first_set().unwrap_or(16);
-            i += run;
-            if run < 16 {
-                found = true;
-                break;
-            }
+        i += scan(&bytes[i..], JsonSpecial);
+        while i < len && !is_json_special(bytes[i]) {
+            i += 1;
         }
-        if !found {
-            while i < len {
-                let b = bytes[i];
-                if b < 0x20 || b == b'"' || b == b'\\' {
-                    found = true;
-                    break;
-                }
-                i += 1;
-            }
-            if !found {
-                break;
-            }
+        if i == len {
+            break;
         }
         if start < i {
             out.extend_from_slice(&bytes[start..i]);

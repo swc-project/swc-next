@@ -1,5 +1,6 @@
 use swc_next_allocator::wtf8::Wtf8;
-use swc_next_simd::prelude::*;
+use swc_next_simd::fearless_simd::Simd;
+use swc_next_simd::search::{ByteSearch, ByteVector, load, scan};
 
 const HEX: &[u8; 16] = b"0123456789ABCDEF";
 
@@ -19,6 +20,31 @@ pub(crate) fn push_code_point_escape(out: &mut Vec<u8>, code_point: u32) {
     out.push(b'}');
 }
 
+/// Bytes that a quoted string may need to escape.
+#[derive(Clone, Copy)]
+struct QuoteSpecial {
+    quote: u8,
+    inline_script: bool,
+}
+
+impl ByteSearch for QuoteSpecial {
+    #[inline(always)]
+    fn lanes<S: Simd, V: ByteVector<S>>(self, simd: S, bytes: &[u8]) -> V::Mask {
+        let bytes = load::<S, V>(simd, bytes);
+        let mut special = bytes.simd_lt(0x20)
+            | bytes.simd_ge(0x7f)
+            | bytes.simd_eq(b'\\')
+            | bytes.simd_eq(self.quote);
+        if self.inline_script {
+            special |= bytes.simd_eq(b'/');
+        }
+        if self.quote == b'`' {
+            special |= bytes.simd_eq(b'$');
+        }
+        special
+    }
+}
+
 pub(crate) fn quote_into(
     out: &mut Vec<u8>,
     value: &Wtf8,
@@ -32,24 +58,13 @@ pub(crate) fn quote_into(
     let mut start = 0;
     let mut i = 0;
     while i < value.len() {
-        while let Some(chunk) = value[i..].first_chunk::<16>() {
-            let bytes = u8x16::from_array(*chunk);
-            let mut special = bytes.simd_lt(u8x16::splat(0x20))
-                | bytes.simd_ge(u8x16::splat(0x7f))
-                | bytes.simd_eq(u8x16::splat(b'\\'))
-                | bytes.simd_eq(u8x16::splat(quote));
-            if inline_script {
-                special = special | bytes.simd_eq(u8x16::splat(b'/'));
-            }
-            if quote == b'`' {
-                special = special | bytes.simd_eq(u8x16::splat(b'$'));
-            }
-            let run = special.first_set().unwrap_or(16);
-            i += run;
-            if run < 16 {
-                break;
-            }
-        }
+        i += scan(
+            &value[i..],
+            QuoteSpecial {
+                quote,
+                inline_script,
+            },
+        );
         if i == value.len() {
             break;
         }

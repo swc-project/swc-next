@@ -13,7 +13,8 @@
 mod document;
 mod options;
 
-use swc_next_simd::{cmp::SimdPartialOrd, u8x16};
+use swc_next_simd::fearless_simd::Simd;
+use swc_next_simd::search::{ByteSearch, ByteVector, load, scan};
 
 pub use document::{
     ConditionTarget, CursorError, Doc, DocumentBufferError, FillEntry, FillSeparatorPolicy,
@@ -37,21 +38,37 @@ pub fn measure_text_width(source: &str) -> usize {
 
 #[inline]
 fn single_width_ascii(source: &str) -> bool {
-    if source.len() < u8x16::LEN {
-        source.bytes().all(|byte| (0x20..=0x7f).contains(&byte))
+    if source.len() < 16 {
+        source.bytes().all(is_single_width_ascii)
     } else {
         single_width_ascii_blocks(source)
     }
 }
 
+#[inline]
+fn is_single_width_ascii(byte: u8) -> bool {
+    (0x20..=0x7f).contains(&byte)
+}
+
 // Keep the vector loop out of callers that emit short punctuation and identifiers.
 #[inline(never)]
 fn single_width_ascii_blocks(source: &str) -> bool {
-    let (blocks, tail) = source.as_bytes().as_chunks::<16>();
-    blocks.iter().all(|block| {
-        let bytes = u8x16::from_array(*block);
-        !(bytes.simd_lt(u8x16::splat(0x20)) | bytes.simd_gt(u8x16::splat(0x7f))).any()
-    }) && tail.iter().all(|byte| (0x20..=0x7f).contains(byte))
+    let offset = scan(source.as_bytes(), NotSingleWidthAscii);
+    source.as_bytes()[offset..]
+        .iter()
+        .all(|&byte| is_single_width_ascii(byte))
+}
+
+/// Control characters and non-ASCII bytes.
+#[derive(Clone, Copy)]
+struct NotSingleWidthAscii;
+
+impl ByteSearch for NotSingleWidthAscii {
+    #[inline(always)]
+    fn lanes<S: Simd, V: ByteVector<S>>(self, simd: S, bytes: &[u8]) -> V::Mask {
+        let bytes = load::<S, V>(simd, bytes);
+        bytes.simd_lt(0x20) | bytes.simd_gt(0x7f)
+    }
 }
 
 /// Version of the serialized document buffer.

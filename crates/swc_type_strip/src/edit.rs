@@ -2,8 +2,7 @@ use std::borrow::Cow;
 
 use swc_next_ecma_ast::Span;
 
-use swc_next_simd::prelude::{Select, SimdPartialOrd};
-use swc_next_simd::{mask8x16, u8x16};
+use swc_next_simd::fearless_simd::{Select, Simd, SimdBase, SimdMask};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum FixedSubstitution {
@@ -192,6 +191,39 @@ const BLANK_ASCII: [u8; 128] = {
     table
 };
 
+/// The shortest source that [`push_blank`] blanks with SIMD vectors.
+const BLANK_VECTORS_MIN: usize = 32;
+
+/// Blanks the leading native-width vectors of `source` that hold only ASCII into `destination`,
+/// and returns the number of bytes blanked.
+///
+/// # Safety
+/// `destination` must be valid for writes of `source.len()` bytes.
+#[inline(always)]
+unsafe fn blank_ascii_vectors<S: Simd>(simd: S, source: &[u8], destination: *mut u8) -> usize {
+    let width = S::u8s::LEN;
+    let mut offset = 0;
+    while let Some(chunk) = source.get(offset..offset + width) {
+        let bytes = S::u8s::from_slice(simd, chunk);
+        if bytes.simd_gt(0x7F).any_true() {
+            break;
+        }
+        let blank = (bytes - b'\t').simd_gt(b'\r' - b'\t');
+        let blanked = blank.select(S::u8s::splat(simd, b' '), bytes);
+        // SAFETY: The caller provides `source.len()` writable bytes, and `chunk` ends within
+        // `source`.
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                blanked.as_slice().as_ptr(),
+                destination.add(offset),
+                width,
+            );
+        }
+        offset += width;
+    }
+    offset
+}
+
 fn push_blank(output: &mut String, source: &str) {
     debug_assert!(output.capacity() - output.len() >= source.len());
     let output_start = output.len();
@@ -205,26 +237,16 @@ fn push_blank(output: &mut String, source: &str) {
         let destination = output.as_mut_ptr().add(output_start);
 
         while offset < source.len() {
-            let mut vectors = 0;
-            let (chunks, _) = source.as_bytes()[offset..].as_chunks::<{ u8x16::LEN }>();
-            for chunk in chunks {
-                let bytes = u8x16::from_array(*chunk);
-                if bytes.simd_gt(u8x16::splat(0x7F)).any() {
-                    break;
-                }
-
-                let blank: mask8x16 =
-                    (bytes - u8x16::splat(b'\t')).simd_gt(u8x16::splat(b'\r' - b'\t'));
-                let blanked = blank.select(u8x16::splat(b' '), bytes).to_array();
-                std::ptr::copy_nonoverlapping(
-                    blanked.as_ptr(),
-                    destination.add(written + vectors * u8x16::LEN),
-                    u8x16::LEN,
-                );
-                vectors += 1;
+            // Shorter runs are cheaper in words than through a call.
+            if source.len() - offset >= BLANK_VECTORS_MIN {
+                let blanked = swc_next_simd::dispatch!(simd => blank_ascii_vectors(
+                    simd,
+                    &source.as_bytes()[offset..],
+                    destination.add(written),
+                ));
+                written += blanked;
+                offset += blanked;
             }
-            written += vectors * u8x16::LEN;
-            offset += vectors * u8x16::LEN;
 
             while let Some(word) = source.as_bytes().get(offset..offset + 8) {
                 let word = u64::from_le_bytes(word.try_into().unwrap());

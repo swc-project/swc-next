@@ -7,8 +7,9 @@ use swc_next_ecma_ast::{
     Comment, CommentKind, CommentPosition, Span, is_ident_continue_ascii, is_ident_start_ascii,
 };
 
+use swc_next_simd::fearless_simd::Simd;
 use swc_next_simd::memchr::memchr4;
-use swc_next_simd::prelude::*;
+use swc_next_simd::search::{ByteSearch, ByteVector, load, scan};
 
 use super::config::{NoTokenParserConfig, ParserConfig};
 use super::token::{Token, TokenFlag, TokenTag, flag_mask};
@@ -586,7 +587,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     /// position and value of the next byte, or `None` at the end of the source.
     ///
     /// AArch64 scans space runs eight bytes at a time. Other targets classify spaces, tabs,
-    /// and line feeds together in 16-byte SIMD batches.
+    /// and line feeds together in SIMD vectors.
     #[inline]
     fn skip_line_feed_indentation(&self, line_feed: u32) -> Option<(u32, u8)> {
         let mut start = line_feed as usize + 1;
@@ -619,19 +620,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         }
         #[cfg(not(target_arch = "aarch64"))]
         {
-            /// Bytes one [`u8x16`] batch covers.
-            const BATCH_SIZE: usize = 16;
-
-            while let Some(chunk) = self.source.get(start..start + BATCH_SIZE) {
-                let chunk: &[u8; BATCH_SIZE] = chunk.try_into().unwrap();
-                let bytes = u8x16::from_array(*chunk);
-                let skipped = bytes.simd_eq(u8x16::splat(b' '))
-                    | (bytes.simd_eq(u8x16::splat(b'\t')) | bytes.simd_eq(u8x16::splat(b'\n')));
-                if let Some(lane) = (!skipped).first_set() {
-                    return Some(((start + lane) as u32, chunk[lane]));
-                }
-                start += BATCH_SIZE;
-            }
+            start += scan(&self.source[start..], IndentationEnd);
         }
         while matches!(self.source.get(start), Some(b' ' | b'\t' | b'\n')) {
             start += 1;
@@ -2079,25 +2068,12 @@ fn line_comment_end(src: &[u8], mut pos: usize) -> usize {
 fn block_comment_end(src: &[u8], mut pos: usize, line_break: &mut bool) -> Option<usize> {
     while pos < src.len() {
         // Preserve line-terminator bookkeeping while searching for */.
-        // The overlapping load also catches a terminator across chunks.
-        while src.len() - pos > 16 {
-            let bytes = u8x16::from_slice(&src[pos..]);
-            let next = u8x16::from_slice(&src[pos + 1..]);
-            let end = bytes.simd_eq(u8x16::splat(b'*')) & next.simd_eq(u8x16::splat(b'/'));
-            // Once recorded, further line breaks cannot change the next token's flags.
-            let special = if *line_break {
-                end
-            } else {
-                end | bytes.simd_eq(u8x16::splat(b'\n'))
-                    | bytes.simd_eq(u8x16::splat(b'\r'))
-                    | bytes.simd_eq(u8x16::splat(0xE2))
-            };
-            if let Some(offset) = special.first_set() {
-                pos += offset;
-                break;
-            }
-            pos += 16;
-        }
+        pos += scan(
+            &src[pos..],
+            BlockCommentStop {
+                line_break: *line_break,
+            },
+        );
 
         match src[pos] {
             b'*' if pos + 1 < src.len() && src[pos + 1] == b'/' => return Some(pos + 2),
@@ -2119,6 +2095,45 @@ fn block_comment_end(src: &[u8], mut pos: usize, line_break: &mut bool) -> Optio
         }
     }
     None
+}
+
+/// Bytes that end a run of line feeds, spaces, and tabs.
+#[cfg(not(target_arch = "aarch64"))]
+#[derive(Clone, Copy)]
+struct IndentationEnd;
+
+#[cfg(not(target_arch = "aarch64"))]
+impl ByteSearch for IndentationEnd {
+    #[inline(always)]
+    fn lanes<S: Simd, V: ByteVector<S>>(self, simd: S, bytes: &[u8]) -> V::Mask {
+        let bytes = load::<S, V>(simd, bytes);
+        !(bytes.simd_eq(b' ') | (bytes.simd_eq(b'\t') | bytes.simd_eq(b'\n')))
+    }
+}
+
+/// The `*/` that ends a block comment and, until the comment has a line break, the bytes that
+/// can start a line terminator.
+#[derive(Clone, Copy)]
+struct BlockCommentStop {
+    line_break: bool,
+}
+
+impl ByteSearch for BlockCommentStop {
+    /// The overlapping load of the next byte also catches a `*/` across vectors.
+    const LOOKAHEAD: usize = 1;
+
+    #[inline(always)]
+    fn lanes<S: Simd, V: ByteVector<S>>(self, simd: S, bytes: &[u8]) -> V::Mask {
+        let next = load::<S, V>(simd, &bytes[1..]);
+        let bytes = load::<S, V>(simd, bytes);
+        let end = bytes.simd_eq(b'*') & next.simd_eq(b'/');
+        // Once recorded, further line breaks cannot change the next token's flags.
+        if self.line_break {
+            end
+        } else {
+            end | bytes.simd_eq(b'\n') | bytes.simd_eq(b'\r') | bytes.simd_eq(0xE2)
+        }
+    }
 }
 
 /// Returns the token flags of a fast-path token, which may only follow a line break.
