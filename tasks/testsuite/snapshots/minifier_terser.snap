@@ -1,6 +1,6 @@
 minifier * terser
 ========================
-Positive Passed: 248/1577 (15.73%)
+Positive Passed: 255/1577 (16.17%)
 Negative Passed: 598/610 (98.03%)
 Panicked: 0/2187 (0.00%)
 Skipped: 353/2187 (16.14%)
@@ -202,8 +202,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/tr
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/unsafe_builtin/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/defaults/defaults_true_conditionals_false/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/defaults/defaults_true_evaluate_false/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/destructure_empty_array_1/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/destructure_empty_array_2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/destructure_empty_array_3/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/destructuring_with_undefined_as_default_assignment/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/empty_object_destructuring_3/input.js - output differs from reference output
@@ -212,11 +210,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructurin
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/export_function_containing_destructuring_decl/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/export_unreferenced_declarations_2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/issue_3205_5/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/issue_t111_1/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/issue_t111_2a/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/issue_t111_2b/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/issue_t111_2c/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/issue_t111_3/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/unused_destructuring_arrow_param/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/unused_destructuring_class_method_param/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/unused_destructuring_decl_1/input.js - output differs from reference output
