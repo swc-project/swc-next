@@ -1,9 +1,11 @@
 use std::{
     collections::{HashMap, HashSet},
     fmt::Write,
+    fs,
 };
 
 use convert_case::{Case, Casing};
+use syn::{Expr, Item, Lit};
 
 use crate::{
     output::RawOutput,
@@ -13,6 +15,7 @@ use crate::{
 use super::estree::ENUMS;
 
 const OUTPUT_DIR: &str = "packages/protocol/ast";
+const JSX_ENTITIES_SOURCE: &str = "crates/swc_ecma_ast/src/syntax.rs";
 
 // Switch hit frequencies from the 25 codec benchmark fixtures, normalized per
 // fixture and combined across JS/TS. Unobserved cases follow the profiled cases.
@@ -185,7 +188,9 @@ fn encoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         writeln!(enums, "  [{}], // {name}", values.join(", ")).unwrap();
     }
     enums.push_str("]);\n");
-    let mut output = PREAMBLE.replace("__ENUMS__", &enums);
+    let mut output = PREAMBLE
+        .replace("__ENUMS__", &enums)
+        .replace("__JSX_ENTITIES__", &jsx_entities());
     let mut helpers = String::from(HELPERS);
     let dispatch = EncoderDispatch::new(schema, is_ts);
     for (kind, ast) in schema
@@ -215,6 +220,55 @@ fn encoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
             &format!("enumValue({index},"),
         );
     }
+    output
+}
+
+/// Emits the parser's `XHTML_ENTITIES` table from `swc_next_ecma_ast::jsx` so
+/// the encoder decodes JSX text with the same character references.
+fn jsx_entities() -> String {
+    let content = fs::read_to_string(JSX_ENTITIES_SOURCE)
+        .unwrap_or_else(|_| panic!("Cannot find {JSX_ENTITIES_SOURCE}"));
+    let file = syn::parse_file(&content)
+        .unwrap_or_else(|error| panic!("cannot parse {JSX_ENTITIES_SOURCE}: {error}"));
+    let table = file
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Item::Mod(module) if module.ident == "jsx" => module.content.as_ref(),
+            _ => None,
+        })
+        .and_then(|(_, items)| {
+            items.iter().find_map(|item| match item {
+                Item::Const(item) if item.ident == "XHTML_ENTITIES" => Some(&*item.expr),
+                _ => None,
+            })
+        });
+    let Some(Expr::Reference(table)) = table else {
+        panic!("XHTML_ENTITIES not found in {JSX_ENTITIES_SOURCE}");
+    };
+    let Expr::Array(table) = &*table.expr else {
+        panic!("XHTML_ENTITIES must be an array literal");
+    };
+
+    let mut output = String::from("const JSX_ENTITIES = {\n  __proto__: null,");
+    for (index, entry) in table.elems.iter().enumerate() {
+        let Expr::Tuple(entry) = entry else {
+            panic!("XHTML_ENTITIES entries must be tuples");
+        };
+        let mut fields = entry.elems.iter();
+        let (Some(Expr::Lit(name)), Some(Expr::Lit(value)), None) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            panic!("XHTML_ENTITIES entries must be (&str, u16) literals");
+        };
+        let (Lit::Str(name), Lit::Int(value)) = (&name.lit, &value.lit) else {
+            panic!("XHTML_ENTITIES entries must be (&str, u16) literals");
+        };
+        let value: u16 = value.base10_parse().unwrap();
+        output.push_str(if index % 8 == 0 { "\n  " } else { " " });
+        write!(output, "{}: 0x{value:04X},", name.value()).unwrap();
+    }
+    output.push_str("\n};\n");
     output
 }
 
@@ -1240,7 +1294,7 @@ const isWellFormed = String.prototype.isWellFormed
     };
 
 __ENUMS__
-
+__JSX_ENTITIES__
 // Maximum combined capacity of the reusable data buffers.
 const MAX_ENCODER_CACHE_BYTES = 32 * 1024 * 1024;
 let reusableBuffers;
@@ -1598,11 +1652,44 @@ const HELPERS: &str = r#"  function clearState() {
     });
   }
 
+  // Decodes character references like `decode_jsx_entities_utf8` in
+  // `swc_next_ecma_ast::jsx`, which the parser uses for `JSXText.value`.
+  function decodeJsxText(raw) {
+    let result = "";
+    let last = 0;
+    for (let amp = raw.indexOf("&"); amp >= 0; amp = raw.indexOf("&", amp + 1)) {
+      let end = amp + 1;
+      let code = -1;
+      if (raw.charCodeAt(end) === 0x23) {
+        const hex = raw.charCodeAt(++end) === 0x78;
+        if (hex) end++;
+        const digits = end;
+        let value = 0;
+        for (; end < raw.length && value <= 0x10ffff; end++) {
+          const ch = raw.charCodeAt(end);
+          const digit = hex ? hexDigit(ch) : ch >= 0x30 && ch <= 0x39 ? ch - 0x30 : -1;
+          if (digit < 0) break;
+          value = value * (hex ? 16 : 10) + digit;
+        }
+        if (end > digits && raw.charCodeAt(end) === 0x3b && value <= 0x10ffff) code = value;
+      } else {
+        while (/[0-9A-Za-z]/.test(raw[end] ?? "")) end++;
+        if (raw.charCodeAt(end) === 0x3b) code = JSX_ENTITIES[raw.slice(amp + 1, end)] ?? -1;
+      }
+      // JSX text is UTF-8, so the parser leaves lone surrogates undecoded.
+      if (code < 0 || (code >= 0xd800 && code <= 0xdfff)) continue;
+      result += raw.slice(last, amp) + String.fromCodePoint(code);
+      last = end + 1;
+      amp = end;
+    }
+    return last === 0 ? raw : result + raw.slice(last);
+  }
+
   function jsxTextValue(node) {
     const value = node.value;
     const raw = node.raw;
     if (typeof value !== "string") return typeof raw === "string" ? raw : "";
-    if (typeof raw === "string" && (raw === value || raw.includes("&"))) {
+    if (typeof raw === "string" && (raw === value || decodeJsxText(raw) === value)) {
       return raw;
     }
     return escapeJsxText(value);
