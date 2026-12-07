@@ -13,22 +13,22 @@
   "dependencies": {
     "@swc-next/types": "workspace:*",
     "jotai": "^2.20.3",
-    "lucide-react": "^1.46.0",
-    "monaco-editor": "^0.57.0",
-    "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "lucide-react": "^1.88.0",
+    "monaco-editor": "^0.58.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@fontsource-variable/inter": "catalog:",
-    "@rsbuild/core": "^2.2.13",
+    "@rsbuild/core": "^2.3.8",
     "@rsbuild/plugin-react": "^2.1.1",
     "@swc-next/protocol": "workspace:*",
-    "@tailwindcss/postcss": "^4.3.3",
+    "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "catalog:",
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
-    "postcss": "^8.5.6",
-    "tailwindcss": "^4.3.3",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5",
     "typescript": "catalog:"
   },
   "wasm": {
