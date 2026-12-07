@@ -1,1 +1,1 @@
-export function f(){var r=[void 0,value];return 1}
+export function f(){return value,1}

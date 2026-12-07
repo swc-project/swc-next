@@ -1,1 +1,1 @@
-function f(){let s=run(),c=source.x;var e=missing;let{x:o}=source,r=[...source],u={[source]:1},t=class{},n=this,i=`${source}`}
+function f(){run(),source.x,missing;let{x:o}=source;[...source],{[source]:1},class{},this,`${source}`}
