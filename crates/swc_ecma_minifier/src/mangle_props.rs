@@ -1549,12 +1549,27 @@ fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<Node
 /// grouped with the `extends` expression of their class, and the `this`
 /// expressions at the top level. An external base class gives the instances
 /// and the class its own properties, as `super.a()` and `this.a()` call
-/// `a` of `Base` in `class extends Base`.
+/// `a` of `Base` in `class extends Base`. The `extends` expression and the
+/// computed keys of a class read the `this` around the class.
 fn class_receivers(ast: &Ast<'_>) -> (Vec<(Expr, Vec<NodeId>)>, Vec<NodeId>) {
+    /// A function or class body that binds `this`, or a computed key of a
+    /// class member, which reads the `this` around its class.
+    #[derive(Clone, Copy)]
+    enum Context {
+        Function,
+        /// A class body, with the base class, if any.
+        Class(Option<Expr>),
+        Key,
+    }
+    /// What `this` reads in a context.
+    #[derive(Clone, Copy)]
+    enum Receiver {
+        TopLevel,
+        /// The class at this index of `classes` or its instances.
+        Class(usize),
+        Other,
+    }
     let mut receivers = Vec::new();
-    // The functions and classes that bind `this`, with their spans and
-    // their base class, if any, or `None` for a function that is not a
-    // method of a class.
     let mut contexts = Vec::new();
     let mut methods = IdSet::default();
     for index in 0..ast.node_count() {
@@ -1563,14 +1578,21 @@ fn class_receivers(ast: &Ast<'_>) -> (Vec<(Expr, Vec<NodeId>)>, Vec<NodeId>) {
             NodeKindData::ThisExpression(_) | NodeKindData::Super(_) => {
                 receivers.push((ast.span(node).start, node));
             }
-            NodeKindData::Function(_) => contexts.push((ast.span(node), node, None)),
-            // The `extends` expression reads the `this` around the class.
+            NodeKindData::Function(_) => contexts.push((ast.span(node), node, Context::Function)),
             NodeKindData::Class(class) => {
                 let body = ast.span(class.body(ast).node_id());
-                contexts.push((body, node, Some(class.super_class(ast))));
+                contexts.push((body, node, Context::Class(class.super_class(ast))));
             }
             NodeKindData::MethodDefinition(method) => {
                 methods.insert(method.value(ast).node_id());
+                if method.computed(ast) {
+                    let key = method.key(ast).node_id();
+                    contexts.push((ast.span(key), key, Context::Key));
+                }
+            }
+            NodeKindData::PropertyDefinition(property) if property.computed(ast) => {
+                let key = property.key(ast).node_id();
+                contexts.push((ast.span(key), key, Context::Key));
             }
             _ => {}
         }
@@ -1582,37 +1604,48 @@ fn class_receivers(ast: &Ast<'_>) -> (Vec<(Expr, Vec<NodeId>)>, Vec<NodeId>) {
     }
     receivers.sort_unstable_by_key(|&(start, _)| start);
     contexts.sort_unstable_by_key(|&(span, _, _)| (span.start, std::cmp::Reverse(span.end)));
-    // The enclosing contexts, with their end and the index in `classes` of
-    // the class whose `this` they bind.
-    let mut stack: Vec<(u32, Option<usize>)> = Vec::new();
+    // The enclosing contexts, with their end, what `this` reads in them, and
+    // whether they are a class body.
+    let mut stack: Vec<(u32, Receiver, bool)> = Vec::new();
+    let receiver_of = |stack: &[(u32, Receiver, bool)]| {
+        stack
+            .last()
+            .map_or(Receiver::TopLevel, |&(_, receiver, _)| receiver)
+    };
     let mut next = contexts.iter().peekable();
     for (start, node) in receivers {
-        while let Some(&(span, context, super_class)) =
-            next.next_if(|(span, _, _)| span.start <= start)
-        {
-            while stack.last().is_some_and(|&(end, _)| end <= span.start) {
+        while let Some(&(span, context, kind)) = next.next_if(|(span, _, _)| span.start <= start) {
+            while stack.last().is_some_and(|&(end, _, _)| end <= span.start) {
                 stack.pop();
             }
-            let class = match super_class {
+            let receiver = match kind {
                 // A class without `extends` has no external properties.
-                Some(None) => None,
-                Some(Some(super_class)) => {
+                Context::Class(None) => Receiver::Other,
+                Context::Class(Some(super_class)) => {
                     classes.push((super_class, Vec::new()));
-                    Some(classes.len() - 1)
+                    Receiver::Class(classes.len() - 1)
                 }
                 // A method binds `this` to its class or its instances.
-                None if methods.contains(context) => stack.last().and_then(|&(_, class)| class),
-                None => None,
+                Context::Function if methods.contains(context) => match receiver_of(&stack) {
+                    Receiver::Class(class) => Receiver::Class(class),
+                    _ => Receiver::Other,
+                },
+                Context::Function => Receiver::Other,
+                // A computed key reads the `this` around its class.
+                Context::Key => {
+                    let class = stack.iter().rposition(|&(_, _, class)| class);
+                    receiver_of(&stack[..class.unwrap_or(stack.len())])
+                }
             };
-            stack.push((span.end, class));
+            stack.push((span.end, receiver, matches!(kind, Context::Class(_))));
         }
-        while stack.last().is_some_and(|&(end, _)| end <= start) {
+        while stack.last().is_some_and(|&(end, _, _)| end <= start) {
             stack.pop();
         }
-        match stack.last() {
-            Some(&(_, Some(class))) => classes[class].1.push(node),
-            Some(&(_, None)) => {}
-            None => top_level.push(node),
+        match receiver_of(&stack) {
+            Receiver::Class(class) => classes[class].1.push(node),
+            Receiver::Other => {}
+            Receiver::TopLevel => top_level.push(node),
         }
     }
     classes.retain(|(_, nodes)| !nodes.is_empty());

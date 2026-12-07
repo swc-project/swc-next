@@ -13,3 +13,6 @@ console.log(new Bus().listenerCount("data"), new Channel().count(), { listenerCo
 var WidgetBase = class {};
 class Widget extends this.WidgetBase {}
 console.log(new Widget() instanceof WidgetBase);
+var _methodName = "run";
+class Service { [this._methodName]() { return 7; } }
+console.log(new Service().run());
