@@ -1145,6 +1145,7 @@ impl Compressor {
         found: &mut bool,
     ) -> Walk {
         if let Some(value) = self.found(ast, search, expr) {
+            let value = self.move_unnamed(ast, value, expr);
             return Walk::Found(Some(self.compress_moved(ast, value, flags)));
         }
         let several = matches!(search.target, Some(Target::Pure));

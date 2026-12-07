@@ -18,3 +18,22 @@ export function pick(fast) {
   else Handler = class {};
   return [handler.name, Handler.name];
 }
+export function folded(register) {
+  const DEBUG = false;
+  const handler = DEBUG ? register : () => {};
+  const Service = null ?? class {};
+  register(handler, Service);
+  return [handler.name, Service.name];
+}
+export function moved(register) {
+  const DEBUG = false;
+  const value = DEBUG ? register : () => {};
+  const handler = value;
+  register(handler);
+  return handler.name;
+}
+export function collapsed(register) {
+  const DEBUG = false;
+  const handler = DEBUG ? register : () => {};
+  return handler.name;
+}

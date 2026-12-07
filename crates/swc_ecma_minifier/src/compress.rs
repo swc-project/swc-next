@@ -2,16 +2,18 @@ use std::cell::{Cell, RefCell};
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArrowFunctionExpression, Ast, AstCtx, AstUtf8, BinaryExpression, BinaryOperator,
+    ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, AssignmentPattern,
+    AssignmentTargetData, Ast, AstCtx, AstUtf8, BinaryExpression, BinaryOperator,
     BindingIdentifier, BindingPattern, BindingPatternData, BindingProperty, BlockStatement,
-    CallExpression, CatchClause, Class, ClassType, ConditionalExpression, DeclData, Expr, ExprData,
-    ForStatement, ForStatementInitData, Function, FunctionBody, FunctionType, GetSpan,
+    CallExpression, CatchClause, Class, ClassType, ConditionalExpression, DeclData,
+    ExportDefaultDeclaration, ExportDefaultDeclarationKindData, Expr, ExprData, ForStatement,
+    ForStatementInitData, FormalParameter, Function, FunctionBody, FunctionType, GetSpan,
     IdentifierReference, IfStatement, LogicalExpression, LogicalOperator, MemberExpression, NodeId,
-    NodeKind, NodeKindData, ObjectProperty, Program, PropertyKey, PropertyKeyData,
-    SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData, SubRange, SwitchCase,
-    TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith,
-    UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind,
-    WhileStatement,
+    NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey,
+    PropertyKeyData, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData, SubRange,
+    SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
+    TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator,
+    VariableKind, WhileStatement,
 };
 use swc_next_ecma_semantic::{
     AnalyzeOptions, NameResolution, SymbolFlags, analyze, scope::ScopeKind,
@@ -474,6 +476,8 @@ pub(super) fn compress(
         function_starts: Vec::new(),
         branches: Vec::new(),
         reference_positions: IdSet::default(),
+        naming_positions: IdSet::default(),
+        unnamed: IdSet::default(),
         statement_list: StatementList::default(),
         collapse_buffers: collapse::Buffers::default(),
         collapse_pure: collapse::PureReads::default(),
@@ -520,6 +524,13 @@ struct Compressor {
     /// tag, or a `delete` or `typeof` operand, where a reference keeps its
     /// receiver.
     reference_positions: IdSet<NodeId>,
+    /// Values in positions that give their names to anonymous functions and
+    /// classes, as in `const a = b`, which are not such functions or classes;
+    /// see `mark_naming_position`. An entry stays until its value is
+    /// replaced, so `move_unnamed` sees whether a read is in such a position.
+    naming_positions: IdSet<NodeId>,
+    /// The `(0, value)` sequences that `keep_unnamed` builds.
+    unnamed: IdSet<NodeId>,
     statement_list: StatementList,
     /// Buffers of `collapse_list`.
     collapse_buffers: collapse::Buffers,
@@ -719,6 +730,66 @@ impl Compressor {
         let zero = number(ast, span, 0.0);
         let expressions = ast.add_sub_range([zero, kept]);
         Expr::SequenceExpression(ast.sequence_expression(span, expressions))
+    }
+
+    /// Records `value`, in a position that gives its name to an anonymous
+    /// function or class, as in `const a = b`, when `keep_fnames` or
+    /// `keep_classnames` keeps the `name` of such values and `value` does
+    /// not take the name; see `keep_unnamed`.
+    fn mark_naming_position(&mut self, ast: &Ast<'_>, value: Expr) {
+        let (functions, classes) = (self.options.keep_fnames, self.options.keep_classnames);
+        if (functions || classes) && !crate::mangle::takes_name(ast, value, functions, classes) {
+            self.naming_positions
+                .insert(skip_parentheses(ast, value).node_id());
+        }
+    }
+
+    /// Returns the expression that replaces `node`, given the `replacement`
+    /// from compression. In a position from `mark_naming_position`, an
+    /// anonymous function or class that a fold or a moved function leaves,
+    /// as in `const a = b ? () => 1 : 0`, becomes `(0, value)`, so it does
+    /// not take the name that the source does not give it.
+    fn keep_unnamed(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        replacement: Option<Expr>,
+    ) -> Option<Expr> {
+        if !self.naming_positions.contains(node.node_id()) {
+            return replacement;
+        }
+        let value = replacement.unwrap_or(node);
+        if !crate::mangle::takes_name(
+            ast,
+            value,
+            self.options.keep_fnames,
+            self.options.keep_classnames,
+        ) {
+            if replacement.is_some() {
+                self.naming_positions.remove(node.node_id());
+            }
+            return replacement;
+        }
+        self.naming_positions.remove(node.node_id());
+        let span = value.span(ast);
+        let zero = number(ast, span, 0.0);
+        let expressions = ast.add_sub_range([zero, value]);
+        let sequence = Expr::SequenceExpression(ast.sequence_expression(span, expressions));
+        self.unnamed.insert(sequence.node_id());
+        Some(sequence)
+    }
+
+    /// Returns the value that moves into `read`: a `(0, value)` sequence
+    /// from `keep_unnamed` becomes `value` where nothing gives it a name.
+    pub(super) fn move_unnamed(&self, ast: &Ast<'_>, value: Expr, read: Expr) -> Expr {
+        if self.unnamed.contains(value.node_id())
+            && !self.naming_positions.contains(read.node_id())
+            && let ExprData::SequenceExpression(sequence) = ast.expr_data(value)
+            && let Some(id) = sequence.expressions(ast).iter().next_back()
+        {
+            return ast.get_node_in_sub_range(id);
+        }
+        value
     }
 
     fn conditional(
@@ -1607,6 +1678,94 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         TraverseAction::Continue
     }
 
+    fn enter_variable_declarator(
+        &mut self,
+        node: VariableDeclarator,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<VariableDeclarator> {
+        if let Some(init) = node.init(ctx.ast) {
+            self.mark_naming_position(ctx.ast, init);
+        }
+        TraverseAction::Continue
+    }
+
+    fn enter_formal_parameter(
+        &mut self,
+        node: FormalParameter,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<FormalParameter> {
+        if let Some(initializer) = node.initializer(ctx.ast) {
+            self.mark_naming_position(ctx.ast, initializer);
+        }
+        TraverseAction::Continue
+    }
+
+    fn enter_assignment_pattern(
+        &mut self,
+        node: AssignmentPattern,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<AssignmentPattern> {
+        self.mark_naming_position(ctx.ast, node.right(ctx.ast));
+        TraverseAction::Continue
+    }
+
+    fn enter_assignment_expression(
+        &mut self,
+        node: AssignmentExpression,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<AssignmentExpression> {
+        let ast = &*ctx.ast;
+        // Only an assignment to a name names the value.
+        if matches!(
+            node.operator(ast),
+            AssignmentOperator::Assign
+                | AssignmentOperator::LogicalAndAssign
+                | AssignmentOperator::LogicalOrAssign
+                | AssignmentOperator::NullishAssign
+        ) && let AssignmentTargetData::SimpleAssignmentTarget(target) =
+            ast.assignment_target_data(node.left(ast))
+            && let SimpleAssignmentTargetData::IdentifierReference(_) =
+                ast.simple_assignment_target_data(target)
+        {
+            self.mark_naming_position(ast, node.right(ast));
+        }
+        TraverseAction::Continue
+    }
+
+    fn enter_object_property(
+        &mut self,
+        node: ObjectProperty,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<ObjectProperty> {
+        self.mark_naming_position(ctx.ast, node.value(ctx.ast));
+        TraverseAction::Continue
+    }
+
+    fn enter_property_definition(
+        &mut self,
+        node: PropertyDefinition,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<PropertyDefinition> {
+        if let Some(value) = node.value(ctx.ast) {
+            self.mark_naming_position(ctx.ast, value);
+        }
+        TraverseAction::Continue
+    }
+
+    fn enter_export_default_declaration(
+        &mut self,
+        node: ExportDefaultDeclaration,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<ExportDefaultDeclaration> {
+        let ast = &*ctx.ast;
+        if let ExportDefaultDeclarationKindData::Expr(value) =
+            ast.export_default_declaration_kind_data(node.declaration(ast))
+        {
+            self.mark_naming_position(ast, value);
+        }
+        TraverseAction::Continue
+    }
+
     fn enter_function(
         &mut self,
         node: Function,
@@ -1865,6 +2024,10 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                     function.set_id(ctx.ast, None);
                 }
             }
+            // A moved value takes the position of its read.
+            if self.naming_positions.remove(node.node_id()) {
+                self.naming_positions.insert(function.node_id());
+            }
             return TraverseAction::ReplaceContinue(function);
         }
         if self.options.booleans || self.options.conditionals {
@@ -1884,6 +2047,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             return TraverseAction::ReplaceSkip(undefined(ctx.ast, span));
         }
         let replacement = self.compress_expr(ctx.ast, node, context);
+        let replacement = self.keep_unnamed(ctx.ast, node, replacement);
         replacement.map_or(TraverseAction::Continue, TraverseAction::ReplaceSkip)
     }
 }

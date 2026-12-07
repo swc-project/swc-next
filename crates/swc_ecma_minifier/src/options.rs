@@ -230,9 +230,12 @@ pub struct CompressOptions {
     /// Keep the unused names of class expressions, which `unused` removes
     /// otherwise, and keep anonymous classes in the bindings that name them,
     /// as in `const a = class {}`, which `collapse_vars` moves to their use
-    /// otherwise. A class's `name` property reads its name. Mangling still
-    /// shortens these names unless `MangleOptions::keep_classnames` is set
-    /// too. Disabled by default, as in terser.
+    /// otherwise. A class's `name` property reads its name. A value that
+    /// folds to an anonymous class in such a position, as in `const a = b ??
+    /// class {}` for a constant `b`, becomes `(0, class {})`, so it gets no
+    /// name that the source does not give it. Mangling still shortens these
+    /// names unless `MangleOptions::keep_classnames` is set too. Disabled by
+    /// default, as in terser.
     pub keep_classnames: bool,
     /// Keep the unused trailing parameters of functions, which a function's
     /// `length` counts. When disabled, they are removed from every function
@@ -244,7 +247,10 @@ pub struct CompressOptions {
     /// moves to their use. Anonymous functions stay in the bindings that
     /// name them, as in `const a = () => {}`, which `reduce_funcs` and
     /// `collapse_vars` move to their use otherwise. A function's `name`
-    /// property reads its name.
+    /// property reads its name. A value that folds or moves to an anonymous
+    /// function in such a position, as in `const a = b ? () => {} : c` for a
+    /// constant `b`, becomes `(0, () => {})`, so it gets no name that the
+    /// source does not give it.
     /// Mangling still shortens these names unless `MangleOptions::keep_fnames`
     /// is set too. Disabled by default, as in terser.
     pub keep_fnames: bool,
