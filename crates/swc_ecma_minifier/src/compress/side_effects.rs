@@ -184,16 +184,12 @@ impl Compressor {
                 self.collect_effects(ast, parenthesized.expression(ast), effects);
             }
             // Methods and instance fields do not run when the class is
-            // created; see `effects::class_members`. Outside strict code,
-            // code in the heritage keeps the class; see
-            // `effects::heritage_runs_code`.
+            // created; see `effects::class_members`. The heritage can keep
+            // the class; see `reduce::keeps_heritage`.
             ExprData::Class(class)
                 if !effects::class_members(ast, class, &|expr| {
                     effects::may_have_side_effects(ast, expr)
-                }) && !(self.candidates.sloppy_classes.contains(class.node_id())
-                    && class
-                        .super_class(ast)
-                        .is_some_and(|heritage| effects::heritage_runs_code(ast, heritage))) =>
+                }) && !self.candidates.kept_heritage.contains(class.node_id()) =>
             {
                 if let Some(heritage) = class.super_class(ast) {
                     self.collect_effects(ast, heritage, effects);

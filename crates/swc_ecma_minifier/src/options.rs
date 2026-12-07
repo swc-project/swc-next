@@ -450,7 +450,9 @@ pub struct CompressOptions {
     /// other code: no decorator, computed key that is not a constant, static
     /// initializer with side effects, or static block. Outside strict code,
     /// a class whose heritage runs code other than reads is kept, because
-    /// the heritage runs as strict code. Like terser and swc, this assumes
+    /// the heritage runs as strict code, and so is a class whose heritage
+    /// reads its name, as in `class C extends f(() => C) {}`. Like terser
+    /// and swc, this assumes
     /// that the heritage is a constructor or `null`, and that reading its
     /// `prototype` property runs no code, as for a function or a class, but
     /// not for a proxy with a `get` trap.

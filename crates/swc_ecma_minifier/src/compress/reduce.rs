@@ -1831,21 +1831,33 @@ impl Reduction {
 }
 
 /// Whether the class created at `node` is outside strict code.
-pub(super) fn in_sloppy_code(semantic: &Semantic<'_>, node: NodeId) -> bool {
+fn in_sloppy_code(semantic: &Semantic<'_>, node: NodeId) -> bool {
     semantic
         .scope_of(node)
         .and_then(|scope| semantic.scope(scope).parent)
         .is_none_or(|parent| !semantic.scope(parent).flags.strict)
 }
 
-/// Whether removing `class` would move code other than reads from its
-/// heritage out of strict code, which keeps the class; see
-/// `effects::heritage_runs_code`.
-fn keeps_heritage(ast: &Ast<'_>, semantic: &Semantic<'_>, class: Class) -> bool {
-    in_sloppy_code(semantic, class.node_id())
-        && class
-            .super_class(ast)
-            .is_some_and(|heritage| heritage_runs_code(ast, heritage))
+/// Whether the heritage of `class` keeps the class: removing the class
+/// would move code other than reads out of strict code, see
+/// `effects::heritage_runs_code`, or would leave a read of the name of a
+/// class expression, as in `class C extends f(() => C) {}`.
+pub(super) fn keeps_heritage(ast: &Ast<'_>, semantic: &Semantic<'_>, class: Class) -> bool {
+    let Some(heritage) = class.super_class(ast) else {
+        return false;
+    };
+    in_sloppy_code(semantic, class.node_id()) && heritage_runs_code(ast, heritage)
+        || class
+            .id(ast)
+            .and_then(|binding| semantic.symbol_of(binding.node_id()))
+            .is_some_and(|symbol| {
+                semantic.uses(symbol).iter().any(|&id| {
+                    contains(
+                        ast.span(heritage.node_id()),
+                        ast.span(semantic.reference(id).node),
+                    )
+                })
+            })
 }
 
 /// Finds the references in the parts of `expr` that
