@@ -403,12 +403,27 @@ test("encoder preserves JSX text entities and escapes modified or synthetic text
     const escaped = parseSync("<p>&amp;lt;</p>", { lang }).program;
     assert.equal(generateSync(escaped).code, "<p>&amp;lt;</p>;\n");
 
+    const references = parseSync("<p>&nbsp;&frac12; &#8364; &#x1F600;</p>", { lang }).program;
+    assert.equal(generateSync(references).code, "<p>&nbsp;&frac12; &#8364; &#x1F600;</p>;\n");
+
     const literalAmp = parseSync("<p>a & b</p>", { lang }).program;
     assert.equal(generateSync(literalAmp).code, "<p>a & b</p>;\n");
 
     const edited = parseSync("<p>old</p>", { lang }).program;
     edited.body[0].expression.children[0].value = "a < b & {c} > d";
     assert.equal(generateSync(edited).code, "<p>a &lt; b &amp; &#123;c&#125; &gt; d</p>;\n");
+
+    const editedEntity = parseSync("<p>&copy; 2025</p>", { lang }).program;
+    editedEntity.body[0].expression.children[0].value = "© 2026";
+    assert.equal(generateSync(editedEntity).code, "<p>© 2026</p>;\n");
+
+    const replacedEntity = parseSync("<p>&copy;</p>", { lang }).program;
+    replacedEntity.body[0].expression.children[0].value = "®";
+    assert.equal(generateSync(replacedEntity).code, "<p>®</p>;\n");
+
+    const editedAmp = parseSync("<p>a & b</p>", { lang }).program;
+    editedAmp.body[0].expression.children[0].value = "a & c";
+    assert.equal(generateSync(editedAmp).code, "<p>a &amp; c</p>;\n");
 
     const synthetic = parseSync("<p></p>", { lang }).program;
     synthetic.body[0].expression.children.push({ type: "JSXText", value: "{x} & <y>" });
