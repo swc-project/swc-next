@@ -96,11 +96,11 @@ pub use crate::TraverseAction;
 /// Zero-sized invariant lifetime brand identifying a single AST instance.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) struct Brand<'id>(PhantomData<fn(&'id ()) -> &'id ()>);
+struct Brand<'id>(PhantomData<fn(&'id ()) -> &'id ()>);
 
 impl<'id> Brand<'id> {
     #[inline(always)]
-    pub(crate) const fn new() -> Self {
+    const fn new() -> Self {
         Self(PhantomData)
     }
 }
@@ -196,7 +196,7 @@ pub use crate::__safe_guard as guard;
 #[repr(transparent)]
 #[derive(PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Key<'id, T> {
-    pub(crate) raw: T,
+    raw: T,
     _brand: Brand<'id>,
 }
 
@@ -217,7 +217,7 @@ impl<T: fmt::Debug> fmt::Debug for Key<'_, T> {
 
 impl<'id, T> Key<'id, T> {
     #[inline(always)]
-    pub(crate) const fn new(raw: T) -> Self {
+    const fn new(raw: T) -> Self {
         Self {
             raw,
             _brand: Brand::new(),
@@ -517,7 +517,7 @@ impl<'id, T> DoubleEndedIterator for SubRangeIterator<'id, T> {
 /// [`Key<'id, T>`] obtained from this AST remains valid for its entire scope.
 #[repr(transparent)]
 pub struct Ast<'a, 'id> {
-    pub(crate) inner: crate::Ast<'a>,
+    inner: crate::Ast<'a>,
     _brand: Brand<'id>,
 }
 
@@ -897,7 +897,7 @@ impl<'traverse, 'ast, 'id, State> TraverseMutCtx<'traverse, 'ast, 'id, State> {
 /// Attach replacements before visiting them, and consume local skips without
 /// propagating them to the owning node. Only a stop escapes the child slot.
 #[inline]
-pub(crate) fn traverse_mut_slot<'a, 'id, State, N, V>(
+fn traverse_mut_slot<'a, 'id, State, N, V>(
     mut node: N,
     traverser: &mut V,
     ctx: &mut TraverseMutCtx<'_, 'a, 'id, State>,
