@@ -665,22 +665,19 @@ fn prose() {
         assert_eq!(format(source, wide, syntax), source);
 
         let source = "[[hello\nworld\\]\n]]\n\n[hello world\\]]: target\n";
-        assert_eq!(
-            format(source, wide, syntax),
-            "[[hello world\\] ]]\n\n[hello world\\]]: target\n"
-        );
+        let folded = "[[hello world\\] ]]\n\n[hello world\\]]: target\n";
+        let expected = if syntax == preserve { source } else { folded };
+        assert_eq!(format(source, wide, syntax), expected);
 
         let source = "\\[[hello\nworld]]\n\n[hello world]: target\n";
-        assert_eq!(
-            format(source, wide, syntax),
-            "\\[[hello world]]\n\n[hello world]: target\n"
-        );
+        let folded = "\\[[hello world]]\n\n[hello world]: target\n";
+        let expected = if syntax == preserve { source } else { folded };
+        assert_eq!(format(source, wide, syntax), expected);
 
         let source = "[ [hello\nworld]]\n\n[hello world]: target\n";
-        assert_eq!(
-            format(source, wide, syntax),
-            "[ [hello world]]\n\n[hello world]: target\n"
-        );
+        let folded = "[ [hello world]]\n\n[hello world]: target\n";
+        let expected = if syntax == preserve { source } else { folded };
+        assert_eq!(format(source, wide, syntax), expected);
 
         let source = "\\ [[hello\nworld]]\n\n[hello world]: target\n";
         assert_eq!(format(source, wide, syntax), source);
@@ -983,10 +980,13 @@ fn inline_links() {
         assert_eq!(format(source, layout, syntax), source);
 
         let source = "[hello\nworld][]\n\n[hello world]: target\n";
-        assert_eq!(
-            format(source, layout, syntax),
-            "[hello world][]\n\n[hello world]: target\n"
-        );
+        let folded = "[hello world][]\n\n[hello world]: target\n";
+        let expected = if prose_wrap == ProseWrap::Preserve {
+            source
+        } else {
+            folded
+        };
+        assert_eq!(format(source, layout, syntax), expected);
 
         let source = "[hello  \nworld][ref]\n\n[ref]: target\n";
         assert_eq!(format(source, layout, syntax), source);

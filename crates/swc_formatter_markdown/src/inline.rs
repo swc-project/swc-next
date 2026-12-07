@@ -989,7 +989,15 @@ impl<'a> Formatter<'a, '_, '_> {
                 );
             prose.append(if image { "![" } else { "[" }, bracket_fragment);
             if fold && !preserve_break {
-                let label = collapse_label(label);
+                // Like Prettier, `ProseWrap::Preserve` keeps the line breaks of a label.
+                let label = if !image
+                    && self.options.prose_wrap == ProseWrap::Preserve
+                    && label.contains('\n')
+                {
+                    Cow::Owned(trim_line_ends(&label))
+                } else {
+                    collapse_label(label)
+                };
                 if wrap_label {
                     prose.text(&label);
                 } else {
@@ -1330,6 +1338,17 @@ fn text_spacing(text: &str) -> TextSpacing {
 
 fn label_whitespace_is_normalized(label: &str) -> bool {
     normalized_spaces(label) && !label.as_bytes().contains(&0x0c)
+}
+
+fn trim_line_ends(label: &str) -> String {
+    let mut trimmed = String::with_capacity(label.len());
+    for ch in label.chars() {
+        if ch == '\n' {
+            trimmed.truncate(trimmed.trim_end_matches([' ', '\t']).len());
+        }
+        trimmed.push(ch);
+    }
+    trimmed
 }
 
 fn collapse_label(label: Cow<'_, str>) -> Cow<'_, str> {
