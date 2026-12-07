@@ -132,17 +132,19 @@ impl<'a> TokenCursor<'a> {
 
 #[cfg(test)]
 mod tests {
-    use swc_next_ecma_ast::SourceType;
+    use swc_next_ecma_ast::{Lang, SourceType};
+    use swc_next_ecma_parser::CommentMode;
 
     use super::*;
-    use crate::{Lang, Options};
 
     fn module_options() -> ParserOptions {
-        Options {
+        ParserOptions {
             source_type: SourceType::Module,
             lang: Lang::Ts,
+            preserve_parens: true,
+            comments: CommentMode::None,
+            ..ParserOptions::default()
         }
-        .into()
     }
 
     fn find(source: &str, start: u32, tag: TokenTag) -> Option<Span> {

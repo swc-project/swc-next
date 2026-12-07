@@ -13,7 +13,7 @@ use swc_next_ecma_ast::{
 };
 use swc_next_ecma_codegen::{NumberFormat, Options as GeneratorOptions, generate};
 use swc_next_ecma_minifier::{Minifier, MinifierOptions};
-use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options, Parser};
+use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options, ParseReturn, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SemanticAst, SyntaxChecks, analyze};
 use swc_next_ecma_transformer::{
     Transformer, TransformerOptions, TransformerReturn,
@@ -42,7 +42,7 @@ use swc_next_ecma_transformer_v1::{
 use swc_next_formatter::js::{FormatOptions, format_ast};
 use swc_next_formatter::markdown;
 use swc_next_markdown_parser::{Document, parse as parse_markdown};
-use swc_next_type_strip::{Options as StripOptions, strip_types};
+use swc_next_type_strip::strip_types;
 
 const MINIFIER_SEMANTIC: &str =
     include_str!("../../../crates/swc_ecma_minifier/tests/fixtures/semantic/combined/input.js");
@@ -360,11 +360,9 @@ fn bench_transform_v1(input: TransformV1Input) -> TransformerV1Return {
     black_box(result)
 }
 
-fn type_strip_options(lang: Lang) -> StripOptions {
-    StripOptions {
-        source_type: SourceType::Module,
-        lang,
-    }
+#[inline(never)]
+fn benchmark_parse_boundary(parse: ParseReturn<'_>) -> ParseReturn<'_> {
+    black_box(parse)
 }
 
 #[library_benchmark(
@@ -372,11 +370,27 @@ fn type_strip_options(lang: Lang) -> StripOptions {
         Callgrind::with_args(["--dump-before=*benchmark_parse_boundary"]),
     )
 )]
-#[bench::astro_config(ASTRO_CONFIG, type_strip_options(Lang::Ts))]
-#[bench::effect_schema_ast(EFFECT_SCHEMA_AST, type_strip_options(Lang::Ts))]
-#[bench::hono_types(HONO_TYPES, type_strip_options(Lang::Ts))]
-fn bench_type_strip(source: &str, options: StripOptions) {
-    black_box(strip_types(black_box(source), black_box(options)));
+#[bench::astro_config(ASTRO_CONFIG)]
+#[bench::effect_schema_ast(EFFECT_SCHEMA_AST)]
+#[bench::hono_types(HONO_TYPES)]
+fn bench_type_strip(source: &str) {
+    let allocator = Allocator::default();
+    let options = Options {
+        source_type: SourceType::Module,
+        lang: Lang::Ts,
+        preserve_parens: true,
+        comments: CommentMode::None,
+        ..Options::default()
+    };
+    let parsed = Parser::init(
+        &allocator,
+        black_box(source),
+        black_box(options),
+        NoTokenParserConfig,
+    )
+    .parse();
+    let parsed = benchmark_parse_boundary(parsed);
+    black_box(strip_types(&parsed.ast));
 }
 
 struct VisitCounter<'visit, 'ast> {
