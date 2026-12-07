@@ -1001,7 +1001,7 @@ fn function_of(
 /// conditional expressions whose tests are constant, as in
 /// `undefined && a || function(){}`. The removed parts are constants
 /// without side effects.
-fn folded(ast: &Ast<'_>, context: &Context<'_, '_>, expr: Expr) -> Expr {
+pub(super) fn folded(ast: &Ast<'_>, context: &Context<'_, '_>, expr: Expr) -> Expr {
     let expr = skip_parentheses(ast, expr);
     if !context.options.dead_code {
         return expr;

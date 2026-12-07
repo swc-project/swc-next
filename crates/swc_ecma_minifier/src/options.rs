@@ -54,7 +54,9 @@ pub struct CompressOptions {
     /// becomes `"k"`. A value with comments in the AST stays, and so does a
     /// value whose declaration follows a `/* #__PURE__ */` or
     /// `/* #__NO_SIDE_EFFECTS__ */` annotation, because the comments would
-    /// print in front of the code that takes the value. Enabled by default.
+    /// print in front of the code that takes the value. A function or an
+    /// arrow function does not move to a call annotated with
+    /// `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/`. Enabled by default.
     pub collapse_vars: bool,
     /// Shorten comparisons: `===` to `==` when both operands have the same
     /// type, as in `typeof a === "b"` and `"a" === (b ? "c" : "d")`, and

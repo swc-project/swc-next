@@ -2004,6 +2004,20 @@ mod tests {
             "function f(){function n(){h()}/*@__NOINLINE__*/n()}"
         );
 
+        let output =
+            minify_with_comments("function f(){const g=()=>h();return/*@__NOINLINE__*/g()}");
+        assert_eq!(
+            output,
+            "function f(){let n=()=>h();return/*@__NOINLINE__*/n()}"
+        );
+
+        let output =
+            minify_with_comments("function f(){const g=function(){h()};/*@__NOINLINE__*/g()}");
+        assert_eq!(
+            output,
+            "function f(){let n=function(){h()};/*@__NOINLINE__*/n()}"
+        );
+
         let output = minify_with_comments("function f(){function g(){h()}/* note */g()}");
         assert_eq!(output, "function f(){/* note */!function(){h()}()}");
     }

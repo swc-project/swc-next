@@ -20,7 +20,7 @@ use swc_next_ecma_semantic::{
 
 use super::{
     effects::may_have_side_effects,
-    inline::{LiveUses, MovedFunctions, noinline},
+    inline::{LiveUses, MovedFunctions, folded, noinline},
     value::{Value, skip_parentheses},
 };
 use crate::{CompressOptions, id_set::IdSet, mangle::Renames};
@@ -513,6 +513,21 @@ impl Reduction {
             let Some(read) = movable(read) else {
                 continue;
             };
+            // A function stays out of a call annotated with
+            // `/*@__NOINLINE__*/`, as it does for `reduce_funcs`.
+            if (declarations.noinline.contains(read)
+                || second.is_some_and(|second| {
+                    declarations
+                        .noinline
+                        .contains(semantic.reference(second).node)
+                }))
+                && matches!(
+                    ast.expr_data(folded(ast, context, init)),
+                    ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
+                )
+            {
+                continue;
+            }
             match second {
                 None => {
                     self.collapse_reads.insert(declaration.node, read);
