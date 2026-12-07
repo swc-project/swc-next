@@ -13,3 +13,7 @@ export const helped = [hasOwn.call(helpers, "_option"), propertyIsEnumerable.cal
 export const boundHelpers = { _receiver: 1, _named: 2, _inline: 3 };
 const ownOf = Function.call.bind(hasOwn, boundHelpers);
 export const boundHelped = [ownOf("_receiver"), Function.call.bind(hasOwn, boundHelpers, "_named")(), Function.call.bind(hasOwn)(boundHelpers, "_inline")];
+export const methodHelpers = { _settled: 1, _paired: 2, _reflected: 3 };
+const ownSettled = Object.prototype.hasOwnProperty.bind(methodHelpers);
+const reflectRead = Reflect.get.bind(Reflect);
+export const methodBound = [ownSettled("_settled"), hasOwn.bind(methodHelpers, "_paired")(), reflectRead(methodHelpers, "_reflected")];

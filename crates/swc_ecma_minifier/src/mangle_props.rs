@@ -661,9 +661,11 @@ impl PropertyRenames {
 /// `Object["b"]` too, or be a variable in `aliases` that holds such a
 /// function, and the method that `call` calls a variable that holds one, as
 /// `hasOwn` in `const hasOwn = {}.hasOwnProperty`. The callee may also be
-/// a function that `Function.call.bind` makes of such a method, with the
-/// object bound or not, and `bind` may bind the object and the name, as
-/// in `Function.call.bind(hasOwn, a, "b")`. The last value tells
+/// a function that `bind` makes of such a method or function, as
+/// `Function.call.bind(hasOwn)`, `Object.prototype.hasOwnProperty.bind(a)`,
+/// and `Reflect.get.bind(Reflect)`, with the object bound or not, and
+/// `bind` may bind the object and the name, as in
+/// `Function.call.bind(hasOwn, a, "b")`. The last value tells
 /// whether the call may call a method that
 /// the program defines, as `a.hasOwnProperty("b")` and
 /// `c.hasOwnProperty.call(a, "b")` do, but not
@@ -706,13 +708,12 @@ fn property_name_arguments(
     if is_property_name_method(function) {
         return Some((member.object(ast), argument(0)?, 0, true));
     }
-    // A method that `bind` binds the object and the name to, as in
-    // `Function.call.bind(hasOwn, a, "b")`.
+    // A method or function that `bind` binds the object and the name to, as
+    // in `Function.call.bind(hasOwn, a, "b")` and `hasOwn.bind(a, "b")`.
     if function == "bind"
-        && let Some(method) = is_bound_call(ast, call, undeclared)
-        && classify(ast, method, aliases, undeclared) == Some(Alias::Method)
+        && let Some(start) = bound_arguments(ast, call, aliases, undeclared)
     {
-        return Some((argument(1)?, argument(2)?, 2, false));
+        return Some((argument(start)?, argument(start + 1)?, start + 1, false));
     }
     if function == "call" {
         match ast.expr_data(member.object(ast)) {
@@ -999,9 +1000,11 @@ fn function_aliases(
     aliases
 }
 
-/// What `Function.call.bind(a)` makes of a method `a` that takes a property
-/// name: a function of the object and the name, or, when `bind` binds the
-/// object too, as in `Function.call.bind(a, b)`, a function of the name.
+/// What a call to `bind` makes of a method `a` that takes a property name,
+/// as `Function.call.bind(a)` and `a.bind(b)` do, or of a function such as
+/// `Reflect.get`, as `Reflect.get.bind(Reflect)` does: a function of the
+/// object and the name, or, when `bind` binds the object too, as in
+/// `Function.call.bind(a, b)` and `a.bind(b)`, a function of the name.
 /// When `bind` binds the name too, the function takes no name.
 fn bound_alias(
     ast: &Ast<'_>,
@@ -1009,17 +1012,51 @@ fn bound_alias(
     aliases: &FunctionAliases,
     undeclared: &IdSet<NodeId>,
 ) -> Option<Alias> {
-    let method = is_bound_call(ast, call, undeclared)?;
-    if classify(ast, method, aliases, undeclared) != Some(Alias::Method) {
-        return None;
-    }
-    let mut arguments = call.arguments(ast).iter();
-    arguments.next();
+    let start = bound_arguments(ast, call, aliases, undeclared)?;
+    let mut arguments = call.arguments(ast).iter().skip(start);
     let Some(object) = arguments.next() else {
         return Some(Alias::Function);
     };
     match ast.argument_data(ast.get_node_in_sub_range(object)) {
         ArgumentData::Expr(object) if arguments.next().is_none() => Some(Alias::Bound(object)),
+        _ => None,
+    }
+}
+
+/// The index of the first argument of the call `call` to `bind` that the
+/// function it makes passes on as the object and then the name, when `bind`
+/// makes such a function: 1 for `Function.call.bind(a, ...)` of a method `a`
+/// such as `Object.prototype.hasOwnProperty`, 0 for `a.bind(...)`, whose
+/// first argument is the object, and 1 for `Reflect.get.bind(c, ...)` of a
+/// function that takes an object and then a name, whose first argument is
+/// `this`. A spread argument hides the positions, so it gives `None`.
+fn bound_arguments(
+    ast: &Ast<'_>,
+    call: CallExpression,
+    aliases: &FunctionAliases,
+    undeclared: &IdSet<NodeId>,
+) -> Option<usize> {
+    let arguments = call.arguments(ast);
+    if arguments.iter().any(|id| {
+        matches!(
+            ast.argument_data(ast.get_node_in_sub_range(id)),
+            ArgumentData::SpreadElement(_)
+        )
+    }) {
+        return None;
+    }
+    if let Some(method) = is_bound_call(ast, call, undeclared) {
+        return (classify(ast, method, aliases, undeclared) == Some(Alias::Method)).then_some(1);
+    }
+    let ExprData::MemberExpression(bind) = ast.expr_data(call.callee(ast)) else {
+        return None;
+    };
+    if static_name(ast, bind.property(ast)) != Some("bind") {
+        return None;
+    }
+    match classify(ast, bind.object(ast), aliases, undeclared)? {
+        Alias::Method if !arguments.is_empty() => Some(0),
+        Alias::Function => Some(1),
         _ => None,
     }
 }
