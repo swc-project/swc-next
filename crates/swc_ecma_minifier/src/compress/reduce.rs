@@ -21,7 +21,9 @@ use swc_next_ecma_semantic::{
 };
 
 use super::{
-    effects::{class_members, may_have_side_effects, may_have_side_effects_with},
+    effects::{
+        class_members, heritage_runs_code, may_have_side_effects, may_have_side_effects_with,
+    },
     inline::{LiveUses, MovedFunctions, folded, noinline},
     parameters,
     value::{Value, skip_parentheses},
@@ -1372,8 +1374,9 @@ impl Reduction {
         if let Some(class) = declarations.classes.get(&declaration.node) {
             let class = (*class)?;
             let effects = |expr: Expr| may_have_side_effects_with(ast, expr, &replaced);
-            return (!class_members(ast, class, &effects))
-                .then_some((Container::Class(class), false));
+            return (!class_members(ast, class, &effects)
+                && !keeps_heritage(ast, context.semantic, class))
+            .then_some((Container::Class(class), false));
         }
         let declarator = declarations.statement(declaration.node)?;
         let container = Container::Declarator(declarator.node);
@@ -1809,6 +1812,24 @@ impl Reduction {
     }
 }
 
+/// Whether the class created at `node` is outside strict code.
+pub(super) fn in_sloppy_code(semantic: &Semantic<'_>, node: NodeId) -> bool {
+    semantic
+        .scope_of(node)
+        .and_then(|scope| semantic.scope(scope).parent)
+        .is_none_or(|parent| !semantic.scope(parent).flags.strict)
+}
+
+/// Whether removing `class` would move code other than reads from its
+/// heritage out of strict code, which keeps the class; see
+/// `effects::heritage_runs_code`.
+fn keeps_heritage(ast: &Ast<'_>, semantic: &Semantic<'_>, class: Class) -> bool {
+    in_sloppy_code(semantic, class.node_id())
+        && class
+            .super_class(ast)
+            .is_some_and(|heritage| heritage_runs_code(ast, heritage))
+}
+
 /// Finds the references in the parts of `expr` that
 /// `Compressor::collect_effects` removes from a value that is unused:
 /// functions, the members of classes whose members have no side effects,
@@ -1818,7 +1839,8 @@ fn dropped_parts<'a>(ast: &Ast<'a>, expr: Expr, finder: &mut References<'a, '_>)
     match ast.expr_data(expr) {
         ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => expr.visit_with(finder),
         ExprData::Class(class)
-            if !class_members(ast, class, &|expr| may_have_side_effects(ast, expr)) =>
+            if !class_members(ast, class, &|expr| may_have_side_effects(ast, expr))
+                && !keeps_heritage(ast, finder.semantic, class) =>
         {
             class.body(ast).visit_with(finder);
             if let Some(heritage) = class.super_class(ast) {

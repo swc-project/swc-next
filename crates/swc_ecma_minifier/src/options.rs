@@ -448,8 +448,10 @@ pub struct CompressOptions {
     /// and `let a = f()` to `f()`. An unused class keeps only its heritage,
     /// as in `class A extends b.C {}` to `b.C`, when creating it runs no
     /// other code: no decorator, computed key that is not a constant, static
-    /// initializer with side effects, or static block. Like terser and swc,
-    /// this assumes that the heritage is a constructor or `null`.
+    /// initializer with side effects, or static block. Outside strict code,
+    /// a class whose heritage runs code other than reads is kept, because
+    /// the heritage runs as strict code. Like terser and swc, this assumes
+    /// that the heritage is a constructor or `null`.
     /// A `var` variable that only plain assignments whose values are unused
     /// write, as in `a = f();`, is removed too, and each assignment is
     /// replaced with its value.

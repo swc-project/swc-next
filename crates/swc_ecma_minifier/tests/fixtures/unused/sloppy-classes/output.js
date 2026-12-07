@@ -1,0 +1,1 @@
+function f(n){class t extends n(function(){return this}){}return 1}function g(n){return class extends n(()=>1){},1}function h(n){return n.B,1}function i(n){"use strict";return n(function(){return this}),1}

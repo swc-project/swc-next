@@ -79,6 +79,9 @@ struct Candidates {
     dropped_writes: IdSet<NodeId>,
     /// Names of class declarations that are replaced with their heritage.
     removed_classes: IdSet<NodeId>,
+    /// Classes outside strict code, whose heritage code other than reads
+    /// keeps them; see `effects::heritage_runs_code`.
+    sloppy_classes: IdSet<NodeId>,
     /// The constant that replaces each read of an inlined binding.
     inlined: FxHashMap<NodeId, Constant>,
     /// Removed bindings whose initializers are constants that are not
@@ -394,6 +397,13 @@ impl Candidates {
         candidates.removed_functions = reduction.functions;
         candidates.dropped_writes = std::mem::take(&mut reduction.dropped_writes);
         candidates.removed_classes = std::mem::take(&mut reduction.classes);
+        for entry in semantic.iter_scopes() {
+            if entry.scope.kind == ScopeKind::Class
+                && reduce::in_sloppy_code(&semantic, entry.scope.node)
+            {
+                candidates.sloppy_classes.insert(entry.scope.node);
+            }
+        }
         // The analysis removed these reads with the unused values that hold
         // them.
         candidates.pure_reads = std::mem::take(&mut reduction.dropped_reads);

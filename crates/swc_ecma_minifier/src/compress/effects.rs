@@ -135,6 +135,32 @@ pub(super) fn class_members(ast: &Ast<'_>, class: Class, effects: &dyn Fn(Expr) 
         })
 }
 
+/// Whether the side effects that removing a class keeps from its
+/// `heritage` run code other than reads. A class runs its heritage as
+/// strict code, so such code can run differently outside the class in code
+/// that is not strict, as the function in
+/// `class extends f(function () { return this; }) {}`.
+pub(super) fn heritage_runs_code(ast: &Ast<'_>, heritage: Expr) -> bool {
+    match ast.expr_data(heritage) {
+        ExprData::IdentifierReference(_) => false,
+        ExprData::ParenthesizedExpression(parenthesized) => {
+            heritage_runs_code(ast, parenthesized.expression(ast))
+        }
+        ExprData::MemberExpression(member) => {
+            heritage_runs_code(ast, member.object(ast))
+                || match ast.property_key_data(member.property(ast)) {
+                    PropertyKeyData::IdentifierName(_) => false,
+                    PropertyKeyData::Expr(key) => heritage_runs_code(ast, key),
+                }
+        }
+        ExprData::SequenceExpression(sequence) => sequence
+            .expressions(ast)
+            .iter()
+            .any(|id| heritage_runs_code(ast, ast.get_node_in_sub_range(id))),
+        _ => may_have_side_effects(ast, heritage),
+    }
+}
+
 /// Whether `key` is computed with a value that is not a constant, which
 /// `ToPropertyKey` can convert with user code. Private names are not.
 fn computed_key(ast: &Ast<'_>, key: PropertyKey) -> bool {
