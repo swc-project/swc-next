@@ -1345,6 +1345,10 @@ fn trim_line_ends(label: &str) -> String {
     for ch in label.chars() {
         if ch == '\n' {
             trimmed.truncate(trimmed.trim_end_matches([' ', '\t']).len());
+            // A single trailing space keeps the source newline a soft break.
+            if ends_with_unescaped_backslash(&trimmed) {
+                trimmed.push(' ');
+            }
         }
         trimmed.push(ch);
     }
