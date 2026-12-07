@@ -1229,6 +1229,10 @@ mod tests {
 
             assert_eq!(links("(www.a.b)", options), ["www.a.b"]);
 
+            assert!(links("The hostname begins with www.", options).is_empty());
+
+            assert_eq!(links("www./docs", options), ["www./docs"]);
+
             assert!(links("[https://a.b/c](guide)", options).is_empty());
 
             assert!(links("[see https://a.b/c]", options).is_empty());

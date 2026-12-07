@@ -95,6 +95,7 @@ pub(super) fn literal(
 }
 
 fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize) -> Option<usize> {
+    const WWW_PREFIX: &str = "www.";
     let lower_prefix = |prefix: &str| {
         text.get(..prefix.len())
             .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
@@ -105,7 +106,7 @@ fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize
         7
     } else if dialect == Dialect::Extended && lower_prefix("ftp://") {
         6
-    } else if lower_prefix("www.") {
+    } else if lower_prefix(WWW_PREFIX) {
         if previous.is_some_and(|byte| {
             !byte.is_ascii_whitespace() && !matches!(byte, b'*' | b'_' | b'~' | b'(')
         }) {
@@ -177,7 +178,7 @@ fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize
             break;
         }
     }
-    Some(adjusted.len())
+    (scheme != 0 || adjusted.len() > WWW_PREFIX.len()).then_some(adjusted.len())
 }
 
 fn bare_email(text: &str, work: &mut usize) -> Option<usize> {
