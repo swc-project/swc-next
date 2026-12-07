@@ -238,6 +238,7 @@ pub(crate) struct Options<'a> {
     pub parse: ParseOptions,
     pub store: &'a mut InlineStore,
     pub scratch: &'a mut PendingNodes,
+    pub table_cell: bool,
     pub references: References<'a>,
 }
 
@@ -337,6 +338,7 @@ pub(crate) fn parse_with_original_lines(
         link_openers: SmallVec::new(),
         inactive_links: HashMap::new(),
         options: options.parse,
+        table_cell: options.table_cell,
         references: options.references,
         work: budget,
         reference_emphasis: ReferenceEmphasis::default(),
@@ -457,6 +459,7 @@ struct Parser<'a> {
     reference_emphasis: ReferenceEmphasis,
     work: usize,
     options: ParseOptions,
+    table_cell: bool,
     references: References<'a>,
 }
 const INLINE_MARKER_BYTES: &[u8] = b"\\\n\x60*_~&[$!<{";
@@ -585,7 +588,14 @@ impl<'a> Parser<'a> {
                         } else {
                             &raw
                         };
-                        let value = self.store.push_text(value);
+                        // The table splitter retains only escaped pipes within a cell.
+                        let value = if self.table_cell
+                            && memchr::memchr(b'|', value.as_bytes()).is_some()
+                        {
+                            self.store.push_text(&value.replace(r"\|", "|"))
+                        } else {
+                            self.store.push_text(value)
+                        };
                         Some((p, close + size, InlineKind::CodeSpan { width: size, value }))
                     } else {
                         p += size;

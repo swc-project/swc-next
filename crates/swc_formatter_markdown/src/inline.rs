@@ -6,8 +6,8 @@ use std::{
 
 use swc_next_formatter_core::Writer;
 use swc_next_markdown_parser::{
-    Block, Definition, Dialect, Document, Inline, InlineKind, Link, LinkTarget, ReferenceKind,
-    SourceLine, Span, can_continue_link_definition, html_interrupts_paragraph,
+    Block, BlockKind, Definition, Dialect, Document, Inline, InlineKind, Link, LinkTarget,
+    ReferenceKind, SourceLine, Span, can_continue_link_definition, html_interrupts_paragraph,
     interrupts_paragraph, is_standalone_html_tag, is_table_delimiter_row, link_suffix_fields,
     liquid_block_delimiter, starts_display_math, starts_footnote_definition,
 };
@@ -871,6 +871,7 @@ impl<'a> Formatter<'a, '_, '_> {
                             *width,
                             node.span.start,
                             raw,
+                            matches!(block.kind, BlockKind::Table(_)),
                             prose,
                         );
                     }
@@ -1239,6 +1240,7 @@ fn write_code_span(
     original_width: usize,
     start: usize,
     raw: &str,
+    table_cell: bool,
     prose: &mut Prose<'_>,
 ) {
     let width = if let Some(first) = value.find('`') {
@@ -1268,10 +1270,15 @@ fn write_code_span(
         || (value.starts_with(' ')
             && value.ends_with(' ')
             && value.bytes().any(|byte| byte != b' '));
+    let spelling = if table_cell && value.contains('|') {
+        Cow::Owned(value.replace('|', r"\|"))
+    } else {
+        Cow::Borrowed(value)
+    };
     // A canonical source spelling can be emitted in one piece.
     if width == original_width
         && !pad
-        && raw.get(width..raw.len().saturating_sub(width)) == Some(value)
+        && raw.get(width..raw.len().saturating_sub(width)) == Some(&*spelling)
         && raw.ends_with(&*marker)
     {
         prose.atom(raw);
@@ -1281,7 +1288,7 @@ fn write_code_span(
     if pad {
         prose.atom(" ");
     }
-    prose.atom(value);
+    prose.atom(&spelling);
     if pad {
         prose.atom(" ");
     }

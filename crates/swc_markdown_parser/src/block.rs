@@ -68,6 +68,7 @@ impl<'a> Parser<'a> {
             parse: self.options,
             store: self.inline_store,
             scratch: &mut self.inline_scratch,
+            table_cell: false,
             references: match self.reference_definitions {
                 Some(definitions) => inline::References::Indexed(definitions),
                 None => inline::References::Pending(&self.needs_reference_lookup),

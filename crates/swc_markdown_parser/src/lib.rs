@@ -917,6 +917,26 @@ mod tests {
         assert_eq!(doc.inline_text(first), "first");
         assert_eq!(doc.inline_text(identifier), "ss");
         assert_eq!(doc.inline_text(second), "second line");
+
+        let doc = parse("| Type |\n| --- |\n| `string \\| number` |");
+        let BlockKind::Table(table) = &doc.blocks[0].kind else {
+            panic!()
+        };
+        let [cell] = table.rows[0].as_slice() else {
+            panic!()
+        };
+        let node = doc.inlines(cell.children)[0];
+        let InlineKind::CodeSpan { width: 1, value } = node.kind else {
+            panic!()
+        };
+        assert_eq!(doc.text(node.span), r"`string \| number`");
+        assert_eq!(doc.inline_text(value), "string | number");
+
+        let doc = parse(r"`string \| number`");
+        let InlineKind::CodeSpan { value, .. } = paragraph(&doc, &doc.blocks[0])[0].kind else {
+            panic!()
+        };
+        assert_eq!(doc.inline_text(value), r"string \| number");
     }
 
     #[test]

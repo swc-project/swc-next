@@ -1141,6 +1141,12 @@ fn tables() {
         "| name | number |\n| :--- | -----: |\n| 短   |      3 |\n"
     );
 
+    let source = "| Type |\n| --- |\n| ``string \\| number`` |\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "| Type               |\n| ------------------ |\n| `string \\| number` |\n"
+    );
+
     let source = "| [x](foo\\|bar) |\n| --- |\n";
     assert_eq!(
         format(source, layout, syntax),
