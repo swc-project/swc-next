@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
 };
@@ -6,7 +7,7 @@ use std::{
 use jwalk::WalkDir;
 use serde_json::{Map, Value};
 use swc_next_ecma_ast::{Lang, SourceType};
-use swc_next_ecma_minifier::{CompressOptions, MinifierOptions};
+use swc_next_ecma_minifier::{CompressOptions, DefineValue, MinifierOptions};
 
 use super::{Case, MinifierCase, fixtures};
 use crate::util::read_optional;
@@ -47,8 +48,12 @@ impl MinifierFixture {
                 let case_dir = path.parent().unwrap();
                 let config = read_config(&suite_root, case_dir)?;
                 // Mangled names are specific to each minifier, so outputs of
-                // mangled fixtures cannot be compared.
-                let expected = if case_dir.join("mangle.json").try_exists()? {
+                // mangled fixtures cannot be compared. `drop_console` drops
+                // the calls of every `console` method, so fixtures that list
+                // the methods to drop cannot be compared either.
+                let expected = if case_dir.join("mangle.json").try_exists()?
+                    || config.get("drop_console").is_some_and(Value::is_array)
+                {
                     None
                 } else {
                     read_optional(&case_dir.join(reference))?
@@ -119,6 +124,10 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
             conditionals: option("conditionals") && !expression,
             const_to_let: option("const_to_let"),
             dead_code: option("dead_code"),
+            defines: defines(config.get("global_defs")),
+            // Terser and SWC disable `drop_console` even with `defaults`.
+            drop_console: config.get("drop_console") == Some(&Value::Bool(true)),
+            drop_debugger: option("drop_debugger"),
             evaluate: option("evaluate"),
             global_defs: config.get("ie8").and_then(Value::as_bool) != Some(true),
             hoist_funs: option("hoist_funs"),
@@ -130,28 +139,65 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
             // `reduce_vars`.
             iife_params: !terser && (option("unused") || option("reduce_vars")),
             join_vars: option("join_vars"),
+            // Terser and SWC keep names only on request.
+            keep_classnames: config.get("keep_classnames") == Some(&Value::Bool(true)),
             // Terser keeps function arguments unless this is `false`.
             keep_fargs: config.get("keep_fargs").and_then(Value::as_bool) != Some(false),
+            keep_fnames: config.get("keep_fnames") == Some(&Value::Bool(true)),
             loops: option("loops") && !expression,
             negate_iife: option("negate_iife") && !expression,
             // Terser drops `new` from global constructors only with `unsafe`.
             pristine_globals: [config.get("unsafe"), config.get("pristine_globals")]
                 .contains(&Some(&Value::Bool(true))),
             properties: option("properties"),
+            pure_funcs: strings(config.get("pure_funcs")),
             // Terser moves single-use functions as part of `reduce_vars`
-            // when `unused` is enabled. A moved function loses its name,
-            // which `keep_fnames` keeps; `defaults` does not enable it.
-            reduce_funcs: option("reduce_vars")
-                && option("unused")
-                && config.get("keep_fnames").and_then(Value::as_bool) != Some(true),
+            // when `unused` is enabled; `defaults` does not enable it.
+            reduce_funcs: option("reduce_vars") && option("unused"),
             reduce_vars: option("reduce_vars"),
             sequences: option("sequences"),
             side_effects: option("side_effects"),
             typeofs: option("typeofs"),
+            // Terser's `module` implies `toplevel`. The variants `"funcs"` and
+            // `"vars"` of `toplevel` optimize only some declarations.
+            toplevel: config.get("toplevel") == Some(&Value::Bool(true))
+                || config.get("module") == Some(&Value::Bool(true)),
             unused: option("unused"),
         }),
-        mangle: false,
+        mangle: None,
     }
+}
+
+/// Terser's `global_defs` entries whose values are primitive constants.
+/// Entries that define code, written with an `@` prefix, are skipped.
+fn defines(value: Option<&Value>) -> BTreeMap<String, DefineValue> {
+    let Some(Value::Object(entries)) = value else {
+        return BTreeMap::new();
+    };
+    entries
+        .iter()
+        .filter(|(key, _)| !key.starts_with('@'))
+        .filter_map(|(key, value)| {
+            let value = match value {
+                Value::Null => DefineValue::Null,
+                Value::Bool(value) => DefineValue::Boolean(*value),
+                Value::Number(value) => DefineValue::Number(value.as_f64()?),
+                Value::String(value) => DefineValue::String(value.clone()),
+                _ => return None,
+            };
+            Some((key.clone(), value))
+        })
+        .collect()
+}
+
+/// The strings of a JSON array, or nothing for another value.
+fn strings(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|value| Some(value.as_str()?.to_owned()))
+        .collect()
 }
 
 /// Terser compress tests, as ported to SWC's minifier test suite. The

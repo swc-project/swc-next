@@ -1,7 +1,11 @@
+use std::collections::BTreeMap;
+
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Diagnostic, Severity};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
-use swc_next_ecma_minifier::{CompressOptions, Minifier, MinifierOptions};
+use swc_next_ecma_minifier::{
+    CompressOptions, DefineValue, MangleOptions, Minifier, MinifierOptions,
+};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
 
@@ -15,7 +19,7 @@ use crate::BoolOr;
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct JsMinifierConfig {
     /// `false` disables compression. `true` uses default options.
     ///
@@ -24,9 +28,7 @@ pub struct JsMinifierConfig {
     /// `false` disables mangling. `true` uses default options.
     ///
     /// @default true
-    pub mangle: Option<bool>,
-    // Extend the boolean shorthand when mangler options are supported.
-    // pub mangle: Option<BoolOr<JsMangleOptions>>,
+    pub mangle: Option<BoolOr<JsMangleConfig>>,
 }
 
 impl From<JsMinifierConfig> for MinifierOptions {
@@ -39,7 +41,12 @@ impl From<JsMinifierConfig> for MinifierOptions {
                 Some(BoolOr::Bool(true)) => Some(CompressOptions::default()),
                 Some(BoolOr::Options(options)) => Some(options.into()),
             },
-            mangle: options.mangle.unwrap_or(defaults.mangle),
+            mangle: match options.mangle {
+                None => defaults.mangle,
+                Some(BoolOr::Bool(false)) => None,
+                Some(BoolOr::Bool(true)) => Some(MangleOptions::default()),
+                Some(BoolOr::Options(options)) => Some(options.into()),
+            },
         }
     }
 }
@@ -50,7 +57,7 @@ impl From<JsMinifierConfig> for MinifierOptions {
     feature = "serde",
     serde(default, rename_all = "camelCase", deny_unknown_fields)
 )]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct JsCompressConfig {
     /// Remove empty statements and unnecessary blocks.
     pub blocks: Option<bool>,
@@ -66,9 +73,19 @@ pub struct JsCompressConfig {
     pub const_to_let: Option<bool>,
     /// Remove code that a constant condition never runs.
     pub dead_code: Option<bool>,
+    /// Constants that replace reads of global names and property chains,
+    /// such as `{ "process.env.NODE_ENV": "production" }`. Values are `null`,
+    /// booleans, numbers, or strings. Defaults to none.
+    pub defines: Option<BTreeMap<String, DefineValue>>,
+    /// Replace calls of global `console` methods with `undefined`, without
+    /// evaluating their arguments. Defaults to false.
+    pub drop_console: Option<bool>,
+    /// Remove `debugger` statements.
+    pub drop_debugger: Option<bool>,
     /// Fold constant expressions when the result is shorter.
     pub evaluate: Option<bool>,
-    /// Shorten unshadowed global constants.
+    /// Shorten the unshadowed global constants `undefined`, `Infinity`, and
+    /// `NaN`.
     pub global_defs: Option<bool>,
     /// Move function declarations before the statements they separate.
     pub hoist_funs: Option<bool>,
@@ -83,9 +100,18 @@ pub struct JsCompressConfig {
     /// Join adjacent declarations of the same kind, and move uninitialized
     /// `var` declarations of a function to its first `var` declaration.
     pub join_vars: Option<bool>,
+    /// Keep the unused names of class expressions, and keep anonymous classes
+    /// in the bindings that name them. Mangling still shortens these names
+    /// unless `mangle.keepClassNames` is set too. Defaults to false.
+    pub keep_classnames: Option<bool>,
     /// Keep unused trailing parameters of functions that are not called
     /// immediately.
     pub keep_fargs: Option<bool>,
+    /// Keep the unused names of function expressions and the names of
+    /// functions that move to their use, and keep anonymous functions in the
+    /// bindings that name them. Mangling still shortens these names unless
+    /// `mangle.keepFnNames` is set too. Defaults to false.
+    pub keep_fnames: Option<bool>,
     /// Shorten loops, such as `while (true)` to `for (;;)`, and move a
     /// leading `if (a) break;` into the loop test.
     pub loops: Option<bool>,
@@ -96,6 +122,9 @@ pub struct JsCompressConfig {
     pub pristine_globals: Option<bool>,
     /// Shorten property names, such as `a["b"]` to `a.b`.
     pub properties: Option<bool>,
+    /// Names of functions, such as `Math.floor`, whose calls have no side
+    /// effects when their values are unused. Defaults to none.
+    pub pure_funcs: Option<Vec<String>>,
     /// Move single-use local functions to their only reference.
     pub reduce_funcs: Option<bool>,
     /// Inline safe local constants when the replacement is shorter.
@@ -106,6 +135,9 @@ pub struct JsCompressConfig {
     pub side_effects: Option<bool>,
     /// Shorten `typeof` comparisons with `"undefined"`.
     pub typeofs: Option<bool>,
+    /// Remove unused top-level declarations and inline top-level constants.
+    /// Exported bindings are kept. Defaults to false.
+    pub toplevel: Option<bool>,
     /// Remove unused variables whose initializers have no side effects.
     pub unused: Option<bool>,
 }
@@ -121,6 +153,9 @@ impl From<JsCompressConfig> for CompressOptions {
             conditionals: options.conditionals.unwrap_or(defaults.conditionals),
             const_to_let: options.const_to_let.unwrap_or(defaults.const_to_let),
             dead_code: options.dead_code.unwrap_or(defaults.dead_code),
+            defines: options.defines.unwrap_or(defaults.defines),
+            drop_console: options.drop_console.unwrap_or(defaults.drop_console),
+            drop_debugger: options.drop_debugger.unwrap_or(defaults.drop_debugger),
             evaluate: options.evaluate.unwrap_or(defaults.evaluate),
             global_defs: options.global_defs.unwrap_or(defaults.global_defs),
             hoist_funs: options.hoist_funs.unwrap_or(defaults.hoist_funs),
@@ -128,28 +163,63 @@ impl From<JsCompressConfig> for CompressOptions {
             if_return: options.if_return.unwrap_or(defaults.if_return),
             iife_params: options.iife_params.unwrap_or(defaults.iife_params),
             join_vars: options.join_vars.unwrap_or(defaults.join_vars),
+            keep_classnames: options.keep_classnames.unwrap_or(defaults.keep_classnames),
             keep_fargs: options.keep_fargs.unwrap_or(defaults.keep_fargs),
+            keep_fnames: options.keep_fnames.unwrap_or(defaults.keep_fnames),
             loops: options.loops.unwrap_or(defaults.loops),
             negate_iife: options.negate_iife.unwrap_or(defaults.negate_iife),
             pristine_globals: options
                 .pristine_globals
                 .unwrap_or(defaults.pristine_globals),
             properties: options.properties.unwrap_or(defaults.properties),
+            pure_funcs: options.pure_funcs.unwrap_or(defaults.pure_funcs),
             reduce_funcs: options.reduce_funcs.unwrap_or(defaults.reduce_funcs),
             reduce_vars: options.reduce_vars.unwrap_or(defaults.reduce_vars),
             sequences: options.sequences.unwrap_or(defaults.sequences),
             side_effects: options.side_effects.unwrap_or(defaults.side_effects),
             typeofs: options.typeofs.unwrap_or(defaults.typeofs),
+            toplevel: options.toplevel.unwrap_or(defaults.toplevel),
             unused: options.unused.unwrap_or(defaults.unused),
         }
     }
 }
 
-// pub struct JsMangleOptions {
-//     pub top_level: Option<bool>,
-//     pub keep_class_names: Option<bool>,
-//     pub keep_fn_names: Option<bool>,
-// }
+/// Mangling options.
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(default, rename_all = "camelCase", deny_unknown_fields)
+)]
+#[derive(Clone, Debug, Default)]
+pub struct JsMangleConfig {
+    /// Keep class names. Compression still removes the unused names of class
+    /// expressions, and moves anonymous classes out of the bindings that
+    /// name them, unless `compress.keepClassnames` is set too. Defaults to
+    /// false.
+    pub keep_class_names: Option<bool>,
+    /// Keep function names. Compression still removes the unused names of
+    /// function expressions and the names of functions that move to their
+    /// use, and moves anonymous functions out of the bindings that name
+    /// them, unless `compress.keepFnames` is set too. Defaults to false.
+    pub keep_fn_names: Option<bool>,
+    /// Names that are never mangled and that mangled names never take.
+    pub reserved: Option<Vec<String>>,
+    /// Mangle top-level names too. Exported names are kept. Defaults to
+    /// false.
+    pub top_level: Option<bool>,
+}
+
+impl From<JsMangleConfig> for MangleOptions {
+    fn from(options: JsMangleConfig) -> Self {
+        let defaults = Self::default();
+        Self {
+            keep_classnames: options.keep_class_names.unwrap_or(defaults.keep_classnames),
+            keep_fnames: options.keep_fn_names.unwrap_or(defaults.keep_fnames),
+            reserved: options.reserved.unwrap_or(defaults.reserved),
+            toplevel: options.top_level.unwrap_or(defaults.toplevel),
+        }
+    }
+}
 
 /// Minify JavaScript source without lowering TypeScript or JSX syntax.
 ///

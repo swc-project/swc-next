@@ -2,23 +2,25 @@ use std::cell::{Cell, RefCell};
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArrowFunctionExpression, Ast, AstCtx, AstUtf8, BinaryExpression, BinaryOperator,
+    ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, AssignmentPattern,
+    AssignmentTargetData, Ast, AstCtx, AstUtf8, BinaryExpression, BinaryOperator,
     BindingIdentifier, BindingPattern, BindingPatternData, BindingProperty, BlockStatement,
-    CallExpression, CatchClause, ConditionalExpression, DeclData, Expr, ExprData, ForStatement,
-    ForStatementInitData, Function, FunctionBody, FunctionType, GetSpan, IdentifierReference,
-    IfStatement, LogicalExpression, LogicalOperator, MemberExpression, NodeId, NodeKind,
-    NodeKindData, ObjectProperty, Program, PropertyKey, PropertyKeyData,
-    SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData, SubRange, SwitchCase,
-    TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith,
-    UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind,
-    WhileStatement,
+    CallExpression, CatchClause, Class, ClassType, ConditionalExpression, DeclData,
+    ExportDefaultDeclaration, ExportDefaultDeclarationKindData, Expr, ExprData, ForStatement,
+    ForStatementInitData, FormalParameter, Function, FunctionBody, FunctionType, GetSpan,
+    IdentifierReference, IfStatement, LogicalExpression, LogicalOperator, MemberExpression, NodeId,
+    NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey,
+    PropertyKeyData, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData, SubRange,
+    SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
+    TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator,
+    VariableKind, WhileStatement,
 };
 use swc_next_ecma_semantic::{
     AnalyzeOptions, NameResolution, SymbolFlags, analyze, scope::ScopeKind,
 };
 
 use crate::{
-    CompressOptions,
+    CompressOptions, MangleOptions,
     dynamic::DynamicScopes,
     id_set::{IdMap, IdSet},
     mangle::Renames,
@@ -26,11 +28,13 @@ use crate::{
 
 mod booleans;
 mod builtins;
+mod calls;
 mod collapse;
 mod comparisons;
 mod conditionals;
 mod dead_code;
 mod declarations;
+mod defines;
 mod effects;
 mod inline;
 mod loops;
@@ -47,6 +51,7 @@ mod vars;
 use booleans::{Branches, Context};
 use collapse::Collapse;
 use dead_code::{Branch, Hoisted};
+use defines::Defines;
 use effects::may_have_side_effects;
 use inline::MovedFunctions;
 use reduce::{Constant, Reduction};
@@ -55,7 +60,9 @@ use value::{Value, skip_parentheses};
 
 #[derive(Default)]
 struct Candidates {
-    globals: FxHashMap<NodeId, Value<'static>>,
+    /// The constant that replaces each read of a global name or property
+    /// chain.
+    globals: FxHashMap<NodeId, Constant>,
     typeofs: FxHashMap<NodeId, NodeId>,
     /// Reads of the global constructors in `builtins::CONSTRUCTORS` that
     /// no binding, assignment, `eval`, or `with` statement can change, each
@@ -64,6 +71,8 @@ struct Candidates {
     unused: IdSet<NodeId>,
     /// Names of function declarations that are removed.
     removed_functions: IdSet<NodeId>,
+    /// Unused names of function and class expressions that are removed.
+    unused_names: IdSet<NodeId>,
     /// The constant that replaces each read of an inlined binding.
     inlined: FxHashMap<NodeId, Constant>,
     /// Removed bindings whose initializers are constants that are not
@@ -84,12 +93,21 @@ struct Candidates {
     parameters: FxHashMap<NodeId, parameters::Kept>,
     /// Single-use functions that move to their use.
     moved: MovedFunctions,
+    /// Calls and chains that `drop_console` replaces with `void 0`.
+    dropped_calls: IdSet<NodeId>,
+    /// Reads that can be the root of a callee in `pure_funcs`: removing
+    /// them cannot make a declaration removable.
+    pure_roots: IdSet<NodeId>,
     renames: Renames,
     collapse: Collapse,
 }
 
 impl Candidates {
-    fn build(ast: &mut AstCtx<'_>, options: &CompressOptions, mangle: bool) -> Self {
+    fn build(
+        ast: &mut AstCtx<'_>,
+        options: &CompressOptions,
+        mangle: Option<&MangleOptions>,
+    ) -> Self {
         let mut candidates = Self::default();
         if !options.global_defs
             && !options.collapse_vars
@@ -104,7 +122,10 @@ impl Candidates {
             && !options.side_effects
             && !options.typeofs
             && !options.unused
-            && !mangle
+            && !options.drop_console
+            && options.pure_funcs.is_empty()
+            && options.defines.is_empty()
+            && mangle.is_none()
         {
             return candidates;
         }
@@ -115,8 +136,8 @@ impl Candidates {
         let ast = unsafe { ast.ast_mut() };
         // Dynamic lookup can observe declarations absent from the static use index.
         let dynamic = DynamicScopes::build(ast, &semantic);
-        if mangle {
-            candidates.renames = Renames::build(ast, &semantic, &dynamic);
+        if let Some(mangle) = mangle {
+            candidates.renames = Renames::build(ast, &semantic, &dynamic, mangle);
         }
         if options.const_to_let {
             candidates.kept_consts = declarations::kept_consts(ast, &semantic, &dynamic);
@@ -124,10 +145,22 @@ impl Candidates {
         let mut collapse = options.collapse_vars.then(collapse::Builder::default);
         let mut local_vars = IdMap::default();
         let mut in_function = IdSet::default();
+        // Used names of function and class expressions.
+        let mut expression_names = Vec::new();
         for entry in semantic.iter_symbols() {
             // Dynamic lookup can read or write these bindings at any time.
             // Leaving them out of `in_function` also keeps reductions away.
             if dynamic.contains(&semantic, entry.id) {
+                continue;
+            }
+            // In `catch (e) { var e = 1 }`, the initializer writes the catch
+            // parameter, not the `var` binding, so neither binding has all
+            // its writes in its references.
+            if semantic.linked_symbols(entry.id).nth(1).is_some()
+                && semantic
+                    .linked_symbols(entry.id)
+                    .any(|id| semantic.symbol(id).flags.contains(SymbolFlags::CATCH_VAR))
+            {
                 continue;
             }
             let mut declarations = semantic.declarations(entry.id);
@@ -141,6 +174,21 @@ impl Candidates {
                 collapse.symbol(ast, &semantic, entry.id, entry.symbol.flags, declaration);
             }
             let scope = semantic.scope(declaration.scope);
+            if options.unused
+                && (!options.keep_fnames
+                    && entry
+                        .symbol
+                        .flags
+                        .contains(SymbolFlags::FUNCTION_EXPRESSION)
+                    || !options.keep_classnames
+                        && entry.symbol.flags.contains(SymbolFlags::CLASS_EXPRESSION))
+            {
+                if semantic.uses(entry.id).is_empty() {
+                    candidates.unused_names.insert(declaration.node);
+                } else {
+                    expression_names.push((entry.id, declaration.node));
+                }
+            }
             if options.typeofs
                 && declaration.flags == SymbolFlags::FUNCTION_SCOPED_VAR
                 && matches!(scope.kind, ScopeKind::Function | ScopeKind::FunctionBody)
@@ -153,15 +201,25 @@ impl Candidates {
                 local_vars.insert(entry.id, declaration.node);
             }
             let mut ancestor = Some(declaration.scope);
+            let mut top_level = true;
             while let Some(id) = ancestor {
                 let scope = semantic.scope(id);
                 if matches!(scope.kind, ScopeKind::Function | ScopeKind::FunctionBody) {
-                    if scope.node != ast.root_program().node_id() {
-                        in_function.insert(entry.id);
-                    }
+                    top_level = scope.node == ast.root_program().node_id();
                     break;
                 }
                 ancestor = scope.parent;
+            }
+            // Exports and `export { a }` specifiers, which are not identifier
+            // references, keep a top-level binding.
+            if !top_level
+                || options.toplevel
+                    && !entry.symbol.flags.contains(SymbolFlags::EXPORTED)
+                    && semantic.uses(entry.id).iter().all(|&id| {
+                        ast.node_kind(semantic.reference(id).node) == NodeKind::IdentifierReference
+                    })
+            {
+                in_function.insert(entry.id);
             }
             if options.unused
                 && in_function.contains(entry.id)
@@ -172,6 +230,9 @@ impl Candidates {
         }
         // Constructor names that the program assigns.
         let mut written_constructors = 0u16;
+        let defines = Defines::new(ast, &options.defines);
+        let mut console = IdSet::default();
+        let mut chain_roots = IdSet::default();
         for entry in semantic.iter_references() {
             let reference = entry.reference;
             if let Some(collapse) = &mut collapse {
@@ -202,15 +263,22 @@ impl Candidates {
             }
             match reference.resolution() {
                 NameResolution::Unresolved
-                    if options.global_defs
-                        && reference.flags.is_read_only()
-                        && !dynamic.shadows(reference.scope) =>
+                    if reference.flags.is_read_only() && !dynamic.shadows(reference.scope) =>
                 {
-                    let global = match ast.get_utf8(reference.name).as_bytes() {
-                        b"undefined" => Value::Undefined,
-                        b"Infinity" => Value::Number(f64::INFINITY),
-                        b"NaN" => Value::Number(f64::NAN),
-                        _ => continue,
+                    let name = ast.get_utf8(reference.name);
+                    if options.drop_console && name == "console" {
+                        console.insert(reference.node);
+                    }
+                    if defines.is_chain_root(name) {
+                        chain_roots.insert(reference.node);
+                    }
+                    let global = match (defines.names.get(name), name) {
+                        (Some(&constant), _) => constant,
+                        (None, _) if !options.global_defs => continue,
+                        (None, "undefined") => Constant::Undefined,
+                        (None, "Infinity") => Constant::Number(f64::INFINITY),
+                        (None, "NaN") => Constant::Number(f64::NAN),
+                        (None, _) => continue,
                     };
                     candidates.globals.insert(reference.node, global);
                     candidates.replaced.insert(reference.node);
@@ -233,6 +301,33 @@ impl Candidates {
             collapse.finish(&mut candidates.collapse);
         }
 
+        if !defines.chains.is_empty() {
+            for (node, constant) in defines.chain_reads(ast, &chain_roots) {
+                candidates.globals.insert(node, constant);
+                candidates.replaced.insert(node);
+            }
+        }
+        // User constants that writes and `delete` operands keep. Writes to
+        // properties of `undefined`, `NaN`, and `Infinity` behave the same
+        // after the replacement, and the traversal keeps `delete` operands.
+        if !options.defines.is_empty() {
+            for node in defines::kept_reads(ast) {
+                if candidates.globals.remove(&node).is_some() {
+                    candidates.replaced.remove(node);
+                }
+            }
+        }
+
+        // Removed calls do not evaluate their arguments.
+        let removed_code = if options.drop_console {
+            calls::console_calls(ast, &console)
+        } else {
+            Vec::new()
+        };
+        for &node in &removed_code {
+            candidates.dropped_calls.insert(node);
+        }
+
         let renames = &candidates.renames;
         let name_length = |ast: &Ast<'_>, node: NodeId| match renames.slot(node) {
             Some(slot) => renames.names[slot].len(),
@@ -248,8 +343,17 @@ impl Candidates {
             globals: &candidates.globals,
             name_length: &name_length,
             renames,
+            removed_code: &removed_code,
+            dropped_calls: &candidates.dropped_calls,
         };
         let mut reduction = Reduction::build(ast, &context);
+        // A name whose uses are all in removed code, such as the `console`
+        // calls that `drop_console` removes, is unused.
+        for (symbol, node) in expression_names {
+            if !reduction.is_used(&semantic, symbol) {
+                candidates.unused_names.insert(node);
+            }
+        }
         candidates.moved = std::mem::take(&mut reduction.moved);
         candidates.removed_functions = reduction.functions;
         candidates.unused.extend(&reduction.removed);
@@ -271,6 +375,34 @@ impl Candidates {
             .collapse
             .set_reads(reduction.collapse_reads, reduction.collapse_pairs);
 
+        if !options.pure_funcs.is_empty() {
+            for entry in semantic.iter_references() {
+                let reference = entry.reference;
+                let name = ast.get_utf8(reference.name);
+                if !reference.flags.is_read_only()
+                    || !options
+                        .pure_funcs
+                        .iter()
+                        .any(|callee| callee.split('.').next() == Some(name))
+                {
+                    continue;
+                }
+                // Removing the callee could leave its declaration without
+                // uses, which only a later pass would remove. A name that
+                // `with` or direct `eval` can resolve can name another
+                // function.
+                let kept = dynamic.shadows(reference.scope)
+                    || match reference.resolution() {
+                        NameResolution::Resolved(symbol) => reduction.removable.contains(symbol),
+                        NameResolution::Uncertain { .. } => true,
+                        NameResolution::Unresolved => false,
+                    };
+                if !kept {
+                    candidates.pure_roots.insert(reference.node);
+                }
+            }
+        }
+
         if options.side_effects {
             // A removed read could leave a declaration without uses, which
             // only a later pass would remove.
@@ -280,6 +412,10 @@ impl Candidates {
                 .filter(|entry| {
                     is_initialized(entry.symbol.flags)
                         && !reduction.removable.contains(entry.id)
+                        // A function expression loses an unused name.
+                        && !(options.unused
+                            && !options.keep_fnames
+                            && entry.symbol.flags.contains(SymbolFlags::FUNCTION_EXPRESSION))
                         && !dynamic.contains(&semantic, entry.id)
                         && !semantic.declarations(entry.id).any(|declaration| {
                             is_global_var(semantic.scope(declaration.scope).kind, declaration.flags)
@@ -315,7 +451,11 @@ impl Candidates {
     }
 }
 
-pub(super) fn compress(ast: &mut AstCtx<'_>, options: CompressOptions, mangle: bool) {
+pub(super) fn compress(
+    ast: &mut AstCtx<'_>,
+    options: CompressOptions,
+    mangle: Option<&MangleOptions>,
+) {
     let mut candidates = Candidates::build(ast, &options, mangle);
     // SAFETY: Compression keeps all handles within their originating AST.
     let ast = unsafe { ast.ast_mut() };
@@ -328,7 +468,7 @@ pub(super) fn compress(ast: &mut AstCtx<'_>, options: CompressOptions, mangle: b
         options,
         candidates,
         names,
-        delete_depth: 0,
+        deleted_globals: IdSet::default(),
         deleted_reads: IdSet::default(),
         primitive_bindings: IdSet::default(),
         pending_typeofs: Vec::new(),
@@ -336,10 +476,13 @@ pub(super) fn compress(ast: &mut AstCtx<'_>, options: CompressOptions, mangle: b
         function_starts: Vec::new(),
         branches: Vec::new(),
         reference_positions: IdSet::default(),
+        naming_positions: IdSet::default(),
+        unnamed: IdSet::default(),
         statement_list: StatementList::default(),
         collapse_buffers: collapse::Buffers::default(),
         collapse_pure: collapse::PureReads::default(),
         collapse_depth: 0,
+        pure_calls: IdSet::default(),
         effects: Cell::default(),
         function_tail: Vec::new(),
         contexts: FxHashMap::default(),
@@ -362,8 +505,10 @@ struct Compressor {
     candidates: Candidates,
     /// Name of each mangling slot.
     names: Vec<AstUtf8>,
-    /// Number of enclosing `delete` operators.
-    delete_depth: u32,
+    /// Global reads and property chains that are `delete` operands, which
+    /// are kept. Reads inside the operands, such as computed keys, are
+    /// replaced.
+    deleted_globals: IdSet<NodeId>,
     /// Reads of inlined bindings that are `delete` operands.
     deleted_reads: IdSet<NodeId>,
     primitive_bindings: IdSet<NodeId>,
@@ -379,6 +524,13 @@ struct Compressor {
     /// tag, or a `delete` or `typeof` operand, where a reference keeps its
     /// receiver.
     reference_positions: IdSet<NodeId>,
+    /// Values in positions that give their names to anonymous functions and
+    /// classes, as in `const a = b`, which are not such functions or classes;
+    /// see `mark_naming_position`. An entry stays until its value is
+    /// replaced, so `move_unnamed` sees whether a read is in such a position.
+    naming_positions: IdSet<NodeId>,
+    /// The `(0, value)` sequences that `keep_unnamed` builds.
+    unnamed: IdSet<NodeId>,
     statement_list: StatementList,
     /// Buffers of `collapse_list`.
     collapse_buffers: collapse::Buffers,
@@ -388,6 +540,8 @@ struct Compressor {
     /// The number of expressions that enclose the expression that the
     /// current `collapse_vars` walk visits, from the outermost target.
     collapse_depth: u32,
+    /// Calls of `pure_funcs`, found before their callees are renamed.
+    pure_calls: IdSet<NodeId>,
     /// Buffer of `drop_value`.
     effects: Cell<Vec<Expr>>,
     /// Buffer of `compress_tail`.
@@ -537,10 +691,10 @@ impl Compressor {
             let value = constant.value(ast);
             return self.value_expr(ast, span, value);
         }
-        if self.delete_depth != 0 {
+        if self.deleted_globals.contains(node.node_id()) {
             return None;
         }
-        let value = *self.candidates.globals.get(&node.node_id())?;
+        let value = self.candidates.globals.get(&node.node_id())?.value(ast);
         let span = node.span(ast);
         self.value_expr(ast, span, value)
     }
@@ -576,6 +730,66 @@ impl Compressor {
         let zero = number(ast, span, 0.0);
         let expressions = ast.add_sub_range([zero, kept]);
         Expr::SequenceExpression(ast.sequence_expression(span, expressions))
+    }
+
+    /// Records `value`, in a position that gives its name to an anonymous
+    /// function or class, as in `const a = b`, when `keep_fnames` or
+    /// `keep_classnames` keeps the `name` of such values and `value` does
+    /// not take the name; see `keep_unnamed`.
+    fn mark_naming_position(&mut self, ast: &Ast<'_>, value: Expr) {
+        let (functions, classes) = (self.options.keep_fnames, self.options.keep_classnames);
+        if (functions || classes) && !crate::mangle::takes_name(ast, value, functions, classes) {
+            self.naming_positions
+                .insert(skip_parentheses(ast, value).node_id());
+        }
+    }
+
+    /// Returns the expression that replaces `node`, given the `replacement`
+    /// from compression. In a position from `mark_naming_position`, an
+    /// anonymous function or class that a fold or a moved function leaves,
+    /// as in `const a = b ? () => 1 : 0`, becomes `(0, value)`, so it does
+    /// not take the name that the source does not give it.
+    fn keep_unnamed(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        replacement: Option<Expr>,
+    ) -> Option<Expr> {
+        if !self.naming_positions.contains(node.node_id()) {
+            return replacement;
+        }
+        let value = replacement.unwrap_or(node);
+        if !crate::mangle::takes_name(
+            ast,
+            value,
+            self.options.keep_fnames,
+            self.options.keep_classnames,
+        ) {
+            if replacement.is_some() {
+                self.naming_positions.remove(node.node_id());
+            }
+            return replacement;
+        }
+        self.naming_positions.remove(node.node_id());
+        let span = value.span(ast);
+        let zero = number(ast, span, 0.0);
+        let expressions = ast.add_sub_range([zero, value]);
+        let sequence = Expr::SequenceExpression(ast.sequence_expression(span, expressions));
+        self.unnamed.insert(sequence.node_id());
+        Some(sequence)
+    }
+
+    /// Returns the value that moves into `read`: a `(0, value)` sequence
+    /// from `keep_unnamed` becomes `value` where nothing gives it a name.
+    pub(super) fn move_unnamed(&self, ast: &Ast<'_>, value: Expr, read: Expr) -> Expr {
+        if self.unnamed.contains(value.node_id())
+            && !self.naming_positions.contains(read.node_id())
+            && let ExprData::SequenceExpression(sequence) = ast.expr_data(value)
+            && let Some(id) = sequence.expressions(ast).iter().next_back()
+        {
+            return ast.get_node_in_sub_range(id);
+        }
+        value
     }
 
     fn conditional(
@@ -910,6 +1124,7 @@ impl Compressor {
             booleans: self.options.booleans,
             local_references: &self.candidates.local_references,
             removed_reads: &self.removed_reads,
+            keep_names: (self.options.keep_fnames, self.options.keep_classnames),
         };
         let list = self.statement_list.compress(
             ast,
@@ -1335,6 +1550,12 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Stmt> {
         self.exit_lexical(node.node_id());
+        if self.options.drop_debugger
+            && let StmtData::DebuggerStatement(_) = ctx.ast.stmt_data(node)
+        {
+            let span = node.span(ctx.ast);
+            return TraverseAction::ReplaceSkip(ctx.ast.stmt_empty_statement(span));
+        }
         if self.options.dead_code
             && let Some(replacement) = self.exit_branch(ctx.ast, node)
         {
@@ -1457,11 +1678,106 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         TraverseAction::Continue
     }
 
+    fn enter_variable_declarator(
+        &mut self,
+        node: VariableDeclarator,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<VariableDeclarator> {
+        if let Some(init) = node.init(ctx.ast) {
+            self.mark_naming_position(ctx.ast, init);
+        }
+        TraverseAction::Continue
+    }
+
+    fn enter_formal_parameter(
+        &mut self,
+        node: FormalParameter,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<FormalParameter> {
+        if let Some(initializer) = node.initializer(ctx.ast) {
+            self.mark_naming_position(ctx.ast, initializer);
+        }
+        TraverseAction::Continue
+    }
+
+    fn enter_assignment_pattern(
+        &mut self,
+        node: AssignmentPattern,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<AssignmentPattern> {
+        self.mark_naming_position(ctx.ast, node.right(ctx.ast));
+        TraverseAction::Continue
+    }
+
+    fn enter_assignment_expression(
+        &mut self,
+        node: AssignmentExpression,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<AssignmentExpression> {
+        let ast = &*ctx.ast;
+        // Only an assignment to a name names the value.
+        if matches!(
+            node.operator(ast),
+            AssignmentOperator::Assign
+                | AssignmentOperator::LogicalAndAssign
+                | AssignmentOperator::LogicalOrAssign
+                | AssignmentOperator::NullishAssign
+        ) && let AssignmentTargetData::SimpleAssignmentTarget(target) =
+            ast.assignment_target_data(node.left(ast))
+            && let SimpleAssignmentTargetData::IdentifierReference(_) =
+                ast.simple_assignment_target_data(target)
+        {
+            self.mark_naming_position(ast, node.right(ast));
+        }
+        TraverseAction::Continue
+    }
+
+    fn enter_object_property(
+        &mut self,
+        node: ObjectProperty,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<ObjectProperty> {
+        self.mark_naming_position(ctx.ast, node.value(ctx.ast));
+        TraverseAction::Continue
+    }
+
+    fn enter_property_definition(
+        &mut self,
+        node: PropertyDefinition,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<PropertyDefinition> {
+        if let Some(value) = node.value(ctx.ast) {
+            self.mark_naming_position(ctx.ast, value);
+        }
+        TraverseAction::Continue
+    }
+
+    fn enter_export_default_declaration(
+        &mut self,
+        node: ExportDefaultDeclaration,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<ExportDefaultDeclaration> {
+        let ast = &*ctx.ast;
+        if let ExportDefaultDeclarationKindData::Expr(value) =
+            ast.export_default_declaration_kind_data(node.declaration(ast))
+        {
+            self.mark_naming_position(ast, value);
+        }
+        TraverseAction::Continue
+    }
+
     fn enter_function(
         &mut self,
         node: Function,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Function> {
+        if node.function_type(ctx.ast) == FunctionType::FunctionExpression
+            && node
+                .id(ctx.ast)
+                .is_some_and(|id| self.candidates.unused_names.contains(id.node_id()))
+        {
+            node.set_id(ctx.ast, None);
+        }
         if self.options.dead_code
             && node.function_type(ctx.ast) == FunctionType::FunctionDeclaration
         {
@@ -1553,12 +1869,30 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         TraverseAction::Continue
     }
 
+    fn enter_class(
+        &mut self,
+        node: Class,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<Class> {
+        if node.class_type(ctx.ast) == ClassType::ClassExpression
+            && node
+                .id(ctx.ast)
+                .is_some_and(|id| self.candidates.unused_names.contains(id.node_id()))
+        {
+            node.set_id(ctx.ast, None);
+        }
+        TraverseAction::Continue
+    }
+
     fn enter_call_expression(
         &mut self,
         node: CallExpression,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<CallExpression> {
         self.mark_reference_position(ctx.ast, node.callee(ctx.ast));
+        if !self.options.pure_funcs.is_empty() && self.is_pure_call(ctx.ast, node) {
+            self.pure_calls.insert(node.node_id());
+        }
         TraverseAction::Continue
     }
 
@@ -1646,26 +1980,17 @@ impl<'ast> TraverseMut<'ast> for Compressor {
     ) -> TraverseAction<UnaryExpression> {
         match node.operator(ctx.ast) {
             UnaryOperator::Delete => {
-                self.delete_depth += 1;
                 self.mark_reference_position(ctx.ast, node.argument(ctx.ast));
                 let argument = skip_parentheses(ctx.ast, node.argument(ctx.ast));
+                if self.candidates.globals.contains_key(&argument.node_id()) {
+                    self.deleted_globals.insert(argument.node_id());
+                }
                 if self.candidates.inlined.contains_key(&argument.node_id()) {
                     self.deleted_reads.insert(argument.node_id());
                 }
             }
             UnaryOperator::Typeof => self.mark_reference_position(ctx.ast, node.argument(ctx.ast)),
             _ => {}
-        }
-        TraverseAction::Continue
-    }
-
-    fn exit_unary_expression(
-        &mut self,
-        node: UnaryExpression,
-        ctx: &mut TraverseMutCtx<'_, 'ast>,
-    ) -> TraverseAction<UnaryExpression> {
-        if node.operator(ctx.ast) == UnaryOperator::Delete {
-            self.delete_depth -= 1;
         }
         TraverseAction::Continue
     }
@@ -1693,7 +2018,15 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                 && function.function_type(ctx.ast) == FunctionType::FunctionDeclaration
             {
                 function.set_function_type(ctx.ast, FunctionType::FunctionExpression);
-                function.set_id(ctx.ast, None);
+                // The name of a function expression is visible only inside
+                // it and through `name`.
+                if !self.options.keep_fnames {
+                    function.set_id(ctx.ast, None);
+                }
+            }
+            // A moved value takes the position of its read.
+            if self.naming_positions.remove(node.node_id()) {
+                self.naming_positions.insert(function.node_id());
             }
             return TraverseAction::ReplaceContinue(function);
         }
@@ -1709,7 +2042,12 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Expr> {
         let context = self.exit_contexts(node);
+        if self.candidates.dropped_calls.contains(node.node_id()) {
+            let span = node.span(ctx.ast);
+            return TraverseAction::ReplaceSkip(undefined(ctx.ast, span));
+        }
         let replacement = self.compress_expr(ctx.ast, node, context);
+        let replacement = self.keep_unnamed(ctx.ast, node, replacement);
         replacement.map_or(TraverseAction::Continue, TraverseAction::ReplaceSkip)
     }
 }
@@ -1750,7 +2088,9 @@ impl Compressor {
     /// if any.
     fn compress_expr(&mut self, ast: &mut Ast<'_>, node: Expr, context: Context) -> Option<Expr> {
         match ast.expr_data(node) {
-            ExprData::IdentifierReference(_) => self.global(ast, node),
+            ExprData::IdentifierReference(_) | ExprData::MemberExpression(_) => {
+                self.global(ast, node)
+            }
             // Deleting a declared binding does nothing and returns false.
             ExprData::UnaryExpression(unary)
                 if unary.operator(ast) == UnaryOperator::Delete
@@ -1857,7 +2197,10 @@ impl Compressor {
 #[cfg(test)]
 mod tests {
     use swc_next_allocator::Allocator;
-    use swc_next_ecma_ast::{Ast, Expr, ExprData, GetSpan, StmtData, UnaryOperator};
+    use swc_next_ecma_ast::{
+        Ast, CallExpression, Expr, ExprData, GetSpan, NodeId, NodeKindData, SetSpan, StmtData,
+        UnaryOperator,
+    };
     use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
     use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
 
@@ -2035,5 +2378,50 @@ mod tests {
         let output =
             minify_with_comments("function f(g){/*#__NO_SIDE_EFFECTS__*/function h(){i()}g(h)}");
         assert!(output.contains("/* #__NO_SIDE_EFFECTS__ */ function"));
+    }
+
+    /// Minifies `source` with `drop_console` after the `console` call gets
+    /// the span of the first call, as a call that a transform generates can.
+    fn drop_console_spans(source: &str) -> String {
+        let allocator = Allocator::new();
+        let result =
+            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
+        let mut ast = result.ast;
+        // SAFETY: The handles below come from this AST.
+        let tree: &mut Ast<'_> = unsafe { ast.ast_mut() };
+        let mut calls: Vec<_> = (0..tree.node_count())
+            .map(NodeId::from_usize)
+            .filter_map(|node| match tree.kind_data(node) {
+                NodeKindData::CallExpression(call) => Some(call),
+                _ => None,
+            })
+            .collect();
+        calls.sort_by_key(|call| call.span(tree).start);
+        let console = calls
+            .iter()
+            .position(|call| source[call.span(tree).start as usize..].starts_with("console"))
+            .unwrap();
+        let span = calls[0].span(tree);
+        CallExpression::set_span(calls[console], tree, span);
+        let compress = CompressOptions {
+            drop_console: true,
+            ..CompressOptions::default()
+        };
+        let options = MinifierOptions {
+            compress: Some(compress),
+            ..MinifierOptions::default()
+        };
+        Minifier::minify(&mut ast, options);
+        let options = GeneratorOptions {
+            minify: true,
+            ..GeneratorOptions::default()
+        };
+        generate(&ast, options).code
+    }
+
+    #[test]
+    fn drop_console() {
+        let output = drop_console_spans("function f(){const a=\"x\";g(a);console.log(1)}f();");
+        assert_eq!(output, "function f(){g(\"x\")}f();");
     }
 }

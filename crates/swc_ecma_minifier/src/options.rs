@@ -1,4 +1,6 @@
-use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// AST optimization options. These do not control code generation.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -6,17 +8,79 @@ use serde::{Deserialize, Serialize};
 pub struct MinifierOptions {
     /// Compression settings. `None` disables all compression.
     pub compress: Option<CompressOptions>,
-    /// Shorten the names of local bindings. Top-level names and the bindings
-    /// that `eval` or a `with` statement can see are kept. Enabled by default.
-    pub mangle: bool,
+    /// Mangling settings, which shorten the names of local bindings. The
+    /// bindings that `eval` or a `with` statement can see keep their names.
+    /// `None` disables mangling. In JSON, `true` selects the default settings
+    /// and `false` disables mangling. Enabled by default.
+    #[serde(
+        deserialize_with = "deserialize_mangle",
+        serialize_with = "serialize_mangle"
+    )]
+    pub mangle: Option<MangleOptions>,
 }
 
 impl Default for MinifierOptions {
     fn default() -> Self {
         Self {
             compress: Some(CompressOptions::default()),
-            mangle: true,
+            mangle: Some(MangleOptions::default()),
         }
+    }
+}
+
+/// Settings for name mangling.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct MangleOptions {
+    /// Keep the names of classes, and of the bindings that give their names
+    /// to anonymous classes, as in `const a = class {}`. A class's `name`
+    /// property reads its name. Compression still removes the unused names
+    /// of class expressions, and moves anonymous classes out of the bindings
+    /// that name them, unless `CompressOptions::keep_classnames` is set too.
+    /// Disabled by default.
+    pub keep_classnames: bool,
+    /// Keep the names of function declarations and expressions, and of the
+    /// bindings that give their names to anonymous functions, as in
+    /// `const a = () => {}`. A function's `name` property reads its name.
+    /// Compression still removes the unused names of function expressions
+    /// and the names of function declarations that move to their use, and
+    /// moves anonymous functions out of the bindings that name them, unless
+    /// `CompressOptions::keep_fnames` is set too. Disabled by default.
+    pub keep_fnames: bool,
+    /// Names that are never mangled and that mangled names never take.
+    /// Empty by default.
+    pub reserved: Vec<String>,
+    /// Shorten the names of top-level bindings too. Exported bindings keep
+    /// their names. Enable it only when no other code reads or writes the
+    /// top-level names of a script, neither other scripts nor properties of
+    /// the global object, such as `globalThis.a`. Disabled by default.
+    pub toplevel: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum BoolOr<T> {
+    Bool(bool),
+    Options(T),
+}
+
+fn deserialize_mangle<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<MangleOptions>, D::Error> {
+    Ok(match BoolOr::deserialize(deserializer)? {
+        BoolOr::Bool(true) => Some(MangleOptions::default()),
+        BoolOr::Bool(false) => None,
+        BoolOr::Options(options) => Some(options),
+    })
+}
+
+fn serialize_mangle<S: Serializer>(
+    options: &Option<MangleOptions>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match options {
+        Some(options) => options.serialize(serializer),
+        None => serializer.serialize_bool(false),
     }
 }
 
@@ -80,7 +144,8 @@ pub struct CompressOptions {
     /// `!a ? b : c` to `a ? c : b`, `a ? b : a` to `a && b` for a local
     /// `a`, and `a ? b = c : b = d` to `b = a ? c : d` for a local `b`. An
     /// anonymous function or class in `c` or `d` then gets no inferred
-    /// `name`. A test is negated when that prints shorter, as in
+    /// `name`, so `keep_fnames` and `keep_classnames` keep such assignments.
+    /// A test is negated when that prints shorter, as in
     /// `if (!a || !b) c(); else d()` to `a && b ? d() : c()`. An `else`
     /// after a branch that always jumps is removed, as in
     /// `if (a) return; else b()` to `if (a) return; b()`. Enabled by
@@ -91,11 +156,35 @@ pub struct CompressOptions {
     /// `while (0) a()`. `var` names declared in removed code are kept.
     /// Enabled by default.
     pub dead_code: bool,
+    /// Constants that replace reads of unshadowed global names and of static
+    /// property chains on them, such as `DEBUG` or `process.env.NODE_ENV`.
+    /// A read is replaced when the traversal visits it, so folding and
+    /// dead-code removal see the constant in the same pass, as in terser's
+    /// `global_defs`. Writes, `delete` operands, the objects that they
+    /// access, such as `a.b` in `a.b.c = 1`, are kept. A property chain is
+    /// not replaced where it has an optional link, such as
+    /// `process?.env.NODE_ENV`, but an optional link after it does not keep
+    /// it, so `process.env.NODE_ENV?.length` becomes `"production"?.length`
+    /// and `APP.a?.b` becomes `null.a?.b` for `APP` defined as `null`. A
+    /// definition of `undefined`, `Infinity`, or `NaN` takes precedence over
+    /// `global_defs`. Empty by default.
+    pub defines: BTreeMap<String, DefineValue>,
+    /// Replace calls of the unshadowed global `console`'s methods, such as
+    /// `console.log(a)`, `console[a](b)`, and `console.log.call(console, a)`,
+    /// with `void 0`. The arguments and computed method names are not
+    /// evaluated, as in terser and swc. An optional chain that reads the
+    /// result of such a call only through an optional link, such as
+    /// `console?.log(a)?.b`, is replaced as a whole. Disabled by default.
+    pub drop_console: bool,
+    /// Remove `debugger` statements. Enabled by default.
+    pub drop_debugger: bool,
     /// Fold operators applied to constants, such as `1 + 2` to `3` and
     /// `"a" + "b"` to `"ab"`, when the result prints shorter. Enabled by
     /// default.
     pub evaluate: bool,
-    /// Shorten unshadowed global constants. Enabled by default.
+    /// Shorten the unshadowed global constants `undefined`, `Infinity`, and
+    /// `NaN`. User-defined constants are set with `defines`. Enabled by
+    /// default.
     pub global_defs: bool,
     /// Move a function declaration in a function body, a program, or a
     /// class static block before the expression statements and declarations
@@ -138,11 +227,33 @@ pub struct CompressOptions {
     /// function, such as `var a = 1; b(); var c` to `var a = 1, c; b()`.
     /// Enabled by default.
     pub join_vars: bool,
+    /// Keep the unused names of class expressions, which `unused` removes
+    /// otherwise, and keep anonymous classes in the bindings that name them,
+    /// as in `const a = class {}`, which `collapse_vars` moves to their use
+    /// otherwise. A class's `name` property reads its name. A value that
+    /// folds to an anonymous class in such a position, as in `const a = b ??
+    /// class {}` for a constant `b`, becomes `(0, class {})`, so it gets no
+    /// name that the source does not give it. Mangling still shortens these
+    /// names unless `MangleOptions::keep_classnames` is set too. Disabled by
+    /// default, as in terser.
+    pub keep_classnames: bool,
     /// Keep the unused trailing parameters of functions, which a function's
     /// `length` counts. When disabled, they are removed from every function
     /// that does not read `arguments`, except methods and setters. Enabled
     /// by default.
     pub keep_fargs: bool,
+    /// Keep the unused names of function expressions, which `unused` removes
+    /// otherwise, and the names of function declarations that `reduce_funcs`
+    /// moves to their use. Anonymous functions stay in the bindings that
+    /// name them, as in `const a = () => {}`, which `reduce_funcs` and
+    /// `collapse_vars` move to their use otherwise. A function's `name`
+    /// property reads its name. A value that folds or moves to an anonymous
+    /// function in such a position, as in `const a = b ? () => {} : c` for a
+    /// constant `b`, becomes `(0, () => {})`, so it gets no name that the
+    /// source does not give it.
+    /// Mangling still shortens these names unless `MangleOptions::keep_fnames`
+    /// is set too. Disabled by default, as in terser.
+    pub keep_fnames: bool,
     /// Shorten loops: `while (true)` to `for (;;)`, and `do a; while (true)`
     /// to `for (;;) a`. Move a leading `if (b) break;` into the loop test, as
     /// `while (a && !b)`, and turn `for (;;) { a; if (b) break; }` into `do {
@@ -165,6 +276,16 @@ pub struct CompressOptions {
     /// Shorten property names: `a["b"]` to `a.b`, and `{ "a": b }` to
     /// `{ a: b }`. Only ASCII names are converted. Enabled by default.
     pub properties: bool,
+    /// Names of functions whose calls have no side effects, such as
+    /// `invariant` or `Math.floor`. A call of one whose value is unused is
+    /// replaced with the side effects of its arguments. As in terser, a callee
+    /// matches by spelling, even when it reads a local binding. Optional calls
+    /// such as `a?.b()`, calls with spread arguments, callees that `with` or
+    /// direct `eval` can resolve to another binding, and callees that read a
+    /// local binding that unused declaration removal can remove are kept. A
+    /// call whose value is used, such as the initializer of an unused
+    /// variable, is not removed. Empty by default.
+    pub pure_funcs: Vec<String>,
     /// Move a local function that is referenced once to its reference:
     /// `function f(a){} f(b)` becomes `(function(a){})(b)`, and so does a
     /// binding initialized with a function or an arrow function. A function
@@ -201,9 +322,18 @@ pub struct CompressOptions {
     /// a primitive is compared directly, as in `a === void 0`. Enabled by
     /// default.
     pub typeofs: bool,
-    /// Remove unused local variables whose initializers have no side effects
-    /// and unused local function declarations. Declarations whose only uses
-    /// are in removed code are removed too. Enabled by default.
+    /// Optimize top-level bindings like local ones: remove unused top-level
+    /// declarations and inline top-level constants. Exported bindings, and
+    /// bindings that an `export { a }` specifier names, are kept. Enable it
+    /// only when no other code reads or writes the top-level names of a
+    /// script, neither other scripts nor properties of the global object,
+    /// such as `globalThis.a`. Disabled by default.
+    pub toplevel: bool,
+    /// Remove unused local variables whose initializers have no side effects,
+    /// unused local function declarations, and the unused names of function
+    /// and class expressions; see `keep_fnames` and `keep_classnames`.
+    /// Declarations whose only uses are in removed code are removed too.
+    /// Enabled by default.
     pub unused: bool,
 }
 
@@ -217,6 +347,9 @@ impl Default for CompressOptions {
             conditionals: true,
             const_to_let: true,
             dead_code: true,
+            defines: BTreeMap::new(),
+            drop_console: false,
+            drop_debugger: true,
             evaluate: true,
             global_defs: true,
             hoist_funs: true,
@@ -224,16 +357,20 @@ impl Default for CompressOptions {
             if_return: true,
             iife_params: true,
             join_vars: true,
+            keep_classnames: false,
             keep_fargs: true,
+            keep_fnames: false,
             loops: true,
             negate_iife: true,
             pristine_globals: true,
             properties: true,
+            pure_funcs: Vec::new(),
             reduce_funcs: true,
             reduce_vars: true,
             sequences: true,
             side_effects: true,
             typeofs: true,
+            toplevel: false,
             unused: true,
         }
     }
@@ -250,6 +387,9 @@ impl CompressOptions {
             conditionals: false,
             const_to_let: false,
             dead_code: false,
+            defines: BTreeMap::new(),
+            drop_console: false,
+            drop_debugger: false,
             evaluate: false,
             global_defs: false,
             hoist_funs: false,
@@ -257,17 +397,32 @@ impl CompressOptions {
             if_return: false,
             iife_params: false,
             join_vars: false,
+            keep_classnames: false,
             keep_fargs: true,
+            keep_fnames: false,
             loops: false,
             negate_iife: false,
             pristine_globals: false,
             properties: false,
+            pure_funcs: Vec::new(),
             reduce_funcs: false,
             reduce_vars: false,
             sequences: false,
             side_effects: false,
             typeofs: false,
+            toplevel: false,
             unused: false,
         }
     }
+}
+
+/// A constant of `CompressOptions::defines`, written in JSON as `null`, a
+/// boolean, a number, or a string.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum DefineValue {
+    Null,
+    Boolean(bool),
+    Number(f64),
+    String(String),
 }

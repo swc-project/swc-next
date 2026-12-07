@@ -11,8 +11,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     Ast, AstWtf8, BindingPatternData, DeclData, Expr, ExprData, ForStatementInitData,
     ForStatementLeft, ForStatementLeftData, Function, FunctionType, NodeId, NodeKind, NodeKindData,
-    ScopeId, Span, StmtData, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator,
-    VariableKind,
+    ScopeId, Span, Stmt, StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclaration,
+    VariableDeclarator, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -120,8 +120,8 @@ pub(super) struct Declarations {
     declarators: FxHashMap<NodeId, Option<(VariableDeclarator, VariableDeclaration)>>,
     /// Declarations in loop heads, which are not statements.
     loop_heads: IdSet<NodeId>,
-    /// `var` declarations directly in a function body, which run before
-    /// any statement that follows them.
+    /// `var` declarations directly in a function body or a program, which
+    /// run before any statement that follows them.
     pub(super) top_level: IdSet<NodeId>,
     /// Each function declaration, by its name.
     pub(super) functions: FxHashMap<NodeId, Option<Function>>,
@@ -229,16 +229,10 @@ impl Declarations {
                     declarations.deleted.insert(argument.node_id());
                 }
                 NodeKindData::FunctionBody(body) => {
-                    for id in body.body(ast).iter() {
-                        if let StmtData::Declaration(declaration) =
-                            ast.stmt_data(ast.get_node_in_sub_range(id))
-                            && let DeclData::VariableDeclaration(declaration) =
-                                ast.decl_data(declaration)
-                            && declaration.kind(ast) == VariableKind::Var
-                        {
-                            declarations.top_level.insert(declaration.node_id());
-                        }
-                    }
+                    declarations.top_level_vars(ast, body.body(ast));
+                }
+                NodeKindData::Program(program) => {
+                    declarations.top_level_vars(ast, program.body(ast));
                 }
                 NodeKindData::Function(function)
                     if function.function_type(ast) == FunctionType::FunctionDeclaration =>
@@ -262,6 +256,18 @@ impl Declarations {
         self.private_names
             .get(first)
             .is_some_and(|&start| start < span.end)
+    }
+
+    /// Records the `var` declarations of a function body or a program.
+    fn top_level_vars(&mut self, ast: &Ast<'_>, body: SubRange<Stmt>) {
+        for id in body.iter() {
+            if let StmtData::Declaration(declaration) = ast.stmt_data(ast.get_node_in_sub_range(id))
+                && let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
+                && declaration.kind(ast) == VariableKind::Var
+            {
+                self.top_level.insert(declaration.node_id());
+            }
+        }
     }
 
     fn loop_head(&mut self, ast: &Ast<'_>, left: ForStatementLeft) {
@@ -292,14 +298,21 @@ impl Declarations {
 pub(super) struct Context<'s, 'a> {
     pub(super) semantic: &'s Semantic<'a>,
     pub(super) options: &'s CompressOptions,
-    /// Whether each symbol is declared inside a function.
+    /// Symbols that only local code can see: those declared inside a
+    /// function, and with `toplevel`, top-level symbols that are not
+    /// exported.
     pub(super) in_function: &'s IdSet<SymbolId>,
-    /// Constants of global reads.
-    pub(super) globals: &'s FxHashMap<NodeId, Value<'static>>,
+    /// Constants of global reads and property chains.
+    pub(super) globals: &'s FxHashMap<NodeId, Constant>,
     /// The printed length of each binding's name.
     pub(super) name_length: &'s dyn Fn(&Ast<'_>, NodeId) -> usize,
     /// The names that mangling gives.
     pub(super) renames: &'s Renames,
+    /// Code that the traversal removes regardless of declarations, such as
+    /// the calls that `drop_console` removes.
+    pub(super) removed_code: &'s [NodeId],
+    /// Calls that the traversal replaces with `undefined`.
+    pub(super) dropped_calls: &'s IdSet<NodeId>,
 }
 
 impl Reduction {
@@ -350,6 +363,26 @@ impl Reduction {
         if options.reduce_vars {
             reduction.collect_inline_candidates(ast, context, &declarations);
         }
+        // The reads in removed code are not uses. The references are found
+        // in the nodes, because a generated call can have the span of other
+        // code.
+        let mut ready = Vec::new();
+        for &node in context.removed_code {
+            let mut finder = References {
+                ast,
+                semantic: context.semantic,
+                found: Vec::new(),
+            };
+            match ast.kind_data(node) {
+                NodeKindData::CallExpression(call) => call.visit_with(&mut finder),
+                NodeKindData::ChainExpression(chain) => chain.visit_with(&mut finder),
+                _ => {}
+            }
+            for id in finder.found {
+                reduction.remove_reference(ast, context.semantic, id, &mut ready);
+            }
+        }
+        reduction.ready = ready;
         // Removing code can remove the writes that keep a binding from being
         // inlined, and inlining can make an initializer constant. Within one
         // round, an initializer reads only bindings inlined before it.
@@ -379,6 +412,15 @@ impl Reduction {
                 &|symbol| {
                     reduction.removed_symbols.contains(symbol)
                         || reduction.inlined_symbols.contains(symbol)
+                        // A function expression loses an unused name.
+                        || options.unused
+                            && !options.keep_fnames
+                            && context
+                                .semantic
+                                .symbol(symbol)
+                                .flags
+                                .contains(SymbolFlags::FUNCTION_EXPRESSION)
+                            && context.semantic.uses(symbol).is_empty()
                 },
                 &|id| {
                     reduction.is_removed(id)
@@ -577,6 +619,11 @@ impl Reduction {
             .unwrap_or(false)
     }
 
+    /// Whether `symbol` has uses outside removed code.
+    pub(super) fn is_used(&self, semantic: &Semantic<'_>, symbol: SymbolId) -> bool {
+        self.live_uses(semantic, symbol).next().is_some()
+    }
+
     /// The uses of `symbol` outside removed code.
     fn live_uses<'s>(
         &'s self,
@@ -638,6 +685,20 @@ impl Reduction {
         span: Span,
         worklist: &mut Vec<SymbolId>,
     ) {
+        self.init_removed_references(ast, semantic);
+        let first = self
+            .references
+            .partition_point(|(start, _)| *start < span.start);
+        for index in first..self.references.len() {
+            let (start, id) = self.references[index];
+            if start >= span.end {
+                break;
+            }
+            self.remove_reference(ast, semantic, id, worklist);
+        }
+    }
+
+    fn init_removed_references(&mut self, ast: &Ast<'_>, semantic: &Semantic<'_>) {
         if self.removed_references.is_empty() {
             if self.references.is_empty() {
                 self.references = sorted_references(ast, semantic);
@@ -650,48 +711,51 @@ impl Reduction {
                 .unwrap_or(0);
             self.removed_references = vec![false; count];
         }
-        let first = self
-            .references
-            .partition_point(|(start, _)| *start < span.start);
-        for &(start, id) in &self.references[first..] {
-            if start >= span.end {
-                break;
-            }
-            if self.removed_references[id.index()] {
-                continue;
-            }
-            self.removed_references[id.index()] = true;
-            self.removed_count += 1;
-            let reference = semantic.reference(id);
-            let Some(target) = reference.symbol else {
-                continue;
-            };
-            if self.removed_symbols.contains(target) {
-                continue;
-            }
-            let Some(&container) = self.containers.get(&target) else {
-                continue;
-            };
-            if contains(container, ast.span(reference.node)) {
-                continue;
-            }
-            // The count is taken when a use is first removed, after this
-            // one.
-            let outside = self.outside.entry(target).or_insert_with(|| {
-                semantic
-                    .uses(target)
-                    .iter()
-                    .filter(|id| {
-                        !self.removed_references[id.index()]
-                            && !contains(container, ast.span(semantic.reference(**id).node))
-                    })
-                    .count()
-                    + 1
-            });
-            *outside -= 1;
-            if *outside == 0 {
-                worklist.push(target);
-            }
+    }
+
+    /// Marks reference `id` as removed code, and queues its container when
+    /// it loses its last use outside removed code and itself.
+    fn remove_reference(
+        &mut self,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        id: ReferenceId,
+        worklist: &mut Vec<SymbolId>,
+    ) {
+        self.init_removed_references(ast, semantic);
+        if self.removed_references[id.index()] {
+            return;
+        }
+        self.removed_references[id.index()] = true;
+        self.removed_count += 1;
+        let reference = semantic.reference(id);
+        let Some(target) = reference.symbol else {
+            return;
+        };
+        if self.removed_symbols.contains(target) {
+            return;
+        }
+        let Some(&container) = self.containers.get(&target) else {
+            return;
+        };
+        if contains(container, ast.span(reference.node)) {
+            return;
+        }
+        // The count is taken when a use is first removed, after this one.
+        let outside = self.outside.entry(target).or_insert_with(|| {
+            semantic
+                .uses(target)
+                .iter()
+                .filter(|id| {
+                    !self.removed_references[id.index()]
+                        && !contains(container, ast.span(semantic.reference(**id).node))
+                })
+                .count()
+                + 1
+        });
+        *outside -= 1;
+        if *outside == 0 {
+            worklist.push(target);
         }
     }
 
@@ -853,10 +917,10 @@ impl Reduction {
                 if let Some(constant) = self.inlined.get(&expr.node_id()) {
                     return Some(constant.value(ast));
                 }
-                if options.global_defs {
-                    return context.globals.get(&expr.node_id()).copied();
-                }
-                None
+                context.globals.get(&expr.node_id()).map(|c| c.value(ast))
+            }
+            ExprData::MemberExpression(_) => {
+                context.globals.get(&expr.node_id()).map(|c| c.value(ast))
             }
             ExprData::UnaryExpression(unary) if options.evaluate => {
                 let argument = self.constant(ast, context, unary.argument(ast))?;
@@ -876,6 +940,11 @@ impl Reduction {
                 };
                 self.constant(ast, context, kept)
             }
+            ExprData::CallExpression(_) | ExprData::ChainExpression(_)
+                if context.dropped_calls.contains(expr.node_id()) =>
+            {
+                Some(Value::Undefined)
+            }
             ExprData::SequenceExpression(sequence) if options.side_effects => {
                 let mut items = sequence.expressions(ast).iter();
                 let last = ast.get_node_in_sub_range(items.next_back()?);
@@ -885,6 +954,25 @@ impl Reduction {
                 self.constant(ast, context, last)
             }
             _ => Value::of(ast, expr),
+        }
+    }
+}
+
+/// Finds the references in a subtree.
+struct References<'a, 'b> {
+    ast: &'b Ast<'a>,
+    semantic: &'b Semantic<'a>,
+    found: Vec<ReferenceId>,
+}
+
+impl<'a> Visit<'a> for References<'a, '_> {
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        if let Some(id) = self.semantic.reference_of(node.node_id()) {
+            self.found.push(id);
         }
     }
 }
@@ -979,13 +1067,15 @@ fn is_removable_kind(
         // A function in a block can also bind a name in the function scope.
         // The name of a function that is the body of an `if` is declared in
         // the function's own scope.
-        return scope.kind == ScopeKind::Function
-            && declarations
-                .functions
-                .get(&declaration.node)
-                .copied()
-                .flatten()
-                .is_some_and(|function| ast.span(scope.node) != ast.span(function.node_id()));
+        return matches!(
+            scope.kind,
+            ScopeKind::Function | ScopeKind::Global | ScopeKind::Module
+        ) && declarations
+            .functions
+            .get(&declaration.node)
+            .copied()
+            .flatten()
+            .is_some_and(|function| ast.span(scope.node) != ast.span(function.node_id()));
     }
     declarations
         .declarators

@@ -954,6 +954,15 @@ impl Compressor {
         let Some(init) = declarator.init(ast) else {
             return (declaration.kind(ast) == VariableKind::Var).then_some(None);
         };
+        // An anonymous function or class takes its name from the binding.
+        if crate::mangle::takes_name(
+            ast,
+            init,
+            self.options.keep_fnames,
+            self.options.keep_classnames,
+        ) {
+            return None;
+        }
         let collapse = &self.candidates.collapse;
         let read = match collapse.reads.get(&binding.node_id()) {
             Some(&read) => read,
@@ -1136,6 +1145,7 @@ impl Compressor {
         found: &mut bool,
     ) -> Walk {
         if let Some(value) = self.found(ast, search, expr) {
+            let value = self.move_unnamed(ast, value, expr);
             return Walk::Found(Some(self.compress_moved(ast, value, flags)));
         }
         let several = matches!(search.target, Some(Target::Pure));
