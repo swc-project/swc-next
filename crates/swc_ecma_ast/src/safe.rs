@@ -73,7 +73,8 @@ use swc_next_allocator::{
 
 use crate::{
     Accessibility, AssignmentOperator, AstCtx, AstNode, AstUtf8, AstWtf8, BigIntLiteral,
-    BinaryOperator, BindingPattern, ClassType, Comment, CommentPosition, Expr, FormalParameterKind,
+    BinaryOperator, BindingPattern, ClassType, Comment, CommentKind, CommentPosition, Expr,
+    FormalParameterKind,
     FormalParameterPattern, FunctionType, ImportOrExportKind, ImportPhase, Lang, LogicalOperator,
     MethodDefinitionKind, NodeId, NodeKind, Program, PropertyKind, SourceType, Span, Stmt,
     SubRange, TsMappedTypeModifier, TsMethodSignatureKind, TsModuleDeclarationKind,
@@ -191,7 +192,7 @@ pub use crate::__safe_guard as guard;
 /// Zero-cost branded AST handle.
 ///
 /// Wraps any AST handle (`Program`, `Expr`, `SubRange<T>`, `NodeExtraDataId<T>`,
-/// `AstUtf8`, `AstWtf8`, `NodeId`) with the owning AST's invariant lifetime `'id`.
+/// `AstUtf8`, `AstWtf8`, `NodeId`, `Comment`) with the owning AST's invariant lifetime `'id`.
 #[repr(transparent)]
 #[derive(PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Key<'id, T> {
@@ -251,6 +252,38 @@ impl<'id> Key<'id, Stmt> {
     #[inline]
     pub fn is_module_indicator(self, ast: &Ast<'_, 'id>) -> bool {
         self.raw.is_module_indicator(&ast.inner)
+    }
+}
+
+impl<'id> Key<'id, Comment> {
+    /// Returns the comment's source span.
+    #[inline(always)]
+    pub const fn span(self) -> Span {
+        self.raw.span
+    }
+
+    /// Returns the byte offset this comment is attached to.
+    #[inline(always)]
+    pub const fn attached_to(self) -> u32 {
+        self.raw.attached_to
+    }
+
+    /// Returns whether this is a line or block comment.
+    #[inline(always)]
+    pub const fn kind(self) -> CommentKind {
+        self.raw.kind
+    }
+
+    /// Returns whether this comment is leading or trailing.
+    #[inline(always)]
+    pub const fn position(self) -> CommentPosition {
+        self.raw.position
+    }
+
+    /// Returns the comment text handle inside `ast`'s source buffer.
+    #[inline]
+    pub fn value(self, ast: &Ast<'_, 'id>) -> Key<'id, AstUtf8> {
+        Key::new(self.raw.value(ast.source().as_bytes()))
     }
 }
 
@@ -545,13 +578,24 @@ impl<'a, 'id> Ast<'a, 'id> {
     }
 
     #[inline]
-    pub fn create_comments_map(&self) -> ArenaHashMap<'a, u32, ArenaVec<'a, Comment>> {
-        self.inner.create_comments_map()
+    pub fn create_comments_map(&self) -> ArenaHashMap<'a, u32, ArenaVec<'a, Key<'id, Comment>>> {
+        let mut attached_comments =
+            ArenaHashMap::with_capacity_in(self.inner.comments().len(), self.allocator());
+        let allocator = self.allocator();
+        for &comment in self.comments() {
+            let comments = attached_comments.entry(comment.attached_to());
+            let comments = comments.or_insert_with(|| ArenaVec::new_in(allocator));
+            comments.push(comment);
+        }
+        attached_comments
     }
 
     #[inline(always)]
-    pub fn comments(&self) -> &[Comment] {
-        self.inner.comments()
+    pub fn comments(&self) -> &[Key<'id, Comment>] {
+        let comments = self.inner.comments();
+        // SAFETY: `Key<'id, Comment>` is `#[repr(transparent)]` over `Comment`,
+        // and every comment stored in `self.inner` belongs to this AST.
+        unsafe { std::slice::from_raw_parts(comments.as_ptr().cast(), comments.len()) }
     }
 
     #[inline]
@@ -666,8 +710,12 @@ impl<'a, 'id> Ast<'a, 'id> {
     }
 
     #[inline]
-    pub fn set_attached_comments(&mut self, comments: ArenaVec<'a, Comment>) {
-        self.inner.set_attached_comments(comments);
+    pub fn set_attached_comments(&mut self, comments: ArenaVec<'a, Key<'id, Comment>>) {
+        let mut raw = ArenaVec::with_capacity_in(comments.len(), self.allocator());
+        for comment in comments {
+            raw.push(comment.into_raw());
+        }
+        self.inner.set_attached_comments(raw);
     }
 
     #[inline]
@@ -1412,7 +1460,7 @@ mod tests {
 
         // Build source AST using flat `guard!` scope without closures.
         guard!(g_src);
-        let mut src_ast = Ast::new("", &allocator, g_src);
+        let mut src_ast = Ast::new("// hi", &allocator, g_src);
         let big_raw = src_ast.add_utf8("0x10_00");
         let big = src_ast.expr_big_int_literal(Span::new(0, 7), big_raw);
         let x = ident_expr(&mut src_ast, "x");
@@ -1420,12 +1468,12 @@ mod tests {
         src_ast.set_root_expression(expr);
 
         let mut comments = ArenaVec::new_in(&allocator);
-        comments.push(Comment {
+        comments.push(Key::new(Comment {
             span: Span::new(0, 5),
             kind: CommentKind::Line,
             position: CommentPosition::Leading,
             attached_to: 0,
-        });
+        }));
         src_ast.set_attached_comments(comments);
         src_ast.retarget_comments(|_, offset| Some(offset + 2));
 
@@ -1444,7 +1492,8 @@ mod tests {
         let src_ident = src_bin.left(src).as_identifier_reference(src).unwrap();
         let src_big = src_bin.right(src).as_big_int_literal(src).unwrap();
         assert_eq!(src_big.value(src), Some(0x1000u32.into()));
-        assert_eq!(src.comments()[0].attached_to, 2);
+        assert_eq!(src.comments()[0].attached_to(), 2);
+        assert_eq!(src.get_utf8(src.comments()[0].value(src)), " hi");
 
         let copied_name = src.get_utf8(src_ident.name(src));
         let dst_ident = ident_expr(&mut dst, copied_name);
