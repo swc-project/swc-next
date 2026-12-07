@@ -127,7 +127,8 @@ pub(super) struct Declarations {
     pub(super) functions: FxHashMap<NodeId, Option<Function>>,
     /// References that are the callee of a call that is not optional.
     pub(super) callees: IdSet<NodeId>,
-    /// The calls of `callees`, with their callees.
+    /// The calls whose callee is a reference, optional or not, with their
+    /// callees.
     callee_calls: Vec<(NodeId, NodeId)>,
     /// References that are the callee of a call, optional or not, annotated
     /// with `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/`.
@@ -212,8 +213,10 @@ impl Declarations {
                     if named && noinline(ast, ast.span(node).start) {
                         declarations.noinline.insert(callee.node_id());
                     }
-                    if !call.optional(ast) && named {
-                        declarations.callees.insert(callee.node_id());
+                    if named {
+                        if !call.optional(ast) {
+                            declarations.callees.insert(callee.node_id());
+                        }
                         declarations.callee_calls.push((callee.node_id(), node));
                     } else if super::parameters::is_function(ast, call.callee(ast)) {
                         declarations.iife_calls.push(node);
