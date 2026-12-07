@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
     ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, AssignmentPattern,
     AssignmentTargetData, Ast, AstCtx, AstUtf8, BinaryExpression, BinaryOperator,
@@ -728,6 +729,28 @@ fn primitive_initializer(ast: &Ast<'_>, declarator: VariableDeclarator) -> bool 
     declarator
         .init(ast)
         .is_none_or(|expr| Value::of(ast, expr).is_some())
+}
+
+/// The length of `text` printed as a string literal, as the code generator
+/// prints it: in the quotes that `text` holds fewer of, with escapes for
+/// those quotes, backslashes, line breaks, and some other characters.
+fn quoted_length(text: &Wtf8) -> usize {
+    let bytes = text.as_bytes();
+    let count = |byte: u8| bytes.iter().filter(|&&other| other == byte).count();
+    let escapes: usize = bytes
+        .iter()
+        .map(|byte| match byte {
+            b'\\' | b'\n' | b'\r' | 0 | 8 | 11 | 12 => 1,
+            7 | 27 => 3,
+            _ => 0,
+        })
+        .sum();
+    // `\u2028`, `\u2029`, and `\uFEFF` take three bytes in UTF-8.
+    let separators = bytes
+        .windows(3)
+        .filter(|window| matches!(window, [0xe2, 0x80, 0xa8 | 0xa9] | [0xef, 0xbb, 0xbf]))
+        .count();
+    bytes.len() + 2 + count(b'"').min(count(b'\'')) + escapes + 3 * separators
 }
 
 fn number(ast: &mut Ast<'_>, span: Span, value: f64) -> Expr {
@@ -2715,7 +2738,9 @@ impl Compressor {
                     |expr| Value::of(ast, expr),
                     |value| self.cost(value),
                 )?;
-                if self.cost(value) > length {
+                if let Value::String(text) = value
+                    && quoted_length(text) > length
+                {
                     return None;
                 }
                 let span = node.span(ast);

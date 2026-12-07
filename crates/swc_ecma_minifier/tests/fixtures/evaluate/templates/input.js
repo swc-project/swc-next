@@ -5,3 +5,8 @@ x = `a${b}c`;
 x = `${1n}`;
 x = tag`a${1}`;
 function g(h) { const w = 40, s = `${w}px`; return [s, s]; }
+x = `a
+b
+c
+d
+e${1}`;
