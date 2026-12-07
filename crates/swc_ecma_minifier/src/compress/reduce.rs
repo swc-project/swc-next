@@ -79,7 +79,7 @@ pub(super) struct Reduction {
     /// The code that removing each declaration removes, or `None` for a
     /// declarator in skipped code, whose references the dead-code walk
     /// already removed by node.
-    containers: FxHashMap<SymbolId, Option<Span>>,
+    containers: FxHashMap<SymbolId, Option<Container>>,
     /// For containers that lost a use, the number of their uses outside
     /// removed code and outside the container itself.
     outside: FxHashMap<SymbolId, usize>,
@@ -135,6 +135,22 @@ enum Skipped {
     Expr(Expr),
 }
 
+/// The code that removing an unused declaration removes.
+#[derive(Clone, Copy)]
+enum Container {
+    Function(Function),
+    Declarator(VariableDeclarator),
+}
+
+impl Container {
+    fn span(self, ast: &Ast<'_>) -> Span {
+        match self {
+            Container::Function(function) => ast.span(function.node_id()),
+            Container::Declarator(declarator) => ast.span(declarator.node_id()),
+        }
+    }
+}
+
 /// A binding declared once, with an initializer that runs before every
 /// statement that follows it.
 #[derive(Clone, Copy)]
@@ -142,6 +158,7 @@ struct InlineCandidate {
     /// The `var` declaration that holds the declarator, which must be in
     /// `Declarations::top_level`.
     holder: Option<NodeId>,
+    declarator: VariableDeclarator,
     span: Span,
     symbol: SymbolId,
     binding: NodeId,
@@ -909,13 +926,15 @@ impl Reduction {
         let mut worklist = Vec::new();
         let mut pending = std::mem::take(&mut self.pending);
         pending.retain(|&symbol| {
-            let Some((span, _)) = self.container(ast, context, declarations, symbol) else {
+            let Some((container, _)) = self.container(ast, context, declarations, symbol) else {
                 return true;
             };
-            // A span scan of a declarator in skipped code would also remove a
-            // live reference elsewhere that shares a span, as a clone does.
-            let span = (!self.is_dead_declarator(semantic, declarations, symbol)).then_some(span);
-            self.containers.insert(symbol, span);
+            // No live use counts as a use inside a declarator in skipped
+            // code.
+            let container =
+                (!self.is_dead_declarator(semantic, declarations, symbol)).then_some(container);
+            self.containers.insert(symbol, container);
+            let span = container.map(|container| container.span(ast));
             // Uses in the declaration itself, such as recursive calls, are
             // removed with it.
             if self.live_uses(semantic, symbol).all(|id| {
@@ -931,8 +950,8 @@ impl Reduction {
             if !self.removed_symbols.insert(symbol) {
                 continue;
             }
-            if let Some(span) = self.containers[&symbol] {
-                self.remove_references(ast, semantic, span, &mut worklist);
+            if let Some(container) = self.containers[&symbol] {
+                self.remove_references(ast, semantic, container, &mut worklist);
             }
         }
     }
@@ -951,25 +970,28 @@ impl Reduction {
             .is_some_and(|(declarator, _)| self.dead.contains(declarator.node_id()))
     }
 
-    /// Marks the references in `span` as removed code, and queues the
+    /// Marks the references in `container` as removed code, and queues the
     /// containers that lose their last use outside removed code and
-    /// themselves.
+    /// themselves. The references are found in the nodes, so a live read
+    /// elsewhere that shares a source span, as a clone from a transform
+    /// does, stays a use.
     fn remove_references(
         &mut self,
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
-        span: Span,
+        container: Container,
         worklist: &mut Vec<SymbolId>,
     ) {
-        self.init_removed(ast, semantic);
-        let first = self
-            .references
-            .partition_point(|(start, _)| *start < span.start);
-        for index in first..self.references.len() {
-            let (start, id) = self.references[index];
-            if start >= span.end {
-                break;
-            }
+        let mut finder = References {
+            ast,
+            semantic,
+            found: Vec::new(),
+        };
+        match container {
+            Container::Function(function) => function.visit_with(&mut finder),
+            Container::Declarator(declarator) => declarator.visit_with(&mut finder),
+        }
+        for id in finder.found {
             self.remove_reference(ast, semantic, id, worklist);
         }
     }
@@ -1017,7 +1039,8 @@ impl Reduction {
         let Some(&container) = self.containers.get(&target) else {
             return;
         };
-        let inside = |node: NodeId| container.is_some_and(|span| contains(span, ast.span(node)));
+        let span = container.map(|container| container.span(ast));
+        let inside = |node: NodeId| span.is_some_and(|span| contains(span, ast.span(node)));
         if inside(reference.node) {
             return;
         }
@@ -1038,9 +1061,9 @@ impl Reduction {
         }
     }
 
-    /// The span of the code that removing an unused declaration of `symbol`
-    /// removes, and whether the traversal must remove the declarator although
-    /// its initializer can have side effects: the initializer is a constant
+    /// The code that removing an unused declaration of `symbol` removes, and
+    /// whether the traversal must remove the declarator although its
+    /// initializer can have side effects: the initializer is a constant
     /// written with reads, or it is in skipped code. `None` when the
     /// traversal keeps the declaration.
     ///
@@ -1053,13 +1076,13 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         symbol: SymbolId,
-    ) -> Option<(Span, bool)> {
+    ) -> Option<(Container, bool)> {
         let declaration = context.semantic.declarations(symbol).next()?;
         if let Some(function) = declarations.functions.get(&declaration.node) {
-            return Some((ast.span((*function)?.node_id()), false));
+            return Some((Container::Function((*function)?), false));
         }
         let (declarator, _) = declarations.statement(declaration.node)?;
-        let span = ast.span(declarator.node_id());
+        let container = Container::Declarator(declarator);
         // The traversal inspects the initializer with its replaced reads.
         let replaced =
             |node: NodeId| context.globals.contains_key(&node) || self.inlined.contains_key(&node);
@@ -1073,13 +1096,13 @@ impl Reduction {
                     return self
                         .dead
                         .contains(declarator.node_id())
-                        .then_some((span, true));
+                        .then_some((container, true));
                 }
                 true
             }
             _ => false,
         };
-        Some((span, constant))
+        Some((container, constant))
     }
 
     /// Collects the bindings declared once by a declarator that runs before
@@ -1134,6 +1157,7 @@ impl Reduction {
             if dominates {
                 self.inline_candidates.push(InlineCandidate {
                     holder: var_holder,
+                    declarator,
                     span: ast.span(declarator.node_id()),
                     symbol: entry.id,
                     binding: declaration.node,
@@ -1161,6 +1185,7 @@ impl Reduction {
         for candidate in &candidates {
             let InlineCandidate {
                 holder,
+                declarator,
                 span,
                 symbol,
                 binding,
@@ -1206,7 +1231,7 @@ impl Reduction {
             }
             // The reads and writes in the removed declarator are removed.
             let mut ready = std::mem::take(&mut self.ready);
-            self.remove_references(ast, semantic, span, &mut ready);
+            self.remove_references(ast, semantic, Container::Declarator(declarator), &mut ready);
             self.ready = ready;
         }
         self.inline_candidates = candidates;

@@ -2611,6 +2611,14 @@ mod tests {
             |ast| share_read_spans(ast, "payload"),
         );
         assert!(output.contains("[7]"), "{output}");
+
+        // Removing a live declarator that lost its use keeps the live read,
+        // though a read in the declarator has its span.
+        let output = minify_edited(
+            "function f() { var payload = [7]; let unused = () => payload; if (false) unused(); return payload[0]; } console.log(f());",
+            |ast| share_read_spans(ast, "payload"),
+        );
+        assert!(output.contains("[7]"), "{output}");
     }
 
     /// Swaps the first two statements of each function body. The statements
