@@ -112,21 +112,25 @@ pub(super) fn may_have_side_effects_with(
 /// Returns whether creating `class` runs code other than its heritage:
 /// decorators, computed keys that are not constants, the initializers of
 /// static fields with side effects, which `effects` tells, or static
-/// blocks. Methods and instance fields do not run when the class is
-/// created. Like terser and swc, this assumes that the heritage is a
-/// constructor or `null`, and that reading its `prototype` property runs no
-/// code.
+/// blocks; or whether it throws for a static member named `"prototype"`.
+/// Methods and instance fields do not run when the class is created. Like
+/// terser and swc, this assumes that the heritage is a constructor or
+/// `null`, and that reading its `prototype` property runs no code.
 pub(super) fn class_members(ast: &Ast<'_>, class: Class, effects: &dyn Fn(Expr) -> bool) -> bool {
     !class.decorators(ast).is_empty()
         || class.body(ast).body(ast).iter().any(|id| {
             match ast.class_element_data(ast.get_node_in_sub_range(id)) {
                 ClassElementData::MethodDefinition(method) => {
-                    !method.decorators(ast).is_empty() || computed_key(ast, method.key(ast))
+                    !method.decorators(ast).is_empty()
+                        || computed_key(ast, method.key(ast))
+                        || method.r#static(ast) && prototype_key(ast, method.key(ast))
                 }
                 ClassElementData::PropertyDefinition(property) => {
                     !property.decorators(ast).is_empty()
                         || computed_key(ast, property.key(ast))
-                        || property.r#static(ast) && property.value(ast).is_some_and(effects)
+                        || property.r#static(ast)
+                            && (prototype_key(ast, property.key(ast))
+                                || property.value(ast).is_some_and(effects))
                 }
                 ClassElementData::StaticBlock(block) => !block.body(ast).is_empty(),
                 ClassElementData::TsMethodDefinition(_) | ClassElementData::TsIndexSignature(_) => {
@@ -168,6 +172,13 @@ pub(super) fn heritage_runs_code(ast: &Ast<'_>, heritage: Expr) -> bool {
             .any(|id| heritage_runs_code(ast, ast.get_node_in_sub_range(id))),
         _ => may_have_side_effects(ast, heritage),
     }
+}
+
+/// Whether `key` is a computed `"prototype"`. Creating a class with such a
+/// static member throws.
+fn prototype_key(ast: &Ast<'_>, key: PropertyKey) -> bool {
+    matches!(ast.property_key_data(key), PropertyKeyData::Expr(key)
+        if matches!(Value::of(ast, key), Some(Value::String(name)) if name.as_bytes() == b"prototype"))
 }
 
 /// Whether `key` is computed with a value that is not a constant, which
