@@ -12,7 +12,7 @@ use swc_next_ecma_ast::{
 };
 
 use super::{
-    Compressor, booleans, dead_code, number, statements,
+    Compressor, booleans, dead_code, effects, number, statements,
     value::{self, Value},
 };
 use crate::CompressOptions;
@@ -182,6 +182,17 @@ impl Compressor {
             }
             ExprData::ParenthesizedExpression(parenthesized) => {
                 self.collect_effects(ast, parenthesized.expression(ast), effects);
+            }
+            // Methods and instance fields do not run when the class is
+            // created; see `effects::class_members`.
+            ExprData::Class(class)
+                if !effects::class_members(ast, class, &|expr| {
+                    effects::may_have_side_effects(ast, expr)
+                }) =>
+            {
+                if let Some(heritage) = class.super_class(ast) {
+                    self.collect_effects(ast, heritage, effects);
+                }
             }
             ExprData::SequenceExpression(sequence) => {
                 for id in sequence.expressions(ast).iter() {

@@ -1,8 +1,8 @@
 //! Side-effect analysis of expressions.
 
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, BinaryOperator, Expr, ExprData, NodeId, ObjectPropertyKindData,
-    PropertyKeyData, UnaryOperator,
+    ArgumentData, Ast, BinaryOperator, Class, ClassElementData, Expr, ExprData, NodeId,
+    ObjectPropertyKindData, PropertyKey, PropertyKeyData, UnaryOperator,
 };
 
 use super::value::Value;
@@ -14,7 +14,8 @@ use super::value::Value;
 /// `this` may throw (unresolved names and temporal dead zones), and
 /// conversions of operands that are not constant may call user code, so
 /// they count as side effects. Creating functions, objects, and arrays from
-/// side-effect-free parts does not.
+/// side-effect-free parts does not, and neither does creating a class
+/// whose heritage and members have no side effects; see `class_members`.
 ///
 /// The cost is linear in the size of `expr`.
 pub(super) fn may_have_side_effects(ast: &Ast<'_>, expr: Expr) -> bool {
@@ -44,6 +45,9 @@ pub(super) fn may_have_side_effects_with(
         | ExprData::RegExpLiteral(_)
         | ExprData::Function(_)
         | ExprData::ArrowFunctionExpression(_) => false,
+        ExprData::Class(class) => {
+            class.super_class(ast).is_some_and(effects) || class_members(ast, class, &effects)
+        }
         ExprData::ParenthesizedExpression(parenthesized) => effects(parenthesized.expression(ast)),
         ExprData::SequenceExpression(sequence) => sequence
             .expressions(ast)
@@ -105,6 +109,44 @@ pub(super) fn may_have_side_effects_with(
     }
 }
 
+/// Returns whether creating `class` runs code other than its heritage:
+/// decorators, computed keys that are not constants, the initializers of
+/// static fields with side effects, which `effects` tells, or static
+/// blocks. Methods and instance fields do not run when the class is
+/// created. Like terser and swc, this assumes that the heritage is a
+/// constructor or `null`.
+pub(super) fn class_members(ast: &Ast<'_>, class: Class, effects: &dyn Fn(Expr) -> bool) -> bool {
+    !class.decorators(ast).is_empty()
+        || class.body(ast).body(ast).iter().any(|id| {
+            match ast.class_element_data(ast.get_node_in_sub_range(id)) {
+                ClassElementData::MethodDefinition(method) => {
+                    !method.decorators(ast).is_empty() || computed_key(ast, method.key(ast))
+                }
+                ClassElementData::PropertyDefinition(property) => {
+                    !property.decorators(ast).is_empty()
+                        || computed_key(ast, property.key(ast))
+                        || property.r#static(ast) && property.value(ast).is_some_and(effects)
+                }
+                ClassElementData::StaticBlock(block) => !block.body(ast).is_empty(),
+                ClassElementData::TsMethodDefinition(_) | ClassElementData::TsIndexSignature(_) => {
+                    false
+                }
+            }
+        })
+}
+
+/// Whether `key` is computed with a value that is not a constant, which
+/// `ToPropertyKey` can convert with user code. Private names are not.
+fn computed_key(ast: &Ast<'_>, key: PropertyKey) -> bool {
+    match ast.property_key_data(key) {
+        PropertyKeyData::IdentifierName(_) => false,
+        PropertyKeyData::Expr(key) => {
+            !matches!(ast.expr_data(key), ExprData::PrivateIdentifier(_))
+                && Value::of(ast, key).is_none()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use swc_next_allocator::Allocator;
@@ -162,7 +204,19 @@ mod tests {
 
         assert!(!effects("() => run()"));
 
-        assert!(effects("(class {})"));
+        assert!(!effects(
+            "(class { a() { run(); } b = run(); static c = 1; #d; static [1] = 2; })"
+        ));
+
+        assert!(effects("(class extends a {})"));
+
+        assert!(!effects("(class extends null {})"));
+
+        assert!(effects("(class { static a = run(); })"));
+
+        assert!(effects("(class { [a]() {} })"));
+
+        assert!(effects("(class { static { run(); } })"));
     }
 
     #[test]

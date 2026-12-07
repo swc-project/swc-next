@@ -77,6 +77,8 @@ struct Candidates {
     /// The name references of plain writes, as in `a = b`, to removed
     /// bindings. Each write is replaced with its value.
     dropped_writes: IdSet<NodeId>,
+    /// Names of class declarations that are replaced with their heritage.
+    removed_classes: IdSet<NodeId>,
     /// The constant that replaces each read of an inlined binding.
     inlined: FxHashMap<NodeId, Constant>,
     /// Removed bindings whose initializers are constants that are not
@@ -391,6 +393,7 @@ impl Candidates {
         candidates.moved = std::mem::take(&mut reduction.moved);
         candidates.removed_functions = reduction.functions;
         candidates.dropped_writes = std::mem::take(&mut reduction.dropped_writes);
+        candidates.removed_classes = std::mem::take(&mut reduction.classes);
         // The analysis removed these reads with the unused values that hold
         // them.
         candidates.pure_reads = std::mem::take(&mut reduction.dropped_reads);
@@ -809,12 +812,16 @@ impl Compressor {
     /// `extract_unused` replaces with the side effects of their initializers.
     /// The side effects move into the initializer of the next declarator
     /// that is kept, or into an expression statement when no declarator is
-    /// kept. The declarators at the end of a declaration that keeps others
-    /// are recorded in `trailing` instead.
+    /// kept. The declarators that no kept initializer follows in a
+    /// declaration that keeps others are recorded in `trailing` instead.
+    /// The analysis removes the reads in the parts of the initializers that
+    /// the side effects leave out, so each recorded declarator must be
+    /// replaced.
     ///
-    /// The side effects do not move past a kept `let` declarator without an
-    /// initializer, which would initialize its binding before them, or into
-    /// an initializer that gives its name to an anonymous function or class
+    /// The side effects do not move into the initializer of a kept
+    /// declarator past a kept `let` declarator without an initializer,
+    /// which would initialize its binding before them, or into an
+    /// initializer that gives its name to an anonymous function or class
     /// whose name `keep_fnames` or `keep_classnames` keeps, as in
     /// `let a = function () {}`.
     fn mark_extracted(
@@ -840,19 +847,16 @@ impl Compressor {
             .all(|(declarator, extractable)| *extractable || self.removable(ast, *declarator));
         let lexical = kind != VariableKind::Var;
         let (functions, classes) = (self.options.keep_fnames, self.options.keep_classnames);
-        // Whether a kept initializer that can take the side effects follows,
-        // and whether only removed declarators follow.
+        // Whether a kept initializer that can take the side effects follows.
         let mut followed = all;
-        let mut tail = true;
         for (declarator, extractable) in declarators.iter().zip(extractable).rev() {
             if extractable {
                 if followed {
                     self.extracted.insert(declarator.node_id());
-                } else if tail {
+                } else {
                     self.trailing.insert(declarator.node_id());
                 }
             } else if !self.removable(ast, *declarator) {
-                tail = false;
                 match declarator.init(ast) {
                     Some(init) => {
                         followed = !crate::mangle::takes_name(ast, init, functions, classes);
@@ -950,31 +954,44 @@ impl Compressor {
         let StmtData::Declaration(declaration) = ast.stmt_data(node) else {
             return None;
         };
-        let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
-            return None;
+        let declaration = match ast.decl_data(declaration) {
+            DeclData::VariableDeclaration(declaration) => declaration,
+            DeclData::Class(class) => return self.extract_class(ast, node, class),
+            _ => return None,
         };
         let declarators: Vec<_> = declaration
             .declarators(ast)
             .iter()
             .map(|id| ast.get_node_in_sub_range(id))
             .collect();
-        if !declarators
-            .iter()
-            .any(|declarator| self.extracted.contains(declarator.node_id()))
-        {
+        if !declarators.iter().any(|declarator| {
+            self.extracted.contains(declarator.node_id())
+                || self.trailing.contains(&declarator.node_id())
+        }) {
             return None;
         }
+        // The side effects of the declarators in `trailing` follow the
+        // declaration: in a block for a `var` declaration, which the
+        // statement list merges, and otherwise in the next statement of the
+        // list; see `split_trailing`.
+        let var = declaration.kind(ast) == VariableKind::Var;
         let mut effects = Vec::new();
+        let mut trailing = Vec::new();
         let mut kept = Vec::with_capacity(declarators.len());
         for declarator in declarators {
-            if self.extracted.remove(declarator.node_id()) {
+            let extracted = self.extracted.remove(declarator.node_id());
+            if extracted || var && self.trailing.remove(&declarator.node_id()) {
                 let init = declarator.init(ast).unwrap();
                 let init = if self.options.side_effects {
                     self.drop_value(ast, init)
                 } else {
                     Some(init)
                 };
-                effects.extend(init);
+                if extracted {
+                    effects.extend(init);
+                } else {
+                    trailing.extend(init);
+                }
                 continue;
             }
             if !effects.is_empty()
@@ -989,6 +1006,7 @@ impl Compressor {
         }
         let span = node.span(ast);
         if kept.is_empty() {
+            effects.append(&mut trailing);
             return Some(if effects.is_empty() {
                 ast.stmt_empty_statement(span)
             } else {
@@ -999,7 +1017,35 @@ impl Compressor {
         debug_assert!(effects.is_empty());
         let declarators = ast.add_sub_range(kept);
         declaration.set_declarators(ast, declarators);
-        None
+        if trailing.is_empty() {
+            return None;
+        }
+        let expression = statements::sequence(ast, &trailing);
+        let effects = ast.stmt_expression_statement(span, expression);
+        let body = ast.add_sub_range([node, effects]);
+        Some(ast.stmt_block_statement(span, body))
+    }
+
+    /// Replaces a removed class declaration with the side effects of its
+    /// heritage. The analysis removed it only when its members have no side
+    /// effects; see `effects::class_members`.
+    fn extract_class(&mut self, ast: &mut Ast<'_>, node: Stmt, class: Class) -> Option<Stmt> {
+        let binding = class.id(ast)?;
+        if !self.candidates.removed_classes.contains(binding.node_id()) {
+            return None;
+        }
+        let span = node.span(ast);
+        let heritage = class.super_class(ast).and_then(|heritage| {
+            if self.options.side_effects {
+                self.drop_value(ast, heritage)
+            } else {
+                Some(heritage)
+            }
+        });
+        Some(match heritage {
+            Some(heritage) => ast.stmt_expression_statement(span, heritage),
+            None => ast.stmt_empty_statement(span),
+        })
     }
 
     /// The value of a plain write to a removed binding, which replaces the
@@ -1019,10 +1065,7 @@ impl Compressor {
             return None;
         };
         (assignment.operator(ast) == AssignmentOperator::Assign
-            && self
-                .candidates
-                .dropped_writes
-                .contains(reference.node_id()))
+            && self.candidates.dropped_writes.contains(reference.node_id()))
         .then(|| assignment.right(ast))
     }
 
