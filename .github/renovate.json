@@ -28,6 +28,12 @@
       "matchUpdateTypes": ["minor", "patch", "digest"],
       "groupName": "github-actions non-major dependencies",
       "groupSlug": "github-actions-minor-patch"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchPackageNames": ["ubuntu", "node"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     }
   ]
 }
