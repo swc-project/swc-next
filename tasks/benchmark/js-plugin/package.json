@@ -6,7 +6,7 @@
     "bench": "node bench.mjs"
   },
   "dependencies": {
-    "@formatjs/icu-messageformat-parser": "2.11.4",
+    "@formatjs/icu-messageformat-parser": "3.5.23",
     "@swc-next/core": "workspace:*",
     "@swc-next/core-ffi2": "workspace:*",
     "@swc-next/walker": "workspace:*"
