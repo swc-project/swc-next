@@ -67,7 +67,9 @@
 
 use std::{fmt, marker::PhantomData};
 
-use swc_next_allocator::{Allocator, hash_map::HashMap as ArenaHashMap, vec::ArenaVec, wtf8::Wtf8};
+use swc_next_allocator::{
+    Allocator, IndexSlice, hash_map::HashMap as ArenaHashMap, vec::ArenaVec, wtf8::Wtf8,
+};
 
 use crate::{
     Accessibility, AssignmentOperator, AstCtx, AstNode, AstUtf8, AstWtf8, BigIntLiteral,
@@ -630,6 +632,12 @@ impl<'a, 'id> Ast<'a, 'id> {
     pub fn node_kind(&self, node_id: Key<'id, NodeId>) -> NodeKind {
         // SAFETY: `Key<'id, NodeId>` belongs to this AST and is in bounds.
         unsafe { *self.inner.nodes.kind_unchecked(node_id.raw) }
+    }
+
+    /// Returns the kind column of the node table, indexed by [`NodeId`].
+    #[inline(always)]
+    pub fn node_kinds(&self) -> &IndexSlice<NodeId, [NodeKind]> {
+        self.inner.node_kinds()
     }
 
     /// Returns the source span stored for `node_id`.
