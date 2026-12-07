@@ -1,9 +1,9 @@
 transform_v2 * typescript
 ========================
-Positive Passed: 14370/15951 (90.09%)
+Positive Passed: 14425/16010 (90.10%)
 Negative Passed: 0/0 (0.00%)
-Panicked: 0/15951 (0.00%)
-Skipped: 1564/15951 (9.81%)
+Panicked: 0/16010 (0.00%)
+Skipped: 1568/16010 (9.79%)
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/augmentedTypesFunction.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/awaitedTypeStrictNull.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/circularBaseTypes.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: transformed output is not idempotent

@@ -1,7 +1,10 @@
 codegen * babel
 ========================
-Positive Passed: 2365/2367 (99.92%)
+Positive Passed: 2375/2380 (99.79%)
 Negative Passed: 0/0 (0.00%)
-Panicked: 0/2367 (0.00%)
+Panicked: 0/2380 (0.00%)
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/annex-b/enabled/3.5-for-in-initializer-yield-before-in/input.js - preserve_parens=false: input parser: 'in' is reserved and cannot be used as an identifier at 37..39
+Failed: fixtures/babel/packages/babel-parser/test/fixtures/core/sourcetype-unambiguous/module-await-after-async-do/input.js - preserve_parens=false: input parser: Expected a semicolon or an implicit semicolon after a statement, but found 'do' at 16..18
+Failed: fixtures/babel/packages/babel-parser/test/fixtures/core/sourcetype-unambiguous/module-import-meta-in-async-do/input.js - preserve_parens=false: input parser: Expected a semicolon or an implicit semicolon after a statement, but found 'do' at 16..18
+Failed: fixtures/babel/packages/babel-parser/test/fixtures/core/sourcetype-unambiguous/script-await-in-async-do/input.js - preserve_parens=false: input parser: Expected a semicolon or an implicit semicolon after a statement, but found 'do' at 16..18
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/class/modifiers-methods-async/input.ts - preserve_parens=false: input parser: Duplicate or incompatible class member modifier at 74..79
