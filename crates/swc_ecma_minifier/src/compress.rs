@@ -779,12 +779,22 @@ impl Compressor {
     }
 
     /// Whether `declarator` binds an unused name with an initializer that
-    /// can have side effects, which `removable` keeps.
+    /// can have side effects, which `removable` keeps. An initializer that
+    /// takes its name from the binding keeps it when `keep_fnames` or
+    /// `keep_classnames` keeps the name, as the class in
+    /// `let A = class { static { f(this.name) } }`.
     fn extractable(&self, ast: &Ast<'_>, declarator: VariableDeclarator) -> bool {
         matches!(ast.binding_pattern_data(declarator.id(ast)),
             BindingPatternData::BindingIdentifier(binding)
                 if self.candidates.unused.contains(binding.node_id()))
-            && declarator.init(ast).is_some()
+            && declarator.init(ast).is_some_and(|init| {
+                !crate::mangle::takes_name(
+                    ast,
+                    init,
+                    self.options.keep_fnames,
+                    self.options.keep_classnames,
+                )
+            })
             && !self.removable(ast, declarator)
     }
 
