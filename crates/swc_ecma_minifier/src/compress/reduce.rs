@@ -23,6 +23,7 @@ use swc_next_ecma_semantic::{
 use super::{
     effects::{
         class_members, heritage_runs_code, may_have_side_effects, may_have_side_effects_with,
+        pure_arguments,
     },
     inline::{LiveUses, MovedFunctions, folded, noinline},
     parameters, parameters_end,
@@ -1875,7 +1876,8 @@ pub(super) fn keeps_heritage(ast: &Ast<'_>, semantic: &Semantic<'_>, class: Clas
 /// Finds the references in the parts of `expr` that
 /// `Compressor::collect_effects` removes from a value that is unused:
 /// functions, the members of classes whose members have no side effects,
-/// and such parts in arrays, objects, and sequences. Reads and other code
+/// the callees of calls with `/* #__PURE__ */` annotations, and such parts
+/// in arrays, objects, sequences, and the arguments of annotated calls. Reads and other code
 /// with side effects are kept.
 fn dropped_parts<'a>(ast: &Ast<'a>, expr: Expr, finder: &mut References<'a, '_>) {
     match ast.expr_data(expr) {
@@ -1895,6 +1897,20 @@ fn dropped_parts<'a>(ast: &Ast<'a>, expr: Expr, finder: &mut References<'a, '_>)
         ExprData::SequenceExpression(sequence) => {
             for id in sequence.expressions(ast).iter() {
                 dropped_parts(ast, ast.get_node_in_sub_range(id), finder);
+            }
+        }
+        ExprData::CallExpression(_) | ExprData::NewExpression(_) => {
+            let Some(arguments) = pure_arguments(ast, expr) else {
+                return;
+            };
+            let callee = match ast.expr_data(expr) {
+                ExprData::CallExpression(call) => call.callee(ast),
+                ExprData::NewExpression(new) => new.callee(ast),
+                _ => unreachable!(),
+            };
+            callee.visit_with(finder);
+            for argument in arguments {
+                dropped_parts(ast, argument, finder);
             }
         }
         ExprData::ArrayExpression(array) => {

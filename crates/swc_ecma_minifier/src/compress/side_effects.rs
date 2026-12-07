@@ -341,6 +341,13 @@ impl Compressor {
                     self.collect_effects(ast, value, effects);
                 }
             }
+            ExprData::CallExpression(_) | ExprData::NewExpression(_)
+                if let Some(arguments) = effects::pure_arguments(ast, expr) =>
+            {
+                for argument in arguments {
+                    self.collect_effects(ast, argument, effects);
+                }
+            }
             ExprData::CallExpression(call) if self.pure_calls.contains(expr.node_id()) => {
                 let mut arguments = Vec::new();
                 for id in call.arguments(ast).iter() {

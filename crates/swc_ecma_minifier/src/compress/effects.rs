@@ -5,7 +5,10 @@ use swc_next_ecma_ast::{
     ObjectPropertyKindData, PropertyKey, PropertyKeyData, UnaryOperator,
 };
 
-use super::value::{Value, skip_parentheses};
+use super::{
+    inline::pure_annotation,
+    value::{Value, skip_parentheses},
+};
 
 /// Returns whether evaluating `expr` may be observable: it may throw or run
 /// code that reads or writes state.
@@ -16,6 +19,8 @@ use super::value::{Value, skip_parentheses};
 /// they count as side effects. Creating functions, objects, and arrays from
 /// side-effect-free parts does not, and neither does creating a class
 /// whose heritage and members have no side effects; see `class_members`.
+/// A call or `new` expression with a `/* #__PURE__ */` annotation has the
+/// side effects of its arguments only; see `pure_arguments`.
 ///
 /// The cost is linear in the size of `expr`.
 pub(super) fn may_have_side_effects(ast: &Ast<'_>, expr: Expr) -> bool {
@@ -47,6 +52,9 @@ pub(super) fn may_have_side_effects_with(
         | ExprData::ArrowFunctionExpression(_) => false,
         ExprData::Class(class) => {
             class.super_class(ast).is_some_and(effects) || class_members(ast, class, &effects)
+        }
+        ExprData::CallExpression(_) | ExprData::NewExpression(_) => {
+            pure_arguments(ast, expr).is_none_or(|arguments| arguments.iter().any(|&e| effects(e)))
         }
         ExprData::ParenthesizedExpression(parenthesized) => effects(parenthesized.expression(ast)),
         ExprData::SequenceExpression(sequence) => sequence
@@ -107,6 +115,31 @@ pub(super) fn may_have_side_effects_with(
         }),
         _ => true,
     }
+}
+
+/// The arguments of a call or `new` expression with a `/* #__PURE__ */`
+/// annotation, which are its only side effects: the callee is not
+/// evaluated when its value is unused. `None` for other expressions, and
+/// for an annotated expression with a spread argument, which runs the
+/// iterator protocol.
+pub(super) fn pure_arguments(ast: &Ast<'_>, expr: Expr) -> Option<Vec<Expr>> {
+    let arguments = match ast.expr_data(expr) {
+        ExprData::CallExpression(call) if !call.optional(ast) => call.arguments(ast),
+        ExprData::NewExpression(new) => new.arguments(ast),
+        _ => return None,
+    };
+    if !pure_annotation(ast, ast.span(expr.node_id()).start) {
+        return None;
+    }
+    arguments
+        .iter()
+        .map(
+            |id| match ast.argument_data(ast.get_node_in_sub_range(id)) {
+                ArgumentData::Expr(argument) => Some(argument),
+                ArgumentData::SpreadElement(_) => None,
+            },
+        )
+        .collect()
 }
 
 /// Returns whether creating `class` runs code other than its heritage:

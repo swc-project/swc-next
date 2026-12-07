@@ -423,7 +423,12 @@ pub struct CompressOptions {
     /// Remove computations whose values are unused and that have no side
     /// effects, such as the expression statement `1;`, the `a` in `(a, b())`
     /// for a declared `a`, and `x` in `void x`. Unknown properties, calls,
-    /// and reads that can throw are kept. Enabled by default.
+    /// and reads that can throw are kept. A call or `new` expression with a
+    /// `/* @__PURE__ */` or `/* #__PURE__ */` annotation, which the parser
+    /// keeps only with comments, has only the side effects of its arguments,
+    /// so `/* #__PURE__ */ f(a())` becomes `a()` and an unused variable that
+    /// it initializes is removed too. The annotation of a removed expression
+    /// is removed, so it cannot mark other code. Enabled by default.
     pub side_effects: bool,
     /// Shorten `typeof a == "undefined"` to `"u" < typeof a`, and
     /// `typeof a != "undefined"` to `"u" > typeof a`: no other `typeof`

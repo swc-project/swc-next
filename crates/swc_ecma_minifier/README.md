@@ -20,7 +20,8 @@ and declarations of the same kind, and it removes empty statements, unneeded
 blocks, and `debugger` statements. Opt-in options replace user-defined global
 constants, such as `process.env.NODE_ENV`, before folding, and remove
 `console` calls and the unused calls of functions that the options mark as
-pure. With `toplevel`, unused top-level declarations are removed and top-level
+pure. Calls annotated with `/* #__PURE__ */` are removed when their values
+are unused, keeping the side effects of their arguments. With `toplevel`, unused top-level declarations are removed and top-level
 constants are inlined too. Function declarations move before the statements
 they separate, and `const` declarations that nothing assigns change to `let`.
 Immediately called functions lose trailing parameters that are unused or

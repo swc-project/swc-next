@@ -541,6 +541,7 @@ pub(super) fn compress(
         trailing: FxHashSet::default(),
     };
     let _ = program.traverse_mut_with(&mut compressor, &mut TraverseMutCtx::new(ast, ()));
+    inline::drop_stale_annotations(ast);
 }
 
 /// Compression and mangling hooks for one traversal.
@@ -2806,6 +2807,27 @@ mod tests {
     }
 
     #[test]
+    fn pure_annotations() {
+        let output = minify_with_comments("function f(g){var a=/*#__PURE__*/g.h(1);return 1}");
+        assert!(output.ends_with("{return 1}"), "{output}");
+
+        let output = minify_with_comments("function f(g){/*#__PURE__*/g(h(),1);g()}");
+        assert!(
+            output.contains("{h(),") && !output.contains("PURE"),
+            "{output}"
+        );
+
+        let output = minify_with_comments("function f(g){var a=/*@__PURE__*/new g(h());return 1}");
+        assert!(output.ends_with("{return h(),1}"), "{output}");
+
+        let output = minify_with_comments("function f(g){var a=/*#__PURE__*/g(...h);return 1}");
+        assert!(output.contains("/* #__PURE__ */ "), "{output}");
+
+        let output = minify_with_comments("function f(g){return /*#__PURE__*/g()}");
+        assert!(output.contains("return /* #__PURE__ */ "), "{output}");
+    }
+
+    #[test]
     fn moved_operand_comments() {
         let output = minify_with_comments("x = typeof /*#__PURE__*/ f() === \"string\";");
         assert_eq!(output, "x=\"string\"==typeof /* #__PURE__ */ f();");
@@ -2898,9 +2920,10 @@ mod tests {
             minify_with_comments("function f(g){function h(){return /*#__PURE__*/i()}g(h)}");
         assert!(output.contains("{return /* #__PURE__ */ i()}"));
 
+        // The annotation of the removed call is removed too.
         let output =
             minify_with_comments("function f(g){const h=false?/*#__PURE__*/i():()=>1;g(h)}");
-        assert!(output.contains("= /* #__PURE__ */ ()=>1;"));
+        assert!(output.contains("=()=>1;"), "{output}");
 
         let output =
             minify_with_comments("function f(g){/*#__NO_SIDE_EFFECTS__*/function h(){i()}g(h)}");

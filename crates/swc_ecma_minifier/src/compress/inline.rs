@@ -26,10 +26,11 @@
 
 use std::cell::Cell;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
+use swc_next_allocator::vec::ArenaVec;
 use swc_next_ecma_ast::{
     Ast, CommentKind, Expr, ExprData, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, Span,
-    SymbolId, VariableKind,
+    SymbolId, VariableKind, Visit,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -729,9 +730,96 @@ pub(super) fn noinline(ast: &Ast<'_>, start: u32) -> bool {
     annotated_before(ast, start, &[b"@__NOINLINE__", b"#__NOINLINE__"])
 }
 
+/// Removes the `/* #__PURE__ */` annotations that no longer come right
+/// before a call or a `new` expression, because compression removed the
+/// expression that they annotated. The code generator prints a comment
+/// before the first node that starts after it, so such an annotation
+/// would mark other code as pure.
+pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
+    let source = ast.source().as_bytes();
+    let is_pure = |comment: &swc_next_ecma_ast::Comment| {
+        comment.kind == CommentKind::Block
+            && matches!(
+                ast.get_utf8(comment.value(source)).as_bytes().trim_ascii(),
+                b"@__PURE__" | b"#__PURE__"
+            )
+    };
+    if !ast.comments().iter().any(is_pure) {
+        return;
+    }
+    let mut calls = Calls {
+        ast,
+        starts: FxHashSet::default(),
+    };
+    calls.visit_program(ast.root_program());
+    let starts = calls.starts;
+    // An annotation applies to the first code after it, past white space
+    // and the comments that follow it.
+    let comments = ast.comments();
+    let mut kept = vec![true; comments.len()];
+    // The start of the next comment, and the code that it applies to.
+    let mut next: Option<(u32, u32)> = None;
+    for index in (0..comments.len()).rev() {
+        let comment = comments[index];
+        let rest = &source[comment.span.end as usize..];
+        let first = comment.span.end
+            + rest
+                .iter()
+                .position(|byte| !byte.is_ascii_whitespace())
+                .unwrap_or(rest.len()) as u32;
+        let applies_to = match next {
+            Some((start, applies_to)) if start == first => applies_to,
+            _ => first,
+        };
+        kept[index] = !is_pure(&comment) || starts.contains(&applies_to);
+        next = Some((comment.span.start, applies_to));
+    }
+    if kept.iter().all(|kept| *kept) {
+        return;
+    }
+    let mut retained = ArenaVec::new_in(ast.allocator());
+    for (comment, kept) in comments.iter().zip(kept) {
+        if kept {
+            retained.push(*comment);
+        }
+    }
+    ast.set_attached_comments(retained);
+}
+
+/// Collects the start positions of the calls and `new` expressions in a
+/// tree.
+struct Calls<'a, 'b> {
+    ast: &'b Ast<'a>,
+    starts: FxHashSet<u32>,
+}
+
+impl<'a> Visit<'a> for Calls<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        if matches!(
+            node,
+            NodeKindData::CallExpression(_) | NodeKindData::NewExpression(_)
+        ) {
+            self.starts.insert(self.ast.span(node.node_id()).start);
+        }
+    }
+}
+
+/// Whether a `/* @__PURE__ */` or `/* #__PURE__ */` annotation comes right
+/// before `start`, the start of a call or a `new` expression, as terser
+/// and the code generator recognize it.
+pub(super) fn pure_annotation(ast: &Ast<'_>, start: u32) -> bool {
+    !ast.comments().is_empty() && annotated_before(ast, start, &[b"@__PURE__", b"#__PURE__"])
+}
+
 /// Whether a block comment with one of `annotations` comes right before
 /// `start`, with only whitespace and other comments between them.
-fn annotated_before(ast: &Ast<'_>, start: u32, annotations: &[&[u8]]) -> bool {
+pub(super) fn annotated_before(ast: &Ast<'_>, start: u32, annotations: &[&[u8]]) -> bool {
     let source = ast.source().as_bytes();
     let comments = ast.comments();
     let before = comments.partition_point(|comment| comment.span.end <= start);
