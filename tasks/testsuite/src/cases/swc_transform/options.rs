@@ -398,11 +398,32 @@ pub fn supports_options(case: &SwcCaseConfig) -> bool {
         && experimental.plugin_env_vars.is_none()
 }
 
+fn map_feature(feature: Feature) -> Option<JsFeature> {
+    match feature {
+        Feature::ExponentiationOperator => Some(JsFeature::ExponentiationOperator),
+        Feature::AsyncToGenerator => Some(JsFeature::AsyncToGenerator),
+        Feature::AsyncGeneratorFunctions => Some(JsFeature::AsyncGeneratorFunctions),
+        Feature::ObjectRestSpread => Some(JsFeature::ObjectRestSpread),
+        Feature::OptionalCatchBinding => Some(JsFeature::OptionalCatchBinding),
+        Feature::ExportNamespaceFrom => Some(JsFeature::ExportNamespaceFrom),
+        Feature::NullishCoalescing => Some(JsFeature::NullishCoalescingOperator),
+        Feature::OptionalChaining => Some(JsFeature::OptionalChaining),
+        Feature::LogicalAssignmentOperators => Some(JsFeature::LogicalAssignmentOperators),
+        Feature::ClassStaticBlock => Some(JsFeature::ClassStaticBlock),
+        Feature::ClassProperties => Some(JsFeature::ClassProperties),
+        Feature::PrivatePropertyInObject => Some(JsFeature::PrivatePropertyInObject),
+        Feature::DotAllRegex => Some(JsFeature::DotallRegex),
+        Feature::StickyRegex => Some(JsFeature::StickyRegex),
+        Feature::UnicodeRegex => Some(JsFeature::UnicodeRegex),
+        Feature::UnicodeSetsRegex => Some(JsFeature::UnicodeSetsRegex),
+        _ => None,
+    }
+}
+
 fn is_supported_feature(feature: &FeatureOrModule) -> bool {
     match feature {
-        FeatureOrModule::Feature(Feature::ClassStaticBlock | Feature::OptionalCatchBinding) => true,
+        FeatureOrModule::Feature(feature) => map_feature(*feature).is_some(),
         FeatureOrModule::CoreJsModule(module) => module != "regenerator-runtime/runtime.js",
-        _ => false,
     }
 }
 
@@ -443,25 +464,17 @@ fn feature_overrides(config: &Config) -> Option<BTreeMap<JsFeature, bool>> {
     }
     let mut overrides = BTreeMap::new();
     for item in &env.include {
-        match item {
-            FeatureOrModule::Feature(Feature::ClassStaticBlock) => {
-                overrides.insert(JsFeature::ClassStaticBlock, true);
-            }
-            FeatureOrModule::Feature(Feature::OptionalCatchBinding) => {
-                overrides.insert(JsFeature::OptionalCatchBinding, true);
-            }
-            _ => {}
+        if let FeatureOrModule::Feature(feature) = item
+            && let Some(js_feature) = map_feature(*feature)
+        {
+            overrides.insert(js_feature, true);
         }
     }
     for item in &env.exclude {
-        match item {
-            FeatureOrModule::Feature(Feature::ClassStaticBlock) => {
-                overrides.insert(JsFeature::ClassStaticBlock, false);
-            }
-            FeatureOrModule::Feature(Feature::OptionalCatchBinding) => {
-                overrides.insert(JsFeature::OptionalCatchBinding, false);
-            }
-            _ => {}
+        if let FeatureOrModule::Feature(feature) = item
+            && let Some(js_feature) = map_feature(*feature)
+        {
+            overrides.insert(js_feature, false);
         }
     }
     (!overrides.is_empty()).then_some(overrides)
