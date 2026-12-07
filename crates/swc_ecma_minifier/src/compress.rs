@@ -796,7 +796,10 @@ impl Compressor {
     /// are recorded in `trailing` instead.
     ///
     /// The side effects do not move past a kept `let` declarator without an
-    /// initializer, which would initialize its binding before them.
+    /// initializer, which would initialize its binding before them, or into
+    /// an initializer that gives its name to an anonymous function or class
+    /// whose name `keep_fnames` or `keep_classnames` keeps, as in
+    /// `let a = function () {}`.
     fn mark_extracted(
         &mut self,
         ast: &Ast<'_>,
@@ -819,6 +822,7 @@ impl Compressor {
             .zip(&extractable)
             .all(|(declarator, extractable)| *extractable || self.removable(ast, *declarator));
         let lexical = kind != VariableKind::Var;
+        let (functions, classes) = (self.options.keep_fnames, self.options.keep_classnames);
         // Whether a kept initializer that can take the side effects follows,
         // and whether only removed declarators follow.
         let mut followed = all;
@@ -833,7 +837,9 @@ impl Compressor {
             } else if !self.removable(ast, *declarator) {
                 tail = false;
                 match declarator.init(ast) {
-                    Some(_) => followed = true,
+                    Some(init) => {
+                        followed = !crate::mangle::takes_name(ast, init, functions, classes);
+                    }
                     None if lexical => followed = false,
                     None => {}
                 }
