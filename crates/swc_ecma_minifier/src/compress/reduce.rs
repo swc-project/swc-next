@@ -1811,12 +1811,13 @@ impl<'a> Visit<'a> for DeadCode<'a, '_> {
     }
 }
 
-/// Whether the statements of `list` are in source order.
+/// Whether the statements of `list` are in source order. A statement with
+/// an empty span, as a transform can create, has no known order.
 fn in_source_order(ast: &Ast<'_>, list: SubRange<Stmt>) -> bool {
     let mut end = 0;
     list.iter().all(|id| {
         let span = ast.span(ast.get_node_in_sub_range(id).node_id());
-        let follows = span.start >= end;
+        let follows = span.start < span.end && span.start >= end;
         end = span.end;
         follows
     })

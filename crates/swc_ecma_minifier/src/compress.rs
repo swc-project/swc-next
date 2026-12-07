@@ -2652,5 +2652,28 @@ mod tests {
             swap_statements,
         );
         assert!(output.contains("var "), "{output}");
+
+        // The moved statement has no source span.
+        let output = minify_edited(
+            "function f() { { var value = 1; } console.log(value); } f();",
+            |ast| {
+                swap_statements(ast);
+                clear_first_statement_spans(ast);
+            },
+        );
+        assert!(output.contains("var "), "{output}");
+    }
+
+    /// Removes the span of the first statement of each function body.
+    fn clear_first_statement_spans(ast: &mut Ast<'_>) {
+        for index in 0..ast.node_count() {
+            let NodeKindData::FunctionBody(body) = ast.kind_data(NodeId::from_usize(index)) else {
+                continue;
+            };
+            if let Some(slot) = body.body(ast).iter().next() {
+                let statement = ast.get_node_in_sub_range(slot);
+                statement.set_span(ast, DUMMY_SP);
+            }
+        }
     }
 }
