@@ -6,3 +6,4 @@ function k(g) { var a = g(), b; return b; }
 function l(g) { var a = g.a; function m() { return a; } return 1; }
 function m(g) { var a = g.a, b = a.b; return 1; }
 function n(g) { let a = g(), b = g(); return a; }
+function o(g) { let a = g(() => b), b, c = g(); return [b, c]; }

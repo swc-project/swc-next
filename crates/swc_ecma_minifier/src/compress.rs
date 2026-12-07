@@ -794,7 +794,15 @@ impl Compressor {
     /// that is kept, or into an expression statement when no declarator is
     /// kept. The declarators at the end of a declaration that keeps others
     /// are recorded in `trailing` instead.
-    fn mark_extracted(&mut self, ast: &Ast<'_>, declarators: SubRange<VariableDeclarator>) {
+    ///
+    /// The side effects do not move past a kept `let` declarator without an
+    /// initializer, which would initialize its binding before them.
+    fn mark_extracted(
+        &mut self,
+        ast: &Ast<'_>,
+        kind: VariableKind,
+        declarators: SubRange<VariableDeclarator>,
+    ) {
         let declarators: Vec<_> = declarators
             .iter()
             .map(|id| ast.get_node_in_sub_range(id))
@@ -810,8 +818,9 @@ impl Compressor {
             .iter()
             .zip(&extractable)
             .all(|(declarator, extractable)| *extractable || self.removable(ast, *declarator));
-        // Whether a kept initializer follows, and whether only removed
-        // declarators follow.
+        let lexical = kind != VariableKind::Var;
+        // Whether a kept initializer that can take the side effects follows,
+        // and whether only removed declarators follow.
         let mut followed = all;
         let mut tail = true;
         for (declarator, extractable) in declarators.iter().zip(extractable).rev() {
@@ -823,7 +832,11 @@ impl Compressor {
                 }
             } else if !self.removable(ast, *declarator) {
                 tail = false;
-                followed |= declarator.init(ast).is_some();
+                match declarator.init(ast) {
+                    Some(_) => followed = true,
+                    None if lexical => followed = false,
+                    None => {}
+                }
             }
         }
     }
@@ -1870,7 +1883,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             }
         }
 
-        self.mark_extracted(ast, original);
+        self.mark_extracted(ast, declaration.kind(ast), original);
         if !original
             .iter()
             .any(|id| self.removable(ast, ast.get_node_in_sub_range(id)))
