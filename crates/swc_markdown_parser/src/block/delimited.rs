@@ -14,9 +14,17 @@ pub(super) struct DelimitedBlocks {
 
 #[derive(Clone, Copy)]
 struct LiquidEnd {
+    // The closing row, or the last row actually inspected.
     row: usize,
-    closing: Option<Span>,
+    closing: LiquidClosing,
     first_lazy: Option<usize>,
+}
+
+#[derive(Clone, Copy)]
+enum LiquidClosing {
+    Block(Span),
+    Inline,
+    Missing,
 }
 
 pub(super) enum DelimitedBlock {
@@ -82,13 +90,14 @@ impl DelimitedBlocks {
 
         let delimiter = liquid_block_delimiter(text)?;
         // A valid closer beyond a missing prefix identifies an interrupted block.
-        let lines = iter::once(visible_line).chain(following);
         let LiquidEnd {
             row: end,
             closing,
             first_lazy,
-        } = self.liquid_end(source, delimiter, row, lines);
-        let closing = closing?;
+        } = self.liquid_end(source, delimiter, row, visible_line, following);
+        let LiquidClosing::Block(closing) = closing else {
+            return None;
+        };
         if let Some(first_lazy) = first_lazy {
             return Some(DelimitedBlock::Interrupted { first_lazy });
         }
@@ -100,37 +109,58 @@ impl DelimitedBlocks {
         })
     }
 
+    pub(super) fn liquid_closes_inline(
+        &mut self,
+        source: &str,
+        line: SourceLine,
+        row: usize,
+        following: impl Iterator<Item = SourceLine>,
+    ) -> bool {
+        let Some(line) = visible(source, line) else {
+            return false;
+        };
+        let Some(delimiter) = liquid_block_delimiter(line.content.text(source)) else {
+            return false;
+        };
+        matches!(
+            self.liquid_end(source, delimiter, row, line, following)
+                .closing,
+            LiquidClosing::Inline
+        )
+    }
+
     fn liquid_end(
         &mut self,
         source: &str,
         delimiter: &str,
         row: usize,
-        lines: impl Iterator<Item = SourceLine>,
+        first: SourceLine,
+        following: impl Iterator<Item = SourceLine>,
     ) -> LiquidEnd {
         let slot = &mut self.liquid[usize::from(delimiter == "}}")];
         slot.filter(|end| end.row >= row && end.first_lazy.is_none_or(|lazy| lazy > row))
             .unwrap_or_else(|| {
                 let mut end = LiquidEnd {
                     row,
-                    closing: None,
+                    closing: LiquidClosing::Missing,
                     first_lazy: None,
                 };
-                for line in lines {
+                for (row, line) in (row..).zip(iter::once(first).chain(following)) {
+                    end.row = row;
                     if line.lazy {
-                        end.first_lazy.get_or_insert(end.row);
+                        end.first_lazy.get_or_insert(row);
                     }
                     if let Some((prefix, tail)) = line.content.text(source).split_once(delimiter) {
                         let start = line.content.start + prefix.len();
-                        end.closing = tail
-                            .trim()
-                            .is_empty()
-                            .then(|| Span::new(start, start + delimiter.len()));
+                        end.closing = if tail.trim().is_empty() {
+                            LiquidClosing::Block(Span::new(start, start + delimiter.len()))
+                        } else {
+                            LiquidClosing::Inline
+                        };
                         break;
                     }
-                    end.row += 1;
                 }
-                // Without a delimiter, the first unavailable row ends the search.
-                if end.closing.is_none() {
+                if !matches!(end.closing, LiquidClosing::Block(_)) {
                     end.first_lazy = None;
                 }
                 *slot = Some(end);

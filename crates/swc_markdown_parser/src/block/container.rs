@@ -125,7 +125,10 @@ impl Parser<'_> {
             }
             let child = if let Some(child) = prefix.strip(source, line) {
                 child
-            } else if lazy_candidate(source, line) && local.accepts(source, i, &mut parent) {
+            } else if (lazy_candidate(source, line)
+                || line.first_content_byte(source) == Some(b'{'))
+                && local.accepts(source, i, &mut parent)
+            {
                 SourceLine { lazy: true, ..line }
             } else {
                 break;
@@ -409,7 +412,7 @@ impl ContainerCursor<'_> {
                 ContainerLine::Opened(0..(1 + scan.stack.len()) as u8)
             } else if let Some(child) = scan.root.prefix.strip(source, line) {
                 scan.observe(source, child, i, following)
-            } else if lazy_candidate(source, line) && scan.continue_paragraph(source, line) {
+            } else if scan.continue_paragraph(source, line, i, following) {
                 ContainerLine::Lazy(0..(1 + scan.stack.len()) as u8)
             } else {
                 ContainerLine::None
@@ -467,8 +470,18 @@ impl ContainerScan {
         }
     }
 
-    fn continue_paragraph(&mut self, source: &str, line: SourceLine) -> bool {
-        if !matches!(self.leaf, OpenLeaf::Paragraph(_)) {
+    fn continue_paragraph(
+        &mut self,
+        source: &str,
+        line: SourceLine,
+        row: usize,
+        following: &[SourceLine],
+    ) -> bool {
+        if !matches!(self.leaf, OpenLeaf::Paragraph(_))
+            || !(lazy_candidate(source, line)
+                || line.first_content_byte(source) == Some(b'{')
+                    && self.lazy_liquid(source, line, row, following))
+        {
             return false;
         }
         self.leaf = if complete_html_tag(source, line) {
@@ -477,6 +490,18 @@ impl ContainerScan {
             OpenLeaf::Paragraph(line)
         };
         true
+    }
+
+    #[cold]
+    fn lazy_liquid(
+        &mut self,
+        source: &str,
+        line: SourceLine,
+        row: usize,
+        following: &[SourceLine],
+    ) -> bool {
+        let (delimited, following) = self.delimited_lines(source, following);
+        delimited.liquid_closes_inline(source, line, row, following)
     }
 
     fn observe(
@@ -488,7 +513,7 @@ impl ContainerScan {
     ) -> ContainerLine {
         for i in 0..self.stack.len() {
             let Some(child) = self.stack[i].prefix.strip(source, line) else {
-                if lazy_candidate(source, line) && self.continue_paragraph(source, line) {
+                if self.continue_paragraph(source, line, row, following) {
                     return ContainerLine::Lazy((1 + i) as u8..(1 + self.stack.len()) as u8);
                 }
                 self.stack.truncate(i);
@@ -621,12 +646,25 @@ impl ContainerScan {
         row: usize,
         following: &[SourceLine],
     ) -> Option<DelimitedBlock> {
+        let dialect = self.dialect;
+        let (delimited, following) = self.delimited_lines(source, following);
+        delimited.open(source, first, row, following, dialect)
+    }
+
+    fn delimited_lines<'a>(
+        &'a mut self,
+        source: &'a str,
+        following: &'a [SourceLine],
+    ) -> (
+        &'a mut DelimitedBlocks,
+        impl Iterator<Item = SourceLine> + 'a,
+    ) {
         let root = self.root.prefix;
         let (delimited, ancestors, inner) = match self.stack.split_last_mut() {
             Some((frame, ancestors)) => (&mut frame.delimited, &*ancestors, Some(frame.prefix)),
             None => (&mut self.root.delimited, &[][..], None),
         };
-        let following = following.iter().copied().map_while(|mut line| {
+        let following = following.iter().copied().map_while(move |mut line| {
             let prefixes =
                 iter::once(root).chain(ancestors.iter().map(|frame| frame.prefix).chain(inner));
             for prefix in prefixes {
@@ -638,6 +676,6 @@ impl ContainerScan {
             }
             Some(line)
         });
-        delimited.open(source, first, row, following, self.dialect)
+        (delimited, following)
     }
 }

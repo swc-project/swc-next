@@ -1332,6 +1332,14 @@ fn block_quotes() {
         "> {% assign\n> name = 'Guide' %}\n\nOutside.\n"
     );
 
+    let source = "> The page is called\n{{ site.title\n| escape }} in the navigation.\n";
+    let expected = "> The page is called\n> {{ site.title\n> | escape }} in the navigation.\n";
+    assert_eq!(format(source, layout, syntax), expected);
+    assert_eq!(format_extended(source, layout, syntax), expected);
+
+    let source = "> The page is called\n\n{{ site.title\n| escape }} in the navigation.\n";
+    assert_eq!(format(source, layout, syntax), source);
+
     let source = "> $$\n> x^2\nOutside.\n";
     assert_eq!(
         format(source, layout, syntax),

@@ -1606,6 +1606,24 @@ mod tests {
                 ))
             );
 
+            let doc = parse_with_options("> Intro.\n{{ title\n| escape }} here.", options);
+            let block = quoted_paragraph(&doc);
+            assert!(block.lines[1].lazy && block.lines[2].lazy);
+            assert!(matches!(
+                paragraph(&doc, block)[2].kind,
+                InlineKind::Extension(InlineExtension::Liquid)
+            ));
+
+            let doc = parse_with_options("> Intro.\n{{ title\n| escape }}", options);
+            let [quote, outside] = doc.blocks.as_slice() else {
+                panic!()
+            };
+            assert!(matches!(quote.kind, BlockKind::BlockQuote(_)));
+            assert!(matches!(
+                outside.kind,
+                BlockKind::Extension(BlockExtension::Liquid { .. })
+            ));
+
             let doc = parse_with_options("> {{ page.title\n| escape }}", options);
             let [quote, outside] = doc.blocks.as_slice() else {
                 panic!()
