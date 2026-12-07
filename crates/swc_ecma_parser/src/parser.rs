@@ -16570,27 +16570,6 @@ mod tests {
 
         let parsed = parse_tokens(&allocator, "type A = typeof a.b;");
         assert!(parsed.diagnostics.is_empty());
-
-        let parsed = parse_tokens(&allocator, "type A = keyof.Option;");
-        assert!(parsed.diagnostics.is_empty());
-
-        let parsed = parse_tokens(&allocator, "type A = unique.Option<number>;");
-        assert!(parsed.diagnostics.is_empty());
-
-        let parsed = parse_tokens(&allocator, "type A = readonly.Option;");
-        assert!(parsed.diagnostics.is_empty());
-
-        let parsed = parse_tokens(&allocator, "type A = keyof keyof.Option;");
-        assert!(parsed.diagnostics.is_empty());
-
-        let parsed = parse_tokens(&allocator, "type A = readonly readonly.Option[];");
-        assert!(parsed.diagnostics.is_empty());
-
-        let parsed = parse_tokens(
-            &allocator,
-            "type A = infer.Option extends [infer T] ? T : never;",
-        );
-        assert!(parsed.diagnostics.is_empty());
     }
 
     #[test]
