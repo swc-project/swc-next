@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 
 use edit::{EditPlan, FixedSubstitution};
-use swc_next_allocator::{Allocator, vec::ArenaVec};
+use swc_next_allocator::vec::ArenaVec;
 use swc_next_ecma_ast::{
     Accessibility, ArrowFunctionExpression, Ast, AstCtx, BinaryExpression, CallExpression,
     ChainExpression, Class, ClassElement, Decl, DeclData, Decorator, Directive, DoWhileStatement,
@@ -25,10 +25,7 @@ use swc_next_ecma_ast::{
     YieldExpression,
 };
 pub use swc_next_ecma_ast::{Diagnostic, Label, Lang, Severity, SourceType, Span};
-use swc_next_ecma_parser::{
-    CommentMode, NoTokenParserConfig, Options as ParserOptions, ParseReturn, Parser, Token,
-    TokenTag,
-};
+use swc_next_ecma_parser::{CommentMode, Options as ParserOptions, Token, TokenTag};
 
 use crate::token_cursor::TokenCursor;
 
@@ -36,14 +33,7 @@ mod edit;
 mod module;
 mod token_cursor;
 
-const UNSUPPORTED_LANG_MESSAGE: &str = "TypeError: Unsupported lang variant";
-const TYPE_ASSERTION_HELP: &str = "Use `expr as T` instead.";
-
-/// Kind of TypeScript syntax that [`strip_types`] cannot erase, because it has
-/// runtime semantics.
-///
-/// These are the constructs that TypeScript's `erasableSyntaxOnly` option
-/// rejects.
+/// Kind of TypeScript syntax that [`strip_types`] cannot safely erase.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 #[non_exhaustive]
 pub enum UnsupportedSyntaxKind {
@@ -59,6 +49,8 @@ pub enum UnsupportedSyntaxKind {
     ParameterProperty,
     /// An angle-bracket type assertion, `<T>expr`.
     TypeAssertion,
+    /// An ordinary string expression would become a directive after erasure.
+    DirectivePrologueChange,
 }
 
 impl UnsupportedSyntaxKind {
@@ -86,6 +78,9 @@ impl UnsupportedSyntaxKind {
                 "SyntaxError: TypeScript angle-bracket type assertions are not supported in type \
                  stripping"
             }
+            Self::DirectivePrologueChange => {
+                "SyntaxError: Type stripping would turn this string expression into a directive"
+            }
         }
     }
 }
@@ -99,174 +94,80 @@ pub struct UnsupportedSyntax {
     pub span: Span,
 }
 
-/// Options for [`strip_types`].
-///
-/// Converting from [`ParserOptions`] retains only [`Self::source_type`] and
-/// [`Self::lang`]. Converting back enables parenthesized nodes and disables
-/// comment collection.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct Options {
-    /// How the source is parsed and evaluated. Defaults to [`SourceType::Module`].
-    pub source_type: SourceType,
-    /// Language variant of the source.
-    ///
-    /// Must be [`Lang::Ts`] or [`Lang::Tsx`] (defaults to [`Lang::Js`]).
-    /// [`Lang::Tsx`] preserves JSX syntax in the output without lowering it.
-    pub lang: Lang,
-}
-
-impl From<ParserOptions> for Options {
-    fn from(options: ParserOptions) -> Self {
-        Self {
-            source_type: options.source_type,
-            lang: options.lang,
+impl From<UnsupportedSyntax> for Diagnostic {
+    fn from(syntax: UnsupportedSyntax) -> Self {
+        let mut diagnostic = Self::error(syntax.kind.message(), syntax.span);
+        if syntax.kind == UnsupportedSyntaxKind::TypeAssertion {
+            diagnostic.help = Some(Cow::Borrowed("Use `expr as T` instead."));
         }
+        diagnostic
     }
 }
 
-impl From<Options> for ParserOptions {
-    fn from(options: Options) -> Self {
-        Self {
-            source_type: options.source_type,
-            lang: options.lang,
-            preserve_parens: true,
-            comments: CommentMode::None,
-            ..Self::default()
-        }
-    }
-}
-
-/// Stripped output and diagnostics returned by [`strip_types`] and
-/// [`strip_types_from_ast`].
+/// Stripped output and the first syntax rejection from [`strip_types`].
 #[derive(Debug, Eq, PartialEq)]
 pub struct StripResult<'source> {
     /// Stripped source with the same UTF-16 length and line layout as the input.
     ///
-    /// Borrows the input when no edits are made, including on unsupported [`Lang`]
-    /// variants or unrecoverable parse errors.
+    /// Borrows the input when no edits are made.
     pub code: Cow<'source, str>,
-    /// Diagnostics in source order.
+    /// The first construct that could not be safely erased, if any.
     ///
-    /// For [`strip_types`], contains parser diagnostics and at most one error for
-    /// syntax that cannot be safely erased. For [`strip_types_from_ast`], contains
-    /// only the error from type stripping itself, if any. When non-empty,
-    /// [`Self::code`] is recovery output and may not preserve program semantics.
-    pub diagnostics: Vec<Diagnostic>,
-    /// Non-erasable syntax reported in [`Self::diagnostics`], if any.
-    ///
-    /// Its diagnostic has the same span and the message from
-    /// [`UnsupportedSyntaxKind::message`].
+    /// When present, [`Self::code`] is recovery output and may change program
+    /// semantics. Convert the rejection to [`Diagnostic`] for display.
     pub unsupported_syntax: Option<UnsupportedSyntax>,
 }
 
-/// Strips erasable TypeScript syntax from `source` while preserving UTF-16 offsets
-/// and line layout.
+/// Strips erasable TypeScript syntax from a parsed program.
 ///
-/// Erased spans are replaced with spaces, with minimal `;`, `(`, and `)` adjustments
-/// where required to keep the remaining JavaScript syntax valid.
+/// Fixed-width edits preserve UTF-16 offsets and line layout. Parse the source
+/// with `preserve_parens` enabled in [`ParserOptions`].
+/// Handle parser diagnostics from [`swc_next_ecma_parser::ParseReturn`] before
+/// using the output.
 ///
-/// Only the TypeScript `erasableSyntaxOnly` subset is supported:
-/// - Non-erasable constructs (`enum`, instantiated `namespace`/`module`/`global`,
-///   parameter properties, `import =`, `export =`, and `<T>` type assertions) are
-///   not lowered. Declarations are erased as whole statements, parameter property
-///   modifiers and `<T>` prefixes are blanked in place, and a diagnostic is
-///   reported.
-/// - Stripping is purely syntactic: names are not resolved and `const enum` values
-///   are not inlined, so type-only imports and exports must use explicit `type`
-///   modifiers.
+/// Erasure supports the TypeScript `erasableSyntaxOnly` subset. It requires
+/// explicit `type` modifiers on type-only imports and exports and reports
+/// non-erasable constructs as errors with recovery output.
 ///
-/// [`Options::lang`] must be [`Lang::Ts`] or [`Lang::Tsx`]; [`Lang::Tsx`] preserves
-/// JSX syntax without lowering it, and other [`Lang`] variants return `source`
-/// unchanged with an error diagnostic.
+/// [`Lang::Tsx`] input preserves JSX syntax in the output.
+///
+/// # Panics
+///
+/// Panics unless the AST has a program root and its language is [`Lang::Ts`]
+/// or [`Lang::Tsx`].
 #[cfg_attr(feature = "benchmarking", inline(never))]
-pub fn strip_types(source: &str, options: Options) -> StripResult<'_> {
-    if !matches!(options.lang, Lang::Ts | Lang::Tsx) {
-        return unsupported_lang_result(source);
-    }
-
-    let allocator = Allocator::default();
-    let parse = Parser::init(&allocator, source, options.into(), NoTokenParserConfig).parse();
-    #[cfg(feature = "benchmarking")]
-    let parse = benchmark_parse_boundary(parse);
-    let ParseReturn {
-        ast,
-        mut diagnostics,
-        ..
-    } = parse;
-
-    let (edits, diagnostic, unsupported_syntax) = erase_ast(&ast);
-    diagnostics.extend(diagnostic);
-    diagnostics.sort_by_key(|diagnostic| (diagnostic.span.start, diagnostic.span.end));
-
-    StripResult {
-        code: edits.render(source),
-        diagnostics,
-        unsupported_syntax,
-    }
-}
-
-/// Strips erasable TypeScript syntax from a parsed [`AstCtx`] while preserving
-/// UTF-16 offsets and line layout.
-///
-/// Use this function when you have already parsed the source (for example, to
-/// inspect the AST with [`Ast::node_kinds`] or a visitor) and want to avoid a
-/// second parse.
-///
-/// The AST must be parsed with [`Options::into`] (which enables
-/// `preserve_parens`). Only [`Lang::Ts`] and [`Lang::Tsx`] are supported; other
-/// [`Lang`] variants return the source unchanged with an error diagnostic.
-///
-/// Unlike [`strip_types`], this function does not parse the source or include
-/// parser diagnostics in [`StripResult::diagnostics`].
-pub fn strip_types_from_ast<'a>(ast: &AstCtx<'a>) -> StripResult<'a> {
+pub fn strip_types<'a>(ast: &AstCtx<'a>) -> StripResult<'a> {
+    let lang = ast.lang();
+    assert!(
+        matches!(lang, Lang::Ts | Lang::Tsx),
+        "strip_types requires a TypeScript or TSX AST, got {lang:?}"
+    );
     let source = ast.source();
-    if !matches!(ast.lang(), Lang::Ts | Lang::Tsx) {
-        return unsupported_lang_result(source);
-    }
 
-    let (edits, diagnostic, unsupported_syntax) = erase_ast(ast);
-
-    StripResult {
-        code: edits.render(source),
-        diagnostics: diagnostic.into_iter().collect(),
-        unsupported_syntax,
-    }
-}
-
-fn unsupported_lang_result(source: &str) -> StripResult<'_> {
-    StripResult {
-        code: Cow::Borrowed(source),
-        diagnostics: vec![Diagnostic::error(UNSUPPORTED_LANG_MESSAGE, Span::new(0, 0))],
-        unsupported_syntax: None,
-    }
-}
-
-#[inline(always)]
-fn erase_ast(ast_ctx: &AstCtx<'_>) -> (EditPlan, Option<Diagnostic>, Option<UnsupportedSyntax>) {
     // SAFETY: The eraser only reads handles obtained from this AST.
-    let ast = unsafe { ast_ctx.ast() };
-    let options = Options {
+    let ast = unsafe { ast.ast() };
+    let options = ParserOptions {
         source_type: ast.source_type(),
-        lang: ast.lang(),
+        lang,
+        preserve_parens: true,
+        comments: CommentMode::None,
+        ..ParserOptions::default()
     };
     let mut eraser = TypeEraser {
         ast,
-        tokens: TokenCursor::new(ast.allocator(), ast.source(), options.into()),
+        tokens: TokenCursor::new(ast.allocator(), source, options),
         restricted_argument: None,
         edits: EditPlan::default(),
-        diagnostic: None,
         unsupported_syntax: None,
         item_context: ItemContext::default(),
         expr_frames: ArenaVec::new_in(ast.allocator()),
     };
     ast.root_program().visit_with(&mut eraser);
-    (eraser.edits, eraser.diagnostic, eraser.unsupported_syntax)
-}
 
-#[cfg(feature = "benchmarking")]
-#[inline(never)]
-fn benchmark_parse_boundary(parse: ParseReturn<'_>) -> ParseReturn<'_> {
-    std::hint::black_box(parse)
+    StripResult {
+        code: eraser.edits.render(source),
+        unsupported_syntax: eraser.unsupported_syntax,
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -285,8 +186,6 @@ struct TypeEraser<'borrow, 'ast> {
     /// argument, for the most recently visited keyword with an argument.
     restricted_argument: Option<Span>,
     edits: EditPlan,
-    diagnostic: Option<Diagnostic>,
-    /// Set when [`Self::diagnostic`] reports non-erasable syntax.
     unsupported_syntax: Option<UnsupportedSyntax>,
     item_context: ItemContext,
     expr_frames: ArenaVec<'ast, ExprFrame>,
@@ -499,19 +398,8 @@ impl TypeEraser<'_, '_> {
     }
 
     fn report_unsupported_syntax(&mut self, kind: UnsupportedSyntaxKind, span: Span) {
-        if self.diagnostic.is_none() {
-            let mut diagnostic = Diagnostic::error(kind.message(), span);
-            if kind == UnsupportedSyntaxKind::TypeAssertion {
-                diagnostic.help = Some(Cow::Borrowed(TYPE_ASSERTION_HELP));
-            }
-            self.diagnostic = Some(diagnostic);
+        if self.unsupported_syntax.is_none() {
             self.unsupported_syntax = Some(UnsupportedSyntax { kind, span });
-        }
-    }
-
-    fn report_strip_error(&mut self, message: &'static str, span: Span) {
-        if self.diagnostic.is_none() {
-            self.diagnostic = Some(Diagnostic::error(message, span));
         }
     }
 
@@ -767,7 +655,7 @@ impl TypeEraser<'_, '_> {
         }
     }
 
-    fn check_directive_promotion(&mut self, statement: Stmt) {
+    fn check_directive_prologue(&mut self, statement: Stmt) {
         let Some(statement) = statement.as_expression_statement(self.ast) else {
             return;
         };
@@ -776,8 +664,8 @@ impl TypeEraser<'_, '_> {
             .unwrap_type_suffixes(expression)
             .is_string_literal(self.ast)
         {
-            self.report_strip_error(
-                "SyntaxError: Type stripping would turn this string expression into a directive",
+            self.report_unsupported_syntax(
+                UnsupportedSyntaxKind::DirectivePrologueChange,
                 expression.span(self.ast),
             );
         }
@@ -799,8 +687,8 @@ impl TypeEraser<'_, '_> {
                 required_statement: false,
                 erased: false,
             };
-            if output_prologue_open && self.diagnostic.is_none() {
-                self.check_directive_promotion(statement);
+            if output_prologue_open && self.unsupported_syntax.is_none() {
+                self.check_directive_prologue(statement);
             }
             statement.visit_with(self);
             if !self.item_context.erased {
@@ -862,7 +750,7 @@ impl TypeEraser<'_, '_> {
 
     fn erase_module(&mut self, node: TsModuleDeclaration, statement_span: Span) {
         self.erase_statement(statement_span);
-        if self.diagnostic.is_none()
+        if self.unsupported_syntax.is_none()
             && let Some(unsupported) = module::check(node, self.ast)
         {
             self.report_unsupported_syntax(unsupported.kind, unsupported.span);
@@ -871,7 +759,7 @@ impl TypeEraser<'_, '_> {
 
     fn erase_global(&mut self, node: TsGlobalDeclaration, statement_span: Span) {
         self.erase_statement(statement_span);
-        if self.diagnostic.is_none()
+        if self.unsupported_syntax.is_none()
             && let Some(unsupported) = module::check_global(node, self.ast)
         {
             self.report_unsupported_syntax(unsupported.kind, unsupported.span);
@@ -1266,15 +1154,12 @@ impl<'ast> Visit<'ast> for TypeEraser<'_, 'ast> {
         let decorators = node.decorators(self.ast);
         let modifiers_start = modifiers_start(span.start, decorators, self.ast);
         let parameter_start = node.parameter(self.ast).span(self.ast).start;
-        if self.diagnostic.is_none() {
-            let diagnostic_span = self
+        if self.unsupported_syntax.is_none() {
+            let span = self
                 .tokens
                 .first_in_range(modifiers_start, parameter_start)
                 .map_or(span, |modifier| modifier.span());
-            self.report_unsupported_syntax(
-                UnsupportedSyntaxKind::ParameterProperty,
-                diagnostic_span,
-            );
+            self.report_unsupported_syntax(UnsupportedSyntaxKind::ParameterProperty, span);
         }
         self.edits
             .blank(Span::new(modifiers_start, parameter_start));

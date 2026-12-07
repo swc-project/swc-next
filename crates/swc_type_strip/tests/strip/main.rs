@@ -1,16 +1,22 @@
-use std::borrow::Cow;
-
-use swc_next_allocator::Allocator;
-use swc_next_ecma_parser::{NoTokenParserConfig, Parser};
-use swc_next_type_strip::{
-    Lang, Options, Severity, SourceType, StripResult, strip_types, strip_types_from_ast,
+use std::{
+    borrow::Cow,
+    panic::{AssertUnwindSafe, catch_unwind},
 };
 
-fn options(lang: Lang) -> Options {
-    Options {
+use swc_next_allocator::Allocator;
+use swc_next_ecma_ast::{AstCtx, Lang, SourceType};
+use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options, ParseReturn, Parser};
+use swc_next_type_strip::{StripResult, strip_types};
+
+fn parse<'a>(allocator: &'a Allocator, source: &'a str, lang: Lang) -> ParseReturn<'a> {
+    let options = Options {
         source_type: SourceType::Unambiguous,
         lang,
-    }
+        preserve_parens: true,
+        comments: CommentMode::None,
+        ..Options::default()
+    };
+    Parser::init(allocator, source, options, NoTokenParserConfig).parse()
 }
 
 #[track_caller]
@@ -21,22 +27,16 @@ fn assert_valid_javascript(source: &str, lang: Lang) {
         Lang::Js
     };
     let allocator = Allocator::default();
-    let parsed = Parser::init(
-        &allocator,
-        source,
-        options(lang).into(),
-        NoTokenParserConfig,
-    )
-    .parse();
+    let parsed = parse(&allocator, source, lang);
     assert!(parsed.diagnostics.is_empty());
 }
 
 #[track_caller]
-fn assert_stripped_output<'a>(input: &'a str, expected: &str, lang: Lang) -> StripResult<'a> {
-    let result = strip_types(input, options(lang));
+fn assert_stripped_output<'a>(ast: &AstCtx<'a>, expected: &str) -> StripResult<'a> {
+    let result = strip_types(ast);
     assert_eq!(
         result.code.encode_utf16().count(),
-        input.encode_utf16().count()
+        ast.source().encode_utf16().count()
     );
     assert_eq!(result.code, expected);
     result
@@ -44,23 +44,25 @@ fn assert_stripped_output<'a>(input: &'a str, expected: &str, lang: Lang) -> Str
 
 #[track_caller]
 fn assert_strip_success(input: &str, expected: &str, lang: Lang) {
-    let result = assert_stripped_output(input, expected, lang);
-    assert!(result.diagnostics.is_empty());
+    let allocator = Allocator::default();
+    let parsed = parse(&allocator, input, lang);
+    assert!(parsed.diagnostics.is_empty());
+    let result = assert_stripped_output(&parsed.ast, expected);
+    assert!(result.unsupported_syntax.is_none());
     assert_valid_javascript(&result.code, lang);
 }
 
 #[track_caller]
 fn assert_strip_error(input: &str, expected: &str, source_fragment: Option<&str>) {
-    let result = assert_stripped_output(input, expected, Lang::Ts);
-    assert_eq!(result.diagnostics.len(), 1);
-    let diagnostic = &result.diagnostics[0];
-    assert_eq!(diagnostic.severity, Severity::Error);
-    if let Some(unsupported) = result.unsupported_syntax {
-        assert_eq!(unsupported.span, diagnostic.span);
-        assert_eq!(diagnostic.message, unsupported.kind.message());
-    }
+    let allocator = Allocator::default();
+    let parsed = parse(&allocator, input, Lang::Ts);
+    assert!(parsed.diagnostics.is_empty());
+    let result = assert_stripped_output(&parsed.ast, expected);
+    let unsupported = result
+        .unsupported_syntax
+        .expect("expected unsupported syntax");
     if let Some(source_fragment) = source_fragment {
-        let span = diagnostic.span;
+        let span = unsupported.span;
         assert_eq!(
             input.get(span.start as usize..span.end as usize),
             Some(source_fragment),
@@ -98,48 +100,58 @@ mod modules;
 
 #[test]
 fn unchanged_source_returns_borrowed_code() {
+    let allocator = Allocator::default();
     let source = "const value = 1;";
-    let result = strip_types(source, options(Lang::Ts));
+    let parsed = parse(&allocator, source, Lang::Ts);
+    let result = strip_types(&parsed.ast);
 
+    assert!(parsed.diagnostics.is_empty());
     assert!(matches!(result.code, Cow::Borrowed(value) if value == source));
-    assert!(result.diagnostics.is_empty());
+    assert!(result.unsupported_syntax.is_none());
     assert_valid_javascript(&result.code, Lang::Ts);
 }
 
 #[test]
 fn stripped_source_returns_owned_code() {
-    let result = strip_types("let value: number = 1;", options(Lang::Ts));
+    let allocator = Allocator::default();
+    let parsed = parse(&allocator, "let value: number = 1;", Lang::Ts);
+    let result = strip_types(&parsed.ast);
 
+    assert!(parsed.diagnostics.is_empty());
     assert!(matches!(result.code, Cow::Owned(_)));
     assert_valid_javascript(&result.code, Lang::Ts);
 }
 
 #[test]
-fn parser_error_returns_borrowed_code() {
+fn parser_diagnostics() {
+    let allocator = Allocator::default();
+
     let source = "let value: = 1;";
-    let result = strip_types(source, options(Lang::Ts));
-
+    let parsed = parse(&allocator, source, Lang::Ts);
+    let result = strip_types(&parsed.ast);
+    assert!(!parsed.diagnostics.is_empty());
     assert!(matches!(result.code, Cow::Borrowed(value) if value == source));
-    assert!(!result.diagnostics.is_empty());
-}
+    assert!(result.unsupported_syntax.is_none());
 
-#[test]
-fn parser_error_stops_processing() {
     let source = "let a:T;\nlet b:=1;\nlet c:=2;";
-    let result = strip_types(source, options(Lang::Ts));
-
+    let parsed = parse(&allocator, source, Lang::Ts);
+    let result = strip_types(&parsed.ast);
+    assert_eq!(parsed.diagnostics.len(), 1);
     assert!(matches!(result.code, Cow::Borrowed(value) if value == source));
-    assert_eq!(result.diagnostics.len(), 1);
+    assert!(result.unsupported_syntax.is_none());
 }
 
 #[test]
 fn language() {
+    let allocator = Allocator::default();
     let source = "const element = <Component<Type> />;";
-    let result = strip_types(source, options(Lang::Ts));
-    assert!(!result.diagnostics.is_empty());
+    let parsed = parse(&allocator, source, Lang::Ts);
+    assert!(!parsed.diagnostics.is_empty());
 
-    let result = strip_types(source, options(Lang::Tsx));
-    assert!(result.diagnostics.is_empty());
+    let parsed = parse(&allocator, source, Lang::Tsx);
+    let result = strip_types(&parsed.ast);
+    assert!(parsed.diagnostics.is_empty());
+    assert!(result.unsupported_syntax.is_none());
     assert_valid_javascript(&result.code, Lang::Tsx);
 }
 
@@ -158,56 +170,10 @@ fn comments() {
 
 #[test]
 fn unsupported_lang_variants() {
-    let source = "const value = 1;";
-    let result = strip_types(source, options(Lang::Js));
-    assert!(matches!(result.code, Cow::Borrowed(value) if value == source));
-    assert_eq!(result.diagnostics.len(), 1);
-    assert_eq!(result.diagnostics[0].severity, Severity::Error);
-
-    let result = strip_types(source, options(Lang::Jsx));
-    assert!(matches!(result.code, Cow::Borrowed(value) if value == source));
-    assert_eq!(result.diagnostics.len(), 1);
-    assert_eq!(result.diagnostics[0].severity, Severity::Error);
-
-    let source = "declare const value: number;";
-    let result = strip_types(source, options(Lang::Dts));
-    assert!(matches!(result.code, Cow::Borrowed(value) if value == source));
-    assert_eq!(result.diagnostics.len(), 1);
-    assert_eq!(result.diagnostics[0].severity, Severity::Error);
-}
-
-#[test]
-fn strip_from_ast() {
-    fn parse_and_strip<'a>(
-        allocator: &'a Allocator,
-        source: &'a str,
-        lang: Lang,
-    ) -> (StripResult<'a>, usize) {
-        let parsed =
-            Parser::init(allocator, source, options(lang).into(), NoTokenParserConfig).parse();
-        (strip_types_from_ast(&parsed.ast), parsed.diagnostics.len())
-    }
-
     let allocator = Allocator::default();
 
-    let source = "const value: number = 1;";
-    let (result, parse_errors) = parse_and_strip(&allocator, source, Lang::Ts);
-    assert_eq!(parse_errors, 0);
-    assert_eq!(result, strip_types(source, options(Lang::Ts)));
-
-    let (result, parse_errors) = parse_and_strip(&allocator, "enum E { A }", Lang::Ts);
-    assert_eq!(parse_errors, 0);
-    assert_eq!(result.diagnostics.len(), 1);
-    assert!(result.unsupported_syntax.is_some());
-
-    let (result, parse_errors) = parse_and_strip(&allocator, "let value: = 1;", Lang::Ts);
-    assert!(parse_errors > 0);
-    assert!(result.diagnostics.is_empty());
-    assert!(result.unsupported_syntax.is_none());
-
-    let source = "const value = 1;";
-    let (result, _) = parse_and_strip(&allocator, source, Lang::Js);
-    assert!(matches!(result.code, Cow::Borrowed(value) if value == source));
-    assert_eq!(result.diagnostics.len(), 1);
-    assert!(result.unsupported_syntax.is_none());
+    for lang in [Lang::Js, Lang::Jsx, Lang::Dts] {
+        let parsed = parse(&allocator, "", lang);
+        assert!(catch_unwind(AssertUnwindSafe(|| strip_types(&parsed.ast))).is_err());
+    }
 }

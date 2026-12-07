@@ -1,17 +1,39 @@
+use swc_next_type_strip::{Severity, UnsupportedSyntax, UnsupportedSyntaxKind};
+
 use super::*;
 
 const CHAIN_LENGTH: usize = 50_000;
 
-fn strip_with_small_stack(source: String) -> (String, usize) {
+fn strip_with_small_stack(source: String) -> (String, Option<UnsupportedSyntax>) {
     std::thread::Builder::new()
         .stack_size(1024 * 1024)
         .spawn(move || {
-            let result = strip_types(&source, options(Lang::Ts));
-            (result.code.into_owned(), result.diagnostics.len())
+            let allocator = Allocator::default();
+            let parsed = parse(&allocator, &source, Lang::Ts);
+            assert!(parsed.diagnostics.is_empty());
+            let result = strip_types(&parsed.ast);
+            (result.code.into_owned(), result.unsupported_syntax)
         })
         .unwrap()
         .join()
         .unwrap()
+}
+
+#[track_caller]
+fn assert_strip_after_parse_error(input: &str, expected: &str, source_fragment: &str) {
+    let allocator = Allocator::default();
+    let parsed = parse(&allocator, input, Lang::Ts);
+    assert_eq!(parsed.diagnostics.len(), 1);
+    let diagnostic = &parsed.diagnostics[0];
+    assert_eq!(diagnostic.severity, Severity::Error);
+    let span = diagnostic.span;
+    assert_eq!(
+        input.get(span.start as usize..span.end as usize),
+        Some(source_fragment),
+    );
+
+    let result = assert_stripped_output(&parsed.ast, expected);
+    assert!(result.unsupported_syntax.is_none());
 }
 
 #[test]
@@ -63,16 +85,16 @@ fn assertions() {
         "const value = 2 * 3           * 2;",
     );
 
-    assert_strip_with_error!(
+    assert_strip_after_parse_error(
         "const value = -input as number ** 2;",
         "const value = -input           ** 2;",
-        at: "-input",
+        "-input",
     );
 
-    assert_strip_with_error!(
+    assert_strip_after_parse_error(
         "await input as any satisfies number ** 2;",
         "await input                         ** 2;",
-        at: "await input",
+        "await input",
     );
 
     assert_strip!(
@@ -94,11 +116,7 @@ fn assertions() {
 
 #[test]
 fn type_arguments() {
-    assert_strip_with_error!(
-        "hello<T>.world<U>;",
-        "hello   .world   ;",
-        at: ".",
-    );
+    assert_strip_after_parse_error("hello<T>.world<U>;", "hello   .world   ;", ".");
 
     assert_strip!("(hello<T>).world<U>;", "(hello   ).world   ;");
 
@@ -178,78 +196,81 @@ fn expression_chains() {
     let initializer = vec!["a"; CHAIN_LENGTH].join("+");
     let source = format!("declare namespace N {{ const value = {initializer} + <number>1; }}");
     let expected = format!(";{}", " ".repeat(source.len() - 1));
-    let (code, diagnostics) = strip_with_small_stack(source);
+    let (code, unsupported) = strip_with_small_stack(source);
     assert_eq!(code, expected);
-    assert_eq!(diagnostics, 1);
+    assert_eq!(
+        unsupported.unwrap().kind,
+        UnsupportedSyntaxKind::TypeAssertion
+    );
 
     let source = format!("x = {};", vec!["a"; CHAIN_LENGTH].join("+"));
-    let (code, diagnostics) = strip_with_small_stack(source.clone());
+    let (code, unsupported) = strip_with_small_stack(source.clone());
     assert_eq!(code, source);
-    assert_eq!(diagnostics, 0);
+    assert!(unsupported.is_none());
 
     let source = format!("x = {};", vec!["a"; CHAIN_LENGTH].join("||"));
-    let (code, diagnostics) = strip_with_small_stack(source.clone());
+    let (code, unsupported) = strip_with_small_stack(source.clone());
     assert_eq!(code, source);
-    assert_eq!(diagnostics, 0);
+    assert!(unsupported.is_none());
 
     let source = format!("x = a{};", ".b".repeat(CHAIN_LENGTH));
-    let (code, diagnostics) = strip_with_small_stack(source.clone());
+    let (code, unsupported) = strip_with_small_stack(source.clone());
     assert_eq!(code, source);
-    assert_eq!(diagnostics, 0);
+    assert!(unsupported.is_none());
 
     let source = format!("x = a{};", "[b]".repeat(CHAIN_LENGTH));
-    let (code, diagnostics) = strip_with_small_stack(source.clone());
+    let (code, unsupported) = strip_with_small_stack(source.clone());
     assert_eq!(code, source);
-    assert_eq!(diagnostics, 0);
+    assert!(unsupported.is_none());
 
     let source = format!("x = a{};", "()".repeat(CHAIN_LENGTH));
-    let (code, diagnostics) = strip_with_small_stack(source.clone());
+    let (code, unsupported) = strip_with_small_stack(source.clone());
     assert_eq!(code, source);
-    assert_eq!(diagnostics, 0);
+    assert!(unsupported.is_none());
 
     let source = format!("x = a{};", "?.b".repeat(CHAIN_LENGTH));
-    let (code, diagnostics) = strip_with_small_stack(source.clone());
+    let (code, unsupported) = strip_with_small_stack(source.clone());
     assert_eq!(code, source);
-    assert_eq!(diagnostics, 0);
+    assert!(unsupported.is_none());
 
     let source = format!("x = a{};", "`x`".repeat(CHAIN_LENGTH));
-    let (code, diagnostics) = strip_with_small_stack(source.clone());
+    let (code, unsupported) = strip_with_small_stack(source.clone());
     assert_eq!(code, source);
-    assert_eq!(diagnostics, 0);
+    assert!(unsupported.is_none());
 }
 
 #[test]
 fn type_expression_chains() {
     let source = format!("x = a{};", "!".repeat(CHAIN_LENGTH));
-    let (code, diagnostics) = strip_with_small_stack(source);
+    let (code, unsupported) = strip_with_small_stack(source);
     assert_eq!(code, format!("x = a{};", " ".repeat(CHAIN_LENGTH)));
-    assert_eq!(diagnostics, 0);
+    assert!(unsupported.is_none());
 
     let source = format!("x = a{};", " as any".repeat(CHAIN_LENGTH));
-    let (code, diagnostics) = strip_with_small_stack(source);
+    let (code, unsupported) = strip_with_small_stack(source);
     assert_eq!(code, format!("x = a{};", "       ".repeat(CHAIN_LENGTH)));
-    assert_eq!(diagnostics, 0);
+    assert!(unsupported.is_none());
 
     let source = format!("x = a{};", " satisfies any".repeat(CHAIN_LENGTH));
-    let (code, diagnostics) = strip_with_small_stack(source);
+    let (code, unsupported) = strip_with_small_stack(source);
     assert_eq!(
         code,
         format!("x = a{};", "              ".repeat(CHAIN_LENGTH))
     );
-    assert_eq!(diagnostics, 0);
+    assert!(unsupported.is_none());
 
     let source = format!("x = a{};", "<T>?.()".repeat(CHAIN_LENGTH));
-    let (code, diagnostics) = strip_with_small_stack(source);
+    let (code, unsupported) = strip_with_small_stack(source);
     assert_eq!(code, format!("x = a{};", "   ?.()".repeat(CHAIN_LENGTH)));
-    assert_eq!(diagnostics, 0);
+    assert!(unsupported.is_none());
 
     let source = format!("x = a{};", "<T>(b!)[c as C]?.d!".repeat(CHAIN_LENGTH));
-    let (code, diagnostics) = strip_with_small_stack(source);
+    let (code, unsupported) = strip_with_small_stack(source);
     assert_eq!(
         code,
         format!("x = a{};", "   (b )[c     ]?.d ".repeat(CHAIN_LENGTH))
     );
-    assert_eq!(diagnostics, 0);
+    assert!(unsupported.is_none());
 }
 
 #[test]

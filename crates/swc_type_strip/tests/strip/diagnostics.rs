@@ -1,13 +1,18 @@
-use swc_next_type_strip::{Lang, UnsupportedSyntaxKind, strip_types};
+use swc_next_allocator::Allocator;
+use swc_next_type_strip::{
+    Diagnostic, Lang, UnsupportedSyntax, UnsupportedSyntaxKind, strip_types,
+};
 
-use crate::options;
+use crate::parse;
 
-fn unsupported_kind(input: &str) -> Option<UnsupportedSyntaxKind> {
-    let result = strip_types(input, options(Lang::Ts));
-    assert!(!result.diagnostics.is_empty());
-    result
+#[track_caller]
+fn unsupported_syntax(input: &str) -> UnsupportedSyntax {
+    let allocator = Allocator::default();
+    let parsed = parse(&allocator, input, Lang::Ts);
+    assert!(parsed.diagnostics.is_empty());
+    strip_types(&parsed.ast)
         .unsupported_syntax
-        .map(|unsupported| unsupported.kind)
+        .expect("expected unsupported syntax")
 }
 
 #[test]
@@ -275,56 +280,58 @@ fn module_syntax() {
 #[test]
 fn unsupported_syntax_kinds() {
     assert_eq!(
-        unsupported_kind("enum E { A }"),
-        Some(UnsupportedSyntaxKind::Enum)
+        unsupported_syntax("enum E { A }").kind,
+        UnsupportedSyntaxKind::Enum,
     );
 
     assert_eq!(
-        unsupported_kind("namespace N { let x; }"),
-        Some(UnsupportedSyntaxKind::Namespace)
+        unsupported_syntax("namespace N { let x; }").kind,
+        UnsupportedSyntaxKind::Namespace,
     );
 
     assert_eq!(
-        unsupported_kind("export module M { const x = 1; }"),
-        Some(UnsupportedSyntaxKind::Namespace)
+        unsupported_syntax("export module M { const x = 1; }").kind,
+        UnsupportedSyntaxKind::Namespace,
     );
 
     assert_eq!(
-        unsupported_kind("namespace N { const enum E { A } }"),
-        Some(UnsupportedSyntaxKind::Enum)
+        unsupported_syntax("namespace N { const enum E { A } }").kind,
+        UnsupportedSyntaxKind::Enum,
     );
 
     assert_eq!(
-        unsupported_kind("namespace N { interface I { [<number>1]: string; } }"),
-        Some(UnsupportedSyntaxKind::TypeAssertion)
+        unsupported_syntax("namespace N { interface I { [<number>1]: string; } }").kind,
+        UnsupportedSyntaxKind::TypeAssertion,
     );
 
     assert_eq!(
-        unsupported_kind("import lib = require('lib');"),
-        Some(UnsupportedSyntaxKind::ImportEquals)
+        unsupported_syntax("import lib = require('lib');").kind,
+        UnsupportedSyntaxKind::ImportEquals,
     );
 
     assert_eq!(
-        unsupported_kind("import type Model = require('model');"),
-        Some(UnsupportedSyntaxKind::ImportEquals)
+        unsupported_syntax("import type Model = require('model');").kind,
+        UnsupportedSyntaxKind::ImportEquals,
     );
 
     assert_eq!(
-        unsupported_kind("export = value;"),
-        Some(UnsupportedSyntaxKind::ExportAssignment)
+        unsupported_syntax("export = value;").kind,
+        UnsupportedSyntaxKind::ExportAssignment,
     );
 
     assert_eq!(
-        unsupported_kind("class C { constructor(public x: number) {} }"),
-        Some(UnsupportedSyntaxKind::ParameterProperty)
+        unsupported_syntax("class C { constructor(public x: number) {} }").kind,
+        UnsupportedSyntaxKind::ParameterProperty,
     );
+
+    let syntax = unsupported_syntax("<number>value;");
+    assert_eq!(syntax.kind, UnsupportedSyntaxKind::TypeAssertion);
+    let diagnostic = Diagnostic::from(syntax);
+    assert_eq!(diagnostic.span, syntax.span);
+    assert_eq!(diagnostic.help.as_deref(), Some("Use `expr as T` instead."));
 
     assert_eq!(
-        unsupported_kind("<number>value;"),
-        Some(UnsupportedSyntaxKind::TypeAssertion)
+        unsupported_syntax("'use strict' as any;").kind,
+        UnsupportedSyntaxKind::DirectivePrologueChange,
     );
-
-    assert_eq!(unsupported_kind("'use strict' as any;"), None);
-
-    assert_eq!(unsupported_kind("let x = ;"), None);
 }
