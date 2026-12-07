@@ -4,3 +4,7 @@ export const escaped = (text) => /(?<myCapture>.)(?<\u{6f}ther>.)/.exec(text).gr
 export const escapedObject = { myCapture: 1, other: 2 };
 export const prefix = (text) => text.match(new RegExp("(?<myPrefix>.+)-")).groups.myPrefix;
 export const prefixObject = { myPrefix: 1 };
+export const version = (text, separator) => text.match(new RegExp(`^(?<major>\\d+)${separator}(?<minor>\\d+)$`)).groups.minor;
+const labelPattern = "(?<myLabel>.)";
+export const label = (text) => text.match(new RegExp(labelPattern)).groups.myLabel;
+export const labelObject = { major: 1, minor: 2, myLabel: 3 };

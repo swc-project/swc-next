@@ -31,12 +31,11 @@ use std::{borrow::Cow, sync::OnceLock};
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::{Idx, wtf8::Wtf8};
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, ArrayPattern, AssignmentOperator, AssignmentTarget,
-    AssignmentTargetData, Ast, AstUtf8, AstWtf8, BinaryOperator, BindingPattern,
-    BindingPatternData, CallExpression, Expr, ExprData, ForStatementLeftData,
-    FormalParameterPatternData, NodeId, NodeKindData, ObjectPattern, ObjectPropertyKindData,
-    PropertyKey, PropertyKeyData, ScopeId, SimpleAssignmentTarget, SimpleAssignmentTargetData,
-    SourceType, SubRange, SymbolId,
+    ArgumentData, ArrayPattern, AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast,
+    AstUtf8, AstWtf8, BinaryOperator, BindingPattern, BindingPatternData, CallExpression, Expr,
+    ExprData, ForStatementLeftData, FormalParameterPatternData, NodeId, NodeKindData,
+    ObjectPattern, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
+    SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType, SymbolId,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags, scope::ScopeKind};
 
@@ -174,7 +173,9 @@ impl<'a> Occurrences<'a> {
     /// Keeps the names of the named groups of the regex `pattern`, which are
     /// properties of a match's `groups`, as `a` in
     /// `/(?<a>.)/.exec(b).groups.a`. A name can be written with escapes, as
-    /// `\u0061` for `a`.
+    /// `\u0061` for `a`. Every string and template is read as a pattern too,
+    /// because `RegExp` can get one through a variable, a concatenation, or
+    /// a template with substitutions, as in ``new RegExp(`(?<a>.)${b}`)``.
     fn keep_group_names(&mut self, pattern: &'a str) {
         for (start, _) in pattern.match_indices("(?<") {
             let rest = &pattern[start + 3..];
@@ -431,11 +432,6 @@ impl PropertyRenames {
                     occurrences.strings(ast, binary.left(ast), kept, index);
                 }
                 NodeKindData::CallExpression(call) => {
-                    if let Some(pattern) =
-                        regexp_pattern(ast, call.callee(ast), call.arguments(ast), undeclared)
-                    {
-                        occurrences.keep_group_names(pattern);
-                    }
                     if let Some((object, name, argument, method)) =
                         property_name_arguments(ast, call, undeclared, functions)
                     {
@@ -544,13 +540,17 @@ impl PropertyRenames {
                 NodeKindData::StringLiteral(literal) => {
                     if let Some(value) = ast.get_wtf8(literal.value(ast)).as_str() {
                         occurrences.strings.insert(value);
+                        occurrences.keep_group_names(value);
                     }
                 }
-                NodeKindData::NewExpression(new) => {
-                    if let Some(pattern) =
-                        regexp_pattern(ast, new.callee(ast), new.arguments(ast), undeclared)
-                    {
-                        occurrences.keep_group_names(pattern);
+                NodeKindData::TemplateElement(element) => {
+                    let text = if element.is_cooked_undefined(ast) {
+                        Some(ast.get_utf8(element.raw(ast)))
+                    } else {
+                        ast.get_wtf8(element.cooked(ast)).as_str()
+                    };
+                    if let Some(text) = text {
+                        occurrences.keep_group_names(text);
                     }
                 }
                 NodeKindData::RegExpLiteral(regex) => {
@@ -758,31 +758,6 @@ fn is_prototype(ast: &Ast<'_>, expr: Expr, constructor: &str, undeclared: &IdSet
 fn is_global(ast: &Ast<'_>, expr: Expr, name: &str, undeclared: &IdSet<NodeId>) -> bool {
     matches!(ast.expr_data(expr), ExprData::IdentifierReference(object)
         if ast.get_utf8(object.name(ast)) == name && undeclared.contains(object.node_id()))
-}
-
-/// The pattern of `RegExp("a")` or `new RegExp("a")`, when `RegExp` is the
-/// global and the pattern is a string.
-fn regexp_pattern<'a>(
-    ast: &Ast<'a>,
-    callee: Expr,
-    arguments: SubRange<Argument>,
-    undeclared: &IdSet<NodeId>,
-) -> Option<&'a str> {
-    let ExprData::IdentifierReference(callee) = ast.expr_data(callee) else {
-        return None;
-    };
-    if ast.get_utf8(callee.name(ast)) != "RegExp" || !undeclared.contains(callee.node_id()) {
-        return None;
-    }
-    let ArgumentData::Expr(pattern) =
-        ast.argument_data(ast.get_node_in_sub_range(arguments.iter().next()?))
-    else {
-        return None;
-    };
-    match ast.expr_data(pattern) {
-        ExprData::StringLiteral(literal) => ast.get_wtf8(literal.value(ast)).as_str(),
-        _ => None,
-    }
 }
 
 /// Whether the function `function` of the global `object`, such as
