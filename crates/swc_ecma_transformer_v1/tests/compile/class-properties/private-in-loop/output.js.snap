@@ -1,0 +1,18 @@
+---
+source: crates/swc_ecma_transformer_v1/tests/compile.rs
+---
+var _class_private_field_get = require("@swc/helpers/_/_class_private_field_get");
+var _class_private_field_init = require("@swc/helpers/_/_class_private_field_init");
+var _class_static_private_field_spec_get = require("@swc/helpers/_/_class_static_private_field_spec_get");
+for (let i = 0; i < 2; i++) {
+  let _x = new WeakMap(), _s;
+  class C {
+    get() {
+      return _class_private_field_get._(this, _x) + _class_static_private_field_spec_get._(C, C, _s);
+    }
+    constructor() {
+      _class_private_field_init._(this, _x, { writable: true, value: i });
+    }
+  }
+  _s = { writable: true, value: i };
+}

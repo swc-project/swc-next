@@ -9,18 +9,20 @@ pub struct Config {
     pub pure_getter: bool,
 }
 
-use std::mem;
-
 use crate::common::{build, resolver::context::Resolver};
+use crate::es2022::temporary_vars::{
+    ScopedVisitor, TempScope, TempVarVisitor, declare_inline_temps, visit_mut_temp_scopes,
+};
 use swc_next_ecma_ast::*;
 
-/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L9>.
+/// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L13>.
 pub(crate) fn optional_chaining_impl(ast: &mut Ast<'_>, resolver: &mut Resolver, options: Config) {
     let mut pass = OptionalChaining {
         ast,
         resolver,
         options,
         vars: Vec::new(),
+        temp_scope: TempScope::default(),
     };
     pass.ast.root_program().visit_mut_with(&mut pass);
 }
@@ -30,6 +32,19 @@ struct OptionalChaining<'a, 'ast> {
     resolver: &'a mut Resolver,
     options: Config,
     vars: Vec<VariableDeclarator>,
+    temp_scope: TempScope,
+}
+
+impl<'ast> ScopedVisitor<'ast> for OptionalChaining<'_, 'ast> {
+    fn temp_scope(&mut self) -> &mut TempScope {
+        &mut self.temp_scope
+    }
+}
+
+impl<'ast> TempVarVisitor<'ast> for OptionalChaining<'_, 'ast> {
+    fn temp_vars(&mut self) -> &mut Vec<VariableDeclarator> {
+        &mut self.vars
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -265,46 +280,13 @@ impl OptionalChaining<'_, '_> {
             .expr_logical_expression(DUMMY_SP, null_test, undefined_test, LogicalOperator::Or)
     }
 
-    fn declarations(&mut self) -> Stmt {
-        let vars = self.ast.add_sub_range(mem::take(&mut self.vars));
-        Stmt::Declaration(Decl::VariableDeclaration(self.ast.variable_declaration(
-            DUMMY_SP,
-            VariableKind::Var,
-            vars,
-            false,
-        )))
-    }
-
-    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L101>.
-    fn initializer(&mut self, expression: Expr) -> Expr {
-        let outer = mem::take(&mut self.vars);
-        let expression = expression.visit_mut_with(self).unwrap_or(expression);
-        let expression = if self.vars.is_empty() {
-            expression
-        } else {
-            let declaration = self.declarations();
-            let result = self.ast.stmt_return_statement(DUMMY_SP, Some(expression));
-            let body = self.ast.add_sub_range([declaration, result]);
-            let body = self.ast.function_body(DUMMY_SP, SubRange::empty(), body);
-            let params = self.ast.formal_parameters(
-                DUMMY_SP,
-                SubRange::empty(),
-                None,
-                FormalParameterKind::ArrowFormalParameters,
-            );
-            let arrow = self.ast.expr_arrow_function_expression(
-                DUMMY_SP,
-                false,
-                false,
-                None,
-                params,
-                None,
-                ArrowFunctionBody::FunctionBody(body),
-            );
-            build::call(self.ast, arrow, [], false)
-        };
-        self.vars = outer;
-        expression
+    /// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L117>.
+    fn lower(&mut self, chain: ChainExpression, delete: bool) -> Expr {
+        let (expr, vars) = self.collect_inline_temps(|visitor| {
+            let (base, parts) = visitor.gather(chain.expression(visitor.ast));
+            visitor.construct(base, parts, delete)
+        });
+        declare_inline_temps(self.ast, expr, vars)
     }
 }
 
@@ -313,113 +295,38 @@ impl<'ast> VisitMut<'ast> for OptionalChaining<'_, 'ast> {
     fn ast(&mut self) -> &mut Ast<'ast> {
         self.ast
     }
-    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L74>.
+
+    visit_mut_temp_scopes!();
+
+    /// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/optional_chaining_impl.rs#L64>.
     fn visit_mut_expr(&mut self, expression: Expr) -> Option<Expr> {
         if let Some(chain) = expression.as_chain_expression(self.ast) {
-            let (base, parts) = self.gather(chain.expression(self.ast));
-            return Some(self.construct(base, parts, false));
+            return Some(self.lower(chain, false));
         }
         if let Some(unary) = expression.as_unary_expression(self.ast)
             && unary.operator(self.ast) == UnaryOperator::Delete
             && let Some(chain) = unary.argument(self.ast).as_chain_expression(self.ast)
         {
-            let (base, parts) = self.gather(chain.expression(self.ast));
-            return Some(self.construct(base, parts, true));
+            return Some(self.lower(chain, true));
         }
         expression.visit_mut_children_with(self)
     }
+
     fn visit_mut_stmts(&mut self, statements: SubRange<Stmt>) -> Option<SubRange<Stmt>> {
-        let outer = mem::take(&mut self.vars);
-        let statements = statements
-            .visit_mut_children_with(self)
-            .unwrap_or(statements);
-        let mut output: Vec<_> = statements
-            .iter()
-            .map(|slot| self.ast.get_node_in_sub_range(slot))
-            .collect();
-        if !self.vars.is_empty() {
-            let declaration = self.declarations();
-            let index = output
-                .iter()
-                .take_while(|statement| {
-                    statement
-                        .as_expression_statement(self.ast)
-                        .is_some_and(|statement| {
-                            statement.expression(self.ast).is_string_literal(self.ast)
-                        })
-                })
-                .count();
-            output.insert(index, declaration);
-        }
-        self.vars = outer;
-        Some(self.ast.add_sub_range(output))
+        Some(self.visit_stmts_with_temps(statements))
     }
+
     fn visit_mut_arrow_function_body(
         &mut self,
         body: ArrowFunctionBody,
     ) -> Option<ArrowFunctionBody> {
-        let Some(expression) = body.as_expr(self.ast) else {
-            return body.visit_mut_children_with(self);
-        };
-        let result = self.ast.stmt_return_statement(DUMMY_SP, Some(expression));
-        let statements = self.ast.add_sub_range([result]);
-        let function_body = self
-            .ast
-            .function_body(DUMMY_SP, SubRange::empty(), statements);
-        function_body.visit_mut_with(self);
-        let statements = function_body.body(self.ast);
-        Some(if statements.len() == 1 {
-            let statement = self
-                .ast
-                .get_node_in_sub_range(statements.iter().next().unwrap());
-            ArrowFunctionBody::Expr(
-                statement
-                    .as_return_statement(self.ast)
-                    .unwrap()
-                    .argument(self.ast)
-                    .unwrap(),
-            )
-        } else {
-            ArrowFunctionBody::FunctionBody(function_body)
-        })
-    }
-    fn visit_mut_arrow_function_expression(
-        &mut self,
-        arrow: ArrowFunctionExpression,
-    ) -> Option<ArrowFunctionExpression> {
-        arrow.visit_mut_children_with(self);
-        arrow.set_expression(self.ast, arrow.body(self.ast).is_expr(self.ast));
-        None
-    }
-    fn visit_mut_assignment_pattern(
-        &mut self,
-        pattern: AssignmentPattern,
-    ) -> Option<AssignmentPattern> {
-        let right = self.initializer(pattern.right(self.ast));
-        pattern.set_right(self.ast, right);
-        if let Some(left) = pattern.left(self.ast).visit_mut_with(self) {
-            pattern.set_left(self.ast, left);
-        }
-        None
-    }
-    fn visit_mut_formal_parameter(
-        &mut self,
-        parameter: FormalParameter,
-    ) -> Option<FormalParameter> {
-        if let Some(initializer) = parameter.initializer(self.ast) {
-            let initializer = self.initializer(initializer);
-            parameter.set_initializer(self.ast, Some(initializer));
-        }
-        if let Some(pattern) = parameter.pattern(self.ast).visit_mut_with(self) {
-            parameter.set_pattern(self.ast, pattern);
-        }
-        None
+        self.visit_arrow_body_with_temps(body)
     }
 }
 
 /// SWC's class-properties visitor uses the same optional-chain pass locally,
 /// then takes its temporaries into the private-access visitor's variable list.
-/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L216>.
+/// SWC: <https://github.com/swc-project/swc/blob/49957544a2049c4a57ff5ec7ff40387f0f3f7436/crates/swc_ecma_compat_es2022/src/class_properties/private_field.rs#L224>.
 pub(crate) fn expression(
     ast: &mut Ast<'_>,
     resolver: &mut Resolver,
@@ -431,6 +338,7 @@ pub(crate) fn expression(
         resolver,
         options,
         vars: Vec::new(),
+        temp_scope: TempScope::default(),
     };
     let expression = expression.visit_mut_with(&mut pass).unwrap_or(expression);
     (expression, pass.vars)
