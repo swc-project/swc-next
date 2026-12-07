@@ -73,7 +73,7 @@
 //! };
 //! ```
 
-use swc_next_ecma_ast::{AstCtx, Diagnostic, GetSpan, TraverseMutCtx};
+use swc_next_ecma_ast::{AstCtx, Diagnostic, GetSpan, Lang, SubRange, TraverseMutCtx};
 
 use self::{
     common::{TraverseCtx, resolver::context::Resolver},
@@ -199,6 +199,16 @@ impl Transformer {
         // SAFETY: The program and all handles used by these passes belong to
         // this context. Passes only construct well-typed nodes in the same AST.
         let ast = unsafe { ast.ast_mut() };
+        if options.typescript.is_some() && ast.lang() == Lang::Dts {
+            let program = ast.root_program();
+            program.set_directives(ast, SubRange::empty());
+            program.set_body(ast, SubRange::empty());
+            program.set_hashbang(ast, None);
+            ast.clear_attached_comments();
+            return TransformerReturn {
+                diagnostics: Vec::new(),
+            };
+        }
         let mut diagnostics = Vec::new();
         let mut resolver = Resolver::new(ast);
         let mut context = TraverseMutCtx::new(ast, TraverseCtx::new(&mut resolver));

@@ -47,3 +47,9 @@
   - Separates polyfill options (`PolyfillConfig` / `PolyfillOptions`) from syntax lowering (`EnvConfig`), replaces mixed `include`/`exclude` arrays with validated, deduplicated module overrides (`modules: BTreeMap<String, bool>`), and emits imports in deterministic sorted order across both debug and release builds.
   - Rejects non-3.x `core-js` versions and `EsVersion` polyfill targets during config resolution; when no target is configured, defaults to modern `esnext` semantics (no automatic polyfills injected unless a target or explicit `modules` override is provided).
 - **Rationale:** Aligns with Babel 8 (which decouples polyfill injection from `@babel/preset-env`) and modern `core-js@3` ecosystems. Dropping obsolete `core-js@2` and `regenerator-runtime` avoids dead data tables and maintenance overhead, while explicit validation eliminates silent misconfigurations.
+
+## ADR-007: Erase TypeScript declaration files (`.d.ts`) completely
+
+- **Legacy SWC transformer:** Runs normal TypeScript stripping on declaration files (`Lang::Dts`), which strips `declare` declarations and type-only constructs but leaves behind statements such as `export default value;`, `export { ... } from ...;`, `export {};`, directives, and comments, and still runs downstream passes (such as module lowering).
+- **v1 transformer:** When `typescript` is enabled and `ast.lang() == Lang::Dts`, clears the program's directives, body, hashbang, and attached comments, and returns immediately without running downstream passes.
+- **Rationale:** Matches `tsc` and SWC Next v2 semantics—TypeScript declaration files (`.d.ts`, `.d.mts`, `.d.cts`, `.d.<ext>.ts`) describe ambient types and should never emit JavaScript output.
