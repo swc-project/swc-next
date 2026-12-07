@@ -27,7 +27,6 @@ Run `pnpm install` before running the formatter or JavaScript suites.
 
 ```sh
 cargo run --locked -p testsuite --bin formatter --profile conformance
-cargo test --locked -p testsuite --profile conformance --lib formatter::embedded::tests -- --include-ignored
 ```
 
 The runner compares JavaScript, TypeScript, and Markdown output against the
