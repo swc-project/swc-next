@@ -29,8 +29,8 @@ use std::cell::Cell;
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::vec::ArenaVec;
 use swc_next_ecma_ast::{
-    Ast, CommentKind, Expr, ExprData, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, Span,
-    SymbolId, VariableKind, Visit,
+    Ast, CallExpression, CommentKind, Expr, ExprData, FunctionType, NodeId, NodeKind, NodeKindData,
+    ScopeId, Span, SymbolId, VariableKind, Visit,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -750,9 +750,15 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
     let mut calls = Calls {
         ast,
         starts: FxHashSet::default(),
+        leading: FxHashMap::default(),
+        inner: FxHashSet::default(),
     };
     calls.visit_program(ast.root_program());
-    let starts = calls.starts;
+    let Calls {
+        starts, leading, ..
+    } = calls;
+    // Leading calls whose annotations move to the call nodes.
+    let mut marked = Vec::new();
     // An annotation applies to the first code after it, past white space
     // and the comments that follow it.
     let comments = ast.comments();
@@ -779,8 +785,18 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
                 .iter()
                 .position(|byte| *byte != b'(' && !byte.is_ascii_whitespace())
                 .unwrap_or(rest.len()) as u32;
-        kept[index] =
-            !is_pure(&comment) || starts.contains(&applies_to) || starts.contains(&parenthesized);
+        kept[index] = !is_pure(&comment)
+            || match [applies_to, parenthesized]
+                .into_iter()
+                .find(|start| starts.contains(start) || leading.contains_key(start))
+            {
+                Some(start) if starts.contains(&start) => true,
+                Some(start) => {
+                    marked.push(leading[&start]);
+                    false
+                }
+                None => false,
+            };
         next = Some((comment.span.start, applies_to));
     }
     if kept.iter().all(|kept| *kept) {
@@ -793,6 +809,10 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
         }
     }
     ast.set_attached_comments(retained);
+    // The code generator prints the parentheses around a marked call.
+    for call in marked {
+        call.set_pure(ast, true);
+    }
 }
 
 /// Collects the start positions of the calls and `new` expressions in a
@@ -800,6 +820,13 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
 struct Calls<'a, 'b> {
     ast: &'b Ast<'a>,
     starts: FxHashSet<u32>,
+    /// Calls that start the callee of another call, as `f()` in
+    /// `(f()).g()`. The code generator prints such a call without its
+    /// parentheses, so an annotation printed before it would apply to the
+    /// other call.
+    leading: FxHashMap<u32, CallExpression>,
+    /// The calls of `leading`, found before they are entered.
+    inner: FxHashSet<NodeId>,
 }
 
 impl<'a> Visit<'a> for Calls<'a, '_> {
@@ -810,11 +837,35 @@ impl<'a> Visit<'a> for Calls<'a, '_> {
     }
 
     fn enter_node(&mut self, node: NodeKindData) {
-        if matches!(
-            node,
-            NodeKindData::CallExpression(_) | NodeKindData::NewExpression(_)
-        ) {
-            self.starts.insert(self.ast.span(node.node_id()).start);
+        let ast = self.ast;
+        match node {
+            NodeKindData::CallExpression(call) => {
+                let mut callee = call.callee(ast);
+                loop {
+                    callee = match ast.expr_data(callee) {
+                        ExprData::MemberExpression(member) => member.object(ast),
+                        ExprData::ParenthesizedExpression(parenthesized) => {
+                            parenthesized.expression(ast)
+                        }
+                        ExprData::TaggedTemplateExpression(tagged) => tagged.tag(ast),
+                        ExprData::CallExpression(inner) => {
+                            self.inner.insert(inner.node_id());
+                            break;
+                        }
+                        _ => break,
+                    };
+                }
+                let start = ast.span(call.node_id()).start;
+                if self.inner.contains(&call.node_id()) {
+                    self.leading.insert(start, call);
+                } else {
+                    self.starts.insert(start);
+                }
+            }
+            NodeKindData::NewExpression(new) => {
+                self.starts.insert(ast.span(new.node_id()).start);
+            }
+            _ => {}
         }
     }
 }

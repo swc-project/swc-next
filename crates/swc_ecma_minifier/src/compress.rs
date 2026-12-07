@@ -2809,9 +2809,12 @@ mod tests {
     }
 
     fn minify_with_comments(source: &str) -> String {
+        minify_parsed_with_comments(source, Options::default())
+    }
+
+    fn minify_parsed_with_comments(source: &str, options: Options) -> String {
         let allocator = Allocator::new();
-        let result =
-            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
+        let result = Parser::init(&allocator, source, options, NoTokenParserConfig).parse();
         let mut ast = result.ast;
         Minifier::minify(&mut ast, MinifierOptions::default());
         let options = GeneratorOptions {
@@ -2844,6 +2847,14 @@ mod tests {
 
         let output = minify_with_comments("function f(g){return /*#__PURE__*/(g())}");
         assert!(output.contains("return /* #__PURE__ */ "), "{output}");
+
+        let options = Options {
+            preserve_parens: false,
+            ..Options::default()
+        };
+        let output = minify_parsed_with_comments("function f(g){(/*#__PURE__*/g()).h(1)}", options);
+        let output = minify_parsed_with_comments(&output, options);
+        assert!(output.contains(".h(1)"), "{output}");
     }
 
     #[test]
