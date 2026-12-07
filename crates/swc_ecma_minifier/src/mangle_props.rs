@@ -1,0 +1,1999 @@
+//! Property name mangling.
+//!
+//! The names are planned before the traversal from every property name in the
+//! program, and the traversal renames property keys by name when it exits
+//! them. A key that compression creates, as when `a["b"]` becomes `a.b` or an
+//! inlined string becomes a key, is renamed like the other occurrences of its
+//! name, unless it names a property of an external object, as
+//! `window[KEY]` does with `const KEY = "b"`.
+//!
+//! Names that a property of an undeclared global or an import reads, such as
+//! `b` in `window.b`, `const { b } = window`, `"b" in window`, or `ns.b` for
+//! `import * as ns from "a"`, `const ns = await import("a")`, and
+//! `import("a").then(ns => ns.b)`, are kept,
+//! also through variables that such a value initializes, assigns, or
+//! destructures, as
+//! `app.b` for `const { app } = require("a")` and `(a ??= require("a")).b`,
+//! through objects that spread such a value, through a class that extends
+//! such a value, its instances, its subclasses, and `this` and `super` in
+//! it, and through the top-level `this` of a script, unless `undeclared` is
+//! set. So
+//! are the names that a `with` statement can look up on its object, the names
+//! of DOM and JavaScript builtins, and the names that the options reserve. Generated names avoid every kept name, every mangled name, and
+//! every string literal value, so a renamed property never takes the name of
+//! another one.
+//!
+//! Like terser's property mangling, this assumes that the program reads and
+//! writes properties only through static names: a computed key such as
+//! `a[name]` is not renamed.
+
+use std::{borrow::Cow, sync::OnceLock};
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use swc_next_allocator::{Idx, wtf8::Wtf8};
+use swc_next_ecma_ast::{
+    ArgumentData, ArrayPattern, AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast,
+    AstUtf8, AstWtf8, BinaryOperator, BindingPattern, BindingPatternData, CallExpression, Expr,
+    ExprData, ForStatementLeftData, FormalParameter, FormalParameterItemData,
+    FormalParameterPatternData, NodeId, NodeKindData, ObjectPattern, ObjectPropertyKindData,
+    PropertyKey, PropertyKeyData, ScopeId, SimpleAssignmentTarget, SimpleAssignmentTargetData,
+    SourceType, SymbolId,
+};
+use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags, scope::ScopeKind};
+
+use crate::{
+    PropertyMangleOptions,
+    id_set::IdSet,
+    mangle::{self, takes_name},
+};
+
+/// Property names of builtins and protocols, one per line.
+const BUILTINS: &str = include_str!("mangle_props/builtins.txt");
+
+fn builtins() -> &'static FxHashSet<&'static str> {
+    static SET: OnceLock<FxHashSet<&'static str>> = OnceLock::new();
+    SET.get_or_init(|| {
+        BUILTINS
+            .lines()
+            .filter(|line| !line.starts_with('#'))
+            .collect()
+    })
+}
+
+/// New names of mangled property names.
+#[derive(Default)]
+pub(crate) struct PropertyRenames {
+    names: FxHashMap<Box<str>, (AstUtf8, AstWtf8)>,
+    /// Calls such as `Object.defineProperty(a, "b", c)`, with the index of
+    /// their argument that is a property name.
+    property_name_calls: FxHashMap<NodeId, usize>,
+    /// Member expressions, `in` expressions, and pattern properties that
+    /// read a computed name from an external object, as `window[KEY]`.
+    /// Compression can make the name a string, as when it inlines
+    /// `const KEY = "b"`, and the string is not renamed.
+    external_reads: IdSet<NodeId>,
+}
+
+/// Occurrences of the property names of a program.
+#[derive(Default)]
+struct Occurrences<'a> {
+    /// Use count and first position of each name in a mangled position.
+    counts: FxHashMap<&'a str, (u32, usize)>,
+    /// Names that are kept. A named regex group whose name has escapes
+    /// owns its decoded name.
+    kept: FxHashSet<Cow<'a, str>>,
+    /// String literal values, which generated names avoid.
+    strings: FxHashSet<&'a str>,
+    /// Reads of computed names from external objects.
+    external_reads: IdSet<NodeId>,
+    /// The names in arrays that variables hold, which calls such as
+    /// `JSON.stringify(a, keys)` read, as `"b"` in `const keys = ["b"]`,
+    /// when no other code reads the arrays.
+    constant_names: Vec<Expr>,
+}
+
+impl<'a> Occurrences<'a> {
+    fn add(&mut self, name: &'a str, position: usize) {
+        let entry = self.counts.entry(name).or_insert((0, position));
+        entry.0 += 1;
+    }
+
+    /// Records a name, which is kept if `kept`.
+    fn name(&mut self, name: &'a str, kept: bool, position: usize) {
+        if kept {
+            self.kept.insert(Cow::Borrowed(name));
+        } else {
+            self.add(name, position);
+        }
+    }
+
+    /// Keeps the names of the property keys that `pattern` reads, as in
+    /// `const { a: { b } } = window`, where the value is a property of an
+    /// undeclared global.
+    fn keep_pattern(
+        &mut self,
+        ast: &Ast<'a>,
+        options: &PropertyMangleOptions,
+        pattern: BindingPattern,
+    ) {
+        match ast.binding_pattern_data(pattern) {
+            BindingPatternData::AssignmentPattern(pattern) => {
+                self.keep_pattern(ast, options, pattern.left(ast));
+            }
+            BindingPatternData::BindingRestElement(rest) => {
+                self.keep_pattern(ast, options, rest.argument(ast));
+            }
+            BindingPatternData::ArrayPattern(pattern) => {
+                self.keep_array_pattern(ast, options, pattern);
+            }
+            BindingPatternData::ObjectPattern(pattern) => {
+                self.keep_object_pattern(ast, options, pattern);
+            }
+            BindingPatternData::BindingIdentifier(_)
+            | BindingPatternData::SimpleAssignmentTarget(_) => {}
+        }
+    }
+
+    fn keep_array_pattern(
+        &mut self,
+        ast: &Ast<'a>,
+        options: &PropertyMangleOptions,
+        pattern: ArrayPattern,
+    ) {
+        for id in pattern.elements(ast).iter() {
+            if let Some(element) = ast.get_node_in_sub_range(id) {
+                self.keep_pattern(ast, options, element);
+            }
+        }
+        if let Some(rest) = pattern.rest(ast) {
+            self.keep_pattern(ast, options, rest.argument(ast));
+        }
+    }
+
+    fn keep_object_pattern(
+        &mut self,
+        ast: &Ast<'a>,
+        options: &PropertyMangleOptions,
+        pattern: ObjectPattern,
+    ) {
+        for id in pattern.properties(ast).iter() {
+            let property = ast.get_node_in_sub_range(id);
+            if matches!(
+                ast.property_key_data(property.key(ast)),
+                PropertyKeyData::Expr(_)
+            ) {
+                self.external_reads.insert(property.node_id());
+            }
+            self.key(ast, options, property.key(ast), true, 0);
+            self.keep_pattern(ast, options, property.value(ast));
+        }
+        if let Some(rest) = pattern.rest(ast) {
+            self.keep_pattern(ast, options, rest.argument(ast));
+        }
+    }
+
+    /// Keeps the names of the property keys that the parameter `parameter`
+    /// destructures, as in `function f({ a } = window) {}`.
+    fn keep_parameter(
+        &mut self,
+        ast: &Ast<'a>,
+        options: &PropertyMangleOptions,
+        parameter: FormalParameter,
+    ) {
+        match ast.formal_parameter_pattern_data(parameter.pattern(ast)) {
+            FormalParameterPatternData::BindingIdentifier(_) => {}
+            FormalParameterPatternData::ArrayPattern(pattern) => {
+                self.keep_array_pattern(ast, options, pattern);
+            }
+            FormalParameterPatternData::ObjectPattern(pattern) => {
+                self.keep_object_pattern(ast, options, pattern);
+            }
+        }
+    }
+
+    /// Keeps the names of the named groups of the regex `pattern`, which are
+    /// properties of a match's `groups`, as `a` in
+    /// `/(?<a>.)/.exec(b).groups.a`. A name can be written with escapes, as
+    /// `\u0061` for `a`. Every string and template is read as a pattern too,
+    /// because `RegExp` can get one through a variable, a concatenation, or
+    /// a template with substitutions, as in ``new RegExp(`(?<a>.)${b}`)``.
+    fn keep_group_names(&mut self, pattern: &'a str) {
+        for (start, _) in pattern.match_indices("(?<") {
+            let rest = &pattern[start + 3..];
+            if !rest.starts_with(['=', '!'])
+                && let Some(end) = rest.find('>')
+            {
+                let name = &rest[..end];
+                self.kept.insert(if name.contains('\\') {
+                    Cow::Owned(unescape_group_name(name))
+                } else {
+                    Cow::Borrowed(name)
+                });
+            }
+        }
+    }
+
+    /// Records the name of a property key. Quoted names are kept with
+    /// `keep_quoted`.
+    fn key(
+        &mut self,
+        ast: &Ast<'a>,
+        options: &PropertyMangleOptions,
+        key: PropertyKey,
+        kept: bool,
+        position: usize,
+    ) {
+        match ast.property_key_data(key) {
+            PropertyKeyData::IdentifierName(name) => {
+                self.name(ast.get_utf8(name.name(ast)), kept, position);
+            }
+            PropertyKeyData::Expr(expr) => {
+                self.strings(ast, expr, kept || options.keep_quoted, position);
+            }
+        }
+    }
+
+    /// Records the names that the string expression `expr` can evaluate to,
+    /// as `"a"` and `"b"` in `c ? "a" : "b"`. A constant template is not
+    /// renamed, so its name is kept.
+    fn strings(&mut self, ast: &Ast<'a>, expr: Expr, kept: bool, position: usize) {
+        match ast.expr_data(expr) {
+            ExprData::StringLiteral(literal) => {
+                if let Some(name) = ast.get_wtf8(literal.value(ast)).as_str() {
+                    self.name(name, kept, position);
+                }
+            }
+            ExprData::TemplateLiteral(template) if template.expressions(ast).is_empty() => {
+                if let Some(quasi) = template.quasis(ast).iter().next() {
+                    let quasi = ast.get_node_in_sub_range(quasi);
+                    if !quasi.is_cooked_undefined(ast)
+                        && let Some(name) = ast.get_wtf8(quasi.cooked(ast)).as_str()
+                    {
+                        self.kept.insert(Cow::Borrowed(name));
+                    }
+                }
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                self.strings(ast, conditional.consequent(ast), kept, position);
+                self.strings(ast, conditional.alternate(ast), kept, position);
+            }
+            ExprData::SequenceExpression(sequence) => {
+                if let Some(last) = sequence.expressions(ast).iter().next_back() {
+                    let last = ast.get_node_in_sub_range(last);
+                    self.strings(ast, last, kept, position);
+                }
+            }
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                self.strings(ast, parenthesized.expression(ast), kept, position);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether `name` has a meaning in syntax, as a class `constructor` or the
+/// `__proto__` key of an object literal, and is never mangled, even with
+/// `builtins`.
+fn is_syntax_name(name: &str) -> bool {
+    matches!(name, "constructor" | "__proto__")
+}
+
+/// Whether `name` spells a number, which is never mangled.
+fn is_numeric(name: &str) -> bool {
+    let digits = name.strip_prefix('-').unwrap_or(name);
+    digits.starts_with(|c: char| c.is_ascii_digit()) && digits.parse::<f64>().is_ok()
+}
+
+impl PropertyRenames {
+    /// Plans new names for the property names of the program. An invalid
+    /// `regex` mangles nothing. `keep_names` tells whether the `name` of
+    /// functions and of classes is kept, which keeps the keys that give their
+    /// names to functions and classes.
+    pub(crate) fn build(
+        ast: &mut Ast<'_>,
+        semantic: &Semantic<'_>,
+        options: &PropertyMangleOptions,
+        keep_names: (bool, bool),
+    ) -> Self {
+        let regex = match options.regex.as_deref().map(regex::Regex::new) {
+            None => None,
+            Some(Ok(regex)) => Some(regex),
+            Some(Err(_)) => return Self::default(),
+        };
+        let mut undeclared = IdSet::default();
+        // Reads whose properties other code names: undeclared globals and
+        // imports.
+        let mut external = IdSet::default();
+        for entry in semantic.iter_references() {
+            match entry.reference.resolution() {
+                NameResolution::Unresolved => {
+                    undeclared.insert(entry.reference.node);
+                    external.insert(entry.reference.node);
+                }
+                NameResolution::Resolved(symbol)
+                    if semantic
+                        .symbol(symbol)
+                        .flags
+                        .intersects(SymbolFlags::IMPORT) =>
+                {
+                    external.insert(entry.reference.node);
+                }
+                _ => {}
+            }
+        }
+        if !options.undeclared {
+            add_aliases(ast, semantic, &mut external);
+        }
+        let mut renames = Self::default();
+        let functions = function_aliases(ast, semantic, &undeclared);
+        let constants = constant_arrays(ast, semantic);
+        let mut occurrences = renames.scan(
+            ast,
+            options,
+            keep_names,
+            &undeclared,
+            &functions,
+            &constants,
+            &external,
+        );
+        renames.external_reads = std::mem::take(&mut occurrences.external_reads);
+        keep_with_names(ast, semantic, &mut occurrences);
+
+        let builtins = builtins();
+        let mangled = |name: &str| {
+            !occurrences.kept.contains(name)
+                && !is_syntax_name(name)
+                && (options.builtins || !builtins.contains(name))
+                && !options.reserved.iter().any(|reserved| reserved == name)
+                && !name.is_empty()
+                && !is_numeric(name)
+                && regex.as_ref().is_none_or(|regex| regex.is_match(name))
+        };
+        let mut names: Vec<_> = occurrences
+            .counts
+            .iter()
+            .filter(|(name, _)| mangled(name))
+            .map(|(&name, &(count, position))| (std::cmp::Reverse(count), position, name))
+            .collect();
+        names.sort_unstable();
+        let mut generated = (0..).map(mangle::name).filter(|name| {
+            !builtins.contains(name.as_str())
+                && !occurrences.kept.contains(name.as_str())
+                && !occurrences.counts.contains_key(name.as_str())
+                && !occurrences.strings.contains(name.as_str())
+                && !options.reserved.iter().any(|reserved| reserved == name)
+        });
+        for (_, _, name) in names {
+            let new_name = generated.next().unwrap();
+            let utf8 = ast.add_utf8(&new_name);
+            let wtf8 = ast.add_wtf8(Wtf8::from_str(&new_name));
+            renames.names.insert(name.into(), (utf8, wtf8));
+        }
+        let constant_names = std::mem::take(&mut occurrences.constant_names);
+        for name in constant_names {
+            renames.rename_string(ast, name);
+        }
+        renames
+    }
+
+    /// Records the property names of the AST, scanning the arena once without
+    /// walking the tree.
+    #[expect(clippy::too_many_arguments)]
+    fn scan<'a>(
+        &mut self,
+        ast: &Ast<'a>,
+        options: &PropertyMangleOptions,
+        (keep_fnames, keep_classnames): (bool, bool),
+        undeclared: &IdSet<NodeId>,
+        functions: &FunctionAliases,
+        constants: &ConstantArrays,
+        external: &IdSet<NodeId>,
+    ) -> Occurrences<'a> {
+        let mut occurrences = Occurrences::default();
+        // The reads of constant arrays that calls such as
+        // `JSON.stringify(a, keys)` read the names of.
+        let mut name_reads = IdSet::default();
+        // Whether the root of each property chain is external: 0 unknown, 1
+        // no, 2 yes.
+        let mut roots = vec![0u8; ast.node_count()];
+        // Whether the properties of `expr` are kept as properties of an
+        // undeclared global or an import.
+        let mut kept_object =
+            |expr: Expr| !options.undeclared && external_root(ast, expr, external, &mut roots);
+        // Whether the program defines a method such as `hasOwnProperty`
+        // itself, and the calls such as `a.hasOwnProperty("b")`, which may
+        // call it and not the method of `Object.prototype`.
+        let mut defines_method = false;
+        let mut method_calls = Vec::new();
+        for index in 0..ast.node_count() {
+            let node = NodeId::from_usize(index);
+            match ast.kind_data(node) {
+                NodeKindData::MemberExpression(member) => {
+                    let kept = kept_object(member.object(ast));
+                    if kept
+                        && matches!(
+                            ast.property_key_data(member.property(ast)),
+                            PropertyKeyData::Expr(_)
+                        )
+                    {
+                        occurrences.external_reads.insert(node);
+                    }
+                    occurrences.key(ast, options, member.property(ast), kept, index);
+                }
+                // A key gives its name to an anonymous function or class,
+                // as in `{ a: () => {} }` and `{ a() {} }`, whose `name`
+                // reads it.
+                NodeKindData::ObjectProperty(property) => {
+                    defines_method |= is_method_key(ast, property.key(ast));
+                    let named = takes_name(ast, property.value(ast), keep_fnames, keep_classnames);
+                    occurrences.key(ast, options, property.key(ast), named, index);
+                }
+                NodeKindData::BindingProperty(property) => {
+                    occurrences.key(ast, options, property.key(ast), false, index);
+                }
+                NodeKindData::MethodDefinition(method) => {
+                    defines_method |= is_method_key(ast, method.key(ast));
+                    occurrences.key(ast, options, method.key(ast), keep_fnames, index);
+                }
+                NodeKindData::PropertyDefinition(property) => {
+                    defines_method |= is_method_key(ast, property.key(ast));
+                    let named = property
+                        .value(ast)
+                        .is_some_and(|value| takes_name(ast, value, keep_fnames, keep_classnames));
+                    occurrences.key(ast, options, property.key(ast), named, index);
+                }
+                NodeKindData::BinaryExpression(binary)
+                    if binary.operator(ast) == BinaryOperator::In =>
+                {
+                    let external = kept_object(binary.right(ast));
+                    if external {
+                        occurrences.external_reads.insert(node);
+                    }
+                    let kept = options.keep_quoted || external;
+                    occurrences.strings(ast, binary.left(ast), kept, index);
+                }
+                NodeKindData::CallExpression(call) => {
+                    // The keys that the callback of `import("a").then`
+                    // destructures from the module namespace.
+                    if let Some((parameter, import)) = import_callback_parameter(ast, call)
+                        && kept_object(import)
+                    {
+                        occurrences.keep_parameter(ast, options, parameter);
+                    }
+                    if let Some((object, name, argument, method)) =
+                        property_name_arguments(ast, call, undeclared, functions)
+                    {
+                        // A method can be defined by name, as in
+                        // `Object.defineProperty(a, "hasOwnProperty", b)`.
+                        for_each_name(ast, name, &constants.reads, &mut |name, _| {
+                            defines_method |= matches!(ast.expr_data(name),
+                                ExprData::StringLiteral(literal)
+                                    if ast.get_wtf8(literal.value(ast)).as_str().is_some_and(is_property_name_method));
+                        });
+                        let external = kept_object(object);
+                        if method {
+                            method_calls.push((node, name, argument, external, index));
+                            continue;
+                        }
+                        // The name of an external object's property is
+                        // never renamed, even one that compression makes a
+                        // string.
+                        if !external {
+                            self.property_name_calls.insert(node, argument);
+                        }
+                        let kept = options.keep_quoted || external;
+                        for_each_name(ast, name, &constants.reads, &mut |name, reads| {
+                            occurrences.strings(ast, name, kept, index);
+                            for &read in reads {
+                                name_reads.insert(read);
+                            }
+                        });
+                    }
+                }
+                // The keys of a pattern that destructures a property of an
+                // undeclared global, as in `const { a } = window`.
+                NodeKindData::VariableDeclarator(declarator) => {
+                    if let Some(init) = declarator.init(ast)
+                        && kept_object(init)
+                    {
+                        occurrences.keep_pattern(ast, options, declarator.id(ast));
+                    }
+                }
+                // The keys of a pattern that destructures the elements of an
+                // external iterable, as in `for (const { a } of window.b)`.
+                NodeKindData::ForOfStatement(statement) => {
+                    if kept_object(statement.right(ast)) {
+                        match ast.for_statement_left_data(statement.left(ast)) {
+                            ForStatementLeftData::VariableDeclaration(declaration) => {
+                                for id in declaration.declarators(ast).iter() {
+                                    let declarator = ast.get_node_in_sub_range(id);
+                                    occurrences.keep_pattern(ast, options, declarator.id(ast));
+                                }
+                            }
+                            ForStatementLeftData::AssignmentTarget(target) => {
+                                match ast.assignment_target_data(target) {
+                                    AssignmentTargetData::ObjectAssignmentTarget(pattern) => {
+                                        occurrences.keep_object_pattern(ast, options, pattern);
+                                    }
+                                    AssignmentTargetData::ArrayAssignmentTarget(pattern) => {
+                                        occurrences.keep_array_pattern(ast, options, pattern);
+                                    }
+                                    AssignmentTargetData::SimpleAssignmentTarget(_) => {}
+                                }
+                            }
+                        }
+                    }
+                }
+                NodeKindData::AssignmentPattern(pattern) => {
+                    if kept_object(pattern.right(ast)) {
+                        occurrences.keep_pattern(ast, options, pattern.left(ast));
+                    }
+                }
+                NodeKindData::FormalParameter(parameter) => {
+                    if let Some(init) = parameter.initializer(ast)
+                        && kept_object(init)
+                    {
+                        occurrences.keep_parameter(ast, options, parameter);
+                    }
+                }
+                NodeKindData::AssignmentExpression(assignment) => {
+                    match ast.assignment_target_data(assignment.left(ast)) {
+                        AssignmentTargetData::ObjectAssignmentTarget(pattern) => {
+                            if kept_object(assignment.right(ast)) {
+                                occurrences.keep_object_pattern(ast, options, pattern);
+                            }
+                        }
+                        AssignmentTargetData::ArrayAssignmentTarget(pattern) => {
+                            if kept_object(assignment.right(ast)) {
+                                occurrences.keep_array_pattern(ast, options, pattern);
+                            }
+                        }
+                        AssignmentTargetData::SimpleAssignmentTarget(target) => {
+                            if let SimpleAssignmentTargetData::MemberExpression(member) =
+                                ast.simple_assignment_target_data(target)
+                            {
+                                defines_method |= is_method_key(ast, member.property(ast));
+                            }
+                        }
+                    }
+                }
+                NodeKindData::StringLiteral(literal) => {
+                    if let Some(value) = ast.get_wtf8(literal.value(ast)).as_str() {
+                        occurrences.strings.insert(value);
+                        occurrences.keep_group_names(value);
+                    }
+                }
+                NodeKindData::TemplateElement(element) => {
+                    let text = if element.is_cooked_undefined(ast) {
+                        Some(ast.get_utf8(element.raw(ast)))
+                    } else {
+                        ast.get_wtf8(element.cooked(ast)).as_str()
+                    };
+                    if let Some(text) = text {
+                        occurrences.keep_group_names(text);
+                    }
+                }
+                NodeKindData::RegExpLiteral(regex) => {
+                    occurrences.keep_group_names(ast.get_utf8(regex.pattern(ast)));
+                }
+                _ => {}
+            }
+        }
+        for (node, name, argument, external, index) in method_calls {
+            // A method that the program defines can read the name as a
+            // string, so the name is kept.
+            if !external && !defines_method {
+                self.property_name_calls.insert(node, argument);
+            }
+            let kept = options.keep_quoted || external || defines_method;
+            occurrences.strings(ast, name, kept, index);
+        }
+        constants.add_names(ast, &name_reads, &mut occurrences);
+        occurrences
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.names.is_empty()
+    }
+
+    /// Whether `node`, a member expression, an `in` expression, or a pattern
+    /// property, reads a computed name from an external object, whose name
+    /// is kept even when compression makes it a string.
+    pub(crate) fn is_external_read(&self, node: NodeId) -> bool {
+        self.external_reads.contains(node)
+    }
+
+    /// Renames a property key whose name is mangled.
+    pub(crate) fn rename_key(&self, ast: &mut Ast<'_>, key: PropertyKey) {
+        match ast.property_key_data(key) {
+            PropertyKeyData::IdentifierName(name) => {
+                if let Some(&(new_name, _)) = self.names.get(ast.get_utf8(name.name(ast))) {
+                    name.set_name(ast, new_name);
+                }
+            }
+            PropertyKeyData::Expr(expr) => self.rename_string(ast, expr),
+        }
+    }
+
+    /// Renames the string literals whose value is a mangled name and that
+    /// the string expression `expr` can evaluate to, as `"a"` and `"b"` in
+    /// `c ? "a" : "b"`.
+    pub(crate) fn rename_string(&self, ast: &mut Ast<'_>, expr: Expr) {
+        match ast.expr_data(expr) {
+            ExprData::StringLiteral(literal) => {
+                let Some(name) = ast.get_wtf8(literal.value(ast)).as_str() else {
+                    return;
+                };
+                if let Some(&(_, new_name)) = self.names.get(name) {
+                    literal.set_value(ast, new_name);
+                    let raw = ast.empty_utf8();
+                    literal.set_raw(ast, raw);
+                }
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                self.rename_string(ast, conditional.consequent(ast));
+                self.rename_string(ast, conditional.alternate(ast));
+            }
+            ExprData::SequenceExpression(sequence) => {
+                if let Some(last) = sequence.expressions(ast).iter().next_back() {
+                    let last = ast.get_node_in_sub_range(last);
+                    self.rename_string(ast, last);
+                }
+            }
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                self.rename_string(ast, parenthesized.expression(ast));
+            }
+            _ => {}
+        }
+    }
+
+    /// Renames the property names in the argument of the call `node` that
+    /// names properties, as `"b"` in `Object.defineProperty(a, "b", c)` or
+    /// in `JSON.stringify(a, ["b"])`.
+    pub(crate) fn rename_call(&self, ast: &mut Ast<'_>, call: CallExpression) {
+        let Some(&index) = self.property_name_calls.get(&call.node_id()) else {
+            return;
+        };
+        let Some(id) = call.arguments(ast).iter().nth(index) else {
+            return;
+        };
+        let ArgumentData::Expr(argument) = ast.argument_data(ast.get_node_in_sub_range(id)) else {
+            return;
+        };
+        let mut names = Vec::new();
+        for_each_name(ast, argument, &FxHashMap::default(), &mut |name, _| {
+            names.push(name);
+        });
+        for name in names {
+            self.rename_string(ast, name);
+        }
+    }
+}
+
+/// The object `a`, the property name `"b"`, and the index of the name
+/// argument of a call such as `Object.defineProperty(a, "b", c)` or
+/// `Reflect.get(a, "b")`, when `Object` or `Reflect` is the global, also
+/// through `globalThis` or a variable in `aliases`, of
+/// `JSON.stringify(a, ["b"])`, whose array lists the names, or of
+/// `a.hasOwnProperty("b")`, `a.propertyIsEnumerable("b")`,
+/// `a.__lookupGetter__("b")` and the other legacy accessor methods, and
+/// `Object.prototype.hasOwnProperty.call(a, "b")`. The callee may be written
+/// `Object["b"]` too, or be a variable in `aliases` that holds such a
+/// function, and the method that `call` calls a variable that holds one, as
+/// `hasOwn` in `const hasOwn = {}.hasOwnProperty`. The callee may also be
+/// a function that `bind` makes of such a method or function, as
+/// `Function.call.bind(hasOwn)`, `Object.prototype.hasOwnProperty.bind(a)`,
+/// and `Reflect.get.bind(Reflect)`, with the object bound or not, and
+/// `bind` may bind the object and the name, as in
+/// `Function.call.bind(hasOwn, a, "b")`. The last value tells
+/// whether the call may call a method that
+/// the program defines, as `a.hasOwnProperty("b")` and
+/// `c.hasOwnProperty.call(a, "b")` do, but not
+/// `Object.prototype.hasOwnProperty.call(a, "b")`.
+fn property_name_arguments(
+    ast: &Ast<'_>,
+    call: CallExpression,
+    undeclared: &IdSet<NodeId>,
+    aliases: &FunctionAliases,
+) -> Option<(Expr, Expr, usize, bool)> {
+    let argument = |index: usize| match ast
+        .argument_data(ast.get_node_in_sub_range(call.arguments(ast).iter().nth(index)?))
+    {
+        ArgumentData::Expr(expr) => Some(expr),
+        ArgumentData::SpreadElement(_) => None,
+    };
+    let member = match ast.expr_data(call.callee(ast)) {
+        ExprData::MemberExpression(member) => member,
+        // A variable that holds such a function, as `get` in
+        // `const get = Reflect.get`, or one with the object bound, as `has`
+        // in `const has = Function.call.bind(hasOwn, a)`.
+        ExprData::IdentifierReference(callee) => {
+            if aliases.functions.contains(callee.node_id()) {
+                return Some((argument(0)?, argument(1)?, 1, false));
+            }
+            let &object = aliases.bound.get(&callee.node_id())?;
+            return Some((object, argument(0)?, 0, false));
+        }
+        // Such a function called where `bind` makes it, as in
+        // `Function.call.bind(hasOwn)(a, "b")`.
+        ExprData::CallExpression(bind) => {
+            return match bound_alias(ast, bind, aliases, undeclared)? {
+                Alias::Bound(object) => Some((object, argument(0)?, 0, false)),
+                _ => Some((argument(0)?, argument(1)?, 1, false)),
+            };
+        }
+        _ => return None,
+    };
+    let function = static_name(ast, member.property(ast))?;
+    if is_property_name_method(function) {
+        return Some((member.object(ast), argument(0)?, 0, true));
+    }
+    // A method or function that `bind` binds the object and the name to, as
+    // in `Function.call.bind(hasOwn, a, "b")` and `hasOwn.bind(a, "b")`.
+    if function == "bind"
+        && let Some(start) = bound_arguments(ast, call, aliases, undeclared)
+    {
+        return Some((argument(start)?, argument(start + 1)?, start + 1, false));
+    }
+    if function == "call" {
+        match ast.expr_data(member.object(ast)) {
+            ExprData::MemberExpression(method)
+                if static_name(ast, method.property(ast)).is_some_and(is_property_name_method) =>
+            {
+                let builtin = is_prototype(ast, method.object(ast), "Object", undeclared);
+                return Some((argument(0)?, argument(1)?, 1, !builtin));
+            }
+            ExprData::IdentifierReference(method) if aliases.methods.contains(method.node_id()) => {
+                return Some((argument(0)?, argument(1)?, 1, false));
+            }
+            _ => {}
+        }
+    }
+    let object = global_name(ast, member.object(ast), undeclared, aliases)?;
+    if !names_property(object, function) {
+        return None;
+    }
+    Some((argument(0)?, argument(1)?, 1, false))
+}
+
+/// Whether `expr` is the prototype of the global `constructor`, as
+/// `Object.prototype`, or, for `Object`, an empty object literal, whose
+/// methods such as `hasOwnProperty` are those of `Object.prototype`.
+fn is_prototype(ast: &Ast<'_>, expr: Expr, constructor: &str, undeclared: &IdSet<NodeId>) -> bool {
+    match ast.expr_data(expr) {
+        ExprData::ObjectExpression(object) => {
+            constructor == "Object" && object.properties(ast).is_empty()
+        }
+        ExprData::ParenthesizedExpression(parenthesized) => {
+            is_prototype(ast, parenthesized.expression(ast), constructor, undeclared)
+        }
+        ExprData::MemberExpression(member) => {
+            static_name(ast, member.property(ast)) == Some("prototype")
+                && is_global(ast, member.object(ast), constructor, undeclared)
+        }
+        _ => false,
+    }
+}
+
+/// Whether `expr` reads the global `name`.
+fn is_global(ast: &Ast<'_>, expr: Expr, name: &str, undeclared: &IdSet<NodeId>) -> bool {
+    matches!(ast.expr_data(expr), ExprData::IdentifierReference(object)
+        if ast.get_utf8(object.name(ast)) == name && undeclared.contains(object.node_id()))
+}
+
+/// Whether the function `function` of the global `object`, such as
+/// `Reflect.get`, takes an object and then a property name.
+fn names_property(object: &str, function: &str) -> bool {
+    match object {
+        "Object" => matches!(
+            function,
+            "defineProperty" | "getOwnPropertyDescriptor" | "hasOwn"
+        ),
+        "Reflect" => matches!(
+            function,
+            "defineProperty"
+                | "deleteProperty"
+                | "get"
+                | "getOwnPropertyDescriptor"
+                | "has"
+                | "set"
+        ),
+        // The replacer array of `JSON.stringify(a, ["b"])`.
+        "JSON" => function == "stringify",
+        _ => false,
+    }
+}
+
+/// The reads of the variables that hold a function that names a property.
+#[derive(Default)]
+struct FunctionAliases {
+    /// Functions that take an object and then a property name, as `get` in
+    /// `const get = Reflect.get` and `has` in
+    /// `const has = Function.call.bind(Object.prototype.hasOwnProperty)`.
+    functions: IdSet<NodeId>,
+    /// Methods of `Object.prototype` that take a property name, as `hasOwn`
+    /// in `const hasOwn = Object.prototype.hasOwnProperty`, which
+    /// `hasOwn.call(a, "b")` calls.
+    methods: IdSet<NodeId>,
+    /// Functions that take a property name of an object that `bind` binds,
+    /// as `has` in `const has = Function.call.bind(hasOwn, a)`, with the
+    /// object.
+    bound: FxHashMap<NodeId, Expr>,
+    /// Global objects with functions that take a property name, as
+    /// `reflect` in `const reflect = Reflect`, with their names.
+    objects: FxHashMap<NodeId, &'static str>,
+}
+
+/// What a variable in `FunctionAliases` holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Alias {
+    Function,
+    Method,
+    /// A function with the object bound, which is the value.
+    Bound(Expr),
+    /// A global object, as `Reflect`.
+    Object(&'static str),
+}
+
+/// The name of the global object with functions that take a property name,
+/// as `Reflect`, that `expr` reads, also as a property of the global object,
+/// as in `globalThis.Reflect`, and through a variable in `aliases`, as
+/// `reflect` in `const reflect = Reflect`.
+fn global_name(
+    ast: &Ast<'_>,
+    expr: Expr,
+    undeclared: &IdSet<NodeId>,
+    aliases: &FunctionAliases,
+) -> Option<&'static str> {
+    let name = match ast.expr_data(expr) {
+        ExprData::IdentifierReference(object) => {
+            if let Some(&name) = aliases.objects.get(&object.node_id()) {
+                return Some(name);
+            }
+            if !undeclared.contains(object.node_id()) {
+                return None;
+            }
+            ast.get_utf8(object.name(ast))
+        }
+        ExprData::MemberExpression(member)
+            if ["globalThis", "window", "self", "global"]
+                .iter()
+                .any(|global| is_global(ast, member.object(ast), global, undeclared)) =>
+        {
+            static_name(ast, member.property(ast))?
+        }
+        ExprData::ParenthesizedExpression(parenthesized) => {
+            return global_name(ast, parenthesized.expression(ast), undeclared, aliases);
+        }
+        _ => return None,
+    };
+    ["Object", "Reflect", "JSON"]
+        .into_iter()
+        .find(|&global| global == name)
+}
+
+/// What `expr` is among the values that `FunctionAliases` tracks.
+fn classify(
+    ast: &Ast<'_>,
+    expr: Expr,
+    aliases: &FunctionAliases,
+    undeclared: &IdSet<NodeId>,
+) -> Option<Alias> {
+    if let Some(name) = global_name(ast, expr, undeclared, aliases) {
+        return Some(Alias::Object(name));
+    }
+    match ast.expr_data(expr) {
+        ExprData::MemberExpression(member) => {
+            let name = static_name(ast, member.property(ast))?;
+            if global_name(ast, member.object(ast), undeclared, aliases)
+                .is_some_and(|object| names_property(object, name))
+            {
+                Some(Alias::Function)
+            } else if is_property_name_method(name)
+                && is_prototype(ast, member.object(ast), "Object", undeclared)
+            {
+                Some(Alias::Method)
+            } else {
+                None
+            }
+        }
+        ExprData::IdentifierReference(source) => {
+            if aliases.functions.contains(source.node_id()) {
+                Some(Alias::Function)
+            } else if aliases.methods.contains(source.node_id()) {
+                Some(Alias::Method)
+            } else {
+                aliases
+                    .bound
+                    .get(&source.node_id())
+                    .copied()
+                    .map(Alias::Bound)
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Finds the variables that hold a function that names a property, as `get`
+/// in `const get = Reflect.get` and `const { get } = Reflect`, and
+/// `hasOwnProperty` in `const { hasOwnProperty } = Object.prototype`, also
+/// through another such variable, as `read` in `const read = get`, when no
+/// other value is assigned to them and no other declaration declares them,
+/// as `var get = (a, b) => b` does with `var get = Reflect.get`.
+fn function_aliases(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    undeclared: &IdSet<NodeId>,
+) -> FunctionAliases {
+    let mut aliases = FunctionAliases::default();
+    let add = |aliases: &mut FunctionAliases, binding: NodeId, alias: Alias| {
+        let Some(symbol) = semantic.symbol_of(binding) else {
+            return;
+        };
+        let uses = semantic.uses(symbol);
+        if semantic.declarations(symbol).len() == 1
+            && uses
+                .iter()
+                .all(|&id| !semantic.reference(id).flags.is_write())
+        {
+            for &id in uses {
+                let node = semantic.reference(id).node;
+                match alias {
+                    Alias::Function => aliases.functions.insert(node),
+                    Alias::Method => aliases.methods.insert(node),
+                    Alias::Bound(object) => aliases.bound.insert(node, object).is_none(),
+                    Alias::Object(name) => aliases.objects.insert(node, name).is_none(),
+                };
+            }
+        }
+    };
+    // Variables and patterns with the values that initialize them, which
+    // can depend on other aliases, as `read` in `const read = get` and
+    // `get` in `const { get } = reflect`.
+    let mut candidates = Vec::new();
+    for index in 0..ast.node_count() {
+        let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(NodeId::from_usize(index))
+        else {
+            continue;
+        };
+        let Some(init) = declarator.init(ast) else {
+            continue;
+        };
+        match ast.binding_pattern_data(declarator.id(ast)) {
+            BindingPatternData::BindingIdentifier(_) => {
+                if matches!(
+                    ast.expr_data(init),
+                    ExprData::MemberExpression(_)
+                        | ExprData::IdentifierReference(_)
+                        | ExprData::CallExpression(_)
+                ) {
+                    candidates.push((declarator.id(ast), init));
+                }
+            }
+            BindingPatternData::ObjectPattern(_) => candidates.push((declarator.id(ast), init)),
+            _ => {}
+        }
+    }
+    // A copy of a copy is an alias too, so the candidates are checked again
+    // until no new alias is found.
+    loop {
+        let count = candidates.len();
+        candidates.retain(|&(pattern, init)| match ast.binding_pattern_data(pattern) {
+            BindingPatternData::ObjectPattern(pattern) => {
+                let object = global_name(ast, init, undeclared, &aliases);
+                let prototype = is_prototype(ast, init, "Object", undeclared);
+                if object.is_none() && !prototype {
+                    return true;
+                }
+                for id in pattern.properties(ast).iter() {
+                    let property = ast.get_node_in_sub_range(id);
+                    let (BindingPatternData::BindingIdentifier(binding), Some(name)) = (
+                        ast.binding_pattern_data(property.value(ast)),
+                        static_name(ast, property.key(ast)),
+                    ) else {
+                        continue;
+                    };
+                    if object.is_some_and(|object| names_property(object, name)) {
+                        add(&mut aliases, binding.node_id(), Alias::Function);
+                    } else if prototype && is_property_name_method(name) {
+                        add(&mut aliases, binding.node_id(), Alias::Method);
+                    }
+                }
+                false
+            }
+            BindingPatternData::BindingIdentifier(binding) => {
+                let kind = match ast.expr_data(init) {
+                    ExprData::CallExpression(call) => bound_alias(ast, call, &aliases, undeclared),
+                    _ => classify(ast, init, &aliases, undeclared),
+                };
+                if let Some(kind) = kind {
+                    add(&mut aliases, binding.node_id(), kind);
+                }
+                kind.is_none()
+            }
+            _ => false,
+        });
+        if candidates.len() == count {
+            break;
+        }
+    }
+    aliases
+}
+
+/// What a call to `bind` makes of a method `a` that takes a property name,
+/// as `Function.call.bind(a)` and `a.bind(b)` do, or of a function such as
+/// `Reflect.get`, as `Reflect.get.bind(Reflect)` does: a function of the
+/// object and the name, or, when `bind` binds the object too, as in
+/// `Function.call.bind(a, b)` and `a.bind(b)`, a function of the name.
+/// When `bind` binds the name too, the function takes no name.
+fn bound_alias(
+    ast: &Ast<'_>,
+    call: CallExpression,
+    aliases: &FunctionAliases,
+    undeclared: &IdSet<NodeId>,
+) -> Option<Alias> {
+    let start = bound_arguments(ast, call, aliases, undeclared)?;
+    let mut arguments = call.arguments(ast).iter().skip(start);
+    let Some(object) = arguments.next() else {
+        return Some(Alias::Function);
+    };
+    match ast.argument_data(ast.get_node_in_sub_range(object)) {
+        ArgumentData::Expr(object) if arguments.next().is_none() => Some(Alias::Bound(object)),
+        _ => None,
+    }
+}
+
+/// The index of the first argument of the call `call` to `bind` that the
+/// function it makes passes on as the object and then the name, when `bind`
+/// makes such a function: 1 for `Function.call.bind(a, ...)` of a method `a`
+/// such as `Object.prototype.hasOwnProperty`, 0 for `a.bind(...)`, whose
+/// first argument is the object, and 1 for `Reflect.get.bind(c, ...)` of a
+/// function that takes an object and then a name, whose first argument is
+/// `this`. A spread argument hides the positions, so it gives `None`.
+fn bound_arguments(
+    ast: &Ast<'_>,
+    call: CallExpression,
+    aliases: &FunctionAliases,
+    undeclared: &IdSet<NodeId>,
+) -> Option<usize> {
+    let arguments = call.arguments(ast);
+    if arguments.iter().any(|id| {
+        matches!(
+            ast.argument_data(ast.get_node_in_sub_range(id)),
+            ArgumentData::SpreadElement(_)
+        )
+    }) {
+        return None;
+    }
+    if let Some(method) = is_bound_call(ast, call, undeclared) {
+        return (classify(ast, method, aliases, undeclared) == Some(Alias::Method)).then_some(1);
+    }
+    let ExprData::MemberExpression(bind) = ast.expr_data(call.callee(ast)) else {
+        return None;
+    };
+    if static_name(ast, bind.property(ast)) != Some("bind") {
+        return None;
+    }
+    match classify(ast, bind.object(ast), aliases, undeclared)? {
+        Alias::Method if !arguments.is_empty() => Some(0),
+        Alias::Function => Some(1),
+        _ => None,
+    }
+}
+
+/// The method `a` of `Function.call.bind(a)` or
+/// `Function.prototype.call.bind(a)`, which calls `a` with its first argument
+/// as `this`.
+fn is_bound_call(ast: &Ast<'_>, call: CallExpression, undeclared: &IdSet<NodeId>) -> Option<Expr> {
+    let ExprData::MemberExpression(bind) = ast.expr_data(call.callee(ast)) else {
+        return None;
+    };
+    let ExprData::MemberExpression(function) = ast.expr_data(bind.object(ast)) else {
+        return None;
+    };
+    if static_name(ast, bind.property(ast)) != Some("bind")
+        || static_name(ast, function.property(ast)) != Some("call")
+        || !(is_global(ast, function.object(ast), "Function", undeclared)
+            || is_prototype(ast, function.object(ast), "Function", undeclared))
+    {
+        return None;
+    }
+    match ast.argument_data(ast.get_node_in_sub_range(call.arguments(ast).iter().next()?)) {
+        ArgumentData::Expr(method) => Some(method),
+        ArgumentData::SpreadElement(_) => None,
+    }
+}
+
+/// Calls `f` with `argument`, the name argument of a call such as
+/// `Reflect.get(a, "b")`, or with each element of it when it is an array, as
+/// the replacer of `JSON.stringify(a, ["b", "c"])` is, also of each array
+/// that a conditional or logical expression can evaluate to, as in
+/// `JSON.stringify(a, c ? ["b"] : ["d"])`, of the array that a read in
+/// `constants` reads, as `b` in `const keys = ["b"]` for
+/// `JSON.stringify(a, keys)`, and of the arrays that an array spreads, as in
+/// `JSON.stringify(a, [...keys])`, also through a conditional expression, as
+/// in `JSON.stringify(a, [...(c ? ["b"] : [])])`. The second argument of `f` holds the
+/// reads of such constants that lead to the name, outermost first, as the
+/// reads of `keys` and `base` for `"b"` in `const base = ["b"]` and
+/// `const keys = [...base]`.
+fn for_each_name(
+    ast: &Ast<'_>,
+    argument: Expr,
+    constants: &FxHashMap<NodeId, Expr>,
+    f: &mut impl FnMut(Expr, &[NodeId]),
+) {
+    /// `arrays` holds the constant arrays that are visited, which an array
+    /// can spread again, as in `var a = [...a]`, and `reads` the reads that
+    /// lead to them.
+    fn visit(
+        ast: &Ast<'_>,
+        argument: Expr,
+        constants: &FxHashMap<NodeId, Expr>,
+        arrays: &mut Vec<Expr>,
+        reads: &mut Vec<NodeId>,
+        f: &mut impl FnMut(Expr, &[NodeId]),
+    ) {
+        match ast.expr_data(argument) {
+            ExprData::ArrayExpression(array) => {
+                for id in array.elements(ast).iter() {
+                    let Some(element) = ast.get_node_in_sub_range(id) else {
+                        continue;
+                    };
+                    match ast.argument_data(element) {
+                        ArgumentData::Expr(element) => f(element, reads),
+                        ArgumentData::SpreadElement(spread) => {
+                            for_each_spread_source(ast, spread.argument(ast), &mut |source| {
+                                visit(ast, source, constants, arrays, reads, f);
+                            });
+                        }
+                    }
+                }
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                visit(
+                    ast,
+                    conditional.consequent(ast),
+                    constants,
+                    arrays,
+                    reads,
+                    f,
+                );
+                visit(ast, conditional.alternate(ast), constants, arrays, reads, f);
+            }
+            ExprData::LogicalExpression(logical) => {
+                visit(ast, logical.left(ast), constants, arrays, reads, f);
+                visit(ast, logical.right(ast), constants, arrays, reads, f);
+            }
+            ExprData::SequenceExpression(sequence) => {
+                if let Some(last) = sequence.expressions(ast).iter().next_back() {
+                    let last = ast.get_node_in_sub_range(last);
+                    visit(ast, last, constants, arrays, reads, f);
+                }
+            }
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                visit(
+                    ast,
+                    parenthesized.expression(ast),
+                    constants,
+                    arrays,
+                    reads,
+                    f,
+                );
+            }
+            ExprData::IdentifierReference(reference) => match constants.get(&reference.node_id()) {
+                Some(&array) if !arrays.contains(&array) => {
+                    arrays.push(array);
+                    reads.push(reference.node_id());
+                    visit(ast, array, constants, arrays, reads, f);
+                    reads.pop();
+                    arrays.pop();
+                }
+                _ => f(argument, reads),
+            },
+            _ => f(argument, reads),
+        }
+    }
+    visit(
+        ast,
+        argument,
+        constants,
+        &mut Vec::new(),
+        &mut Vec::new(),
+        f,
+    );
+}
+
+/// Calls `f` with each array literal or variable that the spread argument
+/// `expr` can spread, also through a conditional, logical, sequence, or
+/// parenthesized expression, as `["a"]` in `...(b ? ["a"] : [])`. A spread
+/// string gives its characters, not a name, so other values are skipped.
+fn for_each_spread_source(ast: &Ast<'_>, expr: Expr, f: &mut impl FnMut(Expr)) {
+    match ast.expr_data(expr) {
+        ExprData::ArrayExpression(_) | ExprData::IdentifierReference(_) => f(expr),
+        ExprData::ConditionalExpression(conditional) => {
+            for_each_spread_source(ast, conditional.consequent(ast), f);
+            for_each_spread_source(ast, conditional.alternate(ast), f);
+        }
+        ExprData::LogicalExpression(logical) => {
+            for_each_spread_source(ast, logical.left(ast), f);
+            for_each_spread_source(ast, logical.right(ast), f);
+        }
+        ExprData::SequenceExpression(sequence) => {
+            if let Some(last) = sequence.expressions(ast).iter().next_back() {
+                for_each_spread_source(ast, ast.get_node_in_sub_range(last), f);
+            }
+        }
+        ExprData::ParenthesizedExpression(parenthesized) => {
+            for_each_spread_source(ast, parenthesized.expression(ast), f);
+        }
+        _ => {}
+    }
+}
+
+/// The arrays that variables hold, as `["a"]` in `const keys = ["a"]`.
+#[derive(Default)]
+struct ConstantArrays {
+    /// The array that each read of such a variable reads.
+    reads: FxHashMap<NodeId, Expr>,
+    /// Each array, with the reads of its variable.
+    arrays: Vec<(Expr, Vec<NodeId>)>,
+}
+
+impl ConstantArrays {
+    /// Adds the names of the arrays that calls read names from, through
+    /// the reads in `name_reads`. The traversal does not reach an array
+    /// from the call, so it is renamed before. Other code, as
+    /// `keys.includes("b")`, reads the elements as strings, so their names
+    /// are kept then, and so are the names of the arrays that such an array
+    /// spreads. An array that no call reads names from holds only strings.
+    fn add_names<'a>(
+        &self,
+        ast: &Ast<'a>,
+        name_reads: &IdSet<NodeId>,
+        occurrences: &mut Occurrences<'a>,
+    ) {
+        let read_names = |reads: &[NodeId]| {
+            reads
+                .iter()
+                .filter(|&&read| name_reads.contains(read))
+                .count()
+        };
+        let mut kept: Vec<_> = self
+            .arrays
+            .iter()
+            .map(|(_, reads)| (1..reads.len()).contains(&read_names(reads)))
+            .collect();
+        let indices: FxHashMap<_, _> = self
+            .arrays
+            .iter()
+            .enumerate()
+            .map(|(index, (array, _))| (array.node_id(), index))
+            .collect();
+        let elements = |array: Expr| match ast.expr_data(array) {
+            ExprData::ArrayExpression(array) => Some(array.elements(ast)),
+            _ => None,
+        };
+        let mut pending: Vec<_> = (0..kept.len()).filter(|&index| kept[index]).collect();
+        while let Some(index) = pending.pop() {
+            for id in elements(self.arrays[index].0)
+                .into_iter()
+                .flat_map(|ids| ids.iter())
+            {
+                if let Some(element) = ast.get_node_in_sub_range(id)
+                    && let ArgumentData::SpreadElement(spread) = ast.argument_data(element)
+                {
+                    for_each_spread_source(ast, spread.argument(ast), &mut |source| {
+                        if let Some(array) = self.reads.get(&source.node_id())
+                            && let Some(&spread) = indices.get(&array.node_id())
+                            && !kept[spread]
+                        {
+                            kept[spread] = true;
+                            pending.push(spread);
+                        }
+                    });
+                }
+            }
+        }
+        for (index, (array, reads)) in self.arrays.iter().enumerate() {
+            let renamed = read_names(reads) == reads.len();
+            if !kept[index] && !renamed {
+                continue;
+            }
+            for id in elements(*array).into_iter().flat_map(|ids| ids.iter()) {
+                if let Some(element) = ast.get_node_in_sub_range(id)
+                    && let ArgumentData::Expr(element) = ast.argument_data(element)
+                {
+                    if kept[index] {
+                        occurrences.strings(ast, element, true, 0);
+                    } else {
+                        occurrences.constant_names.push(element);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The variables that only an array literal is assigned to, as `keys` in
+/// `const keys = ["a"]`.
+fn constant_arrays(ast: &Ast<'_>, semantic: &Semantic<'_>) -> ConstantArrays {
+    let mut constants = ConstantArrays::default();
+    for index in 0..ast.node_count() {
+        let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(NodeId::from_usize(index))
+        else {
+            continue;
+        };
+        if let Some(init) = declarator.init(ast)
+            && matches!(ast.expr_data(init), ExprData::ArrayExpression(_))
+            && let BindingPatternData::BindingIdentifier(binding) =
+                ast.binding_pattern_data(declarator.id(ast))
+            && let Some(symbol) = semantic.symbol_of(binding.node_id())
+            && semantic.declarations(symbol).len() == 1
+        {
+            let uses = semantic.uses(symbol);
+            if uses
+                .iter()
+                .all(|&id| !semantic.reference(id).flags.is_write())
+                && !uses.is_empty()
+            {
+                let reads: Vec<_> = uses.iter().map(|&id| semantic.reference(id).node).collect();
+                for &read in &reads {
+                    constants.reads.insert(read, init);
+                }
+                constants.arrays.push((init, reads));
+            }
+        }
+    }
+    constants
+}
+
+/// Whether `key` names a method such as `hasOwnProperty`, which a call such
+/// as `a.hasOwnProperty("b")` can call in place of the method of
+/// `Object.prototype`.
+fn is_method_key(ast: &Ast<'_>, key: PropertyKey) -> bool {
+    static_name(ast, key).is_some_and(is_property_name_method)
+}
+
+/// Whether `name` is a method of `Object.prototype` whose first argument
+/// names a property of the receiver, as `hasOwnProperty` and
+/// `__lookupGetter__` do.
+fn is_property_name_method(name: &str) -> bool {
+    matches!(
+        name,
+        "hasOwnProperty"
+            | "propertyIsEnumerable"
+            | "__defineGetter__"
+            | "__defineSetter__"
+            | "__lookupGetter__"
+            | "__lookupSetter__"
+    )
+}
+
+/// The name of a property key written as a name or a string.
+fn static_name<'a>(ast: &Ast<'a>, key: PropertyKey) -> Option<&'a str> {
+    match ast.property_key_data(key) {
+        PropertyKeyData::IdentifierName(property) => Some(ast.get_utf8(property.name(ast))),
+        PropertyKeyData::Expr(expr) => match ast.expr_data(expr) {
+            ExprData::StringLiteral(literal) => ast.get_wtf8(literal.value(ast)).as_str(),
+            _ => None,
+        },
+    }
+}
+
+/// Keeps the names that a `with` statement can look up as properties of its
+/// object, which are the names of the references and declarations in its
+/// body, as `longProperty` in `with (obj) longProperty` and in
+/// `with (obj) var longProperty = 1`.
+fn keep_with_names<'a>(ast: &Ast<'a>, semantic: &Semantic<'_>, occurrences: &mut Occurrences<'a>) {
+    let mut in_with = Vec::new();
+    let mut spans = Vec::new();
+    // Scopes are created before their descendants, in id order.
+    for entry in semantic.iter_scopes() {
+        if entry.scope.kind == ScopeKind::With {
+            spans.push(ast.span(entry.scope.node));
+        }
+        let inside = entry.scope.kind == ScopeKind::With
+            || entry
+                .scope
+                .parent
+                .is_some_and(|parent| in_with.get(parent.index()).copied().unwrap_or(false));
+        if inside {
+            in_with.resize(entry.id.index() + 1, false);
+            in_with[entry.id.index()] = true;
+        }
+    }
+    if in_with.is_empty() {
+        return;
+    }
+    let inside = |scope: ScopeId| in_with.get(scope.index()).copied().unwrap_or(false);
+    for entry in semantic.iter_references() {
+        if inside(entry.reference.scope) {
+            occurrences
+                .kept
+                .insert(Cow::Borrowed(ast.get_utf8(entry.reference.name)));
+        }
+    }
+    // A `var` declaration binds its name in the enclosing function, but its
+    // initializer assigns the name that the `with` looks up.
+    for entry in semantic.iter_symbols() {
+        if semantic.declarations(entry.id).any(|declaration| {
+            let span = ast.span(declaration.node);
+            spans
+                .iter()
+                .any(|with| with.start <= span.start && span.end <= with.end)
+        }) && let Some(name) = ast.get_wtf8(entry.symbol.name).as_str()
+        {
+            occurrences.kept.insert(Cow::Borrowed(name));
+        }
+    }
+}
+
+/// Adds to `external` the reads of the variables that a declarator, an
+/// assignment, or a default value initializes or destructures from an
+/// external chain, as `ns` in `const ns = await import("a")`, `app` in
+/// `const { app } = require("electron")`, and `fs` in `fs = require("fs")` and
+/// in `function f(fs = require("fs")) {}`, the parameter of the callback of
+/// `import("a").then`, as `ns` in `import("a").then(ns => ns.b)`, the
+/// variables that a `for-of`
+/// statement assigns the elements of an external iterable to, the classes
+/// that extend an external value, as `A` in `class A extends Base {}`, and
+/// the `this` and `super` expressions of such a class and of the top level
+/// of a script. An alias of an alias is external too, as
+/// `io` in `const fs = require("fs"), io = fs.promises`, so the aliases are
+/// found again until no new one is found.
+fn add_aliases(ast: &Ast<'_>, semantic: &Semantic<'_>, external: &mut IdSet<NodeId>) {
+    let mut candidates = Vec::new();
+    let mut add = |symbols: Vec<SymbolId>, init: Expr| {
+        candidates.extend(symbols.into_iter().map(|symbol| (init, symbol)));
+    };
+    for index in 0..ast.node_count() {
+        match ast.kind_data(NodeId::from_usize(index)) {
+            NodeKindData::VariableDeclarator(declarator) => {
+                if let Some(init) = declarator.init(ast) {
+                    add(pattern_symbols(ast, semantic, declarator.id(ast)), init);
+                }
+            }
+            // A default value, as in `const [a = b] = c`.
+            NodeKindData::AssignmentPattern(pattern) => {
+                add(
+                    pattern_symbols(ast, semantic, pattern.left(ast)),
+                    pattern.right(ast),
+                );
+            }
+            // The default value of a parameter, as in `function f(a = b) {}`.
+            NodeKindData::FormalParameter(parameter) => {
+                if let Some(init) = parameter.initializer(ast) {
+                    add(parameter_symbols(ast, semantic, parameter), init);
+                }
+            }
+            // The module namespace that the callback of `import("a").then`
+            // gets, as `ns` in `import("a").then(ns => ns.b)`.
+            NodeKindData::CallExpression(call) => {
+                if let Some((parameter, import)) = import_callback_parameter(ast, call) {
+                    add(parameter_symbols(ast, semantic, parameter), import);
+                }
+            }
+            NodeKindData::AssignmentExpression(assignment) => {
+                if matches!(
+                    assignment.operator(ast),
+                    AssignmentOperator::Assign
+                        | AssignmentOperator::LogicalOrAssign
+                        | AssignmentOperator::LogicalAndAssign
+                        | AssignmentOperator::NullishAssign
+                ) {
+                    add(
+                        target_symbols(ast, semantic, assignment.left(ast)),
+                        assignment.right(ast),
+                    );
+                }
+            }
+            // A class that extends an external value, whose instances and
+            // subclasses have the properties of that value too, as `A` in
+            // `class A extends Base {}`.
+            NodeKindData::Class(class) => {
+                if let (Some(id), Some(super_class)) = (class.id(ast), class.super_class(ast)) {
+                    add(
+                        semantic.symbol_of(id.node_id()).into_iter().collect(),
+                        super_class,
+                    );
+                }
+            }
+            // An element of an external iterable, as `a` in
+            // `for (const a of window.b)` and `for (a of window.b)`.
+            NodeKindData::ForOfStatement(statement) => {
+                match ast.for_statement_left_data(statement.left(ast)) {
+                    ForStatementLeftData::VariableDeclaration(declaration) => {
+                        for id in declaration.declarators(ast).iter() {
+                            let pattern = ast.get_node_in_sub_range(id).id(ast);
+                            add(
+                                pattern_symbols(ast, semantic, pattern),
+                                statement.right(ast),
+                            );
+                        }
+                    }
+                    ForStatementLeftData::AssignmentTarget(target) => {
+                        add(target_symbols(ast, semantic, target), statement.right(ast));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let (mut classes, top_level) = class_receivers(ast);
+    // Outside a module, the top-level `this` is the global object or, in
+    // CommonJS, `module.exports`.
+    if ast.source_type() != SourceType::Module {
+        for node in top_level {
+            external.insert(node);
+        }
+    }
+    loop {
+        // A new alias can make a chain external that was not, so the
+        // answers of the previous round are not reused.
+        let mut roots = vec![0u8; ast.node_count()];
+        let mut aliases = Vec::new();
+        candidates.retain(|&(init, symbol)| {
+            let alias = external_root(ast, init, external, &mut roots);
+            if alias {
+                aliases.push(symbol);
+            }
+            !alias
+        });
+        let mut receivers = Vec::new();
+        classes.retain_mut(|(super_class, nodes)| {
+            let derived = external_root(ast, *super_class, external, &mut roots);
+            if derived {
+                receivers.append(nodes);
+            }
+            !derived
+        });
+        if aliases.is_empty() && receivers.is_empty() {
+            break;
+        }
+        for symbol in aliases {
+            for &id in semantic.uses(symbol) {
+                external.insert(semantic.reference(id).node);
+            }
+        }
+        for node in receivers {
+            external.insert(node);
+        }
+    }
+}
+
+/// The `this` and `super` expressions that read a class or its instances,
+/// as in a method, a field initializer, or a static block of the class,
+/// grouped with the `extends` expression of their class, and the `this`
+/// expressions at the top level. An external base class gives the instances
+/// and the class its own properties, as `super.a()` and `this.a()` call
+/// `a` of `Base` in `class extends Base`. The `extends` expression and the
+/// computed keys of a class read the `this` around the class.
+fn class_receivers(ast: &Ast<'_>) -> (Vec<(Expr, Vec<NodeId>)>, Vec<NodeId>) {
+    /// A function or class body that binds `this`, or a computed key of a
+    /// class member, which reads the `this` around its class.
+    #[derive(Clone, Copy)]
+    enum Context {
+        Function,
+        /// A class body, with the base class, if any.
+        Class(Option<Expr>),
+        Key,
+    }
+    /// What `this` reads in a context.
+    #[derive(Clone, Copy)]
+    enum Receiver {
+        TopLevel,
+        /// The class at this index of `classes` or its instances.
+        Class(usize),
+        Other,
+    }
+    let mut receivers = Vec::new();
+    let mut contexts = Vec::new();
+    let mut methods = IdSet::default();
+    for index in 0..ast.node_count() {
+        let node = NodeId::from_usize(index);
+        match ast.kind_data(node) {
+            NodeKindData::ThisExpression(_) | NodeKindData::Super(_) => {
+                receivers.push((ast.span(node).start, node));
+            }
+            NodeKindData::Function(_) => contexts.push((ast.span(node), node, Context::Function)),
+            NodeKindData::Class(class) => {
+                let body = ast.span(class.body(ast).node_id());
+                contexts.push((body, node, Context::Class(class.super_class(ast))));
+            }
+            NodeKindData::MethodDefinition(method) => {
+                methods.insert(method.value(ast).node_id());
+                if method.computed(ast) {
+                    let key = method.key(ast).node_id();
+                    contexts.push((ast.span(key), key, Context::Key));
+                }
+            }
+            NodeKindData::PropertyDefinition(property) if property.computed(ast) => {
+                let key = property.key(ast).node_id();
+                contexts.push((ast.span(key), key, Context::Key));
+            }
+            _ => {}
+        }
+    }
+    let mut classes = Vec::new();
+    let mut top_level = Vec::new();
+    if receivers.is_empty() {
+        return (classes, top_level);
+    }
+    receivers.sort_unstable_by_key(|&(start, _)| start);
+    contexts.sort_unstable_by_key(|&(span, _, _)| (span.start, std::cmp::Reverse(span.end)));
+    // The enclosing contexts, with their end, what `this` reads in them, and
+    // whether they are a class body.
+    let mut stack: Vec<(u32, Receiver, bool)> = Vec::new();
+    let receiver_of = |stack: &[(u32, Receiver, bool)]| {
+        stack
+            .last()
+            .map_or(Receiver::TopLevel, |&(_, receiver, _)| receiver)
+    };
+    let mut next = contexts.iter().peekable();
+    for (start, node) in receivers {
+        while let Some(&(span, context, kind)) = next.next_if(|(span, _, _)| span.start <= start) {
+            while stack.last().is_some_and(|&(end, _, _)| end <= span.start) {
+                stack.pop();
+            }
+            let receiver = match kind {
+                // A class without `extends` has no external properties.
+                Context::Class(None) => Receiver::Other,
+                Context::Class(Some(super_class)) => {
+                    classes.push((super_class, Vec::new()));
+                    Receiver::Class(classes.len() - 1)
+                }
+                // A method binds `this` to its class or its instances.
+                Context::Function if methods.contains(context) => match receiver_of(&stack) {
+                    Receiver::Class(class) => Receiver::Class(class),
+                    _ => Receiver::Other,
+                },
+                Context::Function => Receiver::Other,
+                // A computed key reads the `this` around its class.
+                Context::Key => {
+                    let class = stack.iter().rposition(|&(_, _, class)| class);
+                    receiver_of(&stack[..class.unwrap_or(stack.len())])
+                }
+            };
+            stack.push((span.end, receiver, matches!(kind, Context::Class(_))));
+        }
+        while stack.last().is_some_and(|&(end, _, _)| end <= start) {
+            stack.pop();
+        }
+        match receiver_of(&stack) {
+            Receiver::Class(class) => classes[class].1.push(node),
+            Receiver::Other => {}
+            Receiver::TopLevel => top_level.push(node),
+        }
+    }
+    classes.retain(|(_, nodes)| !nodes.is_empty());
+    (classes, top_level)
+}
+
+/// The first parameter of the callback of `import("a").then(callback)`, which
+/// gets the module namespace, as `ns` in `import("a").then(ns => ns.b)`, with
+/// the `import()` expression.
+fn import_callback_parameter(
+    ast: &Ast<'_>,
+    call: CallExpression,
+) -> Option<(FormalParameter, Expr)> {
+    let ExprData::MemberExpression(member) = ast.expr_data(call.callee(ast)) else {
+        return None;
+    };
+    let mut import = member.object(ast);
+    while let ExprData::ParenthesizedExpression(parenthesized) = ast.expr_data(import) {
+        import = parenthesized.expression(ast);
+    }
+    if static_name(ast, member.property(ast)) != Some("then")
+        || !matches!(ast.expr_data(import), ExprData::ImportExpression(_))
+    {
+        return None;
+    }
+    let ArgumentData::Expr(callback) =
+        ast.argument_data(ast.get_node_in_sub_range(call.arguments(ast).iter().next()?))
+    else {
+        return None;
+    };
+    let parameters = match ast.expr_data(callback) {
+        ExprData::ArrowFunctionExpression(arrow) => arrow.params(ast),
+        ExprData::Function(function) => function.params(ast),
+        _ => return None,
+    };
+    match ast
+        .formal_parameter_item_data(ast.get_node_in_sub_range(parameters.items(ast).iter().next()?))
+    {
+        FormalParameterItemData::FormalParameter(parameter) => Some((parameter, import)),
+        FormalParameterItemData::TsParameterProperty(_) => None,
+    }
+}
+
+/// The variables that the parameter `parameter` binds.
+fn parameter_symbols(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    parameter: FormalParameter,
+) -> Vec<SymbolId> {
+    let mut symbols = Vec::new();
+    match ast.formal_parameter_pattern_data(parameter.pattern(ast)) {
+        FormalParameterPatternData::BindingIdentifier(binding) => {
+            symbols.extend(semantic.symbol_of(binding.node_id()));
+        }
+        FormalParameterPatternData::ArrayPattern(pattern) => {
+            add_array_pattern_symbols(ast, semantic, pattern, &mut symbols);
+        }
+        FormalParameterPatternData::ObjectPattern(pattern) => {
+            add_object_pattern_symbols(ast, semantic, pattern, &mut symbols);
+        }
+    }
+    symbols
+}
+
+/// The variables that `pattern` binds or assigns.
+fn pattern_symbols(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    pattern: BindingPattern,
+) -> Vec<SymbolId> {
+    let mut symbols = Vec::new();
+    add_pattern_symbols(ast, semantic, pattern, &mut symbols);
+    symbols
+}
+
+/// The variables that the assignment target `target` assigns, as `a` in
+/// `a = b` and in `[a] = b`.
+fn target_symbols(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    target: AssignmentTarget,
+) -> Vec<SymbolId> {
+    let mut symbols = Vec::new();
+    match ast.assignment_target_data(target) {
+        AssignmentTargetData::SimpleAssignmentTarget(target) => {
+            add_target_symbol(ast, semantic, target, &mut symbols);
+        }
+        AssignmentTargetData::ObjectAssignmentTarget(pattern) => {
+            add_object_pattern_symbols(ast, semantic, pattern, &mut symbols);
+        }
+        AssignmentTargetData::ArrayAssignmentTarget(pattern) => {
+            add_array_pattern_symbols(ast, semantic, pattern, &mut symbols);
+        }
+    }
+    symbols
+}
+
+fn add_pattern_symbols(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    pattern: BindingPattern,
+    symbols: &mut Vec<SymbolId>,
+) {
+    match ast.binding_pattern_data(pattern) {
+        BindingPatternData::BindingIdentifier(binding) => {
+            symbols.extend(semantic.symbol_of(binding.node_id()));
+        }
+        BindingPatternData::SimpleAssignmentTarget(target) => {
+            add_target_symbol(ast, semantic, target, symbols);
+        }
+        BindingPatternData::AssignmentPattern(pattern) => {
+            add_pattern_symbols(ast, semantic, pattern.left(ast), symbols);
+        }
+        BindingPatternData::BindingRestElement(rest) => {
+            add_pattern_symbols(ast, semantic, rest.argument(ast), symbols);
+        }
+        BindingPatternData::ArrayPattern(pattern) => {
+            add_array_pattern_symbols(ast, semantic, pattern, symbols);
+        }
+        BindingPatternData::ObjectPattern(pattern) => {
+            add_object_pattern_symbols(ast, semantic, pattern, symbols);
+        }
+    }
+}
+
+fn add_array_pattern_symbols(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    pattern: ArrayPattern,
+    symbols: &mut Vec<SymbolId>,
+) {
+    for id in pattern.elements(ast).iter() {
+        if let Some(element) = ast.get_node_in_sub_range(id) {
+            add_pattern_symbols(ast, semantic, element, symbols);
+        }
+    }
+    if let Some(rest) = pattern.rest(ast) {
+        add_pattern_symbols(ast, semantic, rest.argument(ast), symbols);
+    }
+}
+
+fn add_object_pattern_symbols(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    pattern: ObjectPattern,
+    symbols: &mut Vec<SymbolId>,
+) {
+    for id in pattern.properties(ast).iter() {
+        let property = ast.get_node_in_sub_range(id);
+        add_pattern_symbols(ast, semantic, property.value(ast), symbols);
+    }
+    if let Some(rest) = pattern.rest(ast) {
+        add_pattern_symbols(ast, semantic, rest.argument(ast), symbols);
+    }
+}
+
+/// Adds the variable that `target` assigns, when it is a variable.
+fn add_target_symbol(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    target: SimpleAssignmentTarget,
+    symbols: &mut Vec<SymbolId>,
+) {
+    if let SimpleAssignmentTargetData::IdentifierReference(reference) =
+        ast.simple_assignment_target_data(target)
+        && let Some(id) = semantic.reference_of(reference.node_id())
+    {
+        match semantic.reference(id).resolution() {
+            NameResolution::Resolved(symbol) | NameResolution::Uncertain { candidate: symbol } => {
+                symbols.push(symbol);
+            }
+            NameResolution::Unresolved => {}
+        }
+    }
+}
+
+/// Whether the chain of property reads and calls that `expr` starts from an
+/// `external` read, as `window` in `window.a.b()`, from `import.meta`, or
+/// from `import()`. A logical or conditional expression is external when an
+/// operand that can be its value is, an assignment when its value can be
+/// external, an object literal when it spreads an external value, and a
+/// class when its base class is. `roots` memoizes the answer for each node of a chain.
+fn external_root(ast: &Ast<'_>, expr: Expr, external: &IdSet<NodeId>, roots: &mut [u8]) -> bool {
+    let mut chain = Vec::new();
+    let mut expr = expr;
+    let answer = loop {
+        let known = roots.get(expr.node_id().index()).copied().unwrap_or(0);
+        if known != 0 {
+            break known == 2;
+        }
+        chain.push(expr.node_id());
+        expr = match ast.expr_data(expr) {
+            ExprData::MemberExpression(member) => member.object(ast),
+            ExprData::CallExpression(call) => call.callee(ast),
+            ExprData::NewExpression(new) => new.callee(ast),
+            ExprData::TaggedTemplateExpression(tagged) => tagged.tag(ast),
+            ExprData::ChainExpression(chain) => chain.expression(ast),
+            ExprData::ParenthesizedExpression(parenthesized) => parenthesized.expression(ast),
+            ExprData::AwaitExpression(await_expression) => await_expression.argument(ast),
+            // The value is one of the operands, as in `(window.a ?? {}).b`.
+            // The left operand of a chain such as `a || b || c` is the
+            // nested one, so the loop follows it.
+            ExprData::LogicalExpression(logical) => {
+                if external_root(ast, logical.right(ast), external, roots) {
+                    break true;
+                }
+                logical.left(ast)
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                if external_root(ast, conditional.consequent(ast), external, roots) {
+                    break true;
+                }
+                conditional.alternate(ast)
+            }
+            ExprData::SequenceExpression(sequence) => {
+                let Some(last) = sequence.expressions(ast).iter().next_back() else {
+                    break false;
+                };
+                ast.get_node_in_sub_range(last)
+            }
+            // The value of `a = b` is `b`, and that of `a ??= b` is `a` or
+            // `b`.
+            ExprData::AssignmentExpression(assignment) => match assignment.operator(ast) {
+                AssignmentOperator::Assign => assignment.right(ast),
+                AssignmentOperator::LogicalOrAssign
+                | AssignmentOperator::LogicalAndAssign
+                | AssignmentOperator::NullishAssign => {
+                    if external_root(ast, assignment.right(ast), external, roots) {
+                        break true;
+                    }
+                    let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                        ast.assignment_target_data(assignment.left(ast))
+                    else {
+                        break false;
+                    };
+                    match ast.simple_assignment_target_data(target) {
+                        SimpleAssignmentTargetData::IdentifierReference(reference) => {
+                            break external.contains(reference.node_id());
+                        }
+                        SimpleAssignmentTargetData::MemberExpression(member) => member.object(ast),
+                        _ => break false,
+                    }
+                }
+                _ => break false,
+            },
+            // An object that spreads an external value has its properties,
+            // as `{ ...window.a }` does.
+            ExprData::ObjectExpression(object) => {
+                break object.properties(ast).iter().any(|id| {
+                    matches!(ast.object_property_kind_data(ast.get_node_in_sub_range(id)),
+                        ObjectPropertyKindData::SpreadElement(spread)
+                            if external_root(ast, spread.argument(ast), external, roots))
+                });
+            }
+            ExprData::IdentifierReference(_) | ExprData::ThisExpression(_) | ExprData::Super(_) => {
+                break external.contains(expr.node_id());
+            }
+            // A class has the static properties of its base class, and its
+            // instances have the properties of the instances of the base.
+            ExprData::Class(class) => match class.super_class(ast) {
+                Some(super_class) => super_class,
+                None => break false,
+            },
+            // The module namespace of another module.
+            ExprData::ImportExpression(_) => break true,
+            // The host creates `import.meta` and its properties.
+            ExprData::MetaProperty(meta) => {
+                break ast.get_utf8(meta.meta(ast).name(ast)) == "import";
+            }
+            _ => break false,
+        };
+    };
+    for node in chain {
+        if let Some(root) = roots.get_mut(node.index()) {
+            *root = if answer { 2 } else { 1 };
+        }
+    }
+    answer
+}
+
+/// Decodes the `\uXXXX` and `\u{X}` escapes of a regex group name, as
+/// `\u0061b` to `ab`. A pair of escaped surrogates is one code point. Other
+/// text is kept as written.
+fn unescape_group_name(name: &str) -> String {
+    let mut units = Vec::new();
+    let mut rest = name;
+    while let Some(start) = rest.find("\\u") {
+        units.extend(rest[..start].encode_utf16());
+        let escape = &rest[start + 2..];
+        let (hex, length) = match escape.strip_prefix('{') {
+            Some(braced) => match braced.find('}') {
+                Some(end) => (&braced[..end], end + 2),
+                None => ("", 0),
+            },
+            None => (escape.get(..4).unwrap_or(""), 4),
+        };
+        match u32::from_str_radix(hex, 16) {
+            Ok(code) if !hex.is_empty() => {
+                match char::from_u32(code) {
+                    Some(code) => units.extend(code.encode_utf16(&mut [0; 2]).iter()),
+                    // A surrogate, which pairs with the next escape.
+                    None => units.extend(u16::try_from(code).ok()),
+                }
+                rest = &escape[length..];
+            }
+            _ => {
+                units.extend("\\u".encode_utf16());
+                rest = escape;
+            }
+        }
+    }
+    units.extend(rest.encode_utf16());
+    String::from_utf16_lossy(&units)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{builtins, is_numeric};
+
+    #[test]
+    fn names() {
+        assert!(is_numeric("0"));
+
+        assert!(is_numeric("-1.5e3"));
+
+        assert!(!is_numeric("a1"));
+
+        assert!(!is_numeric("Infinity"));
+
+        assert!(builtins().contains("prototype"));
+
+        assert!(builtins().contains("enumerable"));
+    }
+}

@@ -1,0 +1,15 @@
+var getter = Reflect.get;
+var getter = (o, key) => key;
+export const redeclaredConfig = { redeclared: 1 };
+export const redeclaredValue = getter(redeclaredConfig, "redeclared");
+var reflected = Reflect;
+var reflected = { get: (o, key) => key };
+export const redeclaredObject = reflected.get(redeclaredConfig, "redeclared");
+const baseKeys = ["spreadShared"];
+const spreadKeys = [...baseKeys];
+export const spreadJson = JSON.stringify({ spreadShared: 2, spreadOther: 3 }, spreadKeys);
+export const spreadIncluded = spreadKeys.includes("spreadShared");
+export const conditionalJson = (include) => JSON.stringify({ conditional: 4, unconditional: 5 }, [...(include ? ["conditional"] : [])]);
+const conditionalBase = ["conditionalShared"];
+const includedKeys = [...(Math.random() < 2 ? conditionalBase : [])];
+export const conditionalShared = [JSON.stringify({ conditionalShared: 6 }, includedKeys), includedKeys.includes("conditionalShared")];

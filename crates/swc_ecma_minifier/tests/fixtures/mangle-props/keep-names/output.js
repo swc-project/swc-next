@@ -1,0 +1,1 @@
+export const handlers={onLongClick:function(){},onSwipe:()=>{},onDrop(){},LongWidget:class{},h:1};export class Handlers{onPinch(){}onZoom=()=>{};i=2}export const names=[handlers.onLongClick.name,handlers.onSwipe.name,handlers.onDrop.name,handlers.LongWidget.name,new Handlers().onZoom.name,Handlers.prototype.onPinch.name,handlers.h,new Handlers().i];

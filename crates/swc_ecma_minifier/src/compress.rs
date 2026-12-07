@@ -8,10 +8,10 @@ use swc_next_ecma_ast::{
     CallExpression, CatchClause, Class, ClassType, ConditionalExpression, DeclData,
     ExportDefaultDeclaration, ExportDefaultDeclarationKindData, Expr, ExprData, ForStatement,
     ForStatementInitData, FormalParameter, Function, FunctionBody, FunctionType, GetSpan,
-    IdentifierReference, IfStatement, LogicalExpression, LogicalOperator, MemberExpression, NodeId,
-    NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey,
-    PropertyKeyData, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData, SubRange,
-    SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
+    IdentifierReference, IfStatement, LogicalExpression, LogicalOperator, MemberExpression,
+    MethodDefinition, NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition,
+    PropertyKey, PropertyKeyData, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData,
+    SubRange, SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
     TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator,
     VariableKind, WhileStatement,
 };
@@ -24,6 +24,7 @@ use crate::{
     dynamic::DynamicScopes,
     id_set::{IdMap, IdSet},
     mangle::Renames,
+    mangle_props::PropertyRenames,
 };
 
 mod booleans;
@@ -100,6 +101,7 @@ struct Candidates {
     pure_roots: IdSet<NodeId>,
     renames: Renames,
     collapse: Collapse,
+    property_renames: PropertyRenames,
 }
 
 impl Candidates {
@@ -138,6 +140,11 @@ impl Candidates {
         let dynamic = DynamicScopes::build(ast, &semantic);
         if let Some(mangle) = mangle {
             candidates.renames = Renames::build(ast, &semantic, &dynamic, mangle);
+            if let Some(props) = &mangle.props {
+                let keep_names = (mangle.keep_fnames, mangle.keep_classnames);
+                candidates.property_renames =
+                    PropertyRenames::build(ast, &semantic, props, keep_names);
+            }
         }
         if options.const_to_let {
             candidates.kept_consts = declarations::kept_consts(ast, &semantic, &dynamic);
@@ -658,6 +665,14 @@ fn key_is(ast: &Ast<'_>, key: PropertyKey, name: Option<AstUtf8>) -> bool {
 }
 
 impl Compressor {
+    /// Renames a property key whose name is mangled.
+    fn rename_property(&self, ast: &mut Ast<'_>, key: PropertyKey) {
+        let renames = &self.candidates.property_renames;
+        if !renames.is_empty() {
+            renames.rename_key(ast, key);
+        }
+    }
+
     /// The mangled name of a binding or reference node.
     fn rename(&self, node: NodeId) -> Option<AstUtf8> {
         Some(self.names[self.candidates.renames.slot(node)?])
@@ -1934,6 +1949,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
     ) -> TraverseAction<ObjectProperty> {
         // The value may have been replaced or renamed.
         let ast = &mut *ctx.ast;
+        self.rename_property(ast, node.key(ast));
         if node.shorthand(ast) {
             let name = match ast.expr_data(node.value(ast)) {
                 ExprData::IdentifierReference(reference) => Some(reference.name(ast)),
@@ -1954,9 +1970,44 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: MemberExpression,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<MemberExpression> {
+        // Renaming first lets `a["my-key"]` become `a.g`.
+        if !self
+            .candidates
+            .property_renames
+            .is_external_read(node.node_id())
+        {
+            self.rename_property(ctx.ast, node.property(ctx.ast));
+        }
         if self.options.properties {
             properties::member(ctx.ast, node);
         }
+        TraverseAction::Continue
+    }
+
+    fn exit_method_definition(
+        &mut self,
+        node: MethodDefinition,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<MethodDefinition> {
+        self.rename_property(ctx.ast, node.key(ctx.ast));
+        TraverseAction::Continue
+    }
+
+    fn exit_property_definition(
+        &mut self,
+        node: PropertyDefinition,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<PropertyDefinition> {
+        self.rename_property(ctx.ast, node.key(ctx.ast));
+        TraverseAction::Continue
+    }
+
+    fn exit_call_expression(
+        &mut self,
+        node: CallExpression,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<CallExpression> {
+        self.candidates.property_renames.rename_call(ctx.ast, node);
         TraverseAction::Continue
     }
 
@@ -1967,6 +2018,13 @@ impl<'ast> TraverseMut<'ast> for Compressor {
     ) -> TraverseAction<BindingProperty> {
         // The bound identifier may have been renamed.
         let ast = &mut *ctx.ast;
+        if !self
+            .candidates
+            .property_renames
+            .is_external_read(node.node_id())
+        {
+            self.rename_property(ast, node.key(ast));
+        }
         if node.shorthand(ast) && !key_is(ast, node.key(ast), binding_name(ast, node.value(ast))) {
             node.set_shorthand(ast, false);
         }
@@ -2000,6 +2058,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: BinaryExpression,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<BinaryExpression> {
+        let renames = &self.candidates.property_renames;
+        if node.operator(ctx.ast) == BinaryOperator::In && !renames.is_external_read(node.node_id())
+        {
+            renames.rename_string(ctx.ast, node.left(ctx.ast));
+        }
         self.compress_binary(ctx.ast, node);
         TraverseAction::Continue
     }

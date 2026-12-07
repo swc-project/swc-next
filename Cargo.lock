@@ -3939,6 +3939,7 @@ name = "swc_next_ecma_minifier"
 version = "0.9.1"
 dependencies = [
  "libtest-mimic",
+ "regex",
  "rustc-hash",
  "serde",
  "serde_json",

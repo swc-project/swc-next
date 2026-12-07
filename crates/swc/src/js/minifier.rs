@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
 use swc_next_allocator::Allocator;
-use swc_next_ecma_ast::{Diagnostic, Severity};
+use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Severity};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
 use swc_next_ecma_minifier::{
-    CompressOptions, DefineValue, MangleOptions, Minifier, MinifierOptions,
+    CompressOptions, DefineValue, MangleOptions, Minifier, MinifierOptions, PropertyMangleOptions,
 };
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
@@ -192,16 +192,22 @@ impl From<JsCompressConfig> for CompressOptions {
 )]
 #[derive(Clone, Debug, Default)]
 pub struct JsMangleConfig {
-    /// Keep class names. Compression still removes the unused names of class
-    /// expressions, and moves anonymous classes out of the bindings that
-    /// name them, unless `compress.keepClassnames` is set too. Defaults to
-    /// false.
+    /// Keep class names, also the property keys that `props` would rename and
+    /// that name anonymous classes. Compression still removes the unused
+    /// names of class expressions, and moves anonymous classes out of the
+    /// bindings that name them, unless `compress.keepClassnames` is set too.
+    /// Defaults to false.
     pub keep_class_names: Option<bool>,
-    /// Keep function names. Compression still removes the unused names of
-    /// function expressions and the names of functions that move to their
-    /// use, and moves anonymous functions out of the bindings that name
-    /// them, unless `compress.keepFnames` is set too. Defaults to false.
+    /// Keep function names, also the property keys that `props` would rename
+    /// and that name anonymous functions and methods. Compression still
+    /// removes the unused names of function expressions and the names of
+    /// functions that move to their use, and moves anonymous functions out of
+    /// the bindings that name them, unless `compress.keepFnames` is set too.
+    /// Defaults to false.
     pub keep_fn_names: Option<bool>,
+    /// Property name mangling. `true` uses default options. Defaults to
+    /// false.
+    pub props: Option<BoolOr<JsManglePropsConfig>>,
     /// Names that are never mangled and that mangled names never take.
     pub reserved: Option<Vec<String>>,
     /// Mangle top-level names too. Exported names are kept. Defaults to
@@ -215,8 +221,52 @@ impl From<JsMangleConfig> for MangleOptions {
         Self {
             keep_classnames: options.keep_class_names.unwrap_or(defaults.keep_classnames),
             keep_fnames: options.keep_fn_names.unwrap_or(defaults.keep_fnames),
+            props: match options.props {
+                None | Some(BoolOr::Bool(false)) => None,
+                Some(BoolOr::Bool(true)) => Some(PropertyMangleOptions::default()),
+                Some(BoolOr::Options(options)) => Some(options.into()),
+            },
             reserved: options.reserved.unwrap_or(defaults.reserved),
             toplevel: options.top_level.unwrap_or(defaults.toplevel),
+        }
+    }
+}
+
+/// Property mangling options.
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    serde(default, rename_all = "camelCase", deny_unknown_fields)
+)]
+#[derive(Clone, Debug, Default)]
+pub struct JsManglePropsConfig {
+    /// Mangle DOM and JavaScript builtin property names too.
+    /// `constructor` and `__proto__` are still kept. Defaults to false.
+    pub builtins: Option<bool>,
+    /// Keep every property name that is written quoted somewhere. Defaults to
+    /// false.
+    pub keep_quoted: Option<bool>,
+    /// Mangle only the names that this regular expression matches. The
+    /// pattern uses the syntax of the Rust `regex` crate and has no slashes
+    /// or flags: write `^_`, not `/^_/`. A pattern that does not compile,
+    /// such as one with a lookaround, is reported as an error.
+    pub regex: Option<String>,
+    /// Property names that are never mangled.
+    pub reserved: Option<Vec<String>>,
+    /// Mangle the names of properties of undeclared globals, `import.meta`,
+    /// imports, and `import()` results too. Defaults to false.
+    pub undeclared: Option<bool>,
+}
+
+impl From<JsManglePropsConfig> for PropertyMangleOptions {
+    fn from(options: JsManglePropsConfig) -> Self {
+        let defaults = Self::default();
+        Self {
+            builtins: options.builtins.unwrap_or(defaults.builtins),
+            keep_quoted: options.keep_quoted.unwrap_or(defaults.keep_quoted),
+            regex: options.regex.or(defaults.regex),
+            reserved: options.reserved.unwrap_or(defaults.reserved),
+            undeclared: options.undeclared.unwrap_or(defaults.undeclared),
         }
     }
 }
@@ -260,7 +310,18 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
 
     // ======================= Minify =======================
     {
-        let minifier = options.minifier.unwrap_or_default().into();
+        let minifier: MinifierOptions = options.minifier.unwrap_or_default().into();
+        let regex_error = minifier
+            .mangle
+            .as_ref()
+            .and_then(|mangle| mangle.props.as_ref())
+            .and_then(PropertyMangleOptions::regex_error);
+        if let Some(error) = regex_error {
+            let mut diagnostic = Diagnostic::error("Invalid property mangling regex", DUMMY_SP);
+            diagnostic.help = Some(error.into());
+            output.diagnostics.push(diagnostic);
+            return output;
+        }
         Minifier::minify(&mut ast, minifier);
     }
 
@@ -278,4 +339,45 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
     }
 
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn property_regex(regex: &str) -> JsMinifyApiOptions {
+        let props = JsManglePropsConfig {
+            regex: Some(regex.into()),
+            ..JsManglePropsConfig::default()
+        };
+        let mangle = JsMangleConfig {
+            props: Some(BoolOr::Options(props)),
+            ..JsMangleConfig::default()
+        };
+        JsMinifyApiOptions {
+            minifier: Some(JsMinifierConfig {
+                mangle: Some(BoolOr::Options(mangle)),
+                ..JsMinifierConfig::default()
+            }),
+            ..JsMinifyApiOptions::default()
+        }
+    }
+
+    fn has_error(output: &JsOutput) -> bool {
+        output
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.severity == Severity::Error)
+    }
+
+    #[test]
+    fn property_mangling_regex() {
+        let output = minify_js("export const a = { _b: 1 };", property_regex("(?=_)"));
+        assert!(has_error(&output));
+        assert!(output.code.is_empty());
+
+        let output = minify_js("export const a = { _b: 1 };", property_regex("^_"));
+        assert!(!has_error(&output));
+        assert!(!output.code.contains("_b"));
+    }
 }

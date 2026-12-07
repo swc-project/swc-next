@@ -1,0 +1,10 @@
+const { readFileSync } = require("fs");
+let plugin;
+({ myPlugin: plugin } = globalThis);
+Object.defineProperty(globalThis, "myGlobal", { value: 1 });
+export const object = { readFileSync, myPlugin: plugin, hasPlugin: "hasPlugin" in globalThis, myGlobal: 1, renamed: 2 };
+let lazyPath;
+export const lazy = () => (lazyPath ??= require("node:path")).basename("/a/lazy");
+const copied = { ...require("node:path") };
+export const spread = copied.basename("/a/spread");
+export const pathLocal = { basename: 1, _local: 2 };

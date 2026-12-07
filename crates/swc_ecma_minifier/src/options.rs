@@ -13,8 +13,8 @@ pub struct MinifierOptions {
     /// `None` disables mangling. In JSON, `true` selects the default settings
     /// and `false` disables mangling. Enabled by default.
     #[serde(
-        deserialize_with = "deserialize_mangle",
-        serialize_with = "serialize_mangle"
+        deserialize_with = "deserialize_bool_or",
+        serialize_with = "serialize_bool_or"
     )]
     pub mangle: Option<MangleOptions>,
 }
@@ -32,21 +32,31 @@ impl Default for MinifierOptions {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MangleOptions {
-    /// Keep the names of classes, and of the bindings that give their names
-    /// to anonymous classes, as in `const a = class {}`. A class's `name`
-    /// property reads its name. Compression still removes the unused names
+    /// Keep the names of classes, and of the bindings and property keys that
+    /// give their names to anonymous classes, as in `const a = class {}` and
+    /// `{ a: class {} }`. A class's `name` property reads its name. Compression still removes the unused names
     /// of class expressions, and moves anonymous classes out of the bindings
     /// that name them, unless `CompressOptions::keep_classnames` is set too.
     /// Disabled by default.
     pub keep_classnames: bool,
     /// Keep the names of function declarations and expressions, and of the
-    /// bindings that give their names to anonymous functions, as in
-    /// `const a = () => {}`. A function's `name` property reads its name.
+    /// bindings and property keys that give their names to anonymous
+    /// functions and methods, as in `const a = () => {}`, `{ a: () => {} }`,
+    /// and `class { a() {} }`. A function's `name` property reads its name.
     /// Compression still removes the unused names of function expressions
     /// and the names of function declarations that move to their use, and
     /// moves anonymous functions out of the bindings that name them, unless
     /// `CompressOptions::keep_fnames` is set too. Disabled by default.
     pub keep_fnames: bool,
+    /// Property mangling settings. `None` keeps property names. In JSON,
+    /// `true` selects the default settings and `false` keeps property names.
+    /// Disabled by default.
+    #[serde(
+        alias = "properties",
+        deserialize_with = "deserialize_bool_or",
+        serialize_with = "serialize_bool_or"
+    )]
+    pub props: Option<PropertyMangleOptions>,
     /// Names that are never mangled and that mangled names never take.
     /// Empty by default.
     pub reserved: Vec<String>,
@@ -57,6 +67,104 @@ pub struct MangleOptions {
     pub toplevel: bool,
 }
 
+/// Settings for property name mangling, which renames the property names
+/// that the program reads and writes through static names, such as `b` in
+/// `a.b`, `{ b: 1 }`, `class { b() {} }`, `const { b } = a`, `"b" in a`,
+/// `Object.defineProperty(a, "b", c)`, the other `Object` and `Reflect`
+/// functions that take a property name, such as `Reflect.get(a, "b")`, also
+/// through `globalThis.Reflect` and a variable that holds `Reflect`, as
+/// `reflect` in `const reflect = Reflect`, and through a variable that holds
+/// one, as `get` in `const get = Reflect.get` and `read` in
+/// `const read = get`,
+/// `a.hasOwnProperty("b")`, `a.propertyIsEnumerable("b")`,
+/// `a.__lookupGetter__("b")` and the other legacy accessor methods, also
+/// through `call` and a variable that holds the method of
+/// `Object.prototype`, as `hasOwn.call(a, "b")` for
+/// `const hasOwn = {}.hasOwnProperty`, `has(a, "b")` for
+/// `const has = Function.call.bind(hasOwn)`, `has("b")` for
+/// `const has = Function.call.bind(hasOwn, a)` and `const has = hasOwn.bind(a)`,
+/// and `get(a, "b")` for `const get = Reflect.get.bind(Reflect)`, and the
+/// replacer array of
+/// `JSON.stringify(a, ["b"])`, also through a conditional expression, a
+/// spread, as in `[...keys]`, and a variable that only the array is
+/// assigned to, as `keys` in `const keys = ["b"]`. The names of such an array that other code reads
+/// too, as in `keys.includes("b")`, are kept. When the program defines a
+/// method of one of these names itself, also by name, as in
+/// `Object.defineProperty(c, "hasOwnProperty", d)`, the names that calls
+/// such as `a.hasOwnProperty("b")` and `c.hasOwnProperty.call(a, "b")` pass
+/// are kept, because the method can compare them as strings.
+///
+/// As in terser, this is only safe for programs that never compute a
+/// property name, such as `a[name]`, for a mangled name, and never read one
+/// from data, such as parsed JSON. Names that a property of an undeclared
+/// global or of an import reads, such as `b` in `window.b` or in `ns.b` for
+/// `import * as ns from "a"` and `import("a").then(ns => ns.b)`, also
+/// through a class that extends one, its
+/// instances and subclasses, and `this` and `super` in it, and through the
+/// top-level `this` of a script, are kept unless
+/// `undeclared` is set, and so are
+/// the names of DOM and JavaScript builtin properties and the names that a
+/// `with` statement can look up on its object.
+///
+/// Other names of objects that the program exchanges with external code are
+/// mangled too, as in terser, and must be kept with `reserved` or `regex`:
+/// the keys of objects that the program passes to, returns to, or assigns
+/// for external code, as `b` in `lib.f({ b: 1 })` and in
+/// `module.exports = { b }`, the methods of a class that overrides an
+/// external class, as `componentDidMount` in
+/// `class extends Component { componentDidMount() {} }`, and the keys that
+/// the program destructures from values that external code passes to its
+/// callbacks, as `b` in `lib.load().then(({ b }) => b)`. The module
+/// namespace that `import("a").then` passes to its callback is not such a
+/// value: its names are kept.
+///
+/// Each minification chooses the names from its own input, and no name
+/// cache carries them to another one. Code that is minified separately but
+/// shares objects, such as the chunks of one application, can therefore get
+/// different names for the same property; minify such code together or keep
+/// the shared names with `reserved`.
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PropertyMangleOptions {
+    /// Mangle the names of DOM and JavaScript builtin properties too.
+    /// `constructor` and `__proto__`, which have a meaning in syntax, are
+    /// still kept. Disabled by default.
+    pub builtins: bool,
+    /// Keep every name that is written quoted somewhere, as in `a["b"]`,
+    /// `{ "b": 1 }`, `"b" in a`, or `Object.defineProperty(a, "b", c)`.
+    /// Disabled by default.
+    pub keep_quoted: bool,
+    /// A regular expression in the syntax of the `regex` crate. Only names
+    /// that it matches are mangled, such as `^_` for names that start with an
+    /// underscore. All names when absent. A pattern that does not compile
+    /// mangles no name; `PropertyMangleOptions::regex_error` reports it.
+    pub regex: Option<String>,
+    /// Property names that are never mangled. Empty by default.
+    pub reserved: Vec<String>,
+    /// Mangle the names that properties of undeclared globals read too, such
+    /// as `b` in `window.b`, `const { b } = window`, and `"b" in window`,
+    /// and of `import.meta`, imports, and `import()` results, also through a
+    /// variable that one initializes, assigns, or destructures, also as a
+    /// default value, as `app` in `const { app } = require("electron")` and
+    /// `fs` in `function f(fs = require("fs")) {}`, of the module namespace
+    /// that `import("a").then` passes to its callback, of the elements that
+    /// `for-of` reads from one, of a class that extends one, its instances
+    /// and subclasses, and `this` and `super` in it, as `b` in
+    /// `class extends Base { a() { super.b() } }`, and of the top-level
+    /// `this` of a script. Disabled by default.
+    pub undeclared: bool,
+}
+
+impl PropertyMangleOptions {
+    /// Returns the error message when `regex` does not compile.
+    pub fn regex_error(&self) -> Option<String> {
+        let pattern = self.regex.as_deref()?;
+        regex::Regex::new(pattern)
+            .err()
+            .map(|error| error.to_string())
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum BoolOr<T> {
@@ -64,18 +172,19 @@ enum BoolOr<T> {
     Options(T),
 }
 
-fn deserialize_mangle<'de, D: Deserializer<'de>>(
+/// Reads `true` as the default settings and `false` as `None`.
+fn deserialize_bool_or<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(
     deserializer: D,
-) -> Result<Option<MangleOptions>, D::Error> {
+) -> Result<Option<T>, D::Error> {
     Ok(match BoolOr::deserialize(deserializer)? {
-        BoolOr::Bool(true) => Some(MangleOptions::default()),
+        BoolOr::Bool(true) => Some(T::default()),
         BoolOr::Bool(false) => None,
         BoolOr::Options(options) => Some(options),
     })
 }
 
-fn serialize_mangle<S: Serializer>(
-    options: &Option<MangleOptions>,
+fn serialize_bool_or<S: Serializer, T: Serialize>(
+    options: &Option<T>,
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
     match options {

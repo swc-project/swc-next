@@ -86,6 +86,16 @@ impl Alphabet {
     }
 }
 
+/// Returns the `index`th name in order of length, with the characters in
+/// default order. The first character varies fastest.
+pub(crate) fn name(index: usize) -> String {
+    let alphabet = Alphabet {
+        first: *FIRST,
+        rest: *REST,
+    };
+    alphabet.name(index)
+}
+
 /// The size of a block of source text sampled for character frequencies.
 const SAMPLE_BLOCK: usize = 4096;
 /// The number of sampled blocks above which blocks are skipped.
