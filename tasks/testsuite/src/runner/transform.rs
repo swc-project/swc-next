@@ -2,7 +2,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use swc_next::js::{
     CommentsOption, JsOutput, JsTransformApiOptions,
-    transformer::{transform_js_v1_recovering, transform_js_v2_recovering},
+    transformer::{JsFeature, transform_js_v1_recovering, transform_js_v2_recovering},
 };
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{AstCtx, Diagnostic, Lang, Severity};
@@ -28,6 +28,22 @@ impl<C: TransformCase> Runner<C> for TransformerV2Runner {
     const NAME: &'static str = "transform_v2";
 
     fn run(case: &C) -> TestResult {
+        if case.supports_options()
+            && let Some(features) = case
+                .options()
+                .transformer
+                .and_then(|transformer| transformer.features)
+            && features.keys().any(|feature| {
+                !matches!(
+                    feature,
+                    JsFeature::ClassStaticBlock | JsFeature::OptionalCatchBinding
+                )
+            })
+        {
+            let root = workspace_root().unwrap();
+            let path = case.path().strip_prefix(root).unwrap().to_path_buf();
+            return TestResult::Skipped { path };
+        }
         run_with(case, transform_js_v2_recovering)
     }
 }
