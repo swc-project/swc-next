@@ -2843,10 +2843,23 @@ mod tests {
         assert!(output.contains("/* #__PURE__ */ "), "{output}");
 
         let output = minify_with_comments("function f(g){return /*#__PURE__*/g()}");
-        assert!(output.contains("return /* #__PURE__ */ "), "{output}");
+        assert!(output.contains("return/* #__PURE__ */ "), "{output}");
 
         let output = minify_with_comments("function f(g){return /*#__PURE__*/(g())}");
-        assert!(output.contains("return /* #__PURE__ */ "), "{output}");
+        assert!(output.contains("(/* #__PURE__ */ _())"), "{output}");
+
+        let output =
+            minify_with_comments("function f(c,g,k){return !c ? /*#__PURE__*/g(2) : k(1)}");
+        assert!(output.contains(":/* #__PURE__ */ "), "{output}");
+
+        let options = Options {
+            preserve_parens: false,
+            ..Options::default()
+        };
+        let output =
+            minify_parsed_with_comments("function f(C){(/*#__PURE__*/new C()).m()}", options);
+        let output = minify_parsed_with_comments(&output, options);
+        assert!(output.contains(".m()"), "{output}");
 
         let options = Options {
             preserve_parens: false,
@@ -2860,22 +2873,22 @@ mod tests {
     #[test]
     fn moved_operand_comments() {
         let output = minify_with_comments("x = typeof /*#__PURE__*/ f() === \"string\";");
-        assert_eq!(output, "x=\"string\"==typeof /* #__PURE__ */ f();");
+        assert_eq!(output, "x=\"string\"==typeof/* #__PURE__ */ f();");
 
         let output = minify_with_comments("x = typeof /*#__PURE__*/ f() === \"undefined\";");
-        assert_eq!(output, "x=\"u\"<typeof /* #__PURE__ */ f();");
+        assert_eq!(output, "x=\"u\"<typeof/* #__PURE__ */ f();");
 
         let output = minify_with_comments("x = typeof /*#__PURE__*/ f() > \"u\";");
-        assert_eq!(output, "x=\"u\"<typeof /* #__PURE__ */ f();");
+        assert_eq!(output, "x=\"u\"<typeof/* #__PURE__ */ f();");
     }
 
     #[test]
     fn collapsed_value_comments() {
         let output = minify_with_comments("function f(g, h) { const a = /*#__PURE__*/ h(); g(a) }");
-        assert!(output.contains("= /* #__PURE__ */ "));
+        assert!(output.contains("=/* #__PURE__ */ "));
 
         let output = minify_with_comments("function f(g, h) { let a; a = /*#__PURE__*/h(); g(a) }");
-        assert!(output.contains("= /* #__PURE__ */ "));
+        assert!(output.contains("=/* #__PURE__ */ "));
 
         let output = minify_with_comments(
             "function f(g, h) { const a = import(/* webpackIgnore: true */ h); g(a) }",
@@ -2948,7 +2961,7 @@ mod tests {
     fn moved_function_comments() {
         let output =
             minify_with_comments("function f(g){function h(){return /*#__PURE__*/i()}g(h)}");
-        assert!(output.contains("{return /* #__PURE__ */ i()}"));
+        assert!(output.contains("{return/* #__PURE__ */ i()}"));
 
         // The annotation of the removed call is removed too.
         let output =

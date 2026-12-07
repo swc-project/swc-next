@@ -730,11 +730,17 @@ pub(super) fn noinline(ast: &Ast<'_>, start: u32) -> bool {
     annotated_before(ast, start, &[b"@__NOINLINE__", b"#__NOINLINE__"])
 }
 
-/// Removes the `/* #__PURE__ */` annotations that no longer come right
-/// before a call or a `new` expression, because compression removed the
-/// expression that they annotated. The code generator prints a comment
-/// before the first node that starts after it, so such an annotation
-/// would mark other code as pure.
+/// Moves the `/* #__PURE__ */` annotations of calls to the call nodes, and
+/// removes the annotations that no longer come right before a call or a
+/// `new` expression, because compression removed the expression that they
+/// annotated. The code generator prints a comment before the first node
+/// that starts after it, so a comment would mark other code as pure when
+/// compression moved its call, as in `!a ? /* #__PURE__ */ f() : g()` to
+/// `a ? g() : f()`, or removed the parentheses around it, as in
+/// `(/* #__PURE__ */ f()).g()`. The code generator prints the annotation of
+/// a call node before the call, in parentheses when needed. A `new`
+/// expression has no such mark, so its annotation stays a comment, and is
+/// removed when the `new` expression starts the callee of a call.
 pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
     let source = ast.source().as_bytes();
     let is_pure = |comment: &swc_next_ecma_ast::Comment| {
@@ -749,15 +755,12 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
     }
     let mut calls = Calls {
         ast,
-        starts: FxHashSet::default(),
-        leading: FxHashMap::default(),
-        inner: FxHashSet::default(),
+        calls: FxHashMap::default(),
+        news: FxHashSet::default(),
+        leading: FxHashSet::default(),
     };
     calls.visit_program(ast.root_program());
-    let Calls {
-        starts, leading, ..
-    } = calls;
-    // Leading calls whose annotations move to the call nodes.
+    let Calls { calls, news, .. } = calls;
     let mut marked = Vec::new();
     // An annotation applies to the first code after it, past white space
     // and the comments that follow it.
@@ -777,6 +780,10 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
             Some((start, applies_to)) if start == first => applies_to,
             _ => first,
         };
+        next = Some((comment.span.start, applies_to));
+        if !is_pure(&comment) {
+            continue;
+        }
         // An annotation before parentheses, as in `/* #__PURE__ */ (f())`,
         // applies to the call in them.
         let rest = &source[applies_to as usize..];
@@ -785,22 +792,17 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
                 .iter()
                 .position(|byte| *byte != b'(' && !byte.is_ascii_whitespace())
                 .unwrap_or(rest.len()) as u32;
-        kept[index] = !is_pure(&comment)
-            || match [applies_to, parenthesized]
-                .into_iter()
-                .find(|start| starts.contains(start) || leading.contains_key(start))
-            {
-                Some(start) if starts.contains(&start) => true,
-                Some(start) => {
-                    marked.push(leading[&start]);
-                    false
-                }
-                None => false,
-            };
-        next = Some((comment.span.start, applies_to));
-    }
-    if kept.iter().all(|kept| *kept) {
-        return;
+        kept[index] = false;
+        for start in [applies_to, parenthesized] {
+            if let Some(call) = calls.get(&start) {
+                marked.push(*call);
+                break;
+            }
+            if news.contains(&start) {
+                kept[index] = true;
+                break;
+            }
+        }
     }
     let mut retained = ArenaVec::new_in(ast.allocator());
     for (comment, kept) in comments.iter().zip(kept) {
@@ -809,24 +811,22 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
         }
     }
     ast.set_attached_comments(retained);
-    // The code generator prints the parentheses around a marked call.
     for call in marked {
         call.set_pure(ast, true);
     }
 }
 
-/// Collects the start positions of the calls and `new` expressions in a
-/// tree.
+/// Collects the calls and `new` expressions in a tree by their start
+/// positions.
 struct Calls<'a, 'b> {
     ast: &'b Ast<'a>,
-    starts: FxHashSet<u32>,
-    /// Calls that start the callee of another call, as `f()` in
-    /// `(f()).g()`. The code generator prints such a call without its
-    /// parentheses, so an annotation printed before it would apply to the
-    /// other call.
-    leading: FxHashMap<u32, CallExpression>,
-    /// The calls of `leading`, found before they are entered.
-    inner: FxHashSet<NodeId>,
+    /// The outermost call that starts at each position.
+    calls: FxHashMap<u32, CallExpression>,
+    /// The `new` expressions that do not start the callee of a call.
+    news: FxHashSet<u32>,
+    /// The `new` expressions that start the callee of a call, as in
+    /// `(new A()).b()`, found before they are entered.
+    leading: FxHashSet<NodeId>,
 }
 
 impl<'a> Visit<'a> for Calls<'a, '_> {
@@ -848,22 +848,21 @@ impl<'a> Visit<'a> for Calls<'a, '_> {
                             parenthesized.expression(ast)
                         }
                         ExprData::TaggedTemplateExpression(tagged) => tagged.tag(ast),
-                        ExprData::CallExpression(inner) => {
-                            self.inner.insert(inner.node_id());
+                        ExprData::CallExpression(inner) => inner.callee(ast),
+                        ExprData::NewExpression(new) => {
+                            self.leading.insert(new.node_id());
                             break;
                         }
                         _ => break,
                     };
                 }
-                let start = ast.span(call.node_id()).start;
-                if self.inner.contains(&call.node_id()) {
-                    self.leading.insert(start, call);
-                } else {
-                    self.starts.insert(start);
-                }
+                // A call is entered before the calls in its callee.
+                self.calls
+                    .entry(ast.span(call.node_id()).start)
+                    .or_insert(call);
             }
-            NodeKindData::NewExpression(new) => {
-                self.starts.insert(ast.span(new.node_id()).start);
+            NodeKindData::NewExpression(new) if !self.leading.contains(&new.node_id()) => {
+                self.news.insert(ast.span(new.node_id()).start);
             }
             _ => {}
         }
