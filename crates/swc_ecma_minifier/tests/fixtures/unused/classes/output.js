@@ -1,1 +1,1 @@
-function f(t){return t.B,1}function g(t){return t.B,1}function h(t){class n{static x=t()}return 1}function i(t){class n{[t](){}}return 1}function j(t){class n{static{t()}}return 1}function k(t){return 1}function l(t){return Symbol.for("N"),t.B,1}
+function f(t){return t.B,1}function g(t){return t.B,1}function h(t){class n{static x=t()}return 1}function i(t){class n{[t](){}}return 1}function j(t){class n{static{t()}}return 1}function k(t){return 1}function l(t){return Symbol.for("N"),t.B,1}function m(t){class n extends t(()=>n){}}

@@ -165,7 +165,8 @@ enum Container {
     Function(Function),
     Declarator(VariableDeclarator),
     /// A class declaration whose members have no side effects. Its
-    /// heritage is kept; see `effects::class_members`.
+    /// heritage is kept, so only its body is removed; see
+    /// `effects::class_members`.
     Class(Class),
     /// A declarator whose initializer can have side effects. The traversal
     /// keeps the side effects, so only the reads in the parts that
@@ -181,7 +182,7 @@ impl Container {
         Some(match self {
             Container::Function(function) => ast.span(function.node_id()),
             Container::Declarator(declarator) => ast.span(declarator.node_id()),
-            Container::Class(class) => ast.span(class.node_id()),
+            Container::Class(class) => ast.span(class.body(ast).node_id()),
             Container::Effects(_) => return None,
         })
     }
