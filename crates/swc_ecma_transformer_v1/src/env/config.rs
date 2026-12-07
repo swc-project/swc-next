@@ -363,6 +363,26 @@ mod tests {
             options,
             resolve(Target::Browserslist(vec!["defaults".into()]))
         );
+        assert!(!options.es2016.exponentiation);
+        assert!(!options.es2019.optional_catch_binding);
+        assert!(options.es2020.optional_chaining.is_none());
+
+        let resolved = Target::Browserslist(vec!["defaults".into()])
+            .resolve()
+            .unwrap();
+        let crate::env::target::ResolvedTarget::Engines(engines) = resolved else {
+            panic!("expected resolved engines for defaults query");
+        };
+        for ignored in [
+            Engine::OperaMini,
+            Engine::Blackberry,
+            Engine::Baidu,
+            Engine::Kaios,
+            Engine::Qq,
+            Engine::Uc,
+        ] {
+            assert!(!engines.contains_key(&ignored));
+        }
     }
 
     #[test]

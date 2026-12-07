@@ -146,6 +146,9 @@ impl Target {
                 let mut engines = BTreeMap::<Engine, Version>::new();
                 for distribution in distributions {
                     let name = match distribution.name() {
+                        // Browsers without compat data in `compat-table` or `core-js-compat`.
+                        // SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/preset_env_base/src/lib.rs#L120>.
+                        "and_qq" | "and_uc" | "baidu" | "bb" | "kaios" | "op_mini" => continue,
                         "and_chr" => "chrome",
                         "and_ff" => "firefox",
                         "ios_saf" => "ios",
@@ -174,11 +177,22 @@ impl ResolvedTarget {
     pub(super) fn needs(&self, feature: Feature) -> bool {
         match self {
             Self::Edition(version) => *version < feature.edition(),
-            Self::Engines(engines) => engines.iter().any(|(engine, version)| {
-                feature
-                    .support()
+            Self::Engines(engines) => engines.iter().any(|(&engine, version)| {
+                let support = feature.support();
+                support
                     .iter()
-                    .find(|(supported, _)| engine == supported)
+                    .find(|(supported, _)| *supported == engine)
+                    .or_else(|| {
+                        // Fall back to Chrome versions when Android data is missing.
+                        // SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/preset_env_base/src/version.rs#L181>.
+                        if engine == Engine::Android {
+                            support
+                                .iter()
+                                .find(|(supported, _)| *supported == Engine::Chrome)
+                        } else {
+                            None
+                        }
+                    })
                     .is_none_or(|(_, minimum)| version < minimum)
             }),
             Self::EmptyQuery => false,
