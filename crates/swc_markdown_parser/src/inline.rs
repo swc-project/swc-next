@@ -477,11 +477,25 @@ impl CandidateTarget<'_> {
     }
 }
 
-#[derive(Default)]
-struct LabelLookahead {
+struct InlineRange<'a> {
+    end: usize,
+    // No single-dollar closer starts at or after this boundary within the range.
+    single_math_limit: &'a mut usize,
+}
+
+impl InlineRange<'_> {
+    fn reborrow(&mut self) -> InlineRange<'_> {
+        InlineRange {
+            end: self.end,
+            single_math_limit: self.single_math_limit,
+        }
+    }
+}
+
+struct LabelLookahead<'a> {
     emphasis_closers: SmallVec<[Span; 2]>,
     crossed_closes: SmallVec<[usize; 1]>,
-    no_single_math_closer: bool,
+    range: InlineRange<'a>,
 }
 
 struct LinkContext {
@@ -572,7 +586,11 @@ impl<'a> Parser<'a> {
         let bytes = self.input.text.as_bytes();
         let starts = autolinks.starts();
         let mut openings = SmallVec::new();
-        let mut no_single_math_closer = false;
+        let mut single_math_limit = end;
+        let mut range = InlineRange {
+            end,
+            single_math_limit: &mut single_math_limit,
+        };
         let mut text_start = start;
         let mut p = start;
         while p < end {
@@ -676,7 +694,7 @@ impl<'a> Parser<'a> {
                         .map(|n| (p, p + n, InlineKind::Extension(InlineExtension::Entity)))
                 }
                 b'{' | b'$' => {
-                    let (next, kind) = self.delimited_inline(p, end, &mut no_single_math_closer);
+                    let (next, kind) = self.delimited_inline(p, range.reborrow());
                     let Some(kind) = kind else {
                         p = next;
                         continue;
@@ -684,14 +702,14 @@ impl<'a> Parser<'a> {
                     Some((p, next, kind))
                 }
                 b'!' if p + 1 < end && bytes[p + 1] == b'[' => {
-                    self.link(p, end, depth, true, &openings, autolinks)
+                    self.link(p, range.reborrow(), depth, true, &openings, autolinks)
                 }
                 b'[' => match bytes[..end].get(p + 1) {
                     Some(b'^') if self.options.dialect == Dialect::Extended => {
-                        self.footnote_or_link(p, end, depth, &openings, autolinks)
+                        self.footnote_or_link(p, range.reborrow(), depth, &openings, autolinks)
                     }
                     Some(b'[') if let Some(wiki) = self.wiki_link(p, end) => Some(wiki),
-                    _ => self.link(p, end, depth, false, &openings, autolinks),
+                    _ => self.link(p, range.reborrow(), depth, false, &openings, autolinks),
                 },
                 b'<' => self.angle(p, end).map(|(next, kind)| {
                     let kind = match kind {
@@ -781,19 +799,20 @@ impl<'a> Parser<'a> {
     fn footnote_or_link(
         &mut self,
         start: usize,
-        end: usize,
+        range: InlineRange<'_>,
         depth: usize,
-        openings: &[Opening],
+        openings: &SmallVec<[Opening; 2]>,
         autolinks: LiteralAutolinks,
     ) -> Option<(usize, usize, InlineKind)> {
         let bytes = self.input.text.as_bytes();
+        let end = range.end;
         let body = start + 2;
         let limit = end.min(body.saturating_add(self.work));
         let length = match crate::footnote::scan_label(&bytes[body..limit]) {
             Ok(length) => length,
             Err(length) => {
                 self.work -= length;
-                return self.link(start, end, depth, false, openings, autolinks);
+                return self.link(start, range, depth, false, openings, autolinks);
             }
         };
         self.work -= length;
@@ -856,13 +875,13 @@ impl<'a> Parser<'a> {
     fn delimited_inline(
         &mut self,
         p: usize,
-        end: usize,
-        no_single_math_closer: &mut bool,
+        range: InlineRange<'_>,
     ) -> (usize, Option<InlineKind>) {
+        let end = range.end;
         let bytes = self.input.text.as_bytes();
         if bytes[p] == b'$' && self.options.dialect == Dialect::Extended {
             let width = run(bytes, p, end);
-            return match self.math(p, end, width, no_single_math_closer) {
+            return match self.math(p, width, range) {
                 Some(next) => (
                     next,
                     Some(InlineKind::Extension(InlineExtension::Math {
@@ -887,23 +906,20 @@ impl<'a> Parser<'a> {
             None => (p + 1, None),
         }
     }
-    fn math(
-        &mut self,
-        p: usize,
-        end: usize,
-        width: usize,
-        no_single_closer: &mut bool,
-    ) -> Option<usize> {
+    fn math(&mut self, p: usize, width: usize, range: InlineRange<'_>) -> Option<usize> {
+        let end = range.end;
+        let limit = if width == 1 {
+            *range.single_math_limit
+        } else {
+            end
+        };
         let bytes = self.input.text.as_bytes();
         let body = p + width;
-        if width > 2
-            || body >= end
-            || width == 1 && (*no_single_closer || bytes[body].is_ascii_whitespace())
-        {
+        if width > 2 || body >= limit || width == 1 && bytes[body].is_ascii_whitespace() {
             return None;
         }
         let mut i = body;
-        while i < end && self.work > 0 {
+        while i < limit && self.work > 0 {
             self.work -= 1;
             match bytes[i] {
                 b'\\' => i = (i + 2).min(end),
@@ -923,11 +939,10 @@ impl<'a> Parser<'a> {
                 _ => i += 1,
             }
         }
-        // After each single-dollar run the scan resumes at its next byte,
-        // including when an escape consumed that dollar. A later opener in
-        // this same inline range therefore sees a suffix we already checked.
-        if width == 1 && i == end && self.work != 0 {
-            *no_single_closer = true;
+        // A search from an earlier opener resumes at this body after consuming
+        // the dollar as the end of a run or as an escaped byte.
+        if width == 1 && i >= limit && self.work != 0 {
+            *range.single_math_limit = body;
         }
         None
     }
@@ -1101,10 +1116,10 @@ impl<'a> Parser<'a> {
     fn scan_link_label(
         &mut self,
         start: usize,
-        end: usize,
-        openings: &[Opening],
-        lookahead: &mut LabelLookahead,
+        openings: &SmallVec<[Opening; 2]>,
+        lookahead: &mut LabelLookahead<'_>,
     ) -> Option<(usize, bool)> {
+        let end = lookahead.range.end;
         let bytes = self.input.text.as_bytes();
         let limit = end.min(start.saturating_add(self.work));
         let plain = &bytes[start..limit];
@@ -1122,6 +1137,7 @@ impl<'a> Parser<'a> {
             self.work -= 1;
             return Some((pos, true));
         }
+        let openings = openings.as_slice();
         let markers = if openings.is_empty() {
             &LABEL_AND_EXTENSIONS
         } else {
@@ -1138,7 +1154,7 @@ impl<'a> Parser<'a> {
         end: usize,
         mut nested: usize,
         openings: &[Opening],
-        lookahead: &mut LabelLookahead,
+        lookahead: &mut LabelLookahead<'_>,
         markers: &AsciiByteSet,
     ) -> Option<usize> {
         let bytes = self.input.text.as_bytes();
@@ -1191,7 +1207,8 @@ impl<'a> Parser<'a> {
                     }
                 }
                 b'{' | b'$' => {
-                    pos = self.skip_label_extension(pos, end, nested, lookahead)?;
+                    debug_assert_eq!(end, lookahead.range.end);
+                    pos = self.skip_label_extension(pos, nested, lookahead)?;
                     continue;
                 }
                 b'[' => nested += 1,
@@ -1208,11 +1225,10 @@ impl<'a> Parser<'a> {
     fn skip_label_extension(
         &mut self,
         pos: usize,
-        end: usize,
         nested: usize,
-        lookahead: &mut LabelLookahead,
+        lookahead: &mut LabelLookahead<'_>,
     ) -> Option<usize> {
-        let (next, kind) = self.delimited_inline(pos, end, &mut lookahead.no_single_math_closer);
+        let (next, kind) = self.delimited_inline(pos, lookahead.range.reborrow());
         if kind.is_some() && self.find(pos, next, "]").is_some() {
             // An extension can extend beyond the link label. Find the bracket
             // that would close it if the extension were ordinary inline text.
@@ -1241,10 +1257,10 @@ impl<'a> Parser<'a> {
     fn link(
         &mut self,
         p: usize,
-        end: usize,
+        range: InlineRange<'_>,
         depth: usize,
         image: bool,
-        openings: &[Opening],
+        openings: &SmallVec<[Opening; 2]>,
         autolinks: LiteralAutolinks,
     ) -> Option<(usize, usize, InlineKind)> {
         let inactive = self.inactive_links.get(&p).copied();
@@ -1252,9 +1268,13 @@ impl<'a> Parser<'a> {
             return None;
         }
         let open = p + usize::from(image);
-        let mut lookahead = LabelLookahead::default();
-        let (label_end, plain_label) =
-            self.scan_link_label(open + 1, end, openings, &mut lookahead)?;
+        let end = range.end;
+        let mut lookahead = LabelLookahead {
+            emphasis_closers: SmallVec::new(),
+            crossed_closes: SmallVec::new(),
+            range,
+        };
+        let (label_end, plain_label) = self.scan_link_label(open + 1, openings, &mut lookahead)?;
         let link = self.select_link_target(
             open + 1,
             label_end,

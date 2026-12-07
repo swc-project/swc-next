@@ -2088,6 +2088,22 @@ mod tests {
                 .any(|node| matches!(node.kind, InlineKind::Link(_)))
         );
 
+        let source = "[$5](/prices), ".repeat(48);
+        let doc = parse_extended(&source);
+        let nodes = paragraph(&doc, &doc.blocks[0]);
+        assert_eq!(
+            nodes
+                .iter()
+                .filter(|node| matches!(node.kind, InlineKind::Link(_)))
+                .count(),
+            48
+        );
+        assert!(
+            !nodes
+                .iter()
+                .any(|node| matches!(node.kind, InlineKind::Recovery(_)))
+        );
+
         let doc = parse_extended("[$5](/prices) then $x$");
         let last = paragraph(&doc, &doc.blocks[0]).last().unwrap();
         assert!(matches!(
@@ -2095,6 +2111,18 @@ mod tests {
             InlineKind::Extension(InlineExtension::Math { display: false })
         ));
         assert_eq!(doc.text(last.span), "$x$");
+
+        let doc = parse_extended("[$5](/a) [$x[$y](/b)");
+        let nodes = paragraph(&doc, &doc.blocks[0]);
+        let InlineKind::Link(id) = nodes[2].kind else {
+            panic!()
+        };
+        let math = &doc.inlines(doc.link(id).children)[0];
+        assert!(matches!(
+            math.kind,
+            InlineKind::Extension(InlineExtension::Math { display: false })
+        ));
+        assert_eq!(doc.text(math.span), "$x[$");
 
         let doc = parse_extended(r"Costs $5 or \$10 with $$x$$.");
         let nodes = paragraph(&doc, &doc.blocks[0]);
