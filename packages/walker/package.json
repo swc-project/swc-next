@@ -1,6 +1,6 @@
 {
   "name": "@swc-next/walker",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "Synchronous ESTree traversal and editing for JavaScript and TypeScript",
   "repository": {
     "type": "git",
@@ -18,7 +18,11 @@
       "default": "./dist/index.js"
     }
   },
-  "files": ["dist", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
   "scripts": {
     "build:js": "rslib build",
     "prepack": "pnpm build:js"
