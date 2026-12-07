@@ -15,6 +15,10 @@
     },
     {
       "matchManagers": ["npm"],
+      "minimumReleaseAge": "1 day"
+    },
+    {
+      "matchManagers": ["npm"],
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "npm non-major dependencies",
       "groupSlug": "npm-minor-patch"
