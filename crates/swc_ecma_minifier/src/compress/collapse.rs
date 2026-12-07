@@ -17,10 +17,13 @@
 //! runs once. Reads in branches, in loops, and in functions are not
 //! targets. A value stays where it would nest more than 256 expressions
 //! deep, so that a long chain of moves does not nest too deeply for a
-//! parser. A value with a `/* #__PURE__ */` or `/* #__NO_SIDE_EFFECTS__ */`
-//! annotation stays: the code generator prints each comment before the
-//! first node that starts after it, so the annotation would print in front
-//! of the target and could mark another call as pure.
+//! parser. A value with comments in the AST stays, and so does a value
+//! whose declaration or item follows a `/* #__PURE__ */` or
+//! `/* #__NO_SIDE_EFFECTS__ */` annotation: the code generator prints each
+//! comment before the first node that starts after it, so the comments
+//! would print in front of the target. An annotation could then mark
+//! another call as pure, and a bundler comment such as
+//! `/* webpackIgnore: true */` would leave its `import()`.
 
 use std::{collections::BTreeMap, ops::Bound};
 
@@ -637,7 +640,6 @@ impl Compressor {
                     )
                     && !declaration.declare(ast) =>
             {
-                let kind = declaration.kind(ast);
                 for id in declaration.declarators(ast).iter() {
                     let declarator = ast.get_node_in_sub_range(id);
                     if let Some(init) = declarator.init(ast)
@@ -655,7 +657,7 @@ impl Compressor {
                             continue;
                         }
                     }
-                    let pending = self.pending_declarator(ast, kind, declarator);
+                    let pending = self.pending_declarator(ast, declaration, declarator);
                     buffers.push(ast, Item::Declarator(declarator), index, pending);
                 }
             }
@@ -941,7 +943,7 @@ impl Compressor {
     fn pending_declarator(
         &self,
         ast: &Ast<'_>,
-        kind: VariableKind,
+        declaration: VariableDeclaration,
         declarator: VariableDeclarator,
     ) -> Option<Option<Search>> {
         let BindingPatternData::BindingIdentifier(binding) =
@@ -950,7 +952,7 @@ impl Compressor {
             return None;
         };
         let Some(init) = declarator.init(ast) else {
-            return (kind == VariableKind::Var).then_some(None);
+            return (declaration.kind(ast) == VariableKind::Var).then_some(None);
         };
         let collapse = &self.candidates.collapse;
         let read = match collapse.reads.get(&binding.node_id()) {
@@ -965,7 +967,8 @@ impl Compressor {
                 read
             }
         };
-        if has_annotation(ast, ast.span(declarator.node_id())) {
+        let start = ast.span(declaration.node_id()).start;
+        if has_comments(ast, ast.span(declarator.node_id()), start) {
             return None;
         }
         Some(Some(Search {
@@ -1016,12 +1019,13 @@ impl Compressor {
         else {
             return None;
         };
+        let span = ast.span(item.node_id());
         if !self
             .candidates
             .collapse
             .assignable
             .contains(reference.node_id())
-            || has_annotation(ast, ast.span(item.node_id()))
+            || has_comments(ast, span, span.start)
         {
             return None;
         }
@@ -1606,21 +1610,43 @@ impl Compressor {
     }
 }
 
-/// Whether a `/* #__PURE__ */` or `/* #__NO_SIDE_EFFECTS__ */` annotation
-/// is in `span`, as the code generator recognizes it.
-fn has_annotation(ast: &Ast<'_>, span: Span) -> bool {
+/// Whether a value in `span` keeps its comments only where it is: a
+/// comment is in `span`, or a `/* #__PURE__ */` or
+/// `/* #__NO_SIDE_EFFECTS__ */` annotation comes directly before `start`,
+/// the start of the statement or item that the move removes. The code
+/// generator prints each comment before the first node that starts after
+/// it, so these comments would print in front of the target.
+fn has_comments(ast: &Ast<'_>, span: Span, start: u32) -> bool {
     let comments = ast.comments();
     let first = comments.partition_point(|comment| comment.span.start < span.start);
-    comments[first..]
+    if comments
+        .get(first)
+        .is_some_and(|comment| comment.span.end <= span.end)
+    {
+        return true;
+    }
+    // The comments directly before `start`, with only white space between.
+    let source = ast.source();
+    let mut end = start;
+    for comment in comments[..comments.partition_point(|comment| comment.span.end <= start)]
         .iter()
-        .take_while(|comment| comment.span.end <= span.end)
-        .any(|comment| {
-            comment.kind == CommentKind::Block
-                && matches!(
-                    ast.get_utf8(comment.value(ast.source().as_bytes())).trim(),
-                    "@__PURE__" | "#__PURE__" | "@__NO_SIDE_EFFECTS__" | "#__NO_SIDE_EFFECTS__"
-                )
-        })
+        .rev()
+    {
+        let gap = source.get(comment.span.end as usize..end as usize);
+        if !gap.is_some_and(|gap| gap.chars().all(char::is_whitespace)) {
+            break;
+        }
+        if comment.kind == CommentKind::Block
+            && matches!(
+                ast.get_utf8(comment.value(source.as_bytes())).trim(),
+                "@__PURE__" | "#__PURE__" | "@__NO_SIDE_EFFECTS__" | "#__NO_SIDE_EFFECTS__"
+            )
+        {
+            return true;
+        }
+        end = comment.span.start;
+    }
+    false
 }
 
 /// Whether a statement can hold a value that its later items read: a

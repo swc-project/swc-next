@@ -51,10 +51,10 @@ pub struct CompressOptions {
     /// takes the name of its new position, if any, or the empty string: in
     /// `var C = class {}; return new C()`, `constructor.name` becomes `""`,
     /// and in `var f = function () {}; return { k: f }`, the `name` of `k`
-    /// becomes `"k"`. A value with a `/* #__PURE__ */` or
-    /// `/* #__NO_SIDE_EFFECTS__ */` annotation in the comments of the AST
-    /// stays, because the annotation would print in front of the call that
-    /// takes the value. Enabled by default.
+    /// becomes `"k"`. A value with comments in the AST stays, and so does a
+    /// value whose declaration follows a `/* #__PURE__ */` or
+    /// `/* #__NO_SIDE_EFFECTS__ */` annotation, because the comments would
+    /// print in front of the code that takes the value. Enabled by default.
     pub collapse_vars: bool,
     /// Shorten comparisons: `===` to `==` when both operands have the same
     /// type, as in `typeof a === "b"` and `"a" === (b ? "c" : "d")`, and

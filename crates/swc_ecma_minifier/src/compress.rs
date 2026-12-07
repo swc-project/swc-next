@@ -1925,5 +1925,20 @@ mod tests {
 
         let output = minify_with_comments("function f(g, h) { let a; a = /*#__PURE__*/h(); g(a) }");
         assert!(output.contains("= /* #__PURE__ */ "));
+
+        let output = minify_with_comments(
+            "function f(g, h) { const a = import(/* webpackIgnore: true */ h); g(a) }",
+        );
+        assert!(output.contains("=import(/* webpackIgnore: true */"));
+
+        let output = minify_with_comments(
+            "function f(g, h) { let a; a = import(/* @vite-ignore */ h); g(a) }",
+        );
+        assert!(output.contains("=import(/* @vite-ignore */"));
+
+        let output = minify_with_comments(
+            "function f(g) { /* #__NO_SIDE_EFFECTS__ */ const a = () => g(); a() }",
+        );
+        assert!(output.contains("/* #__NO_SIDE_EFFECTS__ */ let "));
     }
 }
