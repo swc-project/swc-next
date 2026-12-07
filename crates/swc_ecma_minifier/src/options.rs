@@ -429,7 +429,9 @@ pub struct CompressOptions {
     /// keeps only with comments, has only the side effects of its arguments,
     /// so `/* #__PURE__ */ f(a())` becomes `a()` and an unused variable that
     /// it initializes is removed too. The annotation of a removed expression
-    /// is removed, so it cannot mark other code. Enabled by default.
+    /// is removed, so it cannot mark other code, and so is the annotation of
+    /// a `new` expression, which the output cannot keep with the expression
+    /// when compression moves code. Enabled by default.
     pub side_effects: bool,
     /// Shorten `typeof a == "undefined"` to `"u" < typeof a`, and
     /// `typeof a != "undefined"` to `"u" > typeof a`: no other `typeof`

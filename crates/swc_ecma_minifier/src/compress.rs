@@ -2886,6 +2886,10 @@ mod tests {
             minify_with_comments("function f(c,g,k){return !c ? /*#__PURE__*/g(2) : k(1)}");
         assert!(output.contains(":/* #__PURE__ */ "), "{output}");
 
+        let output =
+            minify_with_comments("function f(c,G,k){return !c ? /*#__PURE__*/new G() : k()}");
+        assert!(!output.contains("PURE"), "{output}");
+
         let options = Options {
             preserve_parens: false,
             ..Options::default()
