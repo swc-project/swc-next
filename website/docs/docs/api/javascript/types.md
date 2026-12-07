@@ -36,7 +36,7 @@ type Lang = "js" | "ts" | "jsx" | "tsx" | "dts";
 type SourceType = "module" | "script" | "commonjs" | "unambiguous";
 ```
 
-These are type aliases, not runtime enums. Use string values with the [Parser API](/api/javascript/parser#parseroptions).
+These are type aliases, not runtime enums. Use string values with the [Parser API](/api/javascript/parser#parseapioptions).
 
 ## Compatibility
 
