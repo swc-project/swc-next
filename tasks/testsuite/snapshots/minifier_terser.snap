@@ -1,7 +1,7 @@
 minifier * terser
 ========================
-Positive Passed: 255/1577 (16.17%)
-Negative Passed: 598/610 (98.03%)
+Positive Passed: 259/1577 (16.42%)
+Negative Passed: 597/610 (97.87%)
 Panicked: 0/2187 (0.00%)
 Skipped: 353/2187 (16.14%)
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/arguments/arguments_in_arrow_func_1/input.js - output differs from reference output
@@ -286,13 +286,12 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/issue_t161_top_retain_8/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/issue_t161_top_retain_9/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/issue_t183/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/unused_block_decls_in_catch/input.js - output differs from reference output
+Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/keep_assign/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/unused_circular_references_1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/unused_circular_references_2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/unused_circular_references_3/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/unused_keep_harmony_destructuring/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/unused_null_conditional_chain/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/used_block_decls_in_catch/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/var_catch_toplevel/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/evaluate/Infinity_NaN_undefined_LHS/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/evaluate/and/input.js - output differs from reference output
@@ -436,7 +435,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/harmony/arra
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/harmony/array_literal_with_spread_3b/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/harmony/array_literal_with_spread_4a/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/harmony/array_literal_with_spread_4b/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/harmony/class_expression_statement_unused/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/harmony/default_assign/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/harmony/inline_arrow_using_arguments/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/harmony/issue_2345/input.js - output differs from reference output
@@ -545,7 +543,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_1833/i
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_1833/iife_for_in/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_1833/iife_while/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_1833/label_while/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_2001/export_toplevel_2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_203/compress_new_function/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_203/compress_new_function_with_destruct/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_203/compress_new_function_with_destruct_arrows/input.js - output differs from reference output

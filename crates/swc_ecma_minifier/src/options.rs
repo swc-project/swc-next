@@ -439,15 +439,26 @@ pub struct CompressOptions {
     /// such as `globalThis.a`. Disabled by default.
     pub toplevel: bool,
     /// Remove unused local variables whose initializers have no side effects,
-    /// unused local function declarations, and the unused names of function
-    /// and class expressions; see `keep_fnames` and `keep_classnames`.
+    /// unused local function and class declarations, and the unused names of
+    /// function and class expressions; see `keep_fnames` and `keep_classnames`.
     /// Declarations whose only uses are in removed code are removed too.
-    /// An unused variable that no other code references and whose
-    /// initializer can have side effects is replaced with those side effects,
-    /// as in `var a = f(), b = g()` to `var b = (f(), g())`, `var b = g(),
-    /// a = f()` to `var b = g(); f()`, and `let a = f()` to `f()`. Such a
-    /// variable stays when a kept variable without an initializer follows
-    /// it, as in `var a = f(), b`.
+    /// An unused variable whose initializer can have side effects is
+    /// replaced with those side effects, as in `var a = f(), b = g()` to
+    /// `var b = (f(), g())`, `var b = g(), a = f()` to `var b = g(); f()`,
+    /// and `let a = f()` to `f()`. An unused class keeps only its heritage,
+    /// as in `class A extends b.C {}` to `b.C`, when creating it runs no
+    /// other code: no decorator, computed key that is not a constant, static
+    /// initializer with side effects, or static block. Outside strict code,
+    /// a class whose heritage runs code other than reads is kept, because
+    /// the heritage runs as strict code, and so is a class whose heritage
+    /// reads its name, as in `class C extends f(() => C) {}`. Like terser
+    /// and swc, this assumes that the heritage is `null` or a constructor
+    /// whose `prototype` property is an object or `null` and runs no code
+    /// when it is read, as for a function or a class, but not for a bound
+    /// function or a proxy with a `get` trap.
+    /// A `var` variable that only plain assignments whose values are unused
+    /// write, as in `a = f();`, is removed too, and each assignment is
+    /// replaced with its value.
     /// Enabled by default.
     pub unused: bool,
 }

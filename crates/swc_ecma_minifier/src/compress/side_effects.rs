@@ -12,7 +12,7 @@ use swc_next_ecma_ast::{
 };
 
 use super::{
-    Compressor, booleans, dead_code, number, statements,
+    Compressor, booleans, dead_code, effects, number, statements,
     value::{self, Value},
 };
 use crate::CompressOptions;
@@ -183,6 +183,18 @@ impl Compressor {
             ExprData::ParenthesizedExpression(parenthesized) => {
                 self.collect_effects(ast, parenthesized.expression(ast), effects);
             }
+            // Methods and instance fields do not run when the class is
+            // created; see `effects::class_members`. The heritage can keep
+            // the class; see `reduce::keeps_heritage`.
+            ExprData::Class(class)
+                if !effects::class_members(ast, class, &|expr| {
+                    effects::may_have_side_effects(ast, expr)
+                }) && !self.candidates.kept_heritage.contains(class.node_id()) =>
+            {
+                if let Some(heritage) = class.super_class(ast) {
+                    self.collect_effects(ast, heritage, effects);
+                }
+            }
             ExprData::SequenceExpression(sequence) => {
                 for id in sequence.expressions(ast).iter() {
                     let item = ast.get_node_in_sub_range(id);
@@ -222,8 +234,12 @@ impl Compressor {
                     _ => effects.push(expr),
                 }
             }
+            // Strict equality converts no operand, as `effects` assumes.
             ExprData::BinaryExpression(binary)
-                if !matches!(
+                if matches!(
+                    binary.operator(ast),
+                    BinaryOperator::StrictEqual | BinaryOperator::StrictNotEqual
+                ) || !matches!(
                     binary.operator(ast),
                     BinaryOperator::In | BinaryOperator::Instanceof
                 ) && is_primitive(ast, binary.left(ast))

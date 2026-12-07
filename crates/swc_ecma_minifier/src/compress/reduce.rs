@@ -9,19 +9,23 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
-    Ast, AstWtf8, BindingPatternData, DeclData, Expr, ExprData, ForStatementInitData,
-    ForStatementLeft, ForStatementLeftData, Function, FunctionType, LogicalOperator, NodeId,
-    NodeKind, NodeKindData, ScopeId, Span, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
-    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
+    ArgumentData, AssignmentOperator, AssignmentTargetData, Ast, AstWtf8, BindingPatternData,
+    Class, ClassType, DeclData, Expr, ExprData, ForStatementInitData, ForStatementLeft,
+    ForStatementLeftData, Function, FunctionType, LogicalOperator, NodeId, NodeKind, NodeKindData,
+    ObjectPropertyKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Span, Stmt,
+    StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator,
+    VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
 };
 
 use super::{
-    effects::{may_have_side_effects, may_have_side_effects_with},
+    effects::{
+        class_members, heritage_runs_code, may_have_side_effects, may_have_side_effects_with,
+    },
     inline::{LiveUses, MovedFunctions, folded, noinline},
-    parameters,
+    parameters, parameters_end,
     value::{Value, skip_parentheses},
 };
 use crate::{CompressOptions, dynamic::DynamicScopes, id_set::IdSet, mangle::Renames};
@@ -56,6 +60,9 @@ pub(super) struct Reduction {
     pub(super) removed: IdSet<NodeId>,
     /// Names of the removed function declarations.
     pub(super) functions: IdSet<NodeId>,
+    /// Names of the removed class declarations. The traversal keeps their
+    /// heritage.
+    pub(super) classes: IdSet<NodeId>,
     /// Bindings without uses outside removed code whose initializers can
     /// have side effects. The traversal replaces their declarators with
     /// the side effects; see `Compressor::extract_unused`.
@@ -78,6 +85,19 @@ pub(super) struct Reduction {
     /// binding. The second read can be the repeated read in `a ? a : b`,
     /// which the conditionals rewrite removes; see `booleans::read_branch`.
     pub(super) collapse_pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    /// The name references of writes that the traversal replaces with their
+    /// values, because their bindings are removed; see `write_only`.
+    pub(super) dropped_writes: IdSet<NodeId>,
+    /// Reads in the unused values of removed writes, which the traversal
+    /// drops as reads without side effects.
+    pub(super) dropped_reads: IdSet<NodeId>,
+    /// Removable `var` bindings that plain writes, as in `a = b`, do not
+    /// keep: when all their other uses are removed, the declaration is
+    /// removed, and each write is replaced with its value; see
+    /// `collect_write_only`.
+    write_only: IdSet<SymbolId>,
+    /// Plain writes to a name, from `Declarations::writes`.
+    writes: FxHashMap<NodeId, Write>,
     removed_symbols: IdSet<SymbolId>,
     inlined_symbols: IdSet<SymbolId>,
     /// The code that removing each declaration removes, or `None` for a
@@ -147,14 +167,27 @@ enum Skipped {
 enum Container {
     Function(Function),
     Declarator(VariableDeclarator),
+    /// A class declaration whose members have no side effects. Its
+    /// heritage is kept, so only its body is removed; see
+    /// `effects::class_members`.
+    Class(Class),
+    /// A declarator whose initializer can have side effects. The traversal
+    /// keeps the side effects, so only the reads in the parts that
+    /// `Compressor::drop_value` removes are removed; see `dropped_parts`.
+    Effects(VariableDeclarator),
 }
 
 impl Container {
-    fn span(self, ast: &Ast<'_>) -> Span {
-        match self {
+    /// The span of the code whose uses are removed with the container.
+    /// The kept side effects of an `Effects` container can hold uses, so
+    /// none of its uses are removed with it.
+    fn span(self, ast: &Ast<'_>) -> Option<Span> {
+        Some(match self {
             Container::Function(function) => ast.span(function.node_id()),
             Container::Declarator(declarator) => ast.span(declarator.node_id()),
-        }
+            Container::Class(class) => ast.span(class.body(ast).node_id()),
+            Container::Effects(_) => return None,
+        })
     }
 }
 
@@ -206,6 +239,8 @@ pub(super) struct Declarations {
     branches: Vec<NodeId>,
     /// Each function declaration, by its name.
     pub(super) functions: FxHashMap<NodeId, Option<Function>>,
+    /// Each class declaration, by its name.
+    classes: FxHashMap<NodeId, Option<Class>>,
     /// References that are the callee of a call that is not optional.
     pub(super) callees: IdSet<NodeId>,
     /// The calls whose callee is a reference, optional or not, with their
@@ -226,6 +261,20 @@ pub(super) struct Declarations {
     block_functions: FxHashSet<Vec<u8>>,
     /// Calls whose callee is a function expression.
     iife_calls: Vec<NodeId>,
+    /// Plain writes to a name, as in `a = b`, by the reference of the name.
+    writes: FxHashMap<NodeId, Write>,
+    /// The name reference of each plain write, by the assignment.
+    write_targets: FxHashMap<NodeId, NodeId>,
+}
+
+/// A plain write to a name, as in `a = b`.
+#[derive(Clone, Copy)]
+struct Write {
+    value: Expr,
+    /// Whether the value of the assignment is unused: it is the expression
+    /// of an expression statement or an item of a sequence whose value is
+    /// unused, other than the last.
+    unused: bool,
 }
 
 /// Walks the tree for `Declarations::scan`.
@@ -344,6 +393,32 @@ impl Declarations {
             NodeKindData::PrivateIdentifier(_) => {
                 self.private_names.push(ast.span(node).start);
             }
+            NodeKindData::AssignmentExpression(assignment)
+                if assignment.operator(ast) == AssignmentOperator::Assign =>
+            {
+                if let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                    ast.assignment_target_data(assignment.left(ast))
+                    && let SimpleAssignmentTargetData::IdentifierReference(reference) =
+                        ast.simple_assignment_target_data(target)
+                {
+                    let value = assignment.right(ast);
+                    let write = Write {
+                        value,
+                        unused: false,
+                    };
+                    self.writes.insert(reference.node_id(), write);
+                    self.write_targets.insert(node, reference.node_id());
+                }
+            }
+            NodeKindData::SequenceExpression(sequence) => {
+                let items = sequence.expressions(ast);
+                for id in items.iter().take(items.len().saturating_sub(1)) {
+                    self.unused_value(ast, ast.get_node_in_sub_range(id));
+                }
+            }
+            NodeKindData::ExpressionStatement(statement) => {
+                self.unused_value(ast, statement.expression(ast));
+            }
             NodeKindData::CallExpression(call) => {
                 let callee = skip_parentheses(ast, call.callee(ast));
                 let named = ast.node_kind(callee.node_id()) == NodeKind::IdentifierReference;
@@ -378,6 +453,32 @@ impl Declarations {
             {
                 if let Some(binding) = function.id(ast) {
                     record(&mut self.functions, binding.node_id(), function);
+                }
+            }
+            NodeKindData::Class(class) if class.class_type(ast) == ClassType::ClassDeclaration => {
+                if let Some(binding) = class.id(ast) {
+                    record(&mut self.classes, binding.node_id(), class);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Records that the value of `expr` is unused. Items of a sequence
+    /// other than the last were recorded with the sequence.
+    fn unused_value(&mut self, ast: &Ast<'_>, expr: Expr) {
+        let expr = skip_parentheses(ast, expr);
+        match ast.expr_data(expr) {
+            ExprData::AssignmentExpression(_) => {
+                if let Some(reference) = self.write_targets.get(&expr.node_id())
+                    && let Some(write) = self.writes.get_mut(reference)
+                {
+                    write.unused = true;
+                }
+            }
+            ExprData::SequenceExpression(sequence) => {
+                if let Some(id) = sequence.expressions(ast).iter().next_back() {
+                    self.unused_value(ast, ast.get_node_in_sub_range(id));
                 }
             }
             _ => {}
@@ -598,6 +699,8 @@ impl Reduction {
                 }
             }
             reduction.pending = reduction.removable.iter().collect();
+            reduction.writes = std::mem::take(&mut declarations.writes);
+            reduction.collect_write_only(context, &declarations);
         }
         if options.reduce_vars {
             reduction.collect_inline_candidates(ast, context, &declarations);
@@ -660,6 +763,9 @@ impl Reduction {
                 .contains(SymbolFlags::FUNCTION)
             {
                 reduction.functions.insert(declaration.node);
+            }
+            if declarations.classes.contains_key(&declaration.node) {
+                reduction.classes.insert(declaration.node);
             }
         }
         // The remaining candidates have initializers with side effects.
@@ -974,7 +1080,10 @@ impl Reduction {
         let mut worklist = Vec::new();
         let mut pending = std::mem::take(&mut self.pending);
         pending.retain(|&symbol| {
-            let Some((container, _)) = self.container(ast, context, declarations, symbol) else {
+            let Some((container, _)) = self
+                .container(ast, context, declarations, symbol)
+                .or_else(|| self.effects_container(ast, context, declarations, symbol))
+            else {
                 return true;
             };
             // No live use counts as a use inside a declarator in skipped
@@ -982,11 +1091,13 @@ impl Reduction {
             let container =
                 (!self.is_dead_declarator(semantic, declarations, symbol)).then_some(container);
             self.containers.insert(symbol, container);
-            let span = container.map(|container| container.span(ast));
+            let span = container.and_then(|container| container.span(ast));
             // Uses in the declaration itself, such as recursive calls, are
             // removed with it.
             if self.live_uses(semantic, symbol).all(|id| {
-                span.is_some_and(|span| contains(span, ast.span(semantic.reference(id).node)))
+                let node = semantic.reference(id).node;
+                span.is_some_and(|span| contains(span, ast.span(node)))
+                    || self.is_dropped_write(symbol, node)
             }) {
                 worklist.push(symbol);
             }
@@ -1000,6 +1111,106 @@ impl Reduction {
             }
             if let Some(container) = self.containers[&symbol] {
                 self.remove_references(ast, semantic, container, &mut worklist);
+            }
+            if self.write_only.contains(symbol) {
+                self.drop_writes(ast, context, symbol, &mut worklist);
+            }
+        }
+    }
+
+    /// Collects the removable bindings that `write_only` holds: `var`
+    /// bindings declared by a declaration statement and written by plain
+    /// writes whose values are unused. A write to a `let` binding can throw
+    /// in its temporal dead zone, as in `f(() => { a = 1 }); let a`. A write
+    /// whose value is used, as in `return a = b` or `(a = b).c`, keeps its
+    /// binding: `collapse_vars` moves writes into such positions, and a
+    /// repeated pass would remove the bindings that it leaves. Removing a
+    /// write changes which value an anonymous function or class takes its
+    /// name from, so `keep_fnames` and `keep_classnames` keep the writes.
+    fn collect_write_only(&mut self, context: &Context<'_, '_>, declarations: &Declarations) {
+        let options = context.options;
+        if options.keep_fnames || options.keep_classnames {
+            return;
+        }
+        let semantic = context.semantic;
+        for symbol in self.removable.iter() {
+            let Some(declaration) = semantic.declarations(symbol).next() else {
+                continue;
+            };
+            if declarations
+                .statement(declaration.node)
+                .is_some_and(|declarator| declarator.kind == VariableKind::Var)
+                && semantic
+                    .uses(symbol)
+                    .iter()
+                    .any(|id| self.writes.contains_key(&semantic.reference(*id).node))
+                && semantic.uses(symbol).iter().all(|id| {
+                    self.writes
+                        .get(&semantic.reference(*id).node)
+                        .is_none_or(|write| write.unused)
+                })
+            {
+                self.write_only.insert(symbol);
+            }
+        }
+    }
+
+    /// Whether the reference `node` of `symbol` is a plain write that the
+    /// traversal replaces with its value when `symbol` is removed.
+    fn is_dropped_write(&self, symbol: SymbolId, node: NodeId) -> bool {
+        self.write_only.contains(symbol) && self.writes.contains_key(&node)
+    }
+
+    /// Records the writes of the removed `symbol` in `dropped_writes`, and
+    /// removes the reads that the traversal drops with the values of the
+    /// live writes: all reads in a value without side effects, and the reads
+    /// in the dropped parts of other values; see `dropped_parts`.
+    fn drop_writes(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        symbol: SymbolId,
+        worklist: &mut Vec<SymbolId>,
+    ) {
+        let semantic = context.semantic;
+        for &id in semantic.uses(symbol) {
+            let node = semantic.reference(id).node;
+            let Some(&write) = self.writes.get(&node) else {
+                continue;
+            };
+            self.dropped_writes.insert(node);
+            if self.is_removed(id) || !context.options.side_effects {
+                continue;
+            }
+            // The traversal drops the local reads in the value, but inspects
+            // the members of a class in it without them; see
+            // `Compressor::collect_effects`.
+            let scope = semantic.reference(id).scope;
+            let replaced = |node: NodeId| {
+                context.globals.contains_key(&node)
+                    || self.inlined.contains_key(&node)
+                    || is_pure_local_read(ast, context, node)
+                        && semantic.reference_of(node).is_some_and(|read| {
+                            !in_nested_code(semantic, semantic.reference(read).scope, scope)
+                        })
+            };
+            let mut finder = References {
+                ast,
+                semantic,
+                found: Vec::new(),
+            };
+            if may_have_side_effects_with(ast, write.value, &replaced) {
+                // The traversal keeps only the side effects of the value.
+                dropped_parts(ast, write.value, &mut finder);
+                for id in finder.found {
+                    self.remove_reference(ast, semantic, id, worklist);
+                }
+                continue;
+            }
+            write.value.visit_with(&mut finder);
+            for id in finder.found {
+                self.dropped_reads.insert(semantic.reference(id).node);
+                self.remove_reference(ast, semantic, id, worklist);
             }
         }
     }
@@ -1038,10 +1249,44 @@ impl Reduction {
         match container {
             Container::Function(function) => function.visit_with(&mut finder),
             Container::Declarator(declarator) => declarator.visit_with(&mut finder),
+            Container::Class(class) => class.body(ast).visit_with(&mut finder),
+            Container::Effects(declarator) => {
+                if let Some(init) = declarator.init(ast) {
+                    dropped_parts(ast, init, &mut finder);
+                }
+            }
         }
         for id in finder.found {
             self.remove_reference(ast, semantic, id, worklist);
         }
+    }
+
+    /// The container of an unused declarator whose initializer can have
+    /// side effects and cannot become constant, which the traversal replaces
+    /// with the side effects. A declarator in skipped code is removed whole;
+    /// see `container`.
+    fn effects_container(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        symbol: SymbolId,
+    ) -> Option<(Container, bool)> {
+        let declaration = context.semantic.declarations(symbol).next()?;
+        if declarations.classes.contains_key(&declaration.node) {
+            return None;
+        }
+        let declarator = declarations.statement(declaration.node)?;
+        let init = declarator.init?;
+        // The traversal keeps an initializer that takes its name from the
+        // binding, see `Compressor::extractable`, and keeps the whole
+        // initializer without `side_effects`.
+        let options = context.options;
+        (options.side_effects
+            && !self.dead.contains(declarator.node.node_id())
+            && !may_become_constant(ast, context, init)
+            && !crate::mangle::takes_name(ast, init, options.keep_fnames, options.keep_classnames))
+        .then_some((Container::Effects(declarator.node), false))
     }
 
     /// Prepares `removed_references`, which marks the references in removed
@@ -1097,8 +1342,13 @@ impl Reduction {
         let Some(&container) = self.containers.get(&target) else {
             return;
         };
-        let span = container.map(|container| container.span(ast));
-        let inside = |node: NodeId| span.is_some_and(|span| contains(span, ast.span(node)));
+        let span = container.and_then(|container| container.span(ast));
+        let write_only = self.write_only.contains(target);
+        let writes = &self.writes;
+        let inside = |node: NodeId| {
+            span.is_some_and(|span| contains(span, ast.span(node)))
+                || write_only && writes.contains_key(&node)
+        };
         if inside(reference.node) {
             return;
         }
@@ -1139,11 +1389,18 @@ impl Reduction {
         if let Some(function) = declarations.functions.get(&declaration.node) {
             return Some((Container::Function((*function)?), false));
         }
-        let declarator = declarations.statement(declaration.node)?;
-        let container = Container::Declarator(declarator.node);
-        // The traversal inspects the initializer with its replaced reads.
+        // The traversal inspects the members with their replaced reads.
         let replaced =
             |node: NodeId| context.globals.contains_key(&node) || self.inlined.contains_key(&node);
+        if let Some(class) = declarations.classes.get(&declaration.node) {
+            let class = (*class)?;
+            let effects = |expr: Expr| may_have_side_effects_with(ast, expr, &replaced);
+            return (!class_members(ast, class, &effects)
+                && !keeps_heritage(ast, context.semantic, class))
+            .then_some((Container::Class(class), false));
+        }
+        let declarator = declarations.statement(declaration.node)?;
+        let container = Container::Declarator(declarator.node);
         let constant = match declarator.init {
             Some(init) if may_have_side_effects_with(ast, init, &replaced) => {
                 if self.constant(ast, context, init).is_none() {
@@ -1576,6 +1833,110 @@ impl Reduction {
     }
 }
 
+/// Whether the class created at `node` is outside strict code.
+fn in_sloppy_code(semantic: &Semantic<'_>, node: NodeId) -> bool {
+    semantic
+        .scope_of(node)
+        .and_then(|scope| semantic.scope(scope).parent)
+        .is_none_or(|parent| !semantic.scope(parent).flags.strict)
+}
+
+/// Whether the heritage of `class` keeps the class: removing the class
+/// would move code other than reads out of strict code, see
+/// `effects::heritage_runs_code`, or would leave a read of the name of a
+/// class expression, as in `class C extends f(() => C) {}`, which a direct
+/// `eval` can make too.
+pub(super) fn keeps_heritage(ast: &Ast<'_>, semantic: &Semantic<'_>, class: Class) -> bool {
+    let Some(heritage) = class.super_class(ast) else {
+        return false;
+    };
+    if in_sloppy_code(semantic, class.node_id()) && heritage_runs_code(ast, heritage) {
+        return true;
+    }
+    let Some(symbol) = class
+        .id(ast)
+        .and_then(|binding| semantic.symbol_of(binding.node_id()))
+    else {
+        return false;
+    };
+    let mut finder = References {
+        ast,
+        semantic,
+        found: Vec::new(),
+    };
+    heritage.visit_with(&mut finder);
+    finder.found.iter().any(|&id| {
+        let reference = semantic.reference(id);
+        matches!(reference.resolution(), NameResolution::Resolved(read) if read == symbol)
+            || ast.get_utf8(reference.name).as_bytes() == b"eval"
+    })
+}
+
+/// Finds the references in the parts of `expr` that
+/// `Compressor::collect_effects` removes from a value that is unused:
+/// functions, the members of classes whose members have no side effects,
+/// and such parts in arrays, objects, and sequences. Reads and other code
+/// with side effects are kept.
+fn dropped_parts<'a>(ast: &Ast<'a>, expr: Expr, finder: &mut References<'a, '_>) {
+    match ast.expr_data(expr) {
+        ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => expr.visit_with(finder),
+        ExprData::Class(class)
+            if !class_members(ast, class, &|expr| may_have_side_effects(ast, expr))
+                && !keeps_heritage(ast, finder.semantic, class) =>
+        {
+            class.body(ast).visit_with(finder);
+            if let Some(heritage) = class.super_class(ast) {
+                dropped_parts(ast, heritage, finder);
+            }
+        }
+        ExprData::ParenthesizedExpression(parenthesized) => {
+            dropped_parts(ast, parenthesized.expression(ast), finder);
+        }
+        ExprData::SequenceExpression(sequence) => {
+            for id in sequence.expressions(ast).iter() {
+                dropped_parts(ast, ast.get_node_in_sub_range(id), finder);
+            }
+        }
+        ExprData::ArrayExpression(array) => {
+            let elements: Vec<_> = array
+                .elements(ast)
+                .iter()
+                .filter_map(|id| ast.get_node_in_sub_range(id))
+                .collect();
+            if elements
+                .iter()
+                .all(|element| matches!(ast.argument_data(*element), ArgumentData::Expr(_)))
+            {
+                for element in elements {
+                    if let ArgumentData::Expr(element) = ast.argument_data(element) {
+                        dropped_parts(ast, element, finder);
+                    }
+                }
+            }
+        }
+        ExprData::ObjectExpression(object) => {
+            let mut values = Vec::new();
+            for id in object.properties(ast).iter() {
+                let ObjectPropertyKindData::ObjectProperty(property) =
+                    ast.object_property_kind_data(ast.get_node_in_sub_range(id))
+                else {
+                    return;
+                };
+                if let PropertyKeyData::Expr(key) = ast.property_key_data(property.key(ast))
+                    && Value::of(ast, key).is_none()
+                {
+                    return;
+                }
+                values.push(property.value(ast));
+            }
+            for value in values {
+                dropped_parts(ast, value, finder);
+            }
+        }
+        _ => {}
+    }
+}
+
 /// Finds the references in a subtree.
 struct References<'a, 'b> {
     ast: &'b Ast<'a>,
@@ -1794,6 +2155,9 @@ fn is_removable_kind(
             .flatten()
             .is_some_and(|function| ast.span(scope.node) != ast.span(function.node_id()));
     }
+    if let Some(class) = declarations.classes.get(&declaration.node) {
+        return class.is_some() && !declarations.blocks_function(ast, semantic.symbol(symbol).name);
+    }
     declarations
         .declarators
         .get(&declaration.node)
@@ -1805,6 +2169,38 @@ fn is_removable_kind(
                 !declarations.blocks_function(ast, semantic.symbol(symbol).name)
             }
             _ => false,
+        })
+}
+
+/// Whether `node` reads a local binding that is initialized whenever it
+/// can run: a `var` binding, a function declaration, or a parameter read
+/// after the parameter list.
+fn is_pure_local_read(ast: &Ast<'_>, context: &Context<'_, '_>, node: NodeId) -> bool {
+    let semantic = context.semantic;
+    if ast.node_kind(node) != NodeKind::IdentifierReference {
+        return false;
+    }
+    let Some(id) = semantic.reference_of(node) else {
+        return false;
+    };
+    let reference = semantic.reference(id);
+    let NameResolution::Resolved(symbol) = reference.resolution() else {
+        return false;
+    };
+    let flags = semantic.symbol(symbol).flags;
+    reference.flags.is_read_only()
+        && context.in_function.contains(symbol)
+        && !flags.contains(SymbolFlags::CATCH_VAR)
+        && flags.intersects(
+            SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::PARAMETER | SymbolFlags::FUNCTION,
+        )
+        && !flags.contains(SymbolFlags::FUNCTION_EXPRESSION)
+        // A parameter is uninitialized while the parameter list runs, as in
+        // `function (a = (b = c, 1), c) {}`.
+        && semantic.declarations(symbol).all(|declaration| {
+            !declaration.flags.contains(SymbolFlags::PARAMETER)
+                || parameters_end(ast, semantic.scope(declaration.scope).node)
+                    .is_some_and(|end| ast.span(node).start >= end)
         })
 }
 
