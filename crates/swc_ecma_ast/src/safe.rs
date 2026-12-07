@@ -246,6 +246,14 @@ impl<'id> Key<'id, BigIntLiteral> {
     }
 }
 
+impl<'id> Key<'id, Stmt> {
+    /// Whether this statement marks its containing program as an ES module.
+    #[inline]
+    pub fn is_module_indicator(self, ast: &Ast<'_, 'id>) -> bool {
+        self.raw.is_module_indicator(&ast.inner)
+    }
+}
+
 impl<'id> Key<'id, AstUtf8> {
     pub const EMPTY: Self = Self::new(AstUtf8::EMPTY);
 
