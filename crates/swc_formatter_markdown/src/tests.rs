@@ -1003,6 +1003,9 @@ fn inline_links() {
     let expected = "A [regular expression\nengine].\n\n[regular expression engine]: target\n";
     assert_eq!(format(source, layout, options), expected);
 
+    let source = "See [foo\\ \nbar].\n\n[foo\\ bar]: /x\n";
+    assert_eq!(format(source, layout, options), source);
+
     let source = "![a\nb][]\n\n[a b]: image.png\n";
     assert_eq!(
         format(source, layout, options),
