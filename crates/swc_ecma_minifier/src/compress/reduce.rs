@@ -23,6 +23,7 @@ use swc_next_ecma_semantic::{
 use super::{
     effects::{
         class_members, heritage_runs_code, may_have_side_effects, may_have_side_effects_with,
+        pure_arguments,
     },
     inline::{LiveUses, MovedFunctions, folded, noinline},
     parameters, parameters_end,
@@ -241,6 +242,9 @@ pub(super) struct Declarations {
     pub(super) functions: FxHashMap<NodeId, Option<Function>>,
     /// Each class declaration, by its name.
     classes: FxHashMap<NodeId, Option<Class>>,
+    /// Calls with `/* #__PURE__ */` annotations whose values expression
+    /// statements leave unused. The traversal keeps only their arguments.
+    unused_calls: Vec<Expr>,
     /// References that are the callee of a call that is not optional.
     pub(super) callees: IdSet<NodeId>,
     /// The calls whose callee is a reference, optional or not, with their
@@ -418,6 +422,7 @@ impl Declarations {
             }
             NodeKindData::ExpressionStatement(statement) => {
                 self.unused_value(ast, statement.expression(ast));
+                self.unused_calls(ast, statement.expression(ast));
             }
             NodeKindData::CallExpression(call) => {
                 let callee = skip_parentheses(ast, call.callee(ast));
@@ -480,6 +485,25 @@ impl Declarations {
                 if let Some(id) = sequence.expressions(ast).iter().next_back() {
                     self.unused_value(ast, ast.get_node_in_sub_range(id));
                 }
+            }
+            _ => {}
+        }
+    }
+
+    /// Records the annotated calls in the expression of an expression
+    /// statement; see `unused_calls`.
+    fn unused_calls(&mut self, ast: &Ast<'_>, expr: Expr) {
+        let expr = skip_parentheses(ast, expr);
+        match ast.expr_data(expr) {
+            ExprData::SequenceExpression(sequence) => {
+                for id in sequence.expressions(ast).iter() {
+                    self.unused_calls(ast, ast.get_node_in_sub_range(id));
+                }
+            }
+            ExprData::CallExpression(_) | ExprData::NewExpression(_)
+                if pure_arguments(ast, expr).is_some() =>
+            {
+                self.unused_calls.push(expr);
             }
             _ => {}
         }
@@ -722,6 +746,20 @@ impl Reduction {
             }
             for id in finder.found {
                 reduction.remove_reference(ast, context.semantic, id, &mut ready);
+            }
+        }
+        // The traversal keeps only the arguments of unused annotated calls.
+        if options.side_effects {
+            for &call in &declarations.unused_calls {
+                let mut finder = References {
+                    ast,
+                    semantic: context.semantic,
+                    found: Vec::new(),
+                };
+                dropped_parts(ast, call, &mut finder);
+                for id in finder.found {
+                    reduction.remove_reference(ast, context.semantic, id, &mut ready);
+                }
             }
         }
         reduction.ready = ready;
@@ -1820,6 +1858,17 @@ impl Reduction {
             {
                 Some(Value::Undefined)
             }
+            // A template that prints longer as a string is not inlined; see
+            // `Compressor::compress_expr`.
+            ExprData::TemplateLiteral(template) if options.evaluate => {
+                let value = |expr| self.constant(ast, context, expr);
+                let cost = |value| super::substitution_length(value, options.booleans);
+                Value::template(ast, template, value, cost)
+                    .filter(|(value, length)| {
+                        !matches!(value, Value::String(text) if super::quoted_length(text) > *length)
+                    })
+                    .map(|(value, _)| value)
+            }
             ExprData::SequenceExpression(sequence) if options.side_effects => {
                 let mut items = sequence.expressions(ast).iter();
                 let last = ast.get_node_in_sub_range(items.next_back()?);
@@ -1875,7 +1924,8 @@ pub(super) fn keeps_heritage(ast: &Ast<'_>, semantic: &Semantic<'_>, class: Clas
 /// Finds the references in the parts of `expr` that
 /// `Compressor::collect_effects` removes from a value that is unused:
 /// functions, the members of classes whose members have no side effects,
-/// and such parts in arrays, objects, and sequences. Reads and other code
+/// the callees of calls with `/* #__PURE__ */` annotations, and such parts
+/// in arrays, objects, sequences, and the arguments of annotated calls. Reads and other code
 /// with side effects are kept.
 fn dropped_parts<'a>(ast: &Ast<'a>, expr: Expr, finder: &mut References<'a, '_>) {
     match ast.expr_data(expr) {
@@ -1895,6 +1945,20 @@ fn dropped_parts<'a>(ast: &Ast<'a>, expr: Expr, finder: &mut References<'a, '_>)
         ExprData::SequenceExpression(sequence) => {
             for id in sequence.expressions(ast).iter() {
                 dropped_parts(ast, ast.get_node_in_sub_range(id), finder);
+            }
+        }
+        ExprData::CallExpression(_) | ExprData::NewExpression(_) => {
+            let Some(arguments) = pure_arguments(ast, expr) else {
+                return;
+            };
+            let callee = match ast.expr_data(expr) {
+                ExprData::CallExpression(call) => call.callee(ast),
+                ExprData::NewExpression(new) => new.callee(ast),
+                _ => unreachable!(),
+            };
+            callee.visit_with(finder);
+            for argument in arguments {
+                dropped_parts(ast, argument, finder);
             }
         }
         ExprData::ArrayExpression(array) => {
@@ -1986,6 +2050,13 @@ fn may_become_constant(ast: &Ast<'_>, context: &Context<'_, '_>, expr: Expr) -> 
             .is_some_and(|id| may_become_constant(ast, context, ast.get_node_in_sub_range(id))),
         ExprData::CallExpression(_) | ExprData::ChainExpression(_) => {
             context.dropped_calls.contains(expr.node_id())
+        }
+        ExprData::TemplateLiteral(template) => {
+            context.options.evaluate
+                && template
+                    .expressions(ast)
+                    .iter()
+                    .all(|id| may_become_constant(ast, context, ast.get_node_in_sub_range(id)))
         }
         _ => Value::of(ast, expr).is_some(),
     }

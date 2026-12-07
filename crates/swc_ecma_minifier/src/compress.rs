@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
     ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, AssignmentPattern,
     AssignmentTargetData, Ast, AstCtx, AstUtf8, BinaryExpression, BinaryOperator,
@@ -541,6 +542,7 @@ pub(super) fn compress(
         trailing: FxHashSet::default(),
     };
     let _ = program.traverse_mut_with(&mut compressor, &mut TraverseMutCtx::new(ast, ()));
+    inline::drop_stale_annotations(ast);
 }
 
 /// Compression and mangling hooks for one traversal.
@@ -727,6 +729,52 @@ fn primitive_initializer(ast: &Ast<'_>, declarator: VariableDeclarator) -> bool 
     declarator
         .init(ast)
         .is_none_or(|expr| Value::of(ast, expr).is_some())
+}
+
+/// The length of a constant substitution in a template, at most: the code
+/// generator can print a number shorter than `reduce::cost` counts, as
+/// `1e5` for `100000` or `.5` for `0.5`.
+fn substitution_length(value: Value<'_>, booleans: bool) -> usize {
+    let length = reduce::cost(value, booleans).unwrap_or(usize::MAX / 4);
+    let Value::Number(number) = value else {
+        return length;
+    };
+    if !number.is_finite() {
+        return length;
+    }
+    let mut buffer = zmij_ecma::Buffer::new();
+    let text = buffer.format_finite(number.abs());
+    let zeros = text.len() - text.trim_end_matches('0').len();
+    let compact = if let Some(fraction) = text.strip_prefix("0.") {
+        fraction.len() + 1
+    } else if zeros > 2 && !text.contains(['.', 'e']) {
+        text.len() - zeros + 1 + zeros.to_string().len()
+    } else {
+        text.len()
+    };
+    length.min(usize::from(number.is_sign_negative()) + compact)
+}
+
+/// The length of `text` printed as a string literal, as the code generator
+/// prints it: in the quotes that `text` holds fewer of, with escapes for
+/// those quotes, backslashes, line breaks, and some other characters.
+fn quoted_length(text: &Wtf8) -> usize {
+    let bytes = text.as_bytes();
+    let count = |byte: u8| bytes.iter().filter(|&&other| other == byte).count();
+    let escapes: usize = bytes
+        .iter()
+        .map(|byte| match byte {
+            b'\\' | b'\n' | b'\r' | 0 | 8 | 11 | 12 => 1,
+            7 | 27 => 3,
+            _ => 0,
+        })
+        .sum();
+    // `\u2028`, `\u2029`, and `\uFEFF` take three bytes in UTF-8.
+    let separators = bytes
+        .windows(3)
+        .filter(|window| matches!(window, [0xe2, 0x80, 0xa8 | 0xa9] | [0xef, 0xbb, 0xbf]))
+        .count();
+    bytes.len() + 2 + count(b'"').min(count(b'\'')) + escapes + 3 * separators
 }
 
 fn number(ast: &mut Ast<'_>, span: Span, value: f64) -> Expr {
@@ -2704,6 +2752,24 @@ impl Compressor {
             {
                 self.fold(ast, node)
             }
+            // A template without expressions prints as itself.
+            ExprData::TemplateLiteral(template)
+                if self.options.evaluate && !template.expressions(ast).is_empty() =>
+            {
+                let (value, length) = Value::template(
+                    ast,
+                    template,
+                    |expr| Value::of(ast, expr),
+                    |value| substitution_length(value, self.options.booleans),
+                )?;
+                if let Value::String(text) = value
+                    && quoted_length(text) > length
+                {
+                    return None;
+                }
+                let span = node.span(ast);
+                self.value_expr(ast, span, value)
+            }
             ExprData::NewExpression(new) if self.options.pristine_globals => {
                 self.drop_new(ast, node, new)
             }
@@ -2792,9 +2858,12 @@ mod tests {
     }
 
     fn minify_with_comments(source: &str) -> String {
+        minify_parsed_with_comments(source, Options::default())
+    }
+
+    fn minify_parsed_with_comments(source: &str, options: Options) -> String {
         let allocator = Allocator::new();
-        let result =
-            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
+        let result = Parser::init(&allocator, source, options, NoTokenParserConfig).parse();
         let mut ast = result.ast;
         Minifier::minify(&mut ast, MinifierOptions::default());
         let options = GeneratorOptions {
@@ -2806,24 +2875,85 @@ mod tests {
     }
 
     #[test]
+    fn pure_annotations() {
+        let output = minify_with_comments("function f(g){var a=/*#__PURE__*/g.h(1);return 1}");
+        assert!(output.ends_with("{return 1}"), "{output}");
+
+        let output = minify_with_comments("function f(g){/*#__PURE__*/g(h(),1);g()}");
+        assert!(
+            output.contains("{h(),") && !output.contains("PURE"),
+            "{output}"
+        );
+
+        let output = minify_with_comments("function f(g){var a=/*@__PURE__*/new g(h());return 1}");
+        assert!(output.ends_with("{return h(),1}"), "{output}");
+
+        let output = minify_with_comments("function f(g){var a=/*#__PURE__*/g(...h);return 1}");
+        assert!(output.contains("/* #__PURE__ */ "), "{output}");
+
+        let output = minify_with_comments("function f(g){return /*#__PURE__*/g()}");
+        assert!(output.contains("return/* #__PURE__ */ "), "{output}");
+
+        let output = minify_with_comments("function f(g){return /*#__PURE__*/(g())}");
+        assert!(output.contains("(/* #__PURE__ */ _())"), "{output}");
+
+        let output = minify_with_comments("function f(g){var a=/*#__PURE__*/(g(h()));return 1}");
+        assert!(output.ends_with("{return h(),1}"), "{output}");
+
+        let output = minify_with_comments("function f(g,h){return /*#__PURE__*/(g(), h)()}");
+        assert!(output.contains("(_(),"), "{output}");
+
+        let output = minify_with_comments("function f(g){var a=g();/*#__PURE__*/a.b(h())}");
+        assert!(output.ends_with("{_(),h()}"), "{output}");
+
+        let output =
+            minify_with_comments("function f(c,g,k){return !c ? /*#__PURE__*/g(2) : k(1)}");
+        assert!(output.contains(":/* #__PURE__ */ "), "{output}");
+
+        let output =
+            minify_with_comments("function f(c,G,k){return !c ? /*#__PURE__*/new G() : k()}");
+        assert!(!output.contains("PURE"), "{output}");
+
+        let output = minify_with_comments("function f(o){return /*#__PURE__*/o?.m().n}");
+        assert!(output.contains("?.m().n"), "{output}");
+
+        let options = Options {
+            preserve_parens: false,
+            ..Options::default()
+        };
+        let output =
+            minify_parsed_with_comments("function f(C){(/*#__PURE__*/new C()).m()}", options);
+        let output = minify_parsed_with_comments(&output, options);
+        assert!(output.contains(".m()"), "{output}");
+
+        let options = Options {
+            preserve_parens: false,
+            ..Options::default()
+        };
+        let output = minify_parsed_with_comments("function f(g){(/*#__PURE__*/g()).h(1)}", options);
+        let output = minify_parsed_with_comments(&output, options);
+        assert!(output.contains(".h(1)"), "{output}");
+    }
+
+    #[test]
     fn moved_operand_comments() {
         let output = minify_with_comments("x = typeof /*#__PURE__*/ f() === \"string\";");
-        assert_eq!(output, "x=\"string\"==typeof /* #__PURE__ */ f();");
+        assert_eq!(output, "x=\"string\"==typeof/* #__PURE__ */ f();");
 
         let output = minify_with_comments("x = typeof /*#__PURE__*/ f() === \"undefined\";");
-        assert_eq!(output, "x=\"u\"<typeof /* #__PURE__ */ f();");
+        assert_eq!(output, "x=\"u\"<typeof/* #__PURE__ */ f();");
 
         let output = minify_with_comments("x = typeof /*#__PURE__*/ f() > \"u\";");
-        assert_eq!(output, "x=\"u\"<typeof /* #__PURE__ */ f();");
+        assert_eq!(output, "x=\"u\"<typeof/* #__PURE__ */ f();");
     }
 
     #[test]
     fn collapsed_value_comments() {
         let output = minify_with_comments("function f(g, h) { const a = /*#__PURE__*/ h(); g(a) }");
-        assert!(output.contains("= /* #__PURE__ */ "));
+        assert!(output.contains("=/* #__PURE__ */ "));
 
         let output = minify_with_comments("function f(g, h) { let a; a = /*#__PURE__*/h(); g(a) }");
-        assert!(output.contains("= /* #__PURE__ */ "));
+        assert!(output.contains("=/* #__PURE__ */ "));
 
         let output = minify_with_comments(
             "function f(g, h) { const a = import(/* webpackIgnore: true */ h); g(a) }",
@@ -2896,11 +3026,12 @@ mod tests {
     fn moved_function_comments() {
         let output =
             minify_with_comments("function f(g){function h(){return /*#__PURE__*/i()}g(h)}");
-        assert!(output.contains("{return /* #__PURE__ */ i()}"));
+        assert!(output.contains("{return/* #__PURE__ */ i()}"));
 
+        // The annotation of the removed call is removed too.
         let output =
             minify_with_comments("function f(g){const h=false?/*#__PURE__*/i():()=>1;g(h)}");
-        assert!(output.contains("= /* #__PURE__ */ ()=>1;"));
+        assert!(output.contains("=()=>1;"), "{output}");
 
         let output =
             minify_with_comments("function f(g){/*#__NO_SIDE_EFFECTS__*/function h(){i()}g(h)}");

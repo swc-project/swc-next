@@ -288,8 +288,9 @@ pub struct CompressOptions {
     /// Remove `debugger` statements. Enabled by default.
     pub drop_debugger: bool,
     /// Fold operators applied to constants, such as `1 + 2` to `3` and
-    /// `"a" + "b"` to `"ab"`, when the result prints shorter. Enabled by
-    /// default.
+    /// `"a" + "b"` to `"ab"`, and template literals whose expressions are
+    /// constants, such as `` `a${1}` `` to `"a1"`, when the result prints
+    /// shorter. Enabled by default.
     pub evaluate: bool,
     /// Shorten the unshadowed global constants `undefined`, `Infinity`, and
     /// `NaN`. User-defined constants are set with `defines`. Enabled by
@@ -423,7 +424,15 @@ pub struct CompressOptions {
     /// Remove computations whose values are unused and that have no side
     /// effects, such as the expression statement `1;`, the `a` in `(a, b())`
     /// for a declared `a`, and `x` in `void x`. Unknown properties, calls,
-    /// and reads that can throw are kept. Enabled by default.
+    /// and reads that can throw are kept. A call or `new` expression with a
+    /// `/* @__PURE__ */` or `/* #__PURE__ */` annotation, which the parser
+    /// keeps only with comments, has only the side effects of its arguments,
+    /// so `/* #__PURE__ */ f(a())` becomes `a()`. With `unused`, an unused
+    /// variable that such a call initializes is removed too, also when this
+    /// option is disabled. The annotation of a removed expression
+    /// is removed, so it cannot mark other code, and so is the annotation of
+    /// a `new` expression, which the output cannot keep with the expression
+    /// when compression moves code. Enabled by default.
     pub side_effects: bool,
     /// Shorten `typeof a == "undefined"` to `"u" < typeof a`, and
     /// `typeof a != "undefined"` to `"u" > typeof a`: no other `typeof`

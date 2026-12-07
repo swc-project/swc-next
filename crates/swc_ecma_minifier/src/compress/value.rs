@@ -4,7 +4,7 @@ use swc_next_allocator::{
     CloneIn,
     wtf8::{Wtf8, Wtf8Buf},
 };
-use swc_next_ecma_ast::{Ast, BinaryOperator, Expr, ExprData, UnaryOperator};
+use swc_next_ecma_ast::{Ast, BinaryOperator, Expr, ExprData, TemplateLiteral, UnaryOperator};
 
 /// A primitive value known without running code.
 ///
@@ -72,6 +72,38 @@ impl<'a> Value<'a> {
             }
             _ => return None,
         })
+    }
+
+    /// The string that a template literal with constant expressions
+    /// evaluates to, as in `` `a${1}b` `` to `"a1b"`, with the printed length
+    /// of the template. `value` gives the value of each expression, and
+    /// `cost` its printed length. Returns `None` when an expression is not
+    /// constant or is a BigInt, whose value is not tracked.
+    pub(super) fn template(
+        ast: &Ast<'a>,
+        template: TemplateLiteral,
+        mut value: impl FnMut(Expr) -> Option<Self>,
+        cost: impl Fn(Self) -> usize,
+    ) -> Option<(Self, usize)> {
+        let mut expressions = template.expressions(ast).iter();
+        let mut text = Wtf8Buf::new();
+        // The backticks, and `${` and `}` around each expression.
+        let mut length = 2 + 3 * template.expressions(ast).len();
+        for id in template.quasis(ast).iter() {
+            let quasi = ast.get_node_in_sub_range(id);
+            if quasi.is_cooked_undefined(ast) {
+                return None;
+            }
+            text.push_wtf8(ast.get_wtf8(quasi.cooked(ast)));
+            length += ast.get_utf8(quasi.raw(ast)).len();
+            if let Some(id) = expressions.next() {
+                let value = value(ast.get_node_in_sub_range(id))?;
+                value.push_string(&mut text)?;
+                length += cost(value);
+            }
+        }
+        let text: &Wtf8 = &text;
+        Some((Self::String(text.clone_in(ast.allocator())), length))
     }
 
     /// Applies a unary operator. Returns `None` for `delete` and when the
