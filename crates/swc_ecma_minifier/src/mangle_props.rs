@@ -922,7 +922,8 @@ fn classify(
 /// in `const get = Reflect.get` and `const { get } = Reflect`, and
 /// `hasOwnProperty` in `const { hasOwnProperty } = Object.prototype`, also
 /// through another such variable, as `read` in `const read = get`, when no
-/// other value is assigned to them.
+/// other value is assigned to them and no other declaration declares them,
+/// as `var get = (a, b) => b` does with `var get = Reflect.get`.
 fn function_aliases(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
@@ -934,9 +935,10 @@ fn function_aliases(
             return;
         };
         let uses = semantic.uses(symbol);
-        if uses
-            .iter()
-            .all(|&id| !semantic.reference(id).flags.is_write())
+        if semantic.declarations(symbol).len() == 1
+            && uses
+                .iter()
+                .all(|&id| !semantic.reference(id).flags.is_write())
         {
             for &id in uses {
                 let node = semantic.reference(id).node;

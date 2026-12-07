@@ -1,0 +1,1 @@
+var getter=Reflect.get;var getter=(e,r)=>r;export const redeclaredConfig={h:1};export const redeclaredValue=getter(redeclaredConfig,"redeclared");var reflected=Reflect;var reflected={get:(e,r)=>r};export const redeclaredObject=reflected.get(redeclaredConfig,"redeclared");
