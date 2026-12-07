@@ -45,7 +45,7 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           workingDirectory: website/playground
           packageManager: pnpm
-          wranglerVersion: 4.171.0
+          wranglerVersion: 4.171.1
           command: >-
             pages deploy dist
             --project-name=swc-next-playground
