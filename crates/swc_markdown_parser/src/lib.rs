@@ -1253,6 +1253,15 @@ mod tests {
                 ["<https://example.org/docs&nbsp;>"]
             );
 
+            assert!(links("Clone ssh://git@github.com/org/repo.git", options).is_empty());
+
+            assert!(links("See /home/user@example.com/file", options).is_empty());
+
+            assert_eq!(
+                links("Mail user@example.com", options),
+                ["user@example.com"]
+            );
+
             assert!(links("[https://a.b/c](guide)", options).is_empty());
 
             assert!(links("[see https://a.b/c]", options).is_empty());

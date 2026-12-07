@@ -88,7 +88,9 @@ pub(super) fn literal(
     {
         return Some(size);
     }
-    if autolinks.emails && !previous.is_some_and(|byte| EMAIL_LOCAL_BYTES.contains(byte)) {
+    if autolinks.emails
+        && !previous.is_some_and(|byte| byte == b'/' || EMAIL_LOCAL_BYTES.contains(byte))
+    {
         return bare_email(text, work);
     }
     None
