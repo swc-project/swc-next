@@ -26,7 +26,7 @@ mod generated {
 use generated::ast_payload::NodePayload;
 use node_id::{ExtraData, ExtraDataUnit, SubRangeNode};
 use swc_next_allocator::{
-    Allocator,
+    Allocator, IndexSlice,
     hash_map::HashMap as ArenaHashMap,
     vec::{ArenaIndexVec, ArenaVec},
 };
@@ -356,9 +356,11 @@ impl<'a> Ast<'a> {
 
     /// Returns the kind column of the node table, indexed by [`NodeId`].
     #[inline]
-    pub fn node_kinds(&self) -> &[NodeKind] {
+    pub fn node_kinds(&self) -> &IndexSlice<NodeId, [NodeKind]> {
         // SAFETY: The kind column stores one initialized `NodeKind` per stored node.
-        unsafe { std::slice::from_raw_parts(self.nodes.kind.as_ptr(), self.nodes.len()) }
+        let slice =
+            unsafe { std::slice::from_raw_parts(self.nodes.kind.as_ptr(), self.nodes.len()) };
+        IndexSlice::new(slice)
     }
 
     /// Returns the source span stored for `node_id`.

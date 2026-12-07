@@ -278,7 +278,7 @@ fn program_formatter<'a, 'host>(
     // SAFETY: The formatter only reads handles obtained from this AST.
     let ast = unsafe { ast.ast() };
     let templates = formatted_arguments
-        .filter(|_| contains_node_kind(ast.node_kinds(), NodeKind::TemplateLiteral))
+        .filter(|_| contains_node_kind(&ast.node_kinds().raw, NodeKind::TemplateLiteral))
         .map(EmbeddedTemplates::new);
     Formatter::for_program(ast, options, context.allocator(), templates)
 }
