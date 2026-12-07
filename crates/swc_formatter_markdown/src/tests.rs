@@ -991,6 +991,23 @@ fn inline_links() {
         let source = "[hello  \nworld][ref]\n\n[ref]: target\n";
         assert_eq!(format(source, layout, syntax), source);
     }
+
+    let source = "See *[Using\nderive]*.\n\n[Using derive]: https://serde.rs/derive.html\n";
+    let expected = "See _[Using\nderive]_.\n\n[Using derive]: https://serde.rs/derive.html\n";
+    assert_eq!(format(source, layout, options), expected);
+
+    let source = "- a [regular\n  expression] engine\n\n[regular expression]: target\n";
+    assert_eq!(format(source, layout, options), source);
+
+    let source = "A [regular expression \nengine].\n\n[regular expression engine]: target\n";
+    let expected = "A [regular expression\nengine].\n\n[regular expression engine]: target\n";
+    assert_eq!(format(source, layout, options), expected);
+
+    let source = "![a\nb][]\n\n[a b]: image.png\n";
+    assert_eq!(
+        format(source, layout, options),
+        "![a b][]\n\n[a b]: image.png\n"
+    );
 }
 
 #[test]
