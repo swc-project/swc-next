@@ -10,12 +10,12 @@
   },
   "devDependencies": {
     "@fontsource-variable/inter": "catalog:",
-    "@rspress/core": "2.0.23",
+    "@rspress/core": "2.1.6",
     "@types/node": "catalog:",
-    "@types/react": "^19.3.0",
-    "lucide-react": "^1.46.0",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
+    "@types/react": "^19.3.3",
+    "lucide-react": "^1.88.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "rsbuild-plugin-open-graph": "catalog:",
     "typescript": "catalog:"
   }
