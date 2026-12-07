@@ -1279,9 +1279,11 @@ impl Reduction {
         let declarator = declarations.statement(declaration.node)?;
         let init = declarator.init?;
         // The traversal keeps an initializer that takes its name from the
-        // binding; see `Compressor::extractable`.
+        // binding, see `Compressor::extractable`, and keeps the whole
+        // initializer without `side_effects`.
         let options = context.options;
-        (!self.dead.contains(declarator.node.node_id())
+        (options.side_effects
+            && !self.dead.contains(declarator.node.node_id())
             && !may_become_constant(ast, context, init)
             && !crate::mangle::takes_name(ast, init, options.keep_fnames, options.keep_classnames))
         .then_some((Container::Effects(declarator.node), false))
