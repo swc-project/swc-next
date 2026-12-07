@@ -504,12 +504,6 @@ impl<'a, 'id> Ast<'a, 'id> {
         }
     }
 
-    /// Erases the lifetime brand and converts back into [`AstCtx`].
-    #[inline(always)]
-    pub fn into_ctx(self) -> AstCtx<'a> {
-        AstCtx::from(self.inner)
-    }
-
     /// Returns the AST's root program.
     #[inline(always)]
     pub fn root_program(&self) -> Key<'id, Program> {
@@ -1435,7 +1429,7 @@ mod tests {
         src_ast.set_attached_comments(comments);
         src_ast.retarget_comments(|_, offset| Some(offset + 2));
 
-        let src_ctx = src_ast.into_ctx();
+        let src_ctx = AstCtx::from(src_ast);
 
         // Open source and destination ASTs side-by-side and copy value data across them,
         // while indexing per-node metadata in a side table keyed by raw `NodeId`.
