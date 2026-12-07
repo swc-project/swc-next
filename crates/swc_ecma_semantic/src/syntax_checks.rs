@@ -101,6 +101,8 @@ bitflags::bitflags! {
         const TS_PARAMETER_PROPERTIES = 1 << 47;
         /// Non-computed static class members named `prototype`.
         const CLASS_MEMBER_NAMES = 1 << 48;
+        /// Labels on declaration statements in TypeScript.
+        const TS_LABELED_DECLARATIONS = 1 << 49;
 
         /// Checks that inspect identifier references.
         const IDENTIFIER_REFERENCES = Self::STRICT_RESERVED_WORDS.bits()
@@ -417,6 +419,12 @@ impl SyntaxChecks {
     #[inline]
     pub const fn class_member_names(&self) -> bool {
         self.contains(Self::CLASS_MEMBER_NAMES)
+    }
+
+    /// Whether [`Self::TS_LABELED_DECLARATIONS`] is enabled.
+    #[inline]
+    pub const fn ts_labeled_declarations(&self) -> bool {
+        self.contains(Self::TS_LABELED_DECLARATIONS)
     }
 
     /// Whether any of the [`Self::IDENTIFIER_REFERENCES`] checks are enabled.

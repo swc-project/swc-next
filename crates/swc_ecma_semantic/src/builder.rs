@@ -392,7 +392,10 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
             NodeKindData::ForOfStatement(node) => js::check_for_of_statement(self, node),
             NodeKindData::BreakStatement(node) => js::check_break_statement(self, node),
             NodeKindData::ContinueStatement(node) => js::check_continue_statement(self, node),
-            NodeKindData::LabeledStatement(node) => js::check_labeled_statement(self, node),
+            NodeKindData::LabeledStatement(node) => {
+                js::check_labeled_statement(self, node);
+                ts::check_labeled_statement(self, node);
+            }
             NodeKindData::Directive(node) => js::check_directive(self, node),
             NodeKindData::ClassBody(node) => js::check_class_body(self, node),
             NodeKindData::MethodDefinition(node) => ts::check_method_definition(self, node),

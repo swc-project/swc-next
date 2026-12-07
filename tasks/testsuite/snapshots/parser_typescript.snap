@@ -1,7 +1,7 @@
 parser * typescript
 ========================
-Positive Passed: 14000/14115 (99.19%)
-Negative Passed: 1759/3281 (53.61%)
+Positive Passed: 14001/14115 (99.19%)
+Negative Passed: 1770/3281 (53.95%)
 Panicked: 0/17396 (0.00%)
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/ClassDeclaration10.ts - ClassDeclaration10.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/ClassDeclaration11.ts - ClassDeclaration11.ts: expected a parse or early error, but pipeline succeeded
@@ -175,12 +175,6 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitCom
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitDefaultExportArrowFunctionPrivateName.ts - repro.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitDefaultExportFunctionExpressionPrivateName.ts - repro.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitDestructuringWithOptionalBindingParameters.ts - declarationEmitDestructuringWithOptionalBindingParameters.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitInaccessibleHeritageType.ts - anonymousClassDeclaration.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitInaccessibleHeritageType.ts - anonymousClassExpression.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitInaccessibleHeritageType.ts - implements.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitInaccessibleHeritageType.ts - interface.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitInaccessibleHeritageType.ts - namedClassExpression.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitInaccessibleHeritageType.ts - typeArgument.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitIndexTypeNotFound.ts - declarationEmitIndexTypeNotFound.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitObjectAssignedDefaultExport.ts - index.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitReexportedSymlinkReference3.ts - monorepo/pkg3/src/keys.ts: expected a parse or early error, but pipeline succeeded
@@ -332,8 +326,6 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/externalModuleRefe
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/fallbackToBindingPatternForTypeInference.ts - fallbackToBindingPatternForTypeInference.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/fatarrowfunctionsOptionalArgsErrors4.ts - fatarrowfunctionsOptionalArgsErrors4.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/fieldAndGetterWithSameName.ts - fieldAndGetterWithSameName.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/fileWithNextLine2.ts - fileWithNextLine2.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/fileWithNextLine3.ts - fileWithNextLine3.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/fixingTypeParametersRepeatedly2.ts - fixingTypeParametersRepeatedly2.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/forIn.ts - forIn.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/forInStatement4.ts - forInStatement4.ts: expected a parse or early error, but pipeline succeeded
@@ -673,9 +665,7 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/setterWithReturn.t
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/sharedMemberLayoutThisIntersectionBase.ts - sharedMemberLayoutThisIntersectionBase.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/shorthandPropertyUndefined.ts - shorthandPropertyUndefined.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/sideEffectImports1.ts - sideEffectImports1.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/sourceMap-LineBreaks.ts - sourceMap-LineBreaks.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/sourceMapValidationDecorators.ts - sourceMapValidationDecorators.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/sourceMapValidationLabeled.ts - sourceMapValidationLabeled.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/sourceMapValidationStatements.ts - sourceMapValidationStatements.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/spyComparisonChecking.ts - spyComparisonChecking.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/staticAnonymousTypeNotReferencingTypeParameter.ts - staticAnonymousTypeNotReferencingTypeParameter.ts: expected a parse or early error, but pipeline succeeded
@@ -716,7 +706,6 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/typeInterfaceDecla
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/typeNamedUndefined1.ts - typeNamedUndefined1.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/typeNamedUndefined2.ts - typeNamedUndefined2.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/typeOfEnumAndVarRedeclarations.ts - typeOfEnumAndVarRedeclarations.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/typeOperatorNamespaceReferences.ts - typeOperatorNamespaceReferences.ts: parser: Expected a type, but found '.' at 316..317
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/typeParameterExplicitlyExtendsAny.ts - typeParameterExplicitlyExtendsAny.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/typeParameterWithInvalidConstraintType.ts - typeParameterWithInvalidConstraintType.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/typePredicateParameterMismatch.ts - typePredicateParameterMismatch.ts: expected a parse or early error, but pipeline succeeded
@@ -1567,7 +1556,6 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/statements/for-
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/statements/for-ofStatements/ES5For-of27.ts - ES5For-of27.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/statements/for-ofStatements/ES5For-of29.ts - ES5For-of29.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/statements/for-ofStatements/ES5For-of35.ts - ES5For-of35.ts: expected a parse or early error, but pipeline succeeded
-Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/statements/labeledStatements/labeledStatementDeclarationListInLoopNoCrash2.ts - labeledStatementDeclarationListInLoopNoCrash2.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/statements/withStatements/withStatements.ts - withStatements.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/types/any/narrowFromAnyWithTypePredicate.ts - narrowFromAnyWithTypePredicate.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/types/conditional/conditionalTypes1.ts - conditionalTypes1.ts: expected a parse or early error, but pipeline succeeded

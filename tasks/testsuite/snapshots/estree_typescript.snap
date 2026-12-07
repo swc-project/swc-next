@@ -1,5 +1,5 @@
 AST Parsed     : 12154/12154 (100.00%)
-Positive Passed: 12063/12154 (99.25%)
+Positive Passed: 12062/12154 (99.24%)
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/accessorBodyInTypeContext.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/arraySigChecking.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/assignToInvalidLHS.ts
@@ -40,6 +40,7 @@ Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/restParamAsOptional.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/restParameterNotLast.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/restParameterWithBindingPattern3.ts
+Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/sourceMap-LineBreaks.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/taggedTemplateNestedInvalidEscape.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/unicodeEscapesInNames01.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/unicodeEscapesInNames03.ts

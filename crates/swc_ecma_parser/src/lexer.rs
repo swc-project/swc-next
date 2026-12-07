@@ -2597,6 +2597,11 @@ mod tests {
         assert_eq!(token.span(), Span::new(2, 6));
         assert!(!token.has_line_terminator_before());
 
+        assert!(next_template("\u{0085}name").is_err());
+
+        let token = next_after_trivia("//\u{0085}name", false);
+        assert_eq!(token.tag(), TokenTag::Eof);
+
         let token = next_after_trivia("<!-- comment\nname", true);
         assert_eq!(token.span(), Span::new(13, 17));
         assert!(token.has_line_terminator_before());

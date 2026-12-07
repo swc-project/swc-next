@@ -1,7 +1,28 @@
-use swc_next_ecma_ast::{FormalParameterPatternData, Lang, SourceType, TsParameterProperty};
+use swc_next_ecma_ast::{
+    FormalParameterPatternData, LabeledStatement, Lang, SourceType, StmtData, TsParameterProperty,
+};
 
 use super::*;
 use crate::binder::{TsImportAliasIssue, TsNamespaceExportAliasIssue};
+
+pub(super) fn check_labeled_statement(
+    builder: &mut SemanticBuilder<'_, '_>,
+    statement: LabeledStatement,
+) {
+    if !builder.check_syntax.ts_labeled_declarations() || !builder.ast.is_ts() {
+        return;
+    }
+    if matches!(
+        builder.ast.stmt_data(statement.body(builder.ast)),
+        StmtData::Declaration(_)
+    ) {
+        builder.report(
+            builder.ast.span(statement.label(builder.ast).node_id()),
+            "A label is not allowed here",
+            ReportOptions::default(),
+        );
+    }
+}
 
 pub(super) fn check_method_definition(
     builder: &mut SemanticBuilder<'_, '_>,
