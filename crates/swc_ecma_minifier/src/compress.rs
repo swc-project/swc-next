@@ -2876,6 +2876,9 @@ mod tests {
         let output = minify_with_comments("function f(g){var a=/*#__PURE__*/(g(h()));return 1}");
         assert!(output.ends_with("{return h(),1}"), "{output}");
 
+        let output = minify_with_comments("function f(g,h){return /*#__PURE__*/(g(), h)()}");
+        assert!(output.contains("(_(),"), "{output}");
+
         let output = minify_with_comments("function f(g){var a=g();/*#__PURE__*/a.b(h())}");
         assert!(output.ends_with("{_(),h()}"), "{output}");
 

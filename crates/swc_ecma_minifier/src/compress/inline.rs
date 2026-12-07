@@ -870,19 +870,26 @@ impl<'a> Visit<'a> for Calls<'a, '_> {
 }
 
 /// Whether a `/* @__PURE__ */` or `/* #__PURE__ */` annotation comes right
-/// before `start`, the start of a call or a `new` expression, also before
-/// the parentheses around it, as in `/* #__PURE__ */ (f())`, as terser and
-/// the code generator recognize it.
-pub(super) fn pure_annotation(ast: &Ast<'_>, start: u32) -> bool {
+/// before `span`, the span of a call or a `new` expression, also before
+/// parentheses that hold only the expression, as in `/* #__PURE__ */ (f())`,
+/// as terser and the code generator recognize it.
+pub(super) fn pure_annotation(ast: &Ast<'_>, span: Span) -> bool {
     if ast.comments().is_empty() {
         return false;
     }
     let annotations: &[&[u8]] = &[b"@__PURE__", b"#__PURE__"];
-    let before = ast.source().as_bytes()[..start as usize]
+    let source = ast.source().as_bytes();
+    let before = source[..span.start as usize]
         .iter()
         .rposition(|byte| *byte != b'(' && !byte.is_ascii_whitespace())
         .map_or(0, |index| index as u32 + 1);
-    annotated_before(ast, before, annotations)
+    // In `/* #__PURE__ */ (f(), g)()`, the annotation is for the outer call.
+    let closed = source[span.end as usize..]
+        .iter()
+        .find(|byte| !byte.is_ascii_whitespace())
+        == Some(&b')');
+    annotated_before(ast, span.start, annotations)
+        || closed && annotated_before(ast, before, annotations)
 }
 
 /// Whether a block comment with one of `annotations` comes right before

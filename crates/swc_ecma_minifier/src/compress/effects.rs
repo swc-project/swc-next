@@ -128,7 +128,7 @@ pub(super) fn pure_arguments(ast: &Ast<'_>, expr: Expr) -> Option<Vec<Expr>> {
         ExprData::NewExpression(new) => new.arguments(ast),
         _ => return None,
     };
-    if !pure_annotation(ast, ast.span(expr.node_id()).start) {
+    if !pure_annotation(ast, ast.span(expr.node_id())) {
         return None;
     }
     arguments
