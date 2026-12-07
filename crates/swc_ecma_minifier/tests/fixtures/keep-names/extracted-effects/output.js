@@ -1,1 +1,1 @@
-function f(g){let b=function(){};return g(),b.name}function h(g){var b=class{};return g(),b.name}function k(g){let b=()=>{},c=g();return g(),[b.name,c]}function m(){let Plugin=class{static{console.log(this.name)}}}
+function f(g){g();let b=function(){};return b.name}function h(g){g();var b=class{};return b.name}function k(g){g();let b=()=>{},c=g();return[b.name,c]}function m(){let Plugin=class{static{console.log(this.name)}}}
