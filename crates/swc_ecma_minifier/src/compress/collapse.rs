@@ -1649,6 +1649,23 @@ fn has_comments(ast: &Ast<'_>, span: Span, start: u32) -> bool {
     false
 }
 
+/// Whether a `/* #__PURE__ */` or `/* #__NO_SIDE_EFFECTS__ */` annotation
+/// is in `span`, as the code generator recognizes it.
+pub(super) fn has_annotation(ast: &Ast<'_>, span: Span) -> bool {
+    let comments = ast.comments();
+    let first = comments.partition_point(|comment| comment.span.start < span.start);
+    comments[first..]
+        .iter()
+        .take_while(|comment| comment.span.end <= span.end)
+        .any(|comment| {
+            comment.kind == CommentKind::Block
+                && matches!(
+                    ast.get_utf8(comment.value(ast.source().as_bytes())).trim(),
+                    "@__PURE__" | "#__PURE__" | "@__NO_SIDE_EFFECTS__" | "#__NO_SIDE_EFFECTS__"
+                )
+        })
+}
+
 /// Whether a statement can hold a value that its later items read: a
 /// declaration of more than one name, or a block that the list merges.
 fn has_items(ast: &Ast<'_>, statement: Stmt, blocks: bool) -> bool {

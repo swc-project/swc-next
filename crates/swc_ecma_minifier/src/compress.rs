@@ -2007,4 +2007,19 @@ mod tests {
         let output = minify_with_comments("function f(){function g(){h()}/* note */g()}");
         assert_eq!(output, "function f(){/* note */!function(){h()}()}");
     }
+
+    #[test]
+    fn moved_function_comments() {
+        let output =
+            minify_with_comments("function f(g){function h(){return /*#__PURE__*/i()}g(h)}");
+        assert!(output.contains("{return /* #__PURE__ */ i()}"));
+
+        let output =
+            minify_with_comments("function f(g){const h=false?/*#__PURE__*/i():()=>1;g(h)}");
+        assert!(output.contains("= /* #__PURE__ */ ()=>1;"));
+
+        let output =
+            minify_with_comments("function f(g){/*#__NO_SIDE_EFFECTS__*/function h(){i()}g(h)}");
+        assert!(output.contains("/* #__NO_SIDE_EFFECTS__ */ function"));
+    }
 }

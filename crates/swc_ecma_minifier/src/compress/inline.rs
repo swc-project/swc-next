@@ -13,7 +13,9 @@
 //! an alias, and the function moves to the alias's use. A call annotated
 //! with `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/` keeps its function in
 //! place, also when it calls an alias of the function, when the parser
-//! keeps comments.
+//! keeps comments. A function with a `/* #__PURE__ */` or
+//! `/* #__NO_SIDE_EFFECTS__ */` annotation in its declaration, or right
+//! before it, stays too.
 //!
 //! The analysis decides every move before the traversal. Only its use can
 //! call a single-use function, so constant inlining treats the code of such a
@@ -34,6 +36,7 @@ use swc_next_ecma_semantic::{
 };
 
 use super::{
+    collapse::has_annotation,
     reduce::{Context, Declarations, contains, reads_follow, sorted_references},
     value::{Value, skip_parentheses},
 };
@@ -653,10 +656,25 @@ fn may_name_function(
         })
 }
 
+/// The annotations that mark a call as pure, as the code generator
+/// recognizes them.
+const PURE_ANNOTATIONS: [&[u8]; 4] = [
+    b"@__PURE__",
+    b"#__PURE__",
+    b"@__NO_SIDE_EFFECTS__",
+    b"#__NO_SIDE_EFFECTS__",
+];
+
 /// Whether a `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/` comment comes
 /// right before `start`, the start of a call, with only whitespace and other
 /// comments between them.
 pub(super) fn noinline(ast: &Ast<'_>, start: u32) -> bool {
+    annotated_before(ast, start, &[b"@__NOINLINE__", b"#__NOINLINE__"])
+}
+
+/// Whether a block comment with one of `annotations` comes right before
+/// `start`, with only whitespace and other comments between them.
+fn annotated_before(ast: &Ast<'_>, start: u32, annotations: &[&[u8]]) -> bool {
     let source = ast.source().as_bytes();
     let comments = ast.comments();
     let before = comments.partition_point(|comment| comment.span.end <= start);
@@ -670,10 +688,7 @@ pub(super) fn noinline(ast: &Ast<'_>, start: u32) -> bool {
         }
         let value = ast.get_utf8(comment.value(source));
         if comment.kind == CommentKind::Block
-            && matches!(
-                value.as_bytes().trim_ascii(),
-                b"@__NOINLINE__" | b"#__NOINLINE__"
-            )
+            && annotations.contains(&value.as_bytes().trim_ascii())
         {
             return true;
         }
@@ -733,6 +748,25 @@ fn candidate(
     }
     if declarations.noinline.contains(reference.node) {
         return Found::Kept(function);
+    }
+    // The code generator prints each comment before the first node that
+    // starts after it, so a `/* #__PURE__ */` or `/* #__NO_SIDE_EFFECTS__ */`
+    // annotation in the removed declaration, or right before it, would print
+    // in front of the statement of the use and could mark another call as
+    // pure.
+    let (removed, start) = match declarator {
+        Some(removed) => (
+            removed,
+            declarations
+                .statement(declaration.node)
+                .map_or(removed.start, |(_, holder)| {
+                    ast.span(holder.node_id()).start
+                }),
+        ),
+        None => (span, span.start),
+    };
+    if has_annotation(ast, removed) || annotated_before(ast, start, &PURE_ANNOTATIONS) {
+        return Found::Never;
     }
     let callee = declarations.callees.contains(reference.node);
     let arrow = matches!(

@@ -171,8 +171,11 @@ pub struct CompressOptions {
     /// created once. No function moves into a loop, to a use that 64
     /// functions or more would enclose, or to a call annotated with
     /// `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/`, which is seen only when
-    /// the parser keeps comments. The moved function loses its name, which
-    /// is otherwise visible only through `.name` and `arguments.callee`.
+    /// the parser keeps comments. A function with a `/* #__PURE__ */` or
+    /// `/* #__NO_SIDE_EFFECTS__ */` annotation in its declaration, or right
+    /// before it, stays, because the annotation would print in front of the
+    /// statement of the use. The moved function loses its name, which is
+    /// otherwise visible only through `.name` and `arguments.callee`.
     /// Enabled by default.
     pub reduce_funcs: bool,
     /// Replace the reads of a local binding that is initialized with a
