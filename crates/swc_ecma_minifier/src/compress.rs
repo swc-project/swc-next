@@ -2855,35 +2855,6 @@ mod tests {
         let output = minify_parsed_with_comments("function f(g){(/*#__PURE__*/g()).h(1)}", options);
         let output = minify_parsed_with_comments(&output, options);
         assert!(output.contains(".h(1)"), "{output}");
-
-        let output = minify_marked_pure("function f(g){var a=g(h());return 1}");
-        assert!(output.ends_with("{return h(),1}"), "{output}");
-    }
-
-    /// Minifies `source` after marking its first call as pure on the node,
-    /// as the JSX transform does.
-    fn minify_marked_pure(source: &str) -> String {
-        let allocator = Allocator::new();
-        let result =
-            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
-        let mut ast = result.ast;
-        // SAFETY: The handle below comes from this AST.
-        let tree: &mut Ast<'_> = unsafe { ast.ast_mut() };
-        let call = (0..tree.node_count())
-            .map(NodeId::from_usize)
-            .filter_map(|node| match tree.kind_data(node) {
-                NodeKindData::CallExpression(call) => Some(call),
-                _ => None,
-            })
-            .min_by_key(|call| call.span(tree).start)
-            .unwrap();
-        call.set_pure(tree, true);
-        Minifier::minify(&mut ast, MinifierOptions::default());
-        let options = GeneratorOptions {
-            minify: true,
-            ..GeneratorOptions::default()
-        };
-        generate(&ast, options).code
     }
 
     #[test]

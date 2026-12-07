@@ -426,8 +426,7 @@ pub struct CompressOptions {
     /// for a declared `a`, and `x` in `void x`. Unknown properties, calls,
     /// and reads that can throw are kept. A call or `new` expression with a
     /// `/* @__PURE__ */` or `/* #__PURE__ */` annotation, which the parser
-    /// keeps only with comments, or a call that a transform marks as pure,
-    /// as the JSX transform does, has only the side effects of its arguments,
+    /// keeps only with comments, has only the side effects of its arguments,
     /// so `/* #__PURE__ */ f(a())` becomes `a()` and an unused variable that
     /// it initializes is removed too. The annotation of a removed expression
     /// is removed, so it cannot mark other code. Enabled by default.

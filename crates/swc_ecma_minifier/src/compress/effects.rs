@@ -123,16 +123,12 @@ pub(super) fn may_have_side_effects_with(
 /// for an annotated expression with a spread argument, which runs the
 /// iterator protocol.
 pub(super) fn pure_arguments(ast: &Ast<'_>, expr: Expr) -> Option<Vec<Expr>> {
-    // A transform marks a call as pure on the node, as the JSX transform
-    // does.
-    let (arguments, marked) = match ast.expr_data(expr) {
-        ExprData::CallExpression(call) if !call.optional(ast) => {
-            (call.arguments(ast), call.pure(ast))
-        }
-        ExprData::NewExpression(new) => (new.arguments(ast), false),
+    let arguments = match ast.expr_data(expr) {
+        ExprData::CallExpression(call) if !call.optional(ast) => call.arguments(ast),
+        ExprData::NewExpression(new) => new.arguments(ast),
         _ => return None,
     };
-    if !marked && !pure_annotation(ast, ast.span(expr.node_id()).start) {
+    if !pure_annotation(ast, ast.span(expr.node_id()).start) {
         return None;
     }
     arguments
