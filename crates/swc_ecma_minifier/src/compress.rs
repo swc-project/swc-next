@@ -731,6 +731,30 @@ fn primitive_initializer(ast: &Ast<'_>, declarator: VariableDeclarator) -> bool 
         .is_none_or(|expr| Value::of(ast, expr).is_some())
 }
 
+/// The length of a constant substitution in a template, at most: the code
+/// generator can print a number shorter than `reduce::cost` counts, as
+/// `1e5` for `100000` or `.5` for `0.5`.
+fn substitution_length(value: Value<'_>, booleans: bool) -> usize {
+    let length = reduce::cost(value, booleans).unwrap_or(usize::MAX / 4);
+    let Value::Number(number) = value else {
+        return length;
+    };
+    if !number.is_finite() {
+        return length;
+    }
+    let mut buffer = zmij_ecma::Buffer::new();
+    let text = buffer.format_finite(number.abs());
+    let zeros = text.len() - text.trim_end_matches('0').len();
+    let compact = if let Some(fraction) = text.strip_prefix("0.") {
+        fraction.len() + 1
+    } else if zeros > 2 && !text.contains(['.', 'e']) {
+        text.len() - zeros + 1 + zeros.to_string().len()
+    } else {
+        text.len()
+    };
+    length.min(usize::from(number.is_sign_negative()) + compact)
+}
+
 /// The length of `text` printed as a string literal, as the code generator
 /// prints it: in the quotes that `text` holds fewer of, with escapes for
 /// those quotes, backslashes, line breaks, and some other characters.
@@ -2736,7 +2760,7 @@ impl Compressor {
                     ast,
                     template,
                     |expr| Value::of(ast, expr),
-                    |value| self.cost(value),
+                    |value| substitution_length(value, self.options.booleans),
                 )?;
                 if let Value::String(text) = value
                     && quoted_length(text) > length

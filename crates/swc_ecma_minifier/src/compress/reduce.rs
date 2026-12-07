@@ -1862,7 +1862,7 @@ impl Reduction {
             // `Compressor::compress_expr`.
             ExprData::TemplateLiteral(template) if options.evaluate => {
                 let value = |expr| self.constant(ast, context, expr);
-                let cost = |value| cost(value, options.booleans).unwrap_or(usize::MAX / 4);
+                let cost = |value| super::substitution_length(value, options.booleans);
                 Value::template(ast, template, value, cost)
                     .filter(|(value, length)| {
                         !matches!(value, Value::String(text) if super::quoted_length(text) > *length)
