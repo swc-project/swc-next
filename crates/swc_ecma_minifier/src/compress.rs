@@ -8,10 +8,10 @@ use swc_next_ecma_ast::{
     CallExpression, CatchClause, Class, ClassType, ConditionalExpression, DeclData,
     ExportDefaultDeclaration, ExportDefaultDeclarationKindData, Expr, ExprData, ForStatement,
     ForStatementInitData, FormalParameter, Function, FunctionBody, FunctionType, GetSpan,
-    IdentifierReference, IfStatement, LogicalExpression, LogicalOperator, MemberExpression,
-    MethodDefinition, NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition,
-    PropertyKey, PropertyKeyData, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData,
-    SubRange, SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
+    IdentifierReference, IfStatement, LogicalExpression, MemberExpression, MethodDefinition,
+    NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey,
+    PropertyKeyData, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData, SubRange,
+    SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
     TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator,
     VariableKind, WhileStatement,
 };
@@ -77,7 +77,7 @@ struct Candidates {
     /// The constant that replaces each read of an inlined binding.
     inlined: FxHashMap<NodeId, Constant>,
     /// Removed bindings whose initializers are constants that are not
-    /// folded yet.
+    /// folded yet, or are in code that a decided branch skips.
     constant_bindings: IdSet<NodeId>,
     /// Reads that cannot throw and whose removal cannot make a declaration
     /// removable.
@@ -96,6 +96,11 @@ struct Candidates {
     moved: MovedFunctions,
     /// Calls and chains that `drop_console` replaces with `void 0`.
     dropped_calls: IdSet<NodeId>,
+    /// Branches whose tests the analysis found constant, with whether the
+    /// first branch is kept; see `Reduction::branches`. The traversal
+    /// removes the other branch even when it cannot fold the test itself,
+    /// because the analysis already counts the reads there as removed.
+    branches: FxHashMap<NodeId, bool>,
     /// Reads that can be the root of a callee in `pure_funcs`: removing
     /// them cannot make a declaration removable.
     pure_roots: IdSet<NodeId>,
@@ -352,6 +357,7 @@ impl Candidates {
             renames,
             removed_code: &removed_code,
             dropped_calls: &candidates.dropped_calls,
+            dynamic: &dynamic,
         };
         let mut reduction = Reduction::build(ast, &context);
         // A name whose uses are all in removed code, such as the `console`
@@ -369,15 +375,8 @@ impl Candidates {
         }
         candidates.inlined = reduction.inlined;
         candidates.constant_bindings = reduction.constant_bindings;
-        candidates.parameters = parameters::trailing_parameters(
-            ast,
-            reduction.iife_calls.as_deref(),
-            &candidates.moved.uses,
-            &context,
-            &dynamic,
-            &mut candidates.inlined,
-            &mut candidates.replaced,
-        );
+        candidates.branches = std::mem::take(&mut reduction.branches);
+        candidates.parameters = std::mem::take(&mut reduction.parameters);
         candidates
             .collapse
             .set_reads(reduction.collapse_reads, reduction.collapse_pairs);
@@ -688,9 +687,12 @@ impl Compressor {
         self.candidates.constant_bindings.contains(binding)
             || self.candidates.moved.declarators.contains(binding)
             || self.candidates.unused.contains(binding)
-                && declarator
-                    .init(ast)
-                    .is_none_or(|expr| !may_have_side_effects(ast, expr))
+                && declarator.init(ast).is_none_or(|expr| {
+                    // The analysis treats the reads that are replaced with
+                    // constants as constants too; see `Reduction::container`.
+                    let replaced = |node: NodeId| self.candidates.replaced.contains(node);
+                    !effects::may_have_side_effects_with(ast, expr, &replaced)
+                })
     }
 
     fn global(&mut self, ast: &mut Ast<'_>, node: Expr) -> Option<Expr> {
@@ -813,7 +815,7 @@ impl Compressor {
         node: Expr,
         conditional: ConditionalExpression,
     ) -> Option<Expr> {
-        let test = Value::of(ast, conditional.test(ast))?.to_boolean()?;
+        let test = self.branch_test(ast, node.node_id(), conditional.test(ast))?;
         let kept = if test {
             conditional.consequent(ast)
         } else {
@@ -828,11 +830,9 @@ impl Compressor {
         node: Expr,
         logical: LogicalExpression,
     ) -> Option<Expr> {
-        let left = Value::of(ast, logical.left(ast))?;
-        let keep_left = match logical.operator(ast) {
-            LogicalOperator::And => !left.to_boolean()?,
-            LogicalOperator::Or => left.to_boolean()?,
-            LogicalOperator::NullishCoalescing => !matches!(left, Value::Undefined | Value::Null),
+        let keep_left = match self.candidates.branches.get(&node.node_id()) {
+            Some(&keep_left) => keep_left,
+            None => reduce::keeps_left(logical.operator(ast), Value::of(ast, logical.left(ast))?)?,
         };
         let kept = if keep_left {
             logical.left(ast)
@@ -840,6 +840,15 @@ impl Compressor {
             logical.right(ast)
         };
         Some(self.kept_branch(ast, node, kept))
+    }
+
+    /// The boolean value of the test of the branch at `node`, as the
+    /// analysis decided it or as the compressed test shows it.
+    fn branch_test(&self, ast: &Ast<'_>, node: NodeId, test: Expr) -> Option<bool> {
+        match self.candidates.branches.get(&node) {
+            Some(&test) => Some(test),
+            None => Value::of(ast, test)?.to_boolean(),
+        }
     }
 
     /// Records where an `if`, `while`, or `for` statement starts, and where
@@ -891,7 +900,7 @@ impl Compressor {
         statement: IfStatement,
         branch: &Branch,
     ) -> Option<Stmt> {
-        let test = Value::of(ast, statement.test(ast))?.to_boolean()?;
+        let test = self.branch_test(ast, statement.node_id(), statement.test(ast))?;
         let end = self.hoisted.len();
         let (kept, removed) = if test {
             (Some(statement.consequent(ast)), branch.alternate(end))
@@ -909,7 +918,7 @@ impl Compressor {
         statement: WhileStatement,
         branch: &Branch,
     ) -> Option<Stmt> {
-        if Value::of(ast, statement.test(ast))?.to_boolean()? {
+        if self.branch_test(ast, statement.node_id(), statement.test(ast))? {
             return None;
         }
         let removed = branch.consequent(self.hoisted.len());
@@ -925,7 +934,7 @@ impl Compressor {
         statement: ForStatement,
         branch: &Branch,
     ) -> Option<Stmt> {
-        if Value::of(ast, statement.test(ast)?)?.to_boolean()? {
+        if self.branch_test(ast, statement.node_id(), statement.test(ast)?)? {
             return None;
         }
         let (init, declaration) = match statement
@@ -2261,8 +2270,8 @@ impl Compressor {
 mod tests {
     use swc_next_allocator::Allocator;
     use swc_next_ecma_ast::{
-        Ast, CallExpression, Expr, ExprData, GetSpan, NodeId, NodeKindData, SetSpan, StmtData,
-        UnaryOperator,
+        Ast, AstNode, CallExpression, DUMMY_SP, Expr, ExprData, GetSpan, NodeId, NodeKindData,
+        Program, SetSpan, StmtData, UnaryOperator,
     };
     use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
     use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
@@ -2486,5 +2495,185 @@ mod tests {
     fn drop_console() {
         let output = drop_console_spans("function f(){const a=\"x\";g(a);console.log(1)}f();");
         assert_eq!(output, "function f(){g(\"x\")}f();");
+    }
+
+    /// Minifies `source` after every node loses its source span, as in an
+    /// AST from a transform.
+    fn minify_spanless(source: &str) -> String {
+        let allocator = Allocator::new();
+        let result =
+            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
+        let mut ast = result.ast;
+        // SAFETY: The handles below come from this AST, and a span can be set
+        // through a handle of any kind.
+        let tree: &mut Ast<'_> = unsafe { ast.ast_mut() };
+        for index in 0..tree.node_count() {
+            let node = unsafe { Program::from_node_id_unchecked(NodeId::from_usize(index)) };
+            node.set_span(tree, DUMMY_SP);
+        }
+        Minifier::minify(&mut ast, MinifierOptions::default());
+        let options = GeneratorOptions {
+            minify: true,
+            ..GeneratorOptions::default()
+        };
+        generate(&ast, options).code
+    }
+
+    #[test]
+    fn spanless_dead_code() {
+        // The dead branch keeps the live read of `payload`.
+        let output = minify_spanless(
+            "function read(input) { var payload = [input]; if (false) payload; return payload; }",
+        );
+        assert!(output.contains("var "), "{output}");
+    }
+
+    /// Minifies `source` without mangling, after `edit` changes the AST as a
+    /// transform would.
+    fn minify_edited(source: &str, edit: impl FnOnce(&mut Ast<'_>)) -> String {
+        let allocator = Allocator::new();
+        let result =
+            Parser::init(&allocator, source, Options::default(), NoTokenParserConfig).parse();
+        let mut ast = result.ast;
+        // SAFETY: The edit uses only handles from this AST.
+        edit(unsafe { ast.ast_mut() });
+        let options = MinifierOptions {
+            mangle: None,
+            ..MinifierOptions::default()
+        };
+        Minifier::minify(&mut ast, options);
+        let options = GeneratorOptions {
+            minify: true,
+            ..GeneratorOptions::default()
+        };
+        generate(&ast, options).code
+    }
+
+    /// Replaces each `if` statement in a function body with its consequent.
+    /// The `if` statement stays in the arena, detached from the tree.
+    fn replace_ifs(ast: &mut Ast<'_>) {
+        for index in 0..ast.node_count() {
+            let NodeKindData::FunctionBody(body) = ast.kind_data(NodeId::from_usize(index)) else {
+                continue;
+            };
+            let statements = body.body(ast);
+            for slot in statements.iter() {
+                if let StmtData::IfStatement(statement) =
+                    ast.stmt_data(ast.get_node_in_sub_range(slot))
+                {
+                    let consequent = statement.consequent(ast);
+                    statements.replace_slot(ast, slot, consequent);
+                }
+            }
+        }
+    }
+
+    /// Gives every read of `name` the span of the first one, as a clone of
+    /// a node keeps its span.
+    fn share_read_spans(ast: &mut Ast<'_>, name: &str) {
+        let mut reads = Vec::new();
+        for index in 0..ast.node_count() {
+            let node = NodeId::from_usize(index);
+            if let NodeKindData::IdentifierReference(read) = ast.kind_data(node)
+                && ast.get_utf8(read.name(ast)) == name
+            {
+                reads.push(read);
+            }
+        }
+        reads.sort_by_key(|read| read.span(ast).start);
+        let span = reads[0].span(ast);
+        for read in reads {
+            read.set_span(ast, span);
+        }
+    }
+
+    #[test]
+    fn edited_dead_code() {
+        // The detached `if` statement does not make its consequent dead.
+        let output = minify_edited(
+            "function read() { var config = [7]; if (false) console.log(config); } read();",
+            replace_ifs,
+        );
+        assert!(output.contains("[7]"), "{output}");
+
+        // The read in the kept branch is live, though a skipped read has its
+        // span.
+        let output = minify_edited(
+            "function f() { var result = [7]; return false ? result : result[0]; } console.log(f());",
+            |ast| share_read_spans(ast, "result"),
+        );
+        assert!(output.contains("[7]"), "{output}");
+
+        // Removing the declarator in the dead branch keeps the live read,
+        // though the skipped read has its span.
+        let output = minify_edited(
+            "function f() { var payload = [7]; if (false) { let unused = consume(payload); } return payload[0]; } console.log(f());",
+            |ast| share_read_spans(ast, "payload"),
+        );
+        assert!(output.contains("[7]"), "{output}");
+
+        // Removing a live declarator that lost its use keeps the live read,
+        // though a read in the declarator has its span.
+        let output = minify_edited(
+            "function f() { var payload = [7]; let unused = () => payload; if (false) unused(); return payload[0]; } console.log(f());",
+            |ast| share_read_spans(ast, "payload"),
+        );
+        assert!(output.contains("[7]"), "{output}");
+    }
+
+    /// Swaps the first two statements of each function body. The statements
+    /// keep their spans.
+    fn swap_statements(ast: &mut Ast<'_>) {
+        for index in 0..ast.node_count() {
+            let NodeKindData::FunctionBody(body) = ast.kind_data(NodeId::from_usize(index)) else {
+                continue;
+            };
+            let statements = body.body(ast);
+            let slots: Vec<_> = statements.iter().take(2).collect();
+            let first = ast.get_node_in_sub_range(slots[0]);
+            let second = ast.get_node_in_sub_range(slots[1]);
+            statements.replace_slot(ast, slots[0], second);
+            statements.replace_slot(ast, slots[1], first);
+        }
+    }
+
+    #[test]
+    fn edited_statement_order() {
+        // The read runs before the `var` in the block, though its source
+        // offset follows it.
+        let output = minify_edited(
+            "function f() { { var value = 1; } console.log(value); } f();",
+            swap_statements,
+        );
+        assert!(output.contains("var "), "{output}");
+
+        let output = minify_edited(
+            "function f() { if (1) { var value = 1; } console.log(value); } f();",
+            swap_statements,
+        );
+        assert!(output.contains("var "), "{output}");
+
+        // The moved statement has no source span.
+        let output = minify_edited(
+            "function f() { { var value = 1; } console.log(value); } f();",
+            |ast| {
+                swap_statements(ast);
+                clear_first_statement_spans(ast);
+            },
+        );
+        assert!(output.contains("var "), "{output}");
+    }
+
+    /// Removes the span of the first statement of each function body.
+    fn clear_first_statement_spans(ast: &mut Ast<'_>) {
+        for index in 0..ast.node_count() {
+            let NodeKindData::FunctionBody(body) = ast.kind_data(NodeId::from_usize(index)) else {
+                continue;
+            };
+            if let Some(slot) = body.body(ast).iter().next() {
+                let statement = ast.get_node_in_sub_range(slot);
+                statement.set_span(ast, DUMMY_SP);
+            }
+        }
     }
 }

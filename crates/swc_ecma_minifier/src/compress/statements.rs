@@ -195,9 +195,7 @@ impl StatementList {
                         .is_none_or(|(_, first)| first.kind(ast) == VariableKind::Var)
                 {
                     // The open expression run waits for this run's decision.
-                    if self.declaration_run.is_none() {
-                        self.declaration_run = Some((statement, declaration));
-                    }
+                    self.join_run(statement, declaration);
                     self.declaration_count += 1;
                     self.declarators.extend(
                         declaration
@@ -224,9 +222,7 @@ impl StatementList {
                 {
                     self.flush_declarations(ast);
                 }
-                if self.declaration_run.is_none() {
-                    self.declaration_run = Some((statement, declaration));
-                }
+                self.join_run(statement, declaration);
                 self.declaration_count += 1;
                 self.declarators.extend(
                     declaration
@@ -265,6 +261,20 @@ impl StatementList {
                 }
                 self.statements.push(statement);
             }
+        }
+    }
+
+    /// Adds a declaration to the open run, or opens a run with it. A joined
+    /// run keeps the node of its first declaration, so that node becomes
+    /// `var_target` when a later declaration of the run was the target.
+    fn join_run(&mut self, statement: Stmt, declaration: VariableDeclaration) {
+        match self.declaration_run {
+            Some((_, first)) => {
+                if self.var_target == Some(declaration) {
+                    self.var_target = Some(first);
+                }
+            }
+            None => self.declaration_run = Some((statement, declaration)),
         }
     }
 

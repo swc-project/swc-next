@@ -10,20 +10,21 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     Ast, AstWtf8, BindingPatternData, DeclData, Expr, ExprData, ForStatementInitData,
-    ForStatementLeft, ForStatementLeftData, Function, FunctionType, NodeId, NodeKind, NodeKindData,
-    ScopeId, Span, Stmt, StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclaration,
-    VariableDeclarator, VariableKind, Visit, VisitWith,
+    ForStatementLeft, ForStatementLeftData, Function, FunctionType, LogicalOperator, NodeId,
+    NodeKind, NodeKindData, ScopeId, Span, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
+    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
 };
 
 use super::{
-    effects::may_have_side_effects,
+    effects::{may_have_side_effects, may_have_side_effects_with},
     inline::{LiveUses, MovedFunctions, folded, noinline},
+    parameters,
     value::{Value, skip_parentheses},
 };
-use crate::{CompressOptions, id_set::IdSet, mangle::Renames};
+use crate::{CompressOptions, dynamic::DynamicScopes, id_set::IdSet, mangle::Renames};
 
 /// A constant that replaces the reads of an inlined binding.
 #[derive(Clone, Copy)]
@@ -49,9 +50,8 @@ impl Constant {
 
 #[derive(Default)]
 pub(super) struct Reduction {
-    /// Calls whose callee is a function expression, from the scan of the
-    /// arena, or `None` when the arena was not scanned.
-    pub(super) iife_calls: Option<Vec<NodeId>>,
+    /// The parameters that each function keeps, by function node.
+    pub(super) parameters: FxHashMap<NodeId, parameters::Kept>,
     /// Bindings whose declarations the traversal removes.
     pub(super) removed: IdSet<NodeId>,
     /// Names of the removed function declarations.
@@ -63,8 +63,8 @@ pub(super) struct Reduction {
     /// The constant that replaces each read of an inlined binding.
     pub(super) inlined: FxHashMap<NodeId, Constant>,
     /// Removed bindings whose initializers are constants written with reads,
-    /// such as `a + 1` for an inlined `a`. The traversal removes them before
-    /// it folds the initializers.
+    /// such as `a + 1` for an inlined `a`, or are in skipped code. The
+    /// traversal removes them before it folds the initializers.
     pub(super) constant_bindings: IdSet<NodeId>,
     /// The only read of each binding whose declarator `collapse_vars` can
     /// move into the read, by binding.
@@ -76,8 +76,10 @@ pub(super) struct Reduction {
     pub(super) collapse_pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
     removed_symbols: IdSet<SymbolId>,
     inlined_symbols: IdSet<SymbolId>,
-    /// The code that removing each declaration removes.
-    containers: FxHashMap<SymbolId, Span>,
+    /// The code that removing each declaration removes, or `None` for a
+    /// declarator in skipped code, whose references the dead-code walk
+    /// already removed by node.
+    containers: FxHashMap<SymbolId, Option<Container>>,
     /// For containers that lost a use, the number of their uses outside
     /// removed code and outside the container itself.
     outside: FxHashMap<SymbolId, usize>,
@@ -97,12 +99,66 @@ pub(super) struct Reduction {
     inline_candidates: Vec<InlineCandidate>,
     /// Single-use functions that move to their use.
     pub(super) moved: MovedFunctions,
+    /// Branches whose tests are constant, by the node of the `if`, `while`,
+    /// or `for` statement, or the conditional or logical expression, with
+    /// whether the traversal keeps the first branch: the consequent, the
+    /// loop body, or the left operand.
+    pub(super) branches: FxHashMap<NodeId, bool>,
+    /// Branches whose tests are not constant yet.
+    pending_branches: Vec<NodeId>,
+    /// The statements and expressions in code that the decided branches
+    /// skip, and the declarators in it.
+    dead: IdSet<NodeId>,
+    /// The number of inlined reads when branches were last decided, plus
+    /// one. Tests read only constants, so they change only with new ones.
+    decided_with: usize,
+}
+
+/// What the traversal does with a branch.
+enum BranchDecision {
+    /// The test is not constant yet.
+    Pending,
+    /// The traversal keeps the branch.
+    Never,
+    /// The test is constant. `first` tells whether the traversal keeps the
+    /// first branch, and `dead` holds the code that it removes.
+    Decided {
+        first: bool,
+        dead: [Option<Skipped>; 2],
+    },
+}
+
+/// Code that a decided branch skips.
+#[derive(Clone, Copy)]
+enum Skipped {
+    Stmt(Stmt),
+    Expr(Expr),
+}
+
+/// The code that removing an unused declaration removes.
+#[derive(Clone, Copy)]
+enum Container {
+    Function(Function),
+    Declarator(VariableDeclarator),
+}
+
+impl Container {
+    fn span(self, ast: &Ast<'_>) -> Span {
+        match self {
+            Container::Function(function) => ast.span(function.node_id()),
+            Container::Declarator(declarator) => ast.span(declarator.node_id()),
+        }
+    }
 }
 
 /// A binding declared once, with an initializer that runs before every
 /// statement that follows it.
 #[derive(Clone, Copy)]
 struct InlineCandidate {
+    /// The `var` declaration that holds the declarator, which must be in
+    /// `Declarations::top_level`.
+    holder: Option<NodeId>,
+    declarator: VariableDeclarator,
     span: Span,
     symbol: SymbolId,
     binding: NodeId,
@@ -110,8 +166,9 @@ struct InlineCandidate {
     init: Expr,
 }
 
-/// The declarations of the AST that removal and inlining inspect. The
-/// arena is scanned once, without walking the tree.
+/// The declarations of the AST that removal and inlining inspect, found in
+/// one walk of the tree. Nodes that a transform detached from the tree stay
+/// in the arena, but they are not found.
 #[derive(Default)]
 pub(super) struct Declarations {
     /// The declarator of each binding identifier and the declaration that
@@ -120,9 +177,26 @@ pub(super) struct Declarations {
     declarators: FxHashMap<NodeId, Option<(VariableDeclarator, VariableDeclaration)>>,
     /// Declarations in loop heads, which are not statements.
     loop_heads: IdSet<NodeId>,
-    /// `var` declarations directly in a function body or a program, which
-    /// run before any statement that follows them.
+    /// `var` declarations directly in a function body or a program, or in
+    /// a block or a kept branch of an `if` that runs whenever such a
+    /// statement would, which run before any statement that follows them.
+    /// A block or a branch counts only when the statements of the lists
+    /// that hold it are in source order. A repeated pass sees the same
+    /// declarations here. The traversal can join these blocks and branches
+    /// into the enclosing list, but a block with lexical declarations stays,
+    /// and a function that moves out of it must not read them; see
+    /// `inline::scopes_left`.
     pub(super) top_level: IdSet<NodeId>,
+    /// `if` statements that run whenever a statement of a function body or a
+    /// program would. The branch that a constant test keeps does too.
+    top_level_ifs: IdSet<NodeId>,
+    /// `var` declarations that can join `top_level`: those in the `if`
+    /// branches of a function body or a program, and in the blocks and `if`
+    /// branches in them.
+    joinable: IdSet<NodeId>,
+    /// `if`, `while`, and `for` statements, and conditional and logical
+    /// expressions, whose tests may become constant.
+    branches: Vec<NodeId>,
     /// Each function declaration, by its name.
     pub(super) functions: FxHashMap<NodeId, Option<Function>>,
     /// References that are the callee of a call that is not optional.
@@ -147,6 +221,24 @@ pub(super) struct Declarations {
     iife_calls: Vec<NodeId>,
 }
 
+/// Walks the tree for `Declarations::scan`.
+struct Scan<'a, 'b> {
+    ast: &'b Ast<'a>,
+    declarations: Declarations,
+}
+
+impl<'a> Visit<'a> for Scan<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn leave_node(&mut self, node: NodeKindData) {
+        self.declarations.record_node(self.ast, node);
+    }
+}
+
 /// Records `value` for `key`, or `None` when another value was recorded.
 fn record<K: std::hash::Hash + Eq, V: Copy + PartialEq>(
     map: &mut FxHashMap<K, Option<V>>,
@@ -164,88 +256,106 @@ fn record<K: std::hash::Hash + Eq, V: Copy + PartialEq>(
 
 impl Declarations {
     fn scan(ast: &Ast<'_>) -> Self {
-        let mut declarations = Self::default();
-        for index in 0..ast.node_count() {
-            let node = NodeId::from_usize(index);
-            match ast.kind_data(node) {
-                NodeKindData::VariableDeclaration(declaration) => {
-                    for id in declaration.declarators(ast).iter() {
-                        let declarator = ast.get_node_in_sub_range(id);
-                        if let BindingPatternData::BindingIdentifier(binding) =
-                            ast.binding_pattern_data(declarator.id(ast))
-                        {
-                            record(
-                                &mut declarations.declarators,
-                                binding.node_id(),
-                                (declarator, declaration),
-                            );
-                        }
-                    }
-                }
-                NodeKindData::ForStatement(statement) => {
-                    declarations.loops.push(ast.span(node));
-                    if let Some(init) = statement.init(ast)
-                        && let ForStatementInitData::VariableDeclaration(declaration) =
-                            ast.for_statement_init_data(init)
-                    {
-                        declarations.loop_heads.insert(declaration.node_id());
-                    }
-                }
-                NodeKindData::ForInStatement(statement) => {
-                    declarations.loops.push(ast.span(node));
-                    declarations.loop_head(ast, statement.left(ast));
-                }
-                NodeKindData::ForOfStatement(statement) => {
-                    declarations.loops.push(ast.span(node));
-                    declarations.loop_head(ast, statement.left(ast));
-                }
-                NodeKindData::WhileStatement(_) | NodeKindData::DoWhileStatement(_) => {
-                    declarations.loops.push(ast.span(node));
-                }
-                NodeKindData::PrivateIdentifier(_) => {
-                    declarations.private_names.push(ast.span(node).start);
-                }
-                NodeKindData::CallExpression(call) => {
-                    let callee = skip_parentheses(ast, call.callee(ast));
-                    let named = ast.node_kind(callee.node_id()) == NodeKind::IdentifierReference;
-                    // The annotation comes before the call, which starts at
-                    // the parenthesis of a parenthesized callee.
-                    if named && noinline(ast, ast.span(node).start) {
-                        declarations.noinline.insert(callee.node_id());
-                    }
-                    if named {
-                        if !call.optional(ast) {
-                            declarations.callees.insert(callee.node_id());
-                        }
-                        declarations.callee_calls.push((callee.node_id(), node));
-                    } else if super::parameters::is_function(ast, call.callee(ast)) {
-                        declarations.iife_calls.push(node);
-                    }
-                }
-                NodeKindData::UnaryExpression(unary)
-                    if unary.operator(ast) == UnaryOperator::Delete =>
-                {
-                    let argument = skip_parentheses(ast, unary.argument(ast));
-                    declarations.deleted.insert(argument.node_id());
-                }
-                NodeKindData::FunctionBody(body) => {
-                    declarations.top_level_vars(ast, body.body(ast));
-                }
-                NodeKindData::Program(program) => {
-                    declarations.top_level_vars(ast, program.body(ast));
-                }
-                NodeKindData::Function(function)
-                    if function.function_type(ast) == FunctionType::FunctionDeclaration =>
-                {
-                    if let Some(binding) = function.id(ast) {
-                        record(&mut declarations.functions, binding.node_id(), function);
-                    }
-                }
-                _ => {}
-            }
-        }
+        let mut scan = Scan {
+            ast,
+            declarations: Self::default(),
+        };
+        scan.visit_program(ast.root_program());
+        let mut declarations = scan.declarations;
         declarations.private_names.sort_unstable();
         declarations
+    }
+
+    /// Records `node`. Nodes are recorded after their children, so an
+    /// operand comes before the expression that holds it.
+    fn record_node(&mut self, ast: &Ast<'_>, data: NodeKindData) {
+        let node = data.node_id();
+        match data {
+            NodeKindData::VariableDeclaration(declaration) => {
+                for id in declaration.declarators(ast).iter() {
+                    let declarator = ast.get_node_in_sub_range(id);
+                    if let BindingPatternData::BindingIdentifier(binding) =
+                        ast.binding_pattern_data(declarator.id(ast))
+                    {
+                        record(
+                            &mut self.declarators,
+                            binding.node_id(),
+                            (declarator, declaration),
+                        );
+                    }
+                }
+            }
+            NodeKindData::ForStatement(statement) => {
+                self.loops.push(ast.span(node));
+                self.branches.push(node);
+                if let Some(init) = statement.init(ast)
+                    && let ForStatementInitData::VariableDeclaration(declaration) =
+                        ast.for_statement_init_data(init)
+                {
+                    self.loop_heads.insert(declaration.node_id());
+                }
+            }
+            NodeKindData::ForInStatement(statement) => {
+                self.loops.push(ast.span(node));
+                self.loop_head(ast, statement.left(ast));
+            }
+            NodeKindData::ForOfStatement(statement) => {
+                self.loops.push(ast.span(node));
+                self.loop_head(ast, statement.left(ast));
+            }
+            NodeKindData::WhileStatement(_) => {
+                self.loops.push(ast.span(node));
+                self.branches.push(node);
+            }
+            NodeKindData::DoWhileStatement(_) => {
+                self.loops.push(ast.span(node));
+            }
+            NodeKindData::IfStatement(_)
+            | NodeKindData::ConditionalExpression(_)
+            | NodeKindData::LogicalExpression(_) => {
+                self.branches.push(node);
+            }
+            NodeKindData::PrivateIdentifier(_) => {
+                self.private_names.push(ast.span(node).start);
+            }
+            NodeKindData::CallExpression(call) => {
+                let callee = skip_parentheses(ast, call.callee(ast));
+                let named = ast.node_kind(callee.node_id()) == NodeKind::IdentifierReference;
+                // The annotation comes before the call, which starts at the
+                // parenthesis of a parenthesized callee.
+                if named && noinline(ast, ast.span(node).start) {
+                    self.noinline.insert(callee.node_id());
+                }
+                if named {
+                    if !call.optional(ast) {
+                        self.callees.insert(callee.node_id());
+                    }
+                    self.callee_calls.push((callee.node_id(), node));
+                } else if super::parameters::is_function(ast, call.callee(ast)) {
+                    self.iife_calls.push(node);
+                }
+            }
+            NodeKindData::UnaryExpression(unary)
+                if unary.operator(ast) == UnaryOperator::Delete =>
+            {
+                let argument = skip_parentheses(ast, unary.argument(ast));
+                self.deleted.insert(argument.node_id());
+            }
+            NodeKindData::FunctionBody(body) => {
+                self.top_level_vars(ast, body.body(ast));
+            }
+            NodeKindData::Program(program) => {
+                self.top_level_vars(ast, program.body(ast));
+            }
+            NodeKindData::Function(function)
+                if function.function_type(ast) == FunctionType::FunctionDeclaration =>
+            {
+                if let Some(binding) = function.id(ast) {
+                    record(&mut self.functions, binding.node_id(), function);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// Whether the code at `span` contains a private name.
@@ -258,15 +368,106 @@ impl Declarations {
             .is_some_and(|&start| start < span.end)
     }
 
-    /// Records the `var` declarations of a function body or a program.
+    /// Records the `var` declarations and `if` statements of a function
+    /// body or a program, and of the blocks in it.
     fn top_level_vars(&mut self, ast: &Ast<'_>, body: SubRange<Stmt>) {
+        let ordered = in_source_order(ast, body);
         for id in body.iter() {
-            if let StmtData::Declaration(declaration) = ast.stmt_data(ast.get_node_in_sub_range(id))
-                && let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
-                && declaration.kind(ast) == VariableKind::Var
-            {
-                self.top_level.insert(declaration.node_id());
+            self.top_level_statement(
+                ast,
+                ast.get_node_in_sub_range(id),
+                &FxHashMap::default(),
+                ordered,
+            );
+        }
+    }
+
+    /// Records the `var` declarations of a statement in an `if` branch that
+    /// may join the top level, and of the blocks and `if` branches in it.
+    fn joinable_statement(&mut self, ast: &Ast<'_>, statement: Stmt) {
+        match ast.stmt_data(statement) {
+            StmtData::Declaration(declaration) => {
+                if let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
+                    && declaration.kind(ast) == VariableKind::Var
+                {
+                    self.joinable.insert(declaration.node_id());
+                }
             }
+            StmtData::BlockStatement(block) => {
+                for id in block.body(ast).iter() {
+                    self.joinable_statement(ast, ast.get_node_in_sub_range(id));
+                }
+            }
+            StmtData::IfStatement(statement) => {
+                self.joinable_statement(ast, statement.consequent(ast));
+                if let Some(alternate) = statement.alternate(ast) {
+                    self.joinable_statement(ast, alternate);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Records the `var` declarations and `if` statements of a statement
+    /// that runs whenever a statement of a function body or a program would.
+    /// `branches` holds the decided `if` statements, whose kept branches run
+    /// too. Returns whether it records a declaration.
+    ///
+    /// `ordered` tells whether the statements of the lists that hold
+    /// `statement` are in source order. Reads are proven to follow a
+    /// declarator by source offsets, so a `var` in a block or a branch is
+    /// recorded only when the statements around it were not reordered, as
+    /// a transform can do while it keeps their spans.
+    fn top_level_statement(
+        &mut self,
+        ast: &Ast<'_>,
+        statement: Stmt,
+        branches: &FxHashMap<NodeId, bool>,
+        ordered: bool,
+    ) -> bool {
+        match ast.stmt_data(statement) {
+            StmtData::Declaration(declaration) => match ast.decl_data(declaration) {
+                DeclData::VariableDeclaration(declaration)
+                    if declaration.kind(ast) == VariableKind::Var =>
+                {
+                    self.top_level.insert(declaration.node_id())
+                }
+                _ => false,
+            },
+            // A labeled block can end early.
+            StmtData::BlockStatement(block) => {
+                if !ordered || !in_source_order(ast, block.body(ast)) {
+                    return false;
+                }
+                let mut changed = false;
+                for id in block.body(ast).iter() {
+                    changed |= self.top_level_statement(
+                        ast,
+                        ast.get_node_in_sub_range(id),
+                        branches,
+                        true,
+                    );
+                }
+                changed
+            }
+            StmtData::IfStatement(_) if !ordered => false,
+            StmtData::IfStatement(if_statement) => {
+                self.top_level_ifs.insert(statement.node_id());
+                let kept = match branches.get(&statement.node_id()) {
+                    Some(true) => Some(if_statement.consequent(ast)),
+                    Some(false) => if_statement.alternate(ast),
+                    None => {
+                        // Either branch may be kept.
+                        self.joinable_statement(ast, if_statement.consequent(ast));
+                        if let Some(alternate) = if_statement.alternate(ast) {
+                            self.joinable_statement(ast, alternate);
+                        }
+                        None
+                    }
+                };
+                kept.is_some_and(|kept| self.top_level_statement(ast, kept, branches, true))
+            }
+            _ => false,
         }
     }
 
@@ -276,6 +477,11 @@ impl Declarations {
         {
             self.loop_heads.insert(declaration.node_id());
         }
+    }
+
+    /// Whether a `var` declaration is in `top_level` or may join it.
+    pub(super) fn joinable(&self, declaration: NodeId) -> bool {
+        self.top_level.contains(declaration) || self.joinable.contains(declaration)
     }
 
     /// Whether a `let` or `const` named `name` can keep a function in a
@@ -313,6 +519,8 @@ pub(super) struct Context<'s, 'a> {
     pub(super) removed_code: &'s [NodeId],
     /// Calls that the traversal replaces with `undefined`.
     pub(super) dropped_calls: &'s IdSet<NodeId>,
+    /// Scopes that dynamic lookup can see.
+    pub(super) dynamic: &'s DynamicScopes,
 }
 
 impl Reduction {
@@ -324,10 +532,16 @@ impl Reduction {
             && !options.collapse_vars
             && !options.reduce_funcs
         {
+            reduction.parameters = parameters::trailing_parameters(
+                ast,
+                None,
+                &FxHashMap::default(),
+                context,
+                &mut reduction.inlined,
+            );
             return reduction;
         }
         let mut declarations = Declarations::scan(ast);
-        reduction.iife_calls = Some(std::mem::take(&mut declarations.iife_calls));
         for entry in context.semantic.iter_symbols() {
             let flags = entry.symbol.flags;
             let in_block = || {
@@ -383,63 +597,29 @@ impl Reduction {
             }
         }
         reduction.ready = ready;
-        // Removing code can remove the writes that keep a binding from being
-        // inlined, and inlining can make an initializer constant. Within one
-        // round, an initializer reads only bindings inlined before it.
-        let mut removed_references = usize::MAX;
-        loop {
-            if options.unused {
-                reduction.remove_unused(ast, context, &declarations);
-            }
-            // Removed code can leave a function with one use.
-            if options.reduce_funcs {
-                reduction.update_moved(ast, context, &declarations);
-            }
-            if !options.reduce_vars || reduction.removed_count == removed_references {
-                break;
-            }
-            removed_references = reduction.removed_count;
-            if !reduction.inline(ast, context) {
-                break;
-            }
+        if options.dead_code {
+            reduction.pending_branches = std::mem::take(&mut declarations.branches);
         }
+        reduction.reduce(ast, context, &mut declarations);
         if options.reduce_funcs {
-            let mut moved = std::mem::take(&mut reduction.moved);
-            let mut references = std::mem::take(&mut reduction.references);
-            moved.decide(
-                ast,
-                context,
-                &|symbol| {
-                    reduction.removed_symbols.contains(symbol)
-                        || reduction.inlined_symbols.contains(symbol)
-                        // A function expression loses an unused name.
-                        || options.unused
-                            && !options.keep_fnames
-                            && context
-                                .semantic
-                                .symbol(symbol)
-                                .flags
-                                .contains(SymbolFlags::FUNCTION_EXPRESSION)
-                            && context.semantic.uses(symbol).is_empty()
-                },
-                &|id| {
-                    reduction.is_removed(id)
-                        || reduction
-                            .inlined
-                            .contains_key(&context.semantic.reference(id).node)
-                },
-                &mut references,
-            );
-            reduction.moved = moved;
-            // A function that moves to a call is called immediately.
-            if let Some(calls) = &mut reduction.iife_calls {
-                calls.extend(
-                    declarations
-                        .callee_calls
-                        .iter()
-                        .filter(|(callee, _)| reduction.moved.uses.contains_key(callee))
-                        .map(|&(_, call)| call),
-                );
+            reduction.decide_moves(ast, context);
+        }
+        // A parameter that receives no argument reads `undefined`, which can
+        // make a test constant. The moves that the parameters depend on
+        // stay, so the reductions continue from the moves decided so far.
+        loop {
+            let inlined = reduction.inlined.len();
+            reduction.parameters = reduction.trailing_parameters(ast, context, &declarations);
+            if !options.dead_code || reduction.inlined.len() == inlined {
+                break;
+            }
+            let removed = reduction.removed_count;
+            reduction.reduce(ast, context, &mut declarations);
+            if !options.reduce_funcs
+                || reduction.removed_count == removed
+                || !reduction.decide_moves(ast, context)
+            {
+                break;
             }
         }
         let semantic = context.semantic;
@@ -461,6 +641,102 @@ impl Reduction {
             reduction.collect_collapse_reads(ast, context, &declarations);
         }
         reduction
+    }
+
+    /// Removes unused declarations, decides branches and moves, and
+    /// inlines constants, until none of them finds more.
+    fn reduce(
+        &mut self,
+        ast: &mut Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &mut Declarations,
+    ) {
+        let options = context.options;
+        // Removing code can remove the writes that keep a binding from being
+        // inlined, and inlining can make an initializer or a test constant.
+        // Within one round, an initializer reads only bindings inlined before
+        // it.
+        let mut removed_references = usize::MAX;
+        loop {
+            // A kept branch can move `var` declarations to the top level,
+            // where they can be inlined.
+            let joined = options.dead_code && self.decide_branches(ast, context, declarations);
+            if options.unused {
+                self.remove_unused(ast, context, declarations);
+            }
+            // Removed code can leave a function with one use.
+            if options.reduce_funcs {
+                self.update_moved(ast, context, declarations);
+            }
+            if !options.reduce_vars || self.removed_count == removed_references && !joined {
+                break;
+            }
+            removed_references = self.removed_count;
+            if !self.inline(ast, context, declarations) {
+                break;
+            }
+        }
+    }
+
+    /// Decides which candidate functions move. A repeated decision applies
+    /// only when every function that moved still moves, because
+    /// reductions depend on those moves. Returns whether it applies.
+    fn decide_moves(&mut self, ast: &Ast<'_>, context: &Context<'_, '_>) -> bool {
+        let mut moved = std::mem::take(&mut self.moved);
+        let mut references = std::mem::take(&mut self.references);
+        let applied = moved.decide(
+            ast,
+            context,
+            &|symbol| {
+                self.removed_symbols.contains(symbol)
+                    || self.inlined_symbols.contains(symbol)
+                    // A function expression loses an unused name.
+                    || context.options.unused
+                        && !context.options.keep_fnames
+                        && context
+                            .semantic
+                            .symbol(symbol)
+                            .flags
+                            .contains(SymbolFlags::FUNCTION_EXPRESSION)
+                        && context.semantic.uses(symbol).is_empty()
+            },
+            &|id| {
+                self.is_removed(id)
+                    || self
+                        .inlined
+                        .contains_key(&context.semantic.reference(id).node)
+            },
+            &mut references,
+        );
+        self.moved = moved;
+        self.references = references;
+        applied
+    }
+
+    /// Decides the parameters that each function keeps, and adds the reads
+    /// of removed parameters that hold `undefined` to `inlined`.
+    fn trailing_parameters(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) -> FxHashMap<NodeId, parameters::Kept> {
+        // A function that moves to a call is called immediately.
+        let mut calls = declarations.iife_calls.clone();
+        calls.extend(
+            declarations
+                .callee_calls
+                .iter()
+                .filter(|(callee, _)| self.moved.uses.contains_key(callee))
+                .map(|&(_, call)| call),
+        );
+        parameters::trailing_parameters(
+            ast,
+            Some(&calls),
+            &self.moved.uses,
+            context,
+            &mut self.inlined,
+        )
     }
 
     /// Collects the bindings that `collapse_vars` can remove: a local
@@ -650,16 +926,20 @@ impl Reduction {
         let mut worklist = Vec::new();
         let mut pending = std::mem::take(&mut self.pending);
         pending.retain(|&symbol| {
-            let Some((span, _)) = self.container(ast, context, declarations, symbol) else {
+            let Some((container, _)) = self.container(ast, context, declarations, symbol) else {
                 return true;
             };
-            self.containers.insert(symbol, span);
+            // No live use counts as a use inside a declarator in skipped
+            // code.
+            let container =
+                (!self.is_dead_declarator(semantic, declarations, symbol)).then_some(container);
+            self.containers.insert(symbol, container);
+            let span = container.map(|container| container.span(ast));
             // Uses in the declaration itself, such as recursive calls, are
             // removed with it.
-            if self
-                .live_uses(semantic, symbol)
-                .all(|id| contains(span, ast.span(semantic.reference(id).node)))
-            {
+            if self.live_uses(semantic, symbol).all(|id| {
+                span.is_some_and(|span| contains(span, ast.span(semantic.reference(id).node)))
+            }) {
                 worklist.push(symbol);
             }
             false
@@ -670,51 +950,72 @@ impl Reduction {
             if !self.removed_symbols.insert(symbol) {
                 continue;
             }
-            let span = self.containers[&symbol];
-            self.remove_references(ast, semantic, span, &mut worklist);
+            if let Some(container) = self.containers[&symbol] {
+                self.remove_references(ast, semantic, container, &mut worklist);
+            }
         }
     }
 
-    /// Marks the references in `span` as removed code, and queues the
+    /// Whether the declarator of `symbol` is in skipped code.
+    fn is_dead_declarator(
+        &self,
+        semantic: &Semantic<'_>,
+        declarations: &Declarations,
+        symbol: SymbolId,
+    ) -> bool {
+        semantic
+            .declarations(symbol)
+            .next()
+            .and_then(|declaration| declarations.statement(declaration.node))
+            .is_some_and(|(declarator, _)| self.dead.contains(declarator.node_id()))
+    }
+
+    /// Marks the references in `container` as removed code, and queues the
     /// containers that lose their last use outside removed code and
-    /// themselves.
+    /// themselves. The references are found in the nodes, so a live read
+    /// elsewhere that shares a source span, as a clone from a transform
+    /// does, stays a use.
     fn remove_references(
         &mut self,
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
-        span: Span,
+        container: Container,
         worklist: &mut Vec<SymbolId>,
     ) {
-        self.init_removed_references(ast, semantic);
-        let first = self
-            .references
-            .partition_point(|(start, _)| *start < span.start);
-        for index in first..self.references.len() {
-            let (start, id) = self.references[index];
-            if start >= span.end {
-                break;
-            }
+        let mut finder = References {
+            ast,
+            semantic,
+            found: Vec::new(),
+        };
+        match container {
+            Container::Function(function) => function.visit_with(&mut finder),
+            Container::Declarator(declarator) => declarator.visit_with(&mut finder),
+        }
+        for id in finder.found {
             self.remove_reference(ast, semantic, id, worklist);
         }
     }
 
-    fn init_removed_references(&mut self, ast: &Ast<'_>, semantic: &Semantic<'_>) {
-        if self.removed_references.is_empty() {
-            if self.references.is_empty() {
-                self.references = sorted_references(ast, semantic);
-            }
-            let count = self
-                .references
-                .iter()
-                .map(|(_, id)| id.index() + 1)
-                .max()
-                .unwrap_or(0);
-            self.removed_references = vec![false; count];
+    /// Prepares `removed_references`, which marks the references in removed
+    /// code.
+    fn init_removed(&mut self, ast: &Ast<'_>, semantic: &Semantic<'_>) {
+        if !self.removed_references.is_empty() {
+            return;
         }
+        if self.references.is_empty() {
+            self.references = sorted_references(ast, semantic);
+        }
+        let count = self
+            .references
+            .iter()
+            .map(|(_, id)| id.index() + 1)
+            .max()
+            .unwrap_or(0);
+        self.removed_references = vec![false; count];
     }
 
-    /// Marks reference `id` as removed code, and queues its container when
-    /// it loses its last use outside removed code and itself.
+    /// Marks the reference `id` as removed code, and queues its container
+    /// when it loses its last use outside removed code and itself.
     fn remove_reference(
         &mut self,
         ast: &Ast<'_>,
@@ -722,7 +1023,7 @@ impl Reduction {
         id: ReferenceId,
         worklist: &mut Vec<SymbolId>,
     ) {
-        self.init_removed_references(ast, semantic);
+        self.init_removed(ast, semantic);
         if self.removed_references[id.index()] {
             return;
         }
@@ -738,7 +1039,9 @@ impl Reduction {
         let Some(&container) = self.containers.get(&target) else {
             return;
         };
-        if contains(container, ast.span(reference.node)) {
+        let span = container.map(|container| container.span(ast));
+        let inside = |node: NodeId| span.is_some_and(|span| contains(span, ast.span(node)));
+        if inside(reference.node) {
             return;
         }
         // The count is taken when a use is first removed, after this one.
@@ -747,8 +1050,7 @@ impl Reduction {
                 .uses(target)
                 .iter()
                 .filter(|id| {
-                    !self.removed_references[id.index()]
-                        && !contains(container, ast.span(semantic.reference(**id).node))
+                    !self.removed_references[id.index()] && !inside(semantic.reference(**id).node)
                 })
                 .count()
                 + 1
@@ -759,33 +1061,48 @@ impl Reduction {
         }
     }
 
-    /// The span of the code that removing an unused declaration of `symbol`
-    /// removes, and whether the initializer is a constant written with
-    /// reads, or `None` when the traversal keeps the declaration.
+    /// The code that removing an unused declaration of `symbol` removes, and
+    /// whether the traversal must remove the declarator although its
+    /// initializer can have side effects: the initializer is a constant
+    /// written with reads, or it is in skipped code. `None` when the
+    /// traversal keeps the declaration.
     ///
     /// A local function declaration is removed, and so is a declarator of a
     /// single name in a declaration statement whose initializer has no side
-    /// effects.
+    /// effects or never runs.
     fn container(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
         symbol: SymbolId,
-    ) -> Option<(Span, bool)> {
+    ) -> Option<(Container, bool)> {
         let declaration = context.semantic.declarations(symbol).next()?;
         if let Some(function) = declarations.functions.get(&declaration.node) {
-            return Some((ast.span((*function)?.node_id()), false));
+            return Some((Container::Function((*function)?), false));
         }
         let (declarator, _) = declarations.statement(declaration.node)?;
+        let container = Container::Declarator(declarator);
+        // The traversal inspects the initializer with its replaced reads.
+        let replaced =
+            |node: NodeId| context.globals.contains_key(&node) || self.inlined.contains_key(&node);
         let constant = match declarator.init(ast) {
-            Some(init) if may_have_side_effects(ast, init) => {
-                self.constant(ast, context, init)?;
+            Some(init) if may_have_side_effects_with(ast, init, &replaced) => {
+                if self.constant(ast, context, init).is_none() {
+                    // The initializer of a declarator in skipped code never
+                    // runs. The traversal removes the declarator before it
+                    // removes the skipped code, so that `hoist_vars` does not
+                    // declare the name.
+                    return self
+                        .dead
+                        .contains(declarator.node_id())
+                        .then_some((container, true));
+                }
                 true
             }
             _ => false,
         };
-        Some((ast.span(declarator.node_id()), constant))
+        Some((container, constant))
     }
 
     /// Collects the bindings declared once by a declarator that runs before
@@ -819,18 +1136,28 @@ impl Reduction {
             let Some(init) = declarator.init(ast) else {
                 continue;
             };
-            let dominates = match holder.kind(ast) {
-                VariableKind::Var => declarations.top_level.contains(holder.node_id()),
+            // A `var` declaration can join the top level when a branch is
+            // decided.
+            let (dominates, var_holder) = match holder.kind(ast) {
+                VariableKind::Var => (
+                    declarations.joinable(holder.node_id()),
+                    Some(holder.node_id()),
+                ),
                 // A `case` can jump past the declaration.
                 VariableKind::Let | VariableKind::Const => {
                     let scope = semantic.scope(declaration.scope);
-                    ast.node_kind(scope.node) != NodeKind::SwitchStatement
-                        && !declarations.blocks_function(ast, entry.symbol.name)
+                    (
+                        ast.node_kind(scope.node) != NodeKind::SwitchStatement
+                            && !declarations.blocks_function(ast, entry.symbol.name),
+                        None,
+                    )
                 }
-                _ => false,
+                _ => (false, None),
             };
             if dominates {
                 self.inline_candidates.push(InlineCandidate {
+                    holder: var_holder,
+                    declarator,
                     span: ast.span(declarator.node_id()),
                     symbol: entry.id,
                     binding: declaration.node,
@@ -846,19 +1173,29 @@ impl Reduction {
 
     /// Inlines bindings that hold a constant for every read outside removed
     /// code. Returns whether a binding was inlined.
-    fn inline(&mut self, ast: &mut Ast<'_>, context: &Context<'_, '_>) -> bool {
+    fn inline(
+        &mut self,
+        ast: &mut Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) -> bool {
         let semantic = context.semantic;
         let mut changed = false;
         let candidates = std::mem::take(&mut self.inline_candidates);
         for candidate in &candidates {
             let InlineCandidate {
+                holder,
+                declarator,
                 span,
                 symbol,
                 binding,
                 scope,
                 init,
             } = *candidate;
-            if self.removed_symbols.contains(symbol) || self.inlined_symbols.contains(symbol) {
+            if self.removed_symbols.contains(symbol)
+                || self.inlined_symbols.contains(symbol)
+                || holder.is_some_and(|holder| !declarations.top_level.contains(holder))
+            {
                 continue;
             }
             // Cheap checks first: most initializers are not constant.
@@ -894,11 +1231,228 @@ impl Reduction {
             }
             // The reads and writes in the removed declarator are removed.
             let mut ready = std::mem::take(&mut self.ready);
-            self.remove_references(ast, semantic, span, &mut ready);
+            self.remove_references(ast, semantic, Container::Declarator(declarator), &mut ready);
             self.ready = ready;
         }
         self.inline_candidates = candidates;
         changed
+    }
+
+    /// Decides the branches whose tests became constant, and removes the
+    /// code that they skip. Returns whether a kept branch adds `var`
+    /// declarations to the top level.
+    fn decide_branches(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &mut Declarations,
+    ) -> bool {
+        if self.decided_with == self.inlined.len() + 1 {
+            return false;
+        }
+        let fresh = self.decided_with == 0;
+        self.decided_with = self.inlined.len() + 1;
+        let mut pending = std::mem::take(&mut self.pending_branches);
+        let mut decided = Vec::new();
+        // The logical expressions left undecided in this round, with whether
+        // they never become constant. Branches are listed after their
+        // children, so an operand comes before the expression that holds it.
+        let mut undecided = FxHashMap::default();
+        pending.retain(
+            |&node| match self.branch(ast, context, node, fresh, &undecided) {
+                BranchDecision::Pending => {
+                    if ast.node_kind(node) == NodeKind::LogicalExpression {
+                        undecided.insert(node, false);
+                    }
+                    true
+                }
+                BranchDecision::Never => {
+                    if ast.node_kind(node) == NodeKind::LogicalExpression {
+                        undecided.insert(node, true);
+                    }
+                    false
+                }
+                BranchDecision::Decided { first, dead } => {
+                    decided.push((node, first, dead));
+                    false
+                }
+            },
+        );
+        self.pending_branches = pending;
+        let mut joined = false;
+        let mut ready = std::mem::take(&mut self.ready);
+        for (node, first, dead) in decided {
+            // The removed statement, and the `if` statement whose kept
+            // branch can join the top level.
+            let (removed, statement) = match ast.kind_data(node) {
+                NodeKindData::IfStatement(statement) => (
+                    if first {
+                        statement.alternate(ast)
+                    } else {
+                        Some(statement.consequent(ast))
+                    },
+                    Some(Stmt::IfStatement(statement)),
+                ),
+                NodeKindData::WhileStatement(statement) => (Some(statement.body(ast)), None),
+                NodeKindData::ForStatement(statement) => (Some(statement.body(ast)), None),
+                _ => {
+                    self.branches.insert(node, first);
+                    for skipped in dead.into_iter().flatten() {
+                        self.remove_dead(ast, context.semantic, skipped, &mut ready);
+                    }
+                    continue;
+                }
+            };
+            // A function declaration in a removed branch is hoisted, so
+            // the traversal keeps the statement.
+            if removed.is_some_and(|removed| hoists_function(ast, removed)) {
+                continue;
+            }
+            self.branches.insert(node, first);
+            for skipped in dead.into_iter().flatten() {
+                self.remove_dead(ast, context.semantic, skipped, &mut ready);
+            }
+            if let Some(statement) = statement
+                && declarations.top_level_ifs.contains(node)
+            {
+                joined |= declarations.top_level_statement(ast, statement, &self.branches, true);
+            }
+        }
+        self.ready = ready;
+        joined
+    }
+
+    /// What the traversal does with the branch at `node`; see
+    /// `Compressor::exit_branch`, `Compressor::conditional`, and
+    /// `Compressor::logical`.
+    /// `fresh` tells whether the branch is inspected for the first time.
+    /// `undecided_logical` holds the logical expressions left undecided in
+    /// this round, with whether they never become constant.
+    fn branch(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        node: NodeId,
+        fresh: bool,
+        undecided_logical: &FxHashMap<NodeId, bool>,
+    ) -> BranchDecision {
+        // A test that can never become constant is not inspected again.
+        let undecided = |expr: Expr| {
+            if fresh && !may_become_constant(ast, context, expr) {
+                BranchDecision::Never
+            } else {
+                BranchDecision::Pending
+            }
+        };
+        let test = |expr: Expr| {
+            self.constant(ast, context, expr)
+                .and_then(Value::to_boolean)
+        };
+        let (first, dead) = match ast.kind_data(node) {
+            NodeKindData::IfStatement(statement) => {
+                let Some(test) = test(statement.test(ast)) else {
+                    return undecided(statement.test(ast));
+                };
+                let dead = if test {
+                    statement.alternate(ast)
+                } else {
+                    Some(statement.consequent(ast))
+                };
+                let dead = dead.map(Skipped::Stmt);
+                (test, [dead, None])
+            }
+            NodeKindData::WhileStatement(statement) => match test(statement.test(ast)) {
+                None => return undecided(statement.test(ast)),
+                Some(true) => return BranchDecision::Never,
+                Some(false) => (false, [Some(Skipped::Stmt(statement.body(ast))), None]),
+            },
+            NodeKindData::ForStatement(statement) => {
+                // A lexical initializer is scoped to the loop.
+                let lexical = statement.init(ast).is_some_and(|init| {
+                    matches!(ast.for_statement_init_data(init),
+                        ForStatementInitData::VariableDeclaration(declaration)
+                            if declaration.kind(ast) != VariableKind::Var)
+                });
+                let Some(test_expr) = statement.test(ast).filter(|_| !lexical) else {
+                    return BranchDecision::Never;
+                };
+                match test(test_expr) {
+                    None => return undecided(test_expr),
+                    Some(true) => return BranchDecision::Never,
+                    Some(false) => (
+                        false,
+                        [
+                            Some(Skipped::Stmt(statement.body(ast))),
+                            statement.update(ast).map(Skipped::Expr),
+                        ],
+                    ),
+                }
+            }
+            NodeKindData::ConditionalExpression(conditional) => {
+                let Some(test) = test(conditional.test(ast)) else {
+                    return undecided(conditional.test(ast));
+                };
+                let dead = if test {
+                    conditional.alternate(ast)
+                } else {
+                    conditional.consequent(ast)
+                };
+                (test, [Some(Skipped::Expr(dead)), None])
+            }
+            NodeKindData::LogicalExpression(logical) => {
+                // The value of an undecided logical expression is not
+                // constant, so the chain `a || b || c` is not inspected again
+                // for each operator.
+                let left = skip_parentheses(ast, logical.left(ast));
+                if let Some(&never) = undecided_logical.get(&left.node_id()) {
+                    return if never {
+                        BranchDecision::Never
+                    } else {
+                        BranchDecision::Pending
+                    };
+                }
+                let Some(keep_left) = self
+                    .constant(ast, context, logical.left(ast))
+                    .and_then(|left| keeps_left(logical.operator(ast), left))
+                else {
+                    return undecided(logical.left(ast));
+                };
+                let dead = keep_left.then(|| Skipped::Expr(logical.right(ast)));
+                (keep_left, [dead, None])
+            }
+            _ => return BranchDecision::Never,
+        };
+        BranchDecision::Decided { first, dead }
+    }
+
+    /// Marks the references in skipped code as removed. The skipped code is
+    /// walked by node, so a node elsewhere that shares a source span, as a
+    /// clone from a transform does, stays a use.
+    fn remove_dead(
+        &mut self,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        skipped: Skipped,
+        ready: &mut Vec<SymbolId>,
+    ) {
+        let mut walker = DeadCode {
+            ast,
+            semantic,
+            dead: &mut self.dead,
+            references: Vec::new(),
+        };
+        match skipped {
+            Skipped::Stmt(statement) => walker.visit_stmt(statement),
+            Skipped::Expr(expr) => walker.visit_expr(expr),
+        }
+        let references = walker.references;
+        if references.is_empty() {
+            return;
+        }
+        self.init_removed(ast, semantic);
+        for id in references {
+            self.remove_reference(ast, semantic, id, ready);
+        }
     }
 
     /// The value of an initializer, as the traversal would compute it.
@@ -930,6 +1484,14 @@ impl Reduction {
                 let left = self.constant(ast, context, binary.left(ast))?;
                 let right = self.constant(ast, context, binary.right(ast))?;
                 Value::binary(ast, binary.operator(ast), left, right)
+            }
+            ExprData::LogicalExpression(logical) if options.dead_code => {
+                let left = self.constant(ast, context, logical.left(ast))?;
+                if keeps_left(logical.operator(ast), left)? {
+                    Some(left)
+                } else {
+                    self.constant(ast, context, logical.right(ast))
+                }
             }
             ExprData::ConditionalExpression(conditional) if options.dead_code => {
                 let test = self.constant(ast, context, conditional.test(ast))?;
@@ -977,6 +1539,95 @@ impl<'a> Visit<'a> for References<'a, '_> {
     }
 }
 
+/// Whether the value of `expr` can become constant when more bindings are
+/// inlined, as `Reduction::constant` computes it. Reads of bindings can.
+fn may_become_constant(ast: &Ast<'_>, context: &Context<'_, '_>, expr: Expr) -> bool {
+    match ast.expr_data(expr) {
+        ExprData::ParenthesizedExpression(parenthesized) => {
+            may_become_constant(ast, context, parenthesized.expression(ast))
+        }
+        ExprData::IdentifierReference(_) => true,
+        ExprData::MemberExpression(_) => context.globals.contains_key(&expr.node_id()),
+        ExprData::UnaryExpression(unary) => {
+            unary.operator(ast) != UnaryOperator::Delete
+                && may_become_constant(ast, context, unary.argument(ast))
+        }
+        ExprData::BinaryExpression(binary) => {
+            may_become_constant(ast, context, binary.left(ast))
+                && may_become_constant(ast, context, binary.right(ast))
+        }
+        ExprData::LogicalExpression(logical) => {
+            may_become_constant(ast, context, logical.left(ast))
+        }
+        ExprData::ConditionalExpression(conditional) => {
+            may_become_constant(ast, context, conditional.test(ast))
+        }
+        ExprData::SequenceExpression(sequence) => sequence
+            .expressions(ast)
+            .iter()
+            .next_back()
+            .is_some_and(|id| may_become_constant(ast, context, ast.get_node_in_sub_range(id))),
+        ExprData::CallExpression(_) | ExprData::ChainExpression(_) => {
+            context.dropped_calls.contains(expr.node_id())
+        }
+        _ => Value::of(ast, expr).is_some(),
+    }
+}
+
+/// Whether `statement` holds a function declaration outside the functions
+/// in it, which is hoisted out of it. The traversal keeps a branch that
+/// holds one. Expressions are not searched: a function declaration in one
+/// is in a function or class of its own.
+fn hoists_function(ast: &Ast<'_>, statement: Stmt) -> bool {
+    let list = |list: SubRange<Stmt>| {
+        list.iter()
+            .any(|id| hoists_function(ast, ast.get_node_in_sub_range(id)))
+    };
+    match ast.stmt_data(statement) {
+        StmtData::Declaration(declaration) => {
+            matches!(ast.decl_data(declaration), DeclData::Function(_))
+        }
+        StmtData::BlockStatement(block) => list(block.body(ast)),
+        StmtData::IfStatement(statement) => {
+            hoists_function(ast, statement.consequent(ast))
+                || statement
+                    .alternate(ast)
+                    .is_some_and(|alternate| hoists_function(ast, alternate))
+        }
+        StmtData::ForStatement(statement) => hoists_function(ast, statement.body(ast)),
+        StmtData::ForInStatement(statement) => hoists_function(ast, statement.body(ast)),
+        StmtData::ForOfStatement(statement) => hoists_function(ast, statement.body(ast)),
+        StmtData::WhileStatement(statement) => hoists_function(ast, statement.body(ast)),
+        StmtData::DoWhileStatement(statement) => hoists_function(ast, statement.body(ast)),
+        StmtData::LabeledStatement(statement) => hoists_function(ast, statement.body(ast)),
+        StmtData::WithStatement(statement) => hoists_function(ast, statement.body(ast)),
+        StmtData::TryStatement(statement) => {
+            list(statement.block(ast).body(ast))
+                || statement
+                    .handler(ast)
+                    .is_some_and(|handler| list(handler.body(ast).body(ast)))
+                || statement
+                    .finalizer(ast)
+                    .is_some_and(|finalizer| list(finalizer.body(ast)))
+        }
+        StmtData::SwitchStatement(statement) => statement
+            .cases(ast)
+            .iter()
+            .any(|id| list(ast.get_node_in_sub_range(id).consequent(ast))),
+        _ => false,
+    }
+}
+
+/// Whether a logical expression evaluates to its left operand, whose value
+/// is `left`, or `None` when that is unknown.
+pub(super) fn keeps_left(operator: LogicalOperator, left: Value<'_>) -> Option<bool> {
+    match operator {
+        LogicalOperator::And => left.to_boolean().map(|value| !value),
+        LogicalOperator::Or => left.to_boolean(),
+        LogicalOperator::NullishCoalescing => Some(!matches!(left, Value::Undefined | Value::Null)),
+    }
+}
+
 /// All references, by start position.
 pub(super) fn sorted_references(ast: &Ast<'_>, semantic: &Semantic<'_>) -> Vec<(u32, ReferenceId)> {
     let mut references: Vec<_> = semantic
@@ -993,7 +1644,8 @@ pub(super) fn sorted_references(ast: &Ast<'_>, semantic: &Semantic<'_>) -> Vec<(
 /// Whether every use of `symbol` is a read that runs after the
 /// declarator at `span`: it follows the declarator in the source, and it
 /// is not in a function declaration hoisted above it. A read in a function
-/// that only its single use can call runs after that use.
+/// that only its single use can call runs after that use, which counts when
+/// it is in the declaration scope.
 pub(super) fn reads_follow(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
@@ -1003,6 +1655,7 @@ pub(super) fn reads_follow(
     declaration_scope: ScopeId,
     span: Span,
 ) -> bool {
+    let scope_span = ast.span(semantic.scope(declaration_scope).node);
     uses.iter().all(|id| {
         let reference = semantic.reference(*id);
         if reference.resolution() != NameResolution::Resolved(symbol)
@@ -1017,9 +1670,13 @@ pub(super) fn reads_follow(
         let mut moves = moved.targets.len();
         while current != declaration_scope {
             let scope = semantic.scope(current);
+            // A function whose use is outside the declaration scope still
+            // runs after it is created. It can move there only when the read
+            // is replaced; see `inline::scopes_left`.
             if moves != 0
                 && moved.functions.contains(scope.node)
                 && let Some(&target) = moved.targets.get(&scope.node)
+                && contains(scope_span, ast.span(semantic.reference(target).node))
             {
                 moves -= 1;
                 let target = semantic.reference(target);
@@ -1027,15 +1684,19 @@ pub(super) fn reads_follow(
                 current = target.scope;
                 continue;
             }
-            if scope.parent == Some(declaration_scope)
-                && let NodeKindData::Function(function) = ast.kind_data(scope.node)
-                && function.function_type(ast) == FunctionType::FunctionDeclaration
-            {
-                return false;
-            }
             let Some(parent) = scope.parent else {
                 return false;
             };
+            // A function declaration is hoisted to the start of the scope
+            // that holds it, which can be before the declarator, as for a
+            // `var` in a block.
+            if let NodeKindData::Function(function) = ast.kind_data(scope.node)
+                && function.function_type(ast) == FunctionType::FunctionDeclaration
+                && (parent == declaration_scope
+                    || contains(ast.span(semantic.scope(parent).node), span))
+            {
+                return false;
+            }
             current = parent;
         }
         position >= span.end
@@ -1109,6 +1770,57 @@ fn in_nested_code(semantic: &Semantic<'_>, scope: ScopeId, declared: ScopeId) ->
         ancestor = scope.parent;
     }
     false
+}
+
+/// Collects the references in skipped code, and records its statements,
+/// expressions, and declarators in `dead`. Code recorded by an earlier walk
+/// is not walked again.
+struct DeadCode<'a, 'b> {
+    ast: &'b Ast<'a>,
+    semantic: &'b Semantic<'a>,
+    dead: &'b mut IdSet<NodeId>,
+    references: Vec<ReferenceId>,
+}
+
+impl<'a> Visit<'a> for DeadCode<'a, '_> {
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        if let Some(id) = self.semantic.reference_of(node.node_id()) {
+            self.references.push(id);
+        }
+    }
+
+    fn visit_stmt(&mut self, node: Stmt) {
+        if self.dead.insert(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    fn visit_expr(&mut self, node: Expr) {
+        if self.dead.insert(node.node_id()) {
+            node.visit_children_with(self);
+        }
+    }
+
+    fn visit_variable_declarator(&mut self, node: VariableDeclarator) {
+        self.dead.insert(node.node_id());
+        node.visit_children_with(self);
+    }
+}
+
+/// Whether the statements of `list` are in source order. A statement with
+/// an empty span, as a transform can create, has no known order.
+fn in_source_order(ast: &Ast<'_>, list: SubRange<Stmt>) -> bool {
+    let mut end = 0;
+    list.iter().all(|id| {
+        let span = ast.span(ast.get_node_in_sub_range(id).node_id());
+        let follows = span.start < span.end && span.start >= end;
+        end = span.end;
+        follows
+    })
 }
 
 /// Whether `inner` is within `outer`.

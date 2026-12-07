@@ -1,8 +1,8 @@
 //! Side-effect analysis of expressions.
 
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, BinaryOperator, Expr, ExprData, ObjectPropertyKindData, PropertyKeyData,
-    UnaryOperator,
+    ArgumentData, Ast, BinaryOperator, Expr, ExprData, NodeId, ObjectPropertyKindData,
+    PropertyKeyData, UnaryOperator,
 };
 
 use super::value::Value;
@@ -18,7 +18,24 @@ use super::value::Value;
 ///
 /// The cost is linear in the size of `expr`.
 pub(super) fn may_have_side_effects(ast: &Ast<'_>, expr: Expr) -> bool {
+    may_have_side_effects_with(ast, expr, &|_| false)
+}
+
+/// Like `may_have_side_effects`, but reads that `replaced` accepts are
+/// constants: the traversal replaces them, as it does the reads of global
+/// constants and inlined bindings, before it inspects the expression again.
+pub(super) fn may_have_side_effects_with(
+    ast: &Ast<'_>,
+    expr: Expr,
+    replaced: &dyn Fn(NodeId) -> bool,
+) -> bool {
+    let effects = |expr: Expr| may_have_side_effects_with(ast, expr, replaced);
     match ast.expr_data(expr) {
+        ExprData::IdentifierReference(_) | ExprData::MemberExpression(_)
+            if replaced(expr.node_id()) =>
+        {
+            false
+        }
         ExprData::StringLiteral(_)
         | ExprData::NumericLiteral(_)
         | ExprData::BigIntLiteral(_)
@@ -27,13 +44,11 @@ pub(super) fn may_have_side_effects(ast: &Ast<'_>, expr: Expr) -> bool {
         | ExprData::RegExpLiteral(_)
         | ExprData::Function(_)
         | ExprData::ArrowFunctionExpression(_) => false,
-        ExprData::ParenthesizedExpression(parenthesized) => {
-            may_have_side_effects(ast, parenthesized.expression(ast))
-        }
+        ExprData::ParenthesizedExpression(parenthesized) => effects(parenthesized.expression(ast)),
         ExprData::SequenceExpression(sequence) => sequence
             .expressions(ast)
             .iter()
-            .any(|id| may_have_side_effects(ast, ast.get_node_in_sub_range(id))),
+            .any(|id| effects(ast.get_node_in_sub_range(id))),
         // `ToString` of a constant cannot call user code or throw.
         ExprData::TemplateLiteral(template) => template
             .expressions(ast)
@@ -41,7 +56,7 @@ pub(super) fn may_have_side_effects(ast: &Ast<'_>, expr: Expr) -> bool {
             .any(|id| Value::of(ast, ast.get_node_in_sub_range(id)).is_none()),
         ExprData::UnaryExpression(unary) => match unary.operator(ast) {
             UnaryOperator::Void | UnaryOperator::LogicalNot | UnaryOperator::Typeof => {
-                may_have_side_effects(ast, unary.argument(ast))
+                effects(unary.argument(ast))
             }
             // Numeric conversion can call `valueOf` or throw.
             UnaryOperator::Negate | UnaryOperator::Positive | UnaryOperator::BitwiseNot => {
@@ -51,25 +66,23 @@ pub(super) fn may_have_side_effects(ast: &Ast<'_>, expr: Expr) -> bool {
         },
         ExprData::BinaryExpression(binary) => match binary.operator(ast) {
             BinaryOperator::StrictEqual | BinaryOperator::StrictNotEqual => {
-                may_have_side_effects(ast, binary.left(ast))
-                    || may_have_side_effects(ast, binary.right(ast))
+                effects(binary.left(ast)) || effects(binary.right(ast))
             }
             // Other operators convert their operands.
             _ => Value::of(ast, expr).is_none(),
         },
         ExprData::LogicalExpression(logical) => {
-            may_have_side_effects(ast, logical.left(ast))
-                || may_have_side_effects(ast, logical.right(ast))
+            effects(logical.left(ast)) || effects(logical.right(ast))
         }
         ExprData::ConditionalExpression(conditional) => {
-            may_have_side_effects(ast, conditional.test(ast))
-                || may_have_side_effects(ast, conditional.consequent(ast))
-                || may_have_side_effects(ast, conditional.alternate(ast))
+            effects(conditional.test(ast))
+                || effects(conditional.consequent(ast))
+                || effects(conditional.alternate(ast))
         }
         ExprData::ArrayExpression(array) => array.elements(ast).iter().any(|id| {
             ast.get_node_in_sub_range(id)
                 .is_some_and(|element| match ast.argument_data(element) {
-                    ArgumentData::Expr(element) => may_have_side_effects(ast, element),
+                    ArgumentData::Expr(element) => effects(element),
                     // Spread runs the iterator protocol.
                     ArgumentData::SpreadElement(_) => true,
                 })
@@ -82,7 +95,7 @@ pub(super) fn may_have_side_effects(ast: &Ast<'_>, expr: Expr) -> bool {
                         PropertyKeyData::IdentifierName(_) => false,
                         PropertyKeyData::Expr(key) => Value::of(ast, key).is_none(),
                     };
-                    key_has_effects || may_have_side_effects(ast, property.value(ast))
+                    key_has_effects || effects(property.value(ast))
                 }
                 // Spread runs getters.
                 ObjectPropertyKindData::SpreadElement(_) => true,

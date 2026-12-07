@@ -186,7 +186,7 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/de
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/dead_code_2_should_warn/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/dead_code_2_should_warn_strict/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/dead_code_const_annotation/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/dead_code_const_annotation_complex_scope/input.js - minification is not stable
+Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/dead_code_const_annotation_complex_scope/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/dead_code_const_declaration/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/dead_code_constant_boolean_should_warn_more/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/dead_code_constant_boolean_should_warn_more_strict/input.js - output differs from reference output

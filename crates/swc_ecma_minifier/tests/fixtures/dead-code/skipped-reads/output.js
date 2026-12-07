@@ -1,0 +1,1 @@
+export function warn(n){}export function pick(n){return n}export function base(){return class extends null{}}export function unusedLogical(){return 1}export function loops(){return 2}export function hoisted(){if(!1){!function(){}();function n(){}}return inner}
