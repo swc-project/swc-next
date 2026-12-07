@@ -1233,6 +1233,26 @@ mod tests {
 
             assert_eq!(links("www./docs", options), ["www./docs"]);
 
+            assert_eq!(
+                links("See https://example.org/docs&nbsp;", options),
+                ["https://example.org/docs"]
+            );
+
+            assert_eq!(
+                links("See https://example.org/docs&madeup;", options),
+                ["https://example.org/docs"]
+            );
+
+            assert_eq!(
+                links("See https://example.org/docs?q=ru&hl=en", options),
+                ["https://example.org/docs?q=ru&hl=en"]
+            );
+
+            assert_eq!(
+                links("<https://example.org/docs&nbsp;>", options),
+                ["<https://example.org/docs&nbsp;>"]
+            );
+
             assert!(links("[https://a.b/c](guide)", options).is_empty());
 
             assert!(links("[see https://a.b/c]", options).is_empty());

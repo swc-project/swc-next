@@ -158,8 +158,7 @@ fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize
     // when the name itself is unknown.
     let mut adjusted = url;
     while let Some(last) = adjusted.as_bytes().last() {
-        if dialect == Dialect::Extended
-            && *last == b';'
+        if *last == b';'
             && let Some(before) = adjusted[..adjusted.len() - 1]
                 .trim_end_matches(|c: char| c.is_ascii_alphanumeric())
                 .strip_suffix('&')
