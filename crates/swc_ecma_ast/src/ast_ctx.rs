@@ -189,7 +189,7 @@ impl<'a> AstCtx<'a> {
     /// Converts this context into a safely branded owned AST tied to `guard`.
     #[inline]
     pub fn open<'id>(self, _guard: crate::safe::Guard<'id>) -> crate::safe::Ast<'a, 'id> {
-        // SAFETY: `guard` is linearly consumed and pins a unique invariant `'id`.
+        // `guard` is linearly consumed and pins a unique invariant `'id`.
         crate::safe::Ast::from_raw_in_scope(self.ast)
     }
 }
