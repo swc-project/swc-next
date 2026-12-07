@@ -1,13 +1,12 @@
-AST Parsed     : 47637/47637 (100.00%)
-Positive Passed: 47626/47637 (99.98%)
-Mismatch: tasks/testsuite/fixtures/test262/test/built-ins/Symbol/dispose/no-key.js
-Mismatch: tasks/testsuite/fixtures/test262/test/built-ins/TypedArray/prototype/set/typedarray-arg-set-values-same-buffer-other-type.js
+AST Parsed     : 47659/47659 (100.00%)
+Positive Passed: 47649/47659 (99.98%)
 Mismatch: tasks/testsuite/fixtures/test262/test/language/expressions/assignment/fn-name-lhs-cover.js
 Mismatch: tasks/testsuite/fixtures/test262/test/language/expressions/assignment/target-cover-id.js
 Mismatch: tasks/testsuite/fixtures/test262/test/language/expressions/postfix-decrement/target-cover-id.js
 Mismatch: tasks/testsuite/fixtures/test262/test/language/expressions/postfix-increment/target-cover-id.js
 Mismatch: tasks/testsuite/fixtures/test262/test/language/expressions/prefix-decrement/target-cover-id.js
 Mismatch: tasks/testsuite/fixtures/test262/test/language/expressions/prefix-increment/target-cover-id.js
+Mismatch: tasks/testsuite/fixtures/test262/test/language/module-code/ambiguous-export-bindings/namespace-unambiguous-if-export-star-as-from-and-import-star-as-and-export.js
 Mismatch: tasks/testsuite/fixtures/test262/test/language/statements/for-in/head-lhs-cover.js
 Mismatch: tasks/testsuite/fixtures/test262/test/language/statements/for-of/head-lhs-async-parens.js
 Mismatch: tasks/testsuite/fixtures/test262/test/language/statements/for-of/head-lhs-cover.js

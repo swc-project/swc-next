@@ -1,5 +1,5 @@
-AST Parsed     : 12156/12156 (100.00%)
-Positive Passed: 12055/12156 (99.17%)
+AST Parsed     : 12154/12154 (100.00%)
+Positive Passed: 12063/12154 (99.25%)
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/accessorBodyInTypeContext.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/arraySigChecking.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/assignToInvalidLHS.ts
@@ -12,6 +12,8 @@ Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/expressionWithJSDocTypeArguments.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/extendedUnicodeEscapeSequenceIdentifiers.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/fatarrowfunctionsOptionalArgsErrors1.ts
+Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/fileWithNextLine2.ts
+Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/fileWithNextLine3.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/importDeclWithDeclareModifier.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/importDeclWithDeclareModifierInAmbientContext.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/indexSignatureMissingType.ts
@@ -29,21 +31,15 @@ Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/letDeclarations-invalidContexts.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/letDeclarations-scopes.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/letDeclarations-validContexts.ts
-Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/malformedDestructuringAssignmentTransformVariants.ts
-Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/malformedObjectDestructuringAssignmentESDecorators.ts
-Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/moduleExportsUnaryExpression.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/noCrashOnMixin2.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/noCrashOnMixin2_promoted.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/objectBindingPattern_restElementWithPropertyName.ts
-Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/objectLiteralMemberWithQuestionMark1.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/parseInvalidNonNullableTypes.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/parseInvalidNullableTypes.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/privacyImportParseErrors.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/restParamAsOptional.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/restParameterNotLast.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/restParameterWithBindingPattern3.ts
-Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/shorthandPropertyAssignmentsInDestructuring.ts
-Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/shorthandPropertyAssignmentsInDestructuring_ES6.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/taggedTemplateNestedInvalidEscape.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/unicodeEscapesInNames01.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/unicodeEscapesInNames03.ts
@@ -55,8 +51,6 @@ Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conforman
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/decorators/decoratorMetadata-jsdoc.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/dynamicImport/importCallExpressionWithTypeArgument.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/es6/destructuring/restElementWithInitializer1.ts
-Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/es6/destructuring/restPropertyWithBindingPattern.ts
-Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/expressions/objectLiterals/objectLiteralErrors.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/expressions/optionalChaining/taggedTemplateChain/taggedTemplateChain.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/externalModules/topLevelAwaitErrors.4.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/functions/functionOverloadErrorsSyntax.ts
@@ -82,12 +76,9 @@ Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conforman
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/parser/ecmascript5/ParameterLists/parserParameterList9.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/salsa/constructorNameInGenerator.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/statements/VariableStatements/usingDeclarations/awaitUsingDeclarationsInForOf.4.ts
-Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/statements/for-ofStatements/ES5For-of12.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/statements/labeledStatements/labeledStatementWithLabel.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/statements/labeledStatements/labeledStatementWithLabel_es2015.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/statements/labeledStatements/labeledStatementWithLabel_strict.ts
-Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/types/conditional/conditionalTypes1.ts
-Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/types/conditional/inferTypes1.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/types/import/importTypeGeneric.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/types/import/importTypeNested.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/types/import/importTypeNestedNoRef.ts
@@ -97,7 +88,6 @@ Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conforman
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/types/objectTypeLiteral/callSignatures/restParametersOfNonArrayTypes.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/types/objectTypeLiteral/callSignatures/restParametersOfNonArrayTypes2.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/types/objectTypeLiteral/callSignatures/restParametersWithArrayTypeAnnotations.ts
-Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/types/rest/objectRestNegative.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/types/rest/objectRestPropertyMustBeLast.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/types/tuple/named/namedTupleMembersErrors.ts
 Mismatch: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/conformance/types/tuple/restTupleElements1.ts

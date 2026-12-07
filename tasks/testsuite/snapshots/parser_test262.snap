@@ -1,5 +1,5 @@
 parser * test262
 ========================
-Positive Passed: 91985/91985 (100.00%)
+Positive Passed: 91995/91995 (100.00%)
 Negative Passed: 8688/8688 (100.00%)
-Panicked: 0/100673 (0.00%)
+Panicked: 0/100683 (0.00%)

@@ -1,10 +1,14 @@
 parser * babel
 ========================
-Positive Passed: 2361/2367 (99.75%)
-Negative Passed: 1859/1950 (95.33%)
-Panicked: 0/4317 (0.00%)
+Positive Passed: 2370/2380 (99.58%)
+Negative Passed: 1863/1954 (95.34%)
+Panicked: 0/4334 (0.00%)
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/annex-b/enabled/1.1-html-comments-open-export-default-from/input.js - annex-b/enabled/1.1-html-comments-open-export-default-from: semantic: Cannot use 'export default' declaration outside a module at 0..19
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/annex-b/enabled/3.5-for-in-initializer-yield-before-in/input.js - annex-b/enabled/3.5-for-in-initializer-yield-before-in: parser: 'in' is reserved and cannot be used as an identifier at 37..39
+Failed: fixtures/babel/packages/babel-parser/test/fixtures/core/sourcetype-unambiguous/module-await-after-async-do/input.js - core/sourcetype-unambiguous/module-await-after-async-do: parser: Expected a semicolon or an implicit semicolon after a statement, but found 'do' at 16..18
+Failed: fixtures/babel/packages/babel-parser/test/fixtures/core/sourcetype-unambiguous/module-import-meta-in-async-do/input.js - core/sourcetype-unambiguous/module-import-meta-in-async-do: parser: Expected a semicolon or an implicit semicolon after a statement, but found 'do' at 16..18
+Failed: fixtures/babel/packages/babel-parser/test/fixtures/core/sourcetype-unambiguous/module-using/input.js - core/sourcetype-unambiguous/module-using: expected source type Module, but parser produced Script
+Failed: fixtures/babel/packages/babel-parser/test/fixtures/core/sourcetype-unambiguous/script-await-in-async-do/input.js - core/sourcetype-unambiguous/script-await-in-async-do: parser: Expected a semicolon or an implicit semicolon after a statement, but found 'do' at 16..18
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/es2015/let/export-default-let-with-linebreak-and-keyword/input.js - es2015/let/export-default-let-with-linebreak-and-keyword: semantic: Cannot use 'export default' declaration outside a module at 0..18
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/es2022/private-in/invalid-private-followed-by-escaped-in-after-line-break/input.js - es2022/private-in/invalid-private-followed-by-escaped-in-after-line-break: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/estree/class-private-property/typescript-invalid-abstract/input.ts - estree/class-private-property/typescript-invalid-abstract: expected a parse or early error, but pipeline succeeded

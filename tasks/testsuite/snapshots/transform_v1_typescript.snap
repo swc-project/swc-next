@@ -1,9 +1,9 @@
 transform_v1 * typescript
 ========================
-Positive Passed: 13070/15951 (81.94%)
+Positive Passed: 13116/16010 (81.92%)
 Negative Passed: 0/0 (0.00%)
-Panicked: 0/15951 (0.00%)
-Skipped: 2019/15951 (12.66%)
+Panicked: 0/16010 (0.00%)
+Skipped: 2024/16010 (12.64%)
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/allowJsCrossMonorepoPackage.ts - virtual: /node_modules/pkg/index.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/allowSyntheticDefaultImports1.ts - virtual: b.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/allowSyntheticDefaultImports10.ts - virtual: b.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
@@ -42,6 +42,11 @@ Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/co
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/constEnumNoPreserveDeclarationReexport.ts - virtual: ConstEnum.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/constEnumNoPreserveDeclarationReexport.ts - virtual: ImportExport.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/constEnumNoPreserveDeclarationReexport.ts - virtual: ReExport.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
+Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/contentMapperIncludeDeclarationFallback.ts - virtual: /node_modules/pkg/Bar.svelte.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
+Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/contentMapperIncludeDeclarationFallback.ts - virtual: /node_modules/pkg/Foo.d.svelte.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
+Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/contentMapperIncludeDeclarationFallback.ts - virtual: /node_modules/pkg/index.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
+Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/contentMapperIncludeDeclarationFallback.ts - virtual: /shared/Baz.d.svelte.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
+Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/contentMapperIncludeDeclarationFallback.ts - virtual: /src/local.d.svelte.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/contentMapperOutputExtensionsImportHelpers.ts - virtual: /node_modules/tslib/index.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/contentMapperOutputExtensionsImportHelpersCompatible.ts - virtual: /node_modules/tslib/index.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/contentMapperOutputExtensionsImportHelpersFiltered.ts - virtual: /node_modules/tslib/index.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
@@ -94,6 +99,9 @@ Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/de
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitNoInvalidCommentReuse2.ts - virtual: obj.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitNoInvalidCommentReuse3.ts - virtual: id.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitNoInvalidCommentReuse3.ts - virtual: obj.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
+Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitNonIdentifierExportNameBarrel.ts - virtual: node_modules/dep/index.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
+Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitNonIdentifierExportNameBarrel.ts - virtual: node_modules/dep/src/internal/a.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
+Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitNonIdentifierExportNameBarrel.ts - virtual: node_modules/mid/index.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitObjectAssignedDefaultExport.ts - virtual: node_modules/styled-components/index.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitPathMappingMonorepo2.ts - virtual: packages/core/src/SvgIcon.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
 Failed: tasks/testsuite/fixtures/typescript/tsc/testdata/tests/cases/compiler/declarationEmitPathMappingMonorepo2.ts - virtual: packages/core/src/index.d.ts - [verbatimModuleSyntax: false, preserveConstEnums: false]: declaration input emitted JavaScript
