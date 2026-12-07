@@ -6,5 +6,9 @@ name                 = "swc_next_simd"
 repository.workspace = true
 version              = "0.9.1"
 
+# The native backend; other targets use the portable scalar backend.
+[target.'cfg(any(target_arch = "x86_64", all(target_arch = "aarch64", target_feature = "neon"), all(target_arch = "wasm32", target_feature = "simd128")))'.dependencies]
+fearless_simd = { workspace = true }
+
 [features]
 memchr = []

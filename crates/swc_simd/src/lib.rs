@@ -377,9 +377,9 @@ pub mod prelude {
 
 #[cfg(any(
     test,
-    target_arch = "aarch64",
     not(any(
         target_arch = "x86_64",
+        all(target_arch = "aarch64", target_feature = "neon"),
         all(target_arch = "wasm32", target_feature = "simd128")
     ))
 ))]
@@ -399,411 +399,145 @@ mod bits {
     }
 }
 
-#[cfg(target_arch = "x86_64")]
+/// Native backend built on `fearless_simd`, with the SIMD level that the build target enables.
+///
+/// Every operation uses the baseline level of the target, so no runtime detection or dispatch
+/// is necessary, and the operations inline into callers without `#[target_feature]`.
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_feature = "neon"),
+    all(target_arch = "wasm32", target_feature = "simd128")
+))]
 mod backend {
-    use std::arch::x86_64::{
-        __m128i, _mm_and_si128, _mm_andnot_si128, _mm_cmpeq_epi8, _mm_cmpgt_epi8,
-        _mm_movemask_epi8, _mm_or_si128, _mm_set1_epi8, _mm_xor_si128,
-    };
+    use fearless_simd::{Select, SimdFrom, mask8x16, prelude::*, u8x16};
 
-    macro_rules! sse2 {
-        ($expression:expr) => {{
-            // SAFETY: SSE2 is mandatory on x86-64.
-            unsafe { $expression }
-        }};
+    #[cfg(target_arch = "x86_64")]
+    type Level = fearless_simd::x86::Sse2;
+    #[cfg(target_arch = "aarch64")]
+    type Level = fearless_simd::aarch64::Neon;
+    #[cfg(target_arch = "wasm32")]
+    type Level = fearless_simd::wasm32::WasmSimd128;
+
+    // SAFETY: SSE2 and FXSR are mandatory on x86-64, and this module is compiled for AArch64 only
+    // when the build target enables NEON.
+    #[cfg(not(target_arch = "wasm32"))]
+    const LEVEL: Level = unsafe { Level::assume_supported() };
+    // This module is compiled for WebAssembly only when the build target enables SIMD128.
+    #[cfg(target_arch = "wasm32")]
+    const LEVEL: Level = Level::assume_supported();
+
+    #[inline(always)]
+    fn vector(value: [u8; 16]) -> u8x16<Level> {
+        u8x16::simd_from(LEVEL, value)
     }
 
     #[inline(always)]
-    fn vector(value: [u8; 16]) -> __m128i {
-        // SAFETY: `__m128i` and `[u8; 16]` have identical sizes.
-        unsafe { std::mem::transmute(value) }
+    fn array(value: u8x16<Level>) -> [u8; 16] {
+        *value
+    }
+
+    /// Every lane of `value` must be `0x00` or `0xFF`.
+    #[inline(always)]
+    fn mask(value: [u8; 16]) -> mask8x16<Level> {
+        mask8x16::simd_from(LEVEL, super::as_signed(value))
     }
 
     #[inline(always)]
-    fn array(value: __m128i) -> [u8; 16] {
-        // SAFETY: `__m128i` and `[u8; 16]` have identical sizes.
-        unsafe { std::mem::transmute(value) }
+    fn lanes(value: mask8x16<Level>) -> [u8; 16] {
+        super::as_unsigned(value.into())
     }
 
-    #[inline(always)]
-    fn unsigned(value: __m128i) -> __m128i {
-        sse2!(_mm_xor_si128(value, _mm_set1_epi8(i8::MIN)))
-    }
-
-    #[inline(always)]
-    fn not(value: __m128i) -> __m128i {
-        sse2!(_mm_xor_si128(value, _mm_set1_epi8(-1)))
-    }
-
-    /// The high bit of each lane, in lane order.
-    #[inline(always)]
-    pub(super) fn bitmask(lanes: [u8; 16]) -> u16 {
-        sse2!(_mm_movemask_epi8(vector(lanes))) as u16
-    }
-
-    #[inline(always)]
-    pub(super) fn first_set(mask: [u8; 16]) -> usize {
-        let bits = sse2!(_mm_movemask_epi8(vector(mask))) as u16;
-        bits.trailing_zeros() as usize
-    }
-
-    #[inline(always)]
-    pub(super) fn sub(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(sse2!(std::arch::x86_64::_mm_sub_epi8(
-            vector(left),
-            vector(right)
-        )))
-    }
-
-    #[inline(always)]
-    pub(super) fn min(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(sse2!(std::arch::x86_64::_mm_min_epu8(
-            vector(left),
-            vector(right)
-        )))
-    }
-
-    #[inline(always)]
-    pub(super) fn eq(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(sse2!(_mm_cmpeq_epi8(vector(left), vector(right))))
-    }
-
-    #[inline(always)]
-    pub(super) fn ne(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(not(sse2!(_mm_cmpeq_epi8(vector(left), vector(right)))))
-    }
-
-    #[inline(always)]
-    pub(super) fn lt(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(sse2!(_mm_cmpgt_epi8(
-            unsigned(vector(right)),
-            unsigned(vector(left)),
-        )))
-    }
-
-    #[inline(always)]
-    pub(super) fn le(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(not(sse2!(_mm_cmpgt_epi8(
-            unsigned(vector(left)),
-            unsigned(vector(right)),
-        ))))
-    }
-
-    #[inline(always)]
-    pub(super) fn gt(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(sse2!(_mm_cmpgt_epi8(
-            unsigned(vector(left)),
-            unsigned(vector(right)),
-        )))
-    }
-
-    #[inline(always)]
-    pub(super) fn ge(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(not(sse2!(_mm_cmpgt_epi8(
-            unsigned(vector(right)),
-            unsigned(vector(left)),
-        ))))
-    }
-
-    #[inline(always)]
-    pub(super) fn any(mask: [u8; 16]) -> bool {
-        sse2!(_mm_movemask_epi8(vector(mask))) != 0
-    }
-
-    #[inline(always)]
-    pub(super) fn and(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(sse2!(_mm_and_si128(vector(left), vector(right))))
-    }
-
-    #[inline(always)]
-    pub(super) fn or(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(sse2!(_mm_or_si128(vector(left), vector(right))))
-    }
-
-    #[inline(always)]
-    pub(super) fn select(
-        mask: [u8; 16],
-        true_values: [u8; 16],
-        false_values: [u8; 16],
-    ) -> [u8; 16] {
-        let mask = vector(mask);
-        let selected = sse2!({
-            let selected_true = _mm_and_si128(mask, vector(true_values));
-            let selected_false = _mm_andnot_si128(mask, vector(false_values));
-            _mm_or_si128(selected_true, selected_false)
-        });
-        array(selected)
-    }
-}
-
-#[cfg(all(target_arch = "aarch64", target_feature = "neon"))]
-mod backend {
-    use std::arch::aarch64::{
-        uint8x16_t, vandq_u8, vbslq_u8, vceqq_u8, vcgeq_u8, vcgtq_u8, vcleq_u8, vcltq_u8,
-        vmaxvq_u8, vmvnq_u8, vorrq_u8,
-    };
-
-    #[inline(always)]
-    fn vector(value: [u8; 16]) -> uint8x16_t {
-        // SAFETY: `uint8x16_t` and `[u8; 16]` have identical sizes.
-        unsafe { std::mem::transmute(value) }
-    }
-
-    #[inline(always)]
-    fn array(value: uint8x16_t) -> [u8; 16] {
-        // SAFETY: `uint8x16_t` and `[u8; 16]` have identical sizes.
-        unsafe { std::mem::transmute(value) }
-    }
-
-    #[cfg(target_endian = "little")]
+    #[cfg(any(target_arch = "aarch64", target_arch = "wasm32"))]
     #[inline(always)]
     pub(super) fn swizzle(bytes: [u8; 16], indices: [u8; 16]) -> [u8; 16] {
-        // SAFETY: NEON is enabled. TBL returns zero for indices outside the table.
-        array(unsafe { std::arch::aarch64::vqtbl1q_u8(vector(bytes), vector(indices)) })
+        array(vector(bytes).swizzle_dyn_precise(vector(indices)))
     }
 
+    #[cfg(any(target_arch = "aarch64", target_arch = "wasm32"))]
     #[inline(always)]
     pub(super) fn shr(bytes: [u8; 16], shift: u8) -> [u8; 16] {
-        use std::arch::aarch64::{vdupq_n_s8, vshlq_u8};
-
-        let count = (shift & 7) as i8;
-        // SAFETY: NEON is enabled. Negative counts shift lanes to the right.
-        array(unsafe { vshlq_u8(vector(bytes), vdupq_n_s8(-count)) })
+        array(vector(bytes) >> u32::from(shift & 7))
     }
 
-    // The four-vector mask reduction follows Yuku's lexer (MIT, see THIRD_PARTY_NOTICES).
-    #[cfg(target_endian = "little")]
+    #[cfg(target_arch = "aarch64")]
     #[inline(always)]
     pub(super) fn bitmask64(lanes: [i8; 64]) -> u64 {
-        use std::arch::aarch64::{vgetq_lane_u64, vpaddq_u8, vreinterpretq_u64_u8};
-
-        let weights = vector([1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128]);
-        let chunks = lanes.as_chunks::<16>().0;
-        // SAFETY: NEON is enabled. Each group of eight weighted mask lanes sums to one byte.
-        unsafe {
-            let weighted = |i: usize| vandq_u8(vector(super::as_unsigned(chunks[i])), weights);
-            let ab = vpaddq_u8(weighted(0), weighted(1));
-            let cd = vpaddq_u8(weighted(2), weighted(3));
-            let halves = vpaddq_u8(ab, cd);
-            vgetq_lane_u64::<0>(vreinterpretq_u64_u8(vpaddq_u8(halves, halves)))
-        }
+        fearless_simd::mask8x64::simd_from(LEVEL, lanes).to_bitmask()
     }
 
     /// The high bit of each lane, in lane order.
     #[inline(always)]
     pub(super) fn bitmask(lanes: [u8; 16]) -> u16 {
-        use crate::bits::lane_bits;
-
-        // No byte movemask on AArch64, so each half is compressed on its own.
-        // SAFETY: This backend requires NEON.
-        let high_bits = unsafe { vandq_u8(vector(lanes), vector([0x80; 16])) };
-        let bytes: [u8; 16] = array(high_bits);
-        let low = u64::from_le_bytes(bytes[..8].try_into().unwrap());
-        let high = u64::from_le_bytes(bytes[8..].try_into().unwrap());
-        lane_bits(low, high)
+        mask(lanes).to_bitmask() as u16
     }
 
     #[inline(always)]
-    pub(super) fn first_set(mask: [u8; 16]) -> usize {
-        use std::arch::aarch64::{vreinterpretq_u16_u8, vshrn_n_u16};
-        // Pack four bits per lane with SHRN: AArch64 has no byte movemask.
-        // SAFETY: This backend requires NEON and the shift is in range.
-        let nibbles = unsafe { vshrn_n_u16::<4>(vreinterpretq_u16_u8(vector(mask))) };
-        // SAFETY: both representations are eight bytes. Reading in native
-        // byte order below preserves lane order on big-endian targets too.
-        let bytes: [u8; 8] = unsafe { std::mem::transmute(nibbles) };
-        let bits = u64::from_ne_bytes(bytes);
-        if cfg!(target_endian = "little") {
-            bits.trailing_zeros() as usize / 4
-        } else {
-            bits.leading_zeros() as usize / 4
-        }
+    pub(super) fn first_set(lanes: [u8; 16]) -> usize {
+        bitmask(lanes).trailing_zeros() as usize
     }
 
     #[inline(always)]
     pub(super) fn sub(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        // SAFETY: This backend requires NEON.
-        array(unsafe { std::arch::aarch64::vsubq_u8(vector(left), vector(right)) })
+        array(vector(left) - vector(right))
     }
 
     #[inline(always)]
     pub(super) fn min(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        // SAFETY: This backend requires NEON.
-        array(unsafe { std::arch::aarch64::vminq_u8(vector(left), vector(right)) })
+        array(vector(left).min(vector(right)))
     }
 
     #[inline(always)]
     pub(super) fn eq(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        // SAFETY: This backend requires NEON.
-        array(unsafe { vceqq_u8(vector(left), vector(right)) })
+        lanes(vector(left).simd_eq(vector(right)))
     }
 
     #[inline(always)]
     pub(super) fn ne(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        // SAFETY: This backend requires NEON.
-        array(unsafe { vmvnq_u8(vceqq_u8(vector(left), vector(right))) })
+        lanes(vector(left).simd_ne(vector(right)))
     }
 
     #[inline(always)]
     pub(super) fn lt(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        // SAFETY: This backend requires NEON.
-        array(unsafe { vcltq_u8(vector(left), vector(right)) })
+        lanes(vector(left).simd_lt(vector(right)))
     }
 
     #[inline(always)]
     pub(super) fn le(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        // SAFETY: This backend requires NEON.
-        array(unsafe { vcleq_u8(vector(left), vector(right)) })
+        lanes(vector(left).simd_le(vector(right)))
     }
 
     #[inline(always)]
     pub(super) fn gt(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        // SAFETY: This backend requires NEON.
-        array(unsafe { vcgtq_u8(vector(left), vector(right)) })
+        lanes(vector(left).simd_gt(vector(right)))
     }
 
     #[inline(always)]
     pub(super) fn ge(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        // SAFETY: This backend requires NEON.
-        array(unsafe { vcgeq_u8(vector(left), vector(right)) })
+        lanes(vector(left).simd_ge(vector(right)))
     }
 
     #[inline(always)]
-    pub(super) fn any(mask: [u8; 16]) -> bool {
-        // SAFETY: This backend requires NEON.
-        unsafe { vmaxvq_u8(vector(mask)) != 0 }
-    }
-
-    #[inline(always)]
-    pub(super) fn and(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        // SAFETY: This backend requires NEON.
-        array(unsafe { vandq_u8(vector(left), vector(right)) })
-    }
-
-    #[inline(always)]
-    pub(super) fn or(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        // SAFETY: This backend requires NEON.
-        array(unsafe { vorrq_u8(vector(left), vector(right)) })
-    }
-
-    #[inline(always)]
-    pub(super) fn select(
-        mask: [u8; 16],
-        true_values: [u8; 16],
-        false_values: [u8; 16],
-    ) -> [u8; 16] {
-        // SAFETY: This backend requires NEON.
-        array(unsafe { vbslq_u8(vector(mask), vector(true_values), vector(false_values)) })
-    }
-}
-
-#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
-mod backend {
-    use std::arch::wasm32::{
-        i8x16_swizzle, u8x16_eq, u8x16_ge, u8x16_gt, u8x16_le, u8x16_lt, u8x16_shr, v128, v128_and,
-        v128_any_true, v128_bitselect, v128_not, v128_or,
-    };
-
-    #[inline(always)]
-    fn vector(value: [u8; 16]) -> v128 {
-        // SAFETY: `v128` and `[u8; 16]` have identical sizes.
-        unsafe { std::mem::transmute(value) }
-    }
-
-    #[inline(always)]
-    fn array(value: v128) -> [u8; 16] {
-        // SAFETY: `v128` and `[u8; 16]` have identical sizes.
-        unsafe { std::mem::transmute(value) }
-    }
-
-    #[inline(always)]
-    pub(super) fn swizzle(bytes: [u8; 16], indices: [u8; 16]) -> [u8; 16] {
-        array(i8x16_swizzle(vector(bytes), vector(indices)))
-    }
-
-    #[inline(always)]
-    pub(super) fn shr(bytes: [u8; 16], shift: u8) -> [u8; 16] {
-        array(u8x16_shr(vector(bytes), u32::from(shift)))
-    }
-
-    /// The high bit of each lane, in lane order.
-    #[inline(always)]
-    pub(super) fn bitmask(lanes: [u8; 16]) -> u16 {
-        std::arch::wasm32::i8x16_bitmask(vector(lanes)) as u16
-    }
-
-    #[inline(always)]
-    pub(super) fn first_set(mask: [u8; 16]) -> usize {
-        let bits = std::arch::wasm32::i8x16_bitmask(vector(mask)) as u16;
-        bits.trailing_zeros() as usize
-    }
-
-    #[inline(always)]
-    pub(super) fn sub(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(std::arch::wasm32::i8x16_sub(vector(left), vector(right)))
-    }
-
-    #[inline(always)]
-    pub(super) fn min(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(std::arch::wasm32::u8x16_min(vector(left), vector(right)))
-    }
-
-    #[inline(always)]
-    pub(super) fn eq(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(u8x16_eq(vector(left), vector(right)))
-    }
-
-    #[inline(always)]
-    pub(super) fn ne(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(v128_not(u8x16_eq(vector(left), vector(right))))
-    }
-
-    #[inline(always)]
-    pub(super) fn lt(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(u8x16_lt(vector(left), vector(right)))
-    }
-
-    #[inline(always)]
-    pub(super) fn le(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(u8x16_le(vector(left), vector(right)))
-    }
-
-    #[inline(always)]
-    pub(super) fn gt(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(u8x16_gt(vector(left), vector(right)))
-    }
-
-    #[inline(always)]
-    pub(super) fn ge(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(u8x16_ge(vector(left), vector(right)))
-    }
-
-    #[inline(always)]
-    pub(super) fn any(mask: [u8; 16]) -> bool {
-        v128_any_true(vector(mask))
+    pub(super) fn any(lanes: [u8; 16]) -> bool {
+        mask(lanes).any_true()
     }
 
     #[inline(always)]
     pub(super) fn and(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(v128_and(vector(left), vector(right)))
+        array(vector(left) & vector(right))
     }
 
     #[inline(always)]
     pub(super) fn or(left: [u8; 16], right: [u8; 16]) -> [u8; 16] {
-        array(v128_or(vector(left), vector(right)))
+        array(vector(left) | vector(right))
     }
 
     #[inline(always)]
     pub(super) fn select(
-        mask: [u8; 16],
+        lanes: [u8; 16],
         true_values: [u8; 16],
         false_values: [u8; 16],
     ) -> [u8; 16] {
-        array(v128_bitselect(
-            vector(true_values),
-            vector(false_values),
-            vector(mask),
-        ))
+        array(mask(lanes).select(vector(true_values), vector(false_values)))
     }
 }
 
