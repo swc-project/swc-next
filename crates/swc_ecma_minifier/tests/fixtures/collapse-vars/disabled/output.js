@@ -1,0 +1,1 @@
+export function first(t){var e=t();return e.b}export function test(t,e){let r=t();r&&e()}export function member(t,e){var r=t.events[e]||(t.events[e]=[]);return r.push(e)}export function computed(t,e,r){var n=t,o=e.reset?"reset":"set";n[o](r)}export function shorthand(t){let e=t();return{value:e}}

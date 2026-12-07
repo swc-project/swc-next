@@ -1,1 +1,1 @@
-function f() { var x = document.all; return typeof x === "undefined"; }
+function f() { var x = document.all; use(x); return typeof x === "undefined"; }

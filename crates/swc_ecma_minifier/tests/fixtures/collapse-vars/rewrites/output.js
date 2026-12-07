@@ -1,0 +1,1 @@
+export function repeated(t,n){return t()||n}export function joined(t,n){return t()||n()}export function hoisted(t){function e(){}return[t(),e]}export function context(t,n){t!=null&&t.d&&n()&&n()}export function target(t){var e;t()||use(()=>e)}export function split(t){let n;t.length&&(n=t[0])=="c"&&use(n)}export function typed(t){"string"==typeof t&&use()}

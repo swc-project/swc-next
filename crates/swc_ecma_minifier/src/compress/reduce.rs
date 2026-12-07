@@ -61,6 +61,14 @@ pub(super) struct Reduction {
     /// such as `a + 1` for an inlined `a`. The traversal removes them before
     /// it folds the initializers.
     pub(super) constant_bindings: IdSet<NodeId>,
+    /// The only read of each binding whose declarator `collapse_vars` can
+    /// move into the read, by binding.
+    pub(super) collapse_reads: FxHashMap<NodeId, NodeId>,
+    /// The two reads of each binding whose declarator `collapse_vars` can
+    /// move into the first read once the traversal removed the second, by
+    /// binding. The second read can be the repeated read in `a ? a : b`,
+    /// which the conditionals rewrite removes; see `booleans::read_branch`.
+    pub(super) collapse_pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
     removed_symbols: IdSet<SymbolId>,
     inlined_symbols: IdSet<SymbolId>,
     /// The code that removing each declaration removes.
@@ -238,7 +246,7 @@ impl Reduction {
     pub(super) fn build(ast: &mut Ast<'_>, context: &Context<'_, '_>) -> Self {
         let mut reduction = Self::default();
         let options = context.options;
-        if !options.unused && !options.reduce_vars {
+        if !options.unused && !options.reduce_vars && !options.collapse_vars {
             return reduction;
         }
         let mut declarations = Declarations::scan(ast);
@@ -305,7 +313,117 @@ impl Reduction {
                 reduction.functions.insert(declaration.node);
             }
         }
+        if options.collapse_vars {
+            reduction.collect_collapse_reads(ast, context, &declarations);
+        }
         reduction
+    }
+
+    /// Collects the bindings that `collapse_vars` can remove: a local
+    /// variable declared once by a declaration statement, with an
+    /// initializer that is not a primitive constant, and with one use
+    /// outside removed code that is a read after the declarator, outside
+    /// functions and classes. The traversal moves the initializer only into
+    /// a read in the following code of the same statement list.
+    fn collect_collapse_reads(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
+        let semantic = context.semantic;
+        // Only the conditionals rewrite removes a repeated read.
+        let max_uses = if context.options.conditionals { 2 } else { 1 };
+        for entry in semantic.iter_symbols() {
+            // Most symbols have no use or more than one.
+            let uses = semantic.uses(entry.id).len();
+            if uses == 0
+                || uses > max_uses && self.removed_count == 0
+                || !entry.symbol.flags.intersects(
+                    SymbolFlags::FUNCTION_SCOPED_VAR
+                        | SymbolFlags::BLOCK_SCOPED_VAR
+                        | SymbolFlags::CONST_VAR,
+                )
+                || !context.in_function.contains(entry.id)
+                || self.removed_symbols.contains(entry.id)
+                || self.inlined_symbols.contains(entry.id)
+            {
+                continue;
+            }
+            let mut uses = self.live_uses(semantic, entry.id);
+            let (Some(read), second, None) = (uses.next(), uses.next(), uses.next()) else {
+                continue;
+            };
+            drop(uses);
+            if second.is_some() && max_uses < 2 {
+                continue;
+            }
+            // `arguments` can also name the arguments object, and a value
+            // in place of `__proto__` in `{ __proto__ }` sets the prototype.
+            if matches!(
+                ast.get_wtf8(entry.symbol.name).as_bytes(),
+                b"arguments" | b"__proto__"
+            ) {
+                continue;
+            }
+            let mut iter = semantic.declarations(entry.id);
+            let (Some(declaration), None) = (iter.next(), iter.next()) else {
+                continue;
+            };
+            let Some((declarator, holder)) = declarations.statement(declaration.node) else {
+                continue;
+            };
+            let Some(init) = declarator.init(ast) else {
+                continue;
+            };
+            let kind = match holder.kind(ast) {
+                VariableKind::Var => true,
+                VariableKind::Let | VariableKind::Const => {
+                    !declarations.blocks_function(ast, entry.symbol.name)
+                }
+                _ => false,
+            };
+            // A read in a function or a class is not a target. Such a
+            // declarator stays and stops the earlier values that can call
+            // the function, which would see the binding initialized.
+            let nested = |read: ReferenceId| {
+                in_nested_code(semantic, semantic.reference(read).scope, declaration.scope)
+            };
+            if nested(read) || second.is_some_and(nested) {
+                continue;
+            }
+            let movable = |read: ReferenceId| {
+                let reference = semantic.reference(read);
+                (reference.resolution() == NameResolution::Resolved(entry.id)
+                    && reference.flags.is_read_only()
+                    && ast.span(reference.node).start >= ast.span(declarator.node_id()).end)
+                    .then_some(reference.node)
+            };
+            // Constants are left to `reduce_vars`, and a local `typeof`
+            // comparison may still name a binding with a primitive value.
+            if !kind || Value::of(ast, init).is_some() {
+                continue;
+            }
+            let Some(read) = movable(read) else {
+                continue;
+            };
+            match second {
+                None => {
+                    self.collapse_reads.insert(declaration.node, read);
+                }
+                Some(second) => {
+                    let Some(second) = movable(second) else {
+                        continue;
+                    };
+                    let pair = if ast.span(read).start < ast.span(second).start {
+                        (read, second)
+                    } else {
+                        (second, read)
+                    };
+                    self.collapse_pairs.insert(declaration.node, pair);
+                }
+            }
+        }
     }
 
     fn is_removed(&self, id: ReferenceId) -> bool {
@@ -714,6 +832,26 @@ fn is_removable_kind(
             }
             _ => false,
         })
+}
+
+/// Whether `scope` is in a function, a class, or a class static block that
+/// is nested in `declared`.
+fn in_nested_code(semantic: &Semantic<'_>, scope: ScopeId, declared: ScopeId) -> bool {
+    let mut ancestor = Some(scope);
+    while let Some(id) = ancestor {
+        if id == declared {
+            return false;
+        }
+        let scope = semantic.scope(id);
+        if matches!(
+            scope.kind,
+            ScopeKind::Function | ScopeKind::Class | ScopeKind::StaticBlock
+        ) {
+            return true;
+        }
+        ancestor = scope.parent;
+    }
+    false
 }
 
 /// Whether `inner` is within `outer`.

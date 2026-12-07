@@ -1,0 +1,1 @@
+export function array(r,t){r.each([1,2,3],t)}export function fn(r,t){return t(),r(function r(){return 1})}export function object(r){return r().g({a:1})}export function several(r,t){return t(),r(()=>2,[1])}export function refused(r,t){var o=t;return r(typeof o,[1])}export function block(r){return r([]),{}}export function blockStrict(r,t){return r(t()),{}}
