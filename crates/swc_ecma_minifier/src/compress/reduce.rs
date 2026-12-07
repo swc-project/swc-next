@@ -25,7 +25,7 @@ use super::{
         class_members, heritage_runs_code, may_have_side_effects, may_have_side_effects_with,
     },
     inline::{LiveUses, MovedFunctions, folded, noinline},
-    parameters,
+    parameters, parameters_end,
     value::{Value, skip_parentheses},
 };
 use crate::{CompressOptions, dynamic::DynamicScopes, id_set::IdSet, mangle::Renames};
@@ -2149,7 +2149,8 @@ fn is_removable_kind(
 }
 
 /// Whether `node` reads a local binding that is initialized whenever it
-/// can run: a `var` binding, a function declaration, or a parameter.
+/// can run: a `var` binding, a function declaration, or a parameter read
+/// after the parameter list.
 fn is_pure_local_read(ast: &Ast<'_>, context: &Context<'_, '_>, node: NodeId) -> bool {
     let semantic = context.semantic;
     if ast.node_kind(node) != NodeKind::IdentifierReference {
@@ -2170,6 +2171,13 @@ fn is_pure_local_read(ast: &Ast<'_>, context: &Context<'_, '_>, node: NodeId) ->
             SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::PARAMETER | SymbolFlags::FUNCTION,
         )
         && !flags.contains(SymbolFlags::FUNCTION_EXPRESSION)
+        // A parameter is uninitialized while the parameter list runs, as in
+        // `function (a = (b = c, 1), c) {}`.
+        && semantic.declarations(symbol).all(|declaration| {
+            !declaration.flags.contains(SymbolFlags::PARAMETER)
+                || parameters_end(ast, semantic.scope(declaration.scope).node)
+                    .is_some_and(|end| ast.span(node).start >= end)
+        })
 }
 
 /// Whether `scope` is in a function, a class, or a class static block that
