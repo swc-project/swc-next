@@ -53,11 +53,13 @@ pub(super) fn is_function(ast: &Ast<'_>, callee: Expr) -> bool {
 /// Decides the parameters that each function keeps, by function node, and
 /// adds the reads of removed parameters that hold `undefined` to `inlined`.
 ///
-/// `iife_calls` lists the calls of function expressions when another scan
-/// of the arena found them. Otherwise, and for `keep_fargs`, the arena is
-/// scanned here. A call whose callee is a reference in `moved` calls the
-/// function that moves there; a function declaration loses its name when
-/// it moves.
+/// `iife_calls` lists the calls of function expressions that the tree walk
+/// of `Declarations::scan` found, and the calls that functions move to, or
+/// is `None` when no walk ran. With `keep_fargs`, only these calls are
+/// decided. Otherwise, or without the list, the arena is scanned here for
+/// all functions and calls. A call whose callee is a reference in `moved`
+/// calls the function that moves there; a function declaration loses its
+/// name when it moves.
 pub(super) fn trailing_parameters(
     ast: &Ast<'_>,
     iife_calls: Option<&[NodeId]>,
