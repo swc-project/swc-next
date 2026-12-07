@@ -1079,7 +1079,8 @@ fn is_bound_call(ast: &Ast<'_>, call: CallExpression, undeclared: &IdSet<NodeId>
 /// `JSON.stringify(a, c ? ["b"] : ["d"])`, of the array that a read in
 /// `constants` reads, as `b` in `const keys = ["b"]` for
 /// `JSON.stringify(a, keys)`, and of the arrays that an array spreads, as in
-/// `JSON.stringify(a, [...keys])`. The second argument of `f` holds the
+/// `JSON.stringify(a, [...keys])`, also through a conditional expression, as
+/// in `JSON.stringify(a, [...(c ? ["b"] : [])])`. The second argument of `f` holds the
 /// reads of such constants that lead to the name, outermost first, as the
 /// reads of `keys` and `base` for `"b"` in `const base = ["b"]` and
 /// `const keys = [...base]`.
@@ -1109,15 +1110,9 @@ fn for_each_name(
                     match ast.argument_data(element) {
                         ArgumentData::Expr(element) => f(element, reads),
                         ArgumentData::SpreadElement(spread) => {
-                            let spread = spread.argument(ast);
-                            // A spread string gives its characters, not a
-                            // name.
-                            if matches!(
-                                ast.expr_data(spread),
-                                ExprData::ArrayExpression(_) | ExprData::IdentifierReference(_)
-                            ) {
-                                visit(ast, spread, constants, arrays, reads, f);
-                            }
+                            for_each_spread_source(ast, spread.argument(ast), &mut |source| {
+                                visit(ast, source, constants, arrays, reads, f);
+                            });
                         }
                     }
                 }
@@ -1176,6 +1171,33 @@ fn for_each_name(
     );
 }
 
+/// Calls `f` with each array literal or variable that the spread argument
+/// `expr` can spread, also through a conditional, logical, sequence, or
+/// parenthesized expression, as `["a"]` in `...(b ? ["a"] : [])`. A spread
+/// string gives its characters, not a name, so other values are skipped.
+fn for_each_spread_source(ast: &Ast<'_>, expr: Expr, f: &mut impl FnMut(Expr)) {
+    match ast.expr_data(expr) {
+        ExprData::ArrayExpression(_) | ExprData::IdentifierReference(_) => f(expr),
+        ExprData::ConditionalExpression(conditional) => {
+            for_each_spread_source(ast, conditional.consequent(ast), f);
+            for_each_spread_source(ast, conditional.alternate(ast), f);
+        }
+        ExprData::LogicalExpression(logical) => {
+            for_each_spread_source(ast, logical.left(ast), f);
+            for_each_spread_source(ast, logical.right(ast), f);
+        }
+        ExprData::SequenceExpression(sequence) => {
+            if let Some(last) = sequence.expressions(ast).iter().next_back() {
+                for_each_spread_source(ast, ast.get_node_in_sub_range(last), f);
+            }
+        }
+        ExprData::ParenthesizedExpression(parenthesized) => {
+            for_each_spread_source(ast, parenthesized.expression(ast), f);
+        }
+        _ => {}
+    }
+}
+
 /// The arrays that variables hold, as `["a"]` in `const keys = ["a"]`.
 #[derive(Default)]
 struct ConstantArrays {
@@ -1227,12 +1249,16 @@ impl ConstantArrays {
             {
                 if let Some(element) = ast.get_node_in_sub_range(id)
                     && let ArgumentData::SpreadElement(spread) = ast.argument_data(element)
-                    && let Some(array) = self.reads.get(&spread.argument(ast).node_id())
-                    && let Some(&spread) = indices.get(&array.node_id())
-                    && !kept[spread]
                 {
-                    kept[spread] = true;
-                    pending.push(spread);
+                    for_each_spread_source(ast, spread.argument(ast), &mut |source| {
+                        if let Some(array) = self.reads.get(&source.node_id())
+                            && let Some(&spread) = indices.get(&array.node_id())
+                            && !kept[spread]
+                        {
+                            kept[spread] = true;
+                            pending.push(spread);
+                        }
+                    });
                 }
             }
         }
