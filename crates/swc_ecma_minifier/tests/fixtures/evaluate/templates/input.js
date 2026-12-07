@@ -10,3 +10,8 @@ b
 c
 d
 e${1}`;
+function h() { const s = `a
+b
+c
+d
+e${1}`; return s; }

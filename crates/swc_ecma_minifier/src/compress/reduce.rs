@@ -1858,9 +1858,16 @@ impl Reduction {
             {
                 Some(Value::Undefined)
             }
+            // A template that prints longer as a string is not inlined; see
+            // `Compressor::compress_expr`.
             ExprData::TemplateLiteral(template) if options.evaluate => {
                 let value = |expr| self.constant(ast, context, expr);
-                Value::template(ast, template, value, |_| 0).map(|(value, _)| value)
+                let cost = |value| cost(value, options.booleans).unwrap_or(usize::MAX / 4);
+                Value::template(ast, template, value, cost)
+                    .filter(|(value, length)| {
+                        !matches!(value, Value::String(text) if super::quoted_length(text) > *length)
+                    })
+                    .map(|(value, _)| value)
             }
             ExprData::SequenceExpression(sequence) if options.side_effects => {
                 let mut items = sequence.expressions(ast).iter();
