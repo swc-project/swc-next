@@ -870,10 +870,19 @@ impl<'a> Visit<'a> for Calls<'a, '_> {
 }
 
 /// Whether a `/* @__PURE__ */` or `/* #__PURE__ */` annotation comes right
-/// before `start`, the start of a call or a `new` expression, as terser
-/// and the code generator recognize it.
+/// before `start`, the start of a call or a `new` expression, also before
+/// the parentheses around it, as in `/* #__PURE__ */ (f())`, as terser and
+/// the code generator recognize it.
 pub(super) fn pure_annotation(ast: &Ast<'_>, start: u32) -> bool {
-    !ast.comments().is_empty() && annotated_before(ast, start, &[b"@__PURE__", b"#__PURE__"])
+    if ast.comments().is_empty() {
+        return false;
+    }
+    let annotations: &[&[u8]] = &[b"@__PURE__", b"#__PURE__"];
+    let before = ast.source().as_bytes()[..start as usize]
+        .iter()
+        .rposition(|byte| *byte != b'(' && !byte.is_ascii_whitespace())
+        .map_or(0, |index| index as u32 + 1);
+    annotated_before(ast, before, annotations)
 }
 
 /// Whether a block comment with one of `annotations` comes right before
