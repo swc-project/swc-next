@@ -26,7 +26,7 @@
 
 use std::cell::Cell;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::vec::ArenaVec;
 use swc_next_ecma_ast::{
     Ast, CallExpression, CommentKind, Expr, ExprData, FunctionType, NodeId, NodeKind, NodeKindData,
@@ -755,6 +755,7 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
     let mut calls = Calls {
         ast,
         calls: FxHashMap::default(),
+        chained: FxHashSet::default(),
     };
     calls.visit_program(ast.root_program());
     let calls = calls.calls;
@@ -813,6 +814,10 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
 struct Calls<'a, 'b> {
     ast: &'b Ast<'a>,
     calls: FxHashMap<u32, CallExpression>,
+    /// Calls in the middle of an optional chain, as `a?.b()` in
+    /// `a?.b().c`, found before they are entered. The parentheses that the
+    /// code generator prints around a marked call would end the chain.
+    chained: FxHashSet<NodeId>,
 }
 
 impl<'a> Visit<'a> for Calls<'a, '_> {
@@ -823,11 +828,28 @@ impl<'a> Visit<'a> for Calls<'a, '_> {
     }
 
     fn enter_node(&mut self, node: NodeKindData) {
-        // A call is entered before the calls in its callee.
-        if let NodeKindData::CallExpression(call) = node {
-            self.calls
-                .entry(self.ast.span(call.node_id()).start)
-                .or_insert(call);
+        let ast = self.ast;
+        match node {
+            NodeKindData::ChainExpression(chain) => {
+                let mut expr = chain.expression(ast);
+                loop {
+                    expr = match ast.expr_data(expr) {
+                        ExprData::MemberExpression(member) => member.object(ast),
+                        ExprData::CallExpression(call) => call.callee(ast),
+                        _ => break,
+                    };
+                    if let ExprData::CallExpression(call) = ast.expr_data(expr) {
+                        self.chained.insert(call.node_id());
+                    }
+                }
+            }
+            // A call is entered before the calls in its callee.
+            NodeKindData::CallExpression(call) if !self.chained.contains(&call.node_id()) => {
+                self.calls
+                    .entry(ast.span(call.node_id()).start)
+                    .or_insert(call);
+            }
+            _ => {}
         }
     }
 }
