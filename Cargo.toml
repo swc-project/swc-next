@@ -52,7 +52,7 @@ unicode-width    = { version = "0.2.3", default-features = false }
 zmij_ecma        = "1.0.23"
 
 # SWC
-swc_core = { version = "=85.2.1", features = [
+swc_core = { version = "=86.0.1", features = [
     "ecma_ast",
     "ecma_codegen",
     "__ecma",
