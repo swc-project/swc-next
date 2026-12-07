@@ -33,7 +33,7 @@ jobs:
             git add -- scripts/fixture-revisions.txt
             echo 'changed=true' >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1v1
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2v1
         if: steps.revisions.outputs.changed == 'true'
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: steps.revisions.outputs.changed == 'true'

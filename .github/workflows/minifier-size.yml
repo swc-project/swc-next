@@ -111,7 +111,7 @@ jobs:
           echo "Base: $base_sha, head: $head_sha"
 
       - name: Setup rust toolchain and cache
-        uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
           cache-save-if: ${{ github.event_name == 'push' }}
 
