@@ -142,9 +142,9 @@ impl<'a> AstCtx<'a> {
     }
 }
 
+#[cfg(feature = "safe")]
 impl<'a> AstCtx<'a> {
     /// Runs `f` with a safely branded, immutable view of the AST.
-    #[cfg(feature = "safe")]
     #[inline]
     pub fn with<R>(&self, f: impl for<'id> FnOnce(&crate::safe::Ast<'a, 'id>) -> R) -> R {
         // SAFETY: `safe::Ast<'a, 'id>` is `#[repr(transparent)]` over `Ast<'a>`,
@@ -154,7 +154,6 @@ impl<'a> AstCtx<'a> {
     }
 
     /// Runs `f` with a safely branded, mutable view of the AST.
-    #[cfg(feature = "safe")]
     #[inline]
     pub fn with_mut<R>(
         &mut self,
@@ -167,7 +166,6 @@ impl<'a> AstCtx<'a> {
     }
 
     /// Borrows a safely branded, immutable view of the AST tied to `guard`.
-    #[cfg(feature = "safe")]
     #[inline]
     pub fn borrow<'b, 'id>(
         &'b self,
@@ -178,7 +176,6 @@ impl<'a> AstCtx<'a> {
     }
 
     /// Mutably borrows a safely branded view of the AST tied to `guard`.
-    #[cfg(feature = "safe")]
     #[inline]
     pub fn borrow_mut<'b, 'id>(
         &'b mut self,
@@ -190,7 +187,6 @@ impl<'a> AstCtx<'a> {
     }
 
     /// Converts this context into a safely branded owned AST tied to `guard`.
-    #[cfg(feature = "safe")]
     #[inline]
     pub fn open<'id>(self, _guard: crate::safe::Guard<'id>) -> crate::safe::Ast<'a, 'id> {
         // SAFETY: `guard` is linearly consumed and pins a unique invariant `'id`.
