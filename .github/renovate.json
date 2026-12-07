@@ -2,7 +2,7 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
   "enabledManagers": ["cargo", "npm", "github-actions"],
-  "ignoreDeps": ["allocator-api2", "tracy-client", "@napi-rs/cli", "browserslist-rs", "napi"],
+  "ignoreDeps": ["allocator-api2", "tracy-client", "@napi-rs/cli", "browserslist-rs", "napi", "prettier"],
   "timezone": "Asia/Shanghai",
   "schedule": ["* * * * 1"],
   "rangeStrategy": "bump",
