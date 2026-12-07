@@ -159,10 +159,13 @@ jobs:
           persist-credentials: false
           ref: refs/pull/${{ inputs.pr_number }}/head
 
+      # NAPI's bundled cross-toolchain linker emits `linker_messages` warnings on
+      # `aarch64-unknown-linux-gnu`, which Cargo's `build.warnings = "deny"` rejects.
       - name: Install Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2v1
         with:
           target: ${{ matrix.target }}
+          build-warnings: warn
 
       - name: Set up Zig
         if: contains(matrix.target, 'musl')
