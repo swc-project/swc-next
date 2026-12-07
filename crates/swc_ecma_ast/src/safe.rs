@@ -143,8 +143,8 @@ impl Drop for DropGuard<'_> {
 
 /// Linear token granting a unique invariant lifetime brand `'id`.
 ///
-/// Create one on the stack with [`guard!`], then pass it to [`Ast::new`],
-/// [`AstCtx::borrow`], [`AstCtx::borrow_mut`], or [`AstCtx::open`].
+/// Create one on the stack with [`guard!`], then pass it to [`AstCtx::borrow`],
+/// [`AstCtx::borrow_mut`], or [`AstCtx::open`].
 pub struct Guard<'id>(Brand<'id>);
 
 impl<'id> Guard<'id> {
