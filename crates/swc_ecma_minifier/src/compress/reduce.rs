@@ -91,9 +91,10 @@ pub(super) struct Reduction {
     /// Reads in the unused values of removed writes, which the traversal
     /// drops as reads without side effects.
     pub(super) dropped_reads: IdSet<NodeId>,
-    /// Removable `var` and `let` bindings that plain writes, as in `a = b`,
-    /// do not keep: when all their other uses are removed, the declaration
-    /// is removed, and each write is replaced with its value.
+    /// Removable `var` bindings that plain writes, as in `a = b`, do not
+    /// keep: when all their other uses are removed, the declaration is
+    /// removed, and each write is replaced with its value; see
+    /// `collect_write_only`.
     write_only: IdSet<SymbolId>,
     /// Plain writes to a name, from `Declarations::writes`.
     writes: FxHashMap<NodeId, Write>,
@@ -1120,12 +1121,12 @@ impl Reduction {
     /// Collects the removable bindings that `write_only` holds: `var`
     /// bindings declared by a declaration statement and written by plain
     /// writes whose values are unused. A write to a `let` binding can throw
-    /// in its temporal dead zone, as in `f(() => { a = 1 }); let a`. A write whose value is used,
-    /// as in `return a = b` or `(a = b).c`, keeps its binding: `collapse_vars`
-    /// moves writes into such positions, and a repeated pass would remove
-    /// the bindings that it leaves. Removing a write changes which value an
-    /// anonymous function or class takes its name from, so `keep_fnames`
-    /// and `keep_classnames` keep the writes.
+    /// in its temporal dead zone, as in `f(() => { a = 1 }); let a`. A write
+    /// whose value is used, as in `return a = b` or `(a = b).c`, keeps its
+    /// binding: `collapse_vars` moves writes into such positions, and a
+    /// repeated pass would remove the bindings that it leaves. Removing a
+    /// write changes which value an anonymous function or class takes its
+    /// name from, so `keep_fnames` and `keep_classnames` keep the writes.
     fn collect_write_only(&mut self, context: &Context<'_, '_>, declarations: &Declarations) {
         let options = context.options;
         if options.keep_fnames || options.keep_classnames {
