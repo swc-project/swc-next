@@ -1180,10 +1180,17 @@ impl Reduction {
             if self.is_removed(id) || !context.options.side_effects {
                 continue;
             }
+            // The traversal drops the local reads in the value, but inspects
+            // the members of a class in it without them; see
+            // `Compressor::collect_effects`.
+            let scope = semantic.reference(id).scope;
             let replaced = |node: NodeId| {
                 context.globals.contains_key(&node)
                     || self.inlined.contains_key(&node)
                     || is_pure_local_read(ast, context, node)
+                        && semantic.reference_of(node).is_some_and(|read| {
+                            !in_nested_code(semantic, semantic.reference(read).scope, scope)
+                        })
             };
             if may_have_side_effects_with(ast, write.value, &replaced) {
                 continue;

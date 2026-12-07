@@ -7,3 +7,4 @@ function k(d) { var a; return a = d; }
 function l(d) { const a = 1; d(() => { a = 2; }); }
 function m(d) { var s = d.s, t = s, a; a = t; return 1; }
 function n(d) { d(() => { a = 1; }); let a; return 42; }
+function o(d) { var v = d(), a; a = class { static x = v; }; return 1; }
