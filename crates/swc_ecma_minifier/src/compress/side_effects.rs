@@ -234,8 +234,12 @@ impl Compressor {
                     _ => effects.push(expr),
                 }
             }
+            // Strict equality converts no operand, as `effects` assumes.
             ExprData::BinaryExpression(binary)
-                if !matches!(
+                if matches!(
+                    binary.operator(ast),
+                    BinaryOperator::StrictEqual | BinaryOperator::StrictNotEqual
+                ) || !matches!(
                     binary.operator(ast),
                     BinaryOperator::In | BinaryOperator::Instanceof
                 ) && is_primitive(ast, binary.left(ast))
