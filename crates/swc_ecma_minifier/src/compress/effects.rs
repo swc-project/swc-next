@@ -114,7 +114,8 @@ pub(super) fn may_have_side_effects_with(
 /// static fields with side effects, which `effects` tells, or static
 /// blocks. Methods and instance fields do not run when the class is
 /// created. Like terser and swc, this assumes that the heritage is a
-/// constructor or `null`.
+/// constructor or `null`, and that reading its `prototype` property runs no
+/// code.
 pub(super) fn class_members(ast: &Ast<'_>, class: Class, effects: &dyn Fn(Expr) -> bool) -> bool {
     !class.decorators(ast).is_empty()
         || class.body(ast).body(ast).iter().any(|id| {
