@@ -198,7 +198,11 @@ fn serialize_bool_or<S: Serializer, T: Serialize>(
 #[serde(default, deny_unknown_fields)]
 pub struct CompressOptions {
     /// Shorten arrow functions whose body only returns a value, such as
-    /// `(a) => { return a.b; }` to `(a) => a.b`. Enabled by default.
+    /// `(a) => { return a.b; }` to `(a) => a.b`, and replace such methods of
+    /// object literals with arrow functions, such as `{ a(b) { return b; } }`
+    /// to `{ a: (b) => b }`, when they do not read `this`, `arguments`,
+    /// `super`, or `new.target`. Methods are kept without `keep_fargs`.
+    /// Enabled by default.
     pub arrows: bool,
     /// Remove empty statements, merge blocks that declare no block-scoped
     /// names into the enclosing statement list, and replace a block body,

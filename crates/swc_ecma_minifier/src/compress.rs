@@ -12,9 +12,9 @@ use swc_next_ecma_ast::{
     ForStatementLeftData, FormalParameter, Function, FunctionBody, FunctionType, GetSpan,
     IdentifierReference, IfStatement, LogicalExpression, MemberExpression, MethodDefinition,
     NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey,
-    PropertyKeyData, ScopeId, SimpleAssignmentTargetData, SourceType, Span, StaticBlock, Stmt,
-    StmtData, SubRange, SwitchCase, SymbolId, TaggedTemplateExpression, TraverseAction,
-    TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryExpression, UnaryOperator,
+    PropertyKeyData, PropertyKind, ScopeId, SimpleAssignmentTargetData, SourceType, Span,
+    StaticBlock, Stmt, StmtData, SubRange, SwitchCase, SymbolId, TaggedTemplateExpression,
+    TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryExpression, UnaryOperator,
     VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, WhileStatement,
 };
 use swc_next_ecma_semantic::{
@@ -1011,6 +1011,98 @@ fn redundant_directives(
         return None;
     }
     Some(ast.add_sub_range(kept))
+}
+
+/// Replaces a method of an object literal that only returns a value with an
+/// arrow function, as in `{ a(b) { return b; } }` to `{ a: (b) => b }`, when
+/// the method does not read `this`, `arguments`, `super`, `new.target`, or
+/// `eval`, because an arrow function takes these from its surroundings. The
+/// arrow function gets the name of the key too. `__proto__` keeps its
+/// method, because `__proto__: a` sets the prototype.
+fn method_to_arrow(ast: &mut Ast<'_>, property: ObjectProperty) {
+    if !property.method(ast) || property.kind(ast) != PropertyKind::Init {
+        return;
+    }
+    let key = property.key(ast);
+    let proto = match ast.property_key_data(key) {
+        PropertyKeyData::IdentifierName(name) => ast.get_utf8(name.name(ast)) == "__proto__",
+        PropertyKeyData::Expr(expr) if !property.computed(ast) => {
+            matches!(ast.expr_data(expr), ExprData::StringLiteral(literal)
+                if ast.get_wtf8(literal.value(ast)).as_bytes() == b"__proto__")
+        }
+        _ => false,
+    };
+    if proto {
+        return;
+    }
+    let ExprData::Function(function) = ast.expr_data(property.value(ast)) else {
+        return;
+    };
+    if function.generator(ast) || function.id(ast).is_some() {
+        return;
+    }
+    let body = function.body(ast);
+    let statements = body.body(ast);
+    if !body.directives(ast).is_empty() || statements.len() != 1 {
+        return;
+    }
+    let Some(StmtData::ReturnStatement(statement)) = statements
+        .get_node(ast, 0)
+        .map(|statement| ast.stmt_data(statement))
+    else {
+        return;
+    };
+    let Some(value) = statement.argument(ast) else {
+        return;
+    };
+    let mut finder = FunctionContext { ast, found: false };
+    function.visit_with(&mut finder);
+    if finder.found {
+        return;
+    }
+    let span = function.span(ast);
+    let r#async = function.r#async(ast);
+    let params = function.params(ast);
+    let arrow = ast.expr_arrow_function_expression(
+        span,
+        true,
+        r#async,
+        None,
+        params,
+        None,
+        ArrowFunctionBody::Expr(value),
+    );
+    property.set_value(ast, arrow);
+    property.set_method(ast, false);
+}
+
+/// Finds reads of `this`, `arguments`, `super`, `new.target`, and `eval`,
+/// also in nested functions and classes, which is conservative.
+struct FunctionContext<'a, 'b> {
+    ast: &'b Ast<'a>,
+    found: bool,
+}
+
+impl<'a> Visit<'a> for FunctionContext<'a, '_> {
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        self.found |= match node {
+            NodeKindData::ThisExpression(_)
+            | NodeKindData::Super(_)
+            | NodeKindData::MetaProperty(_) => true,
+            // A direct `eval` can read them too.
+            NodeKindData::IdentifierReference(reference) => {
+                matches!(
+                    self.ast.get_utf8(reference.name(self.ast)),
+                    "arguments" | "eval"
+                )
+            }
+            _ => false,
+        };
+    }
 }
 
 /// Replaces the block body of an arrow function that only returns a value
@@ -2778,6 +2870,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         }
         if self.options.properties {
             properties::object_property(ast, node);
+        }
+        // Without `keep_fargs`, the unused parameters of an arrow function
+        // are removed, but not those of a method.
+        if self.options.arrows && self.options.keep_fargs {
+            method_to_arrow(ast, node);
         }
         TraverseAction::Continue
     }
