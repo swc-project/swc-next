@@ -228,7 +228,8 @@ pub struct CompressOptions {
     /// globals that the program does not assign, such as `Object` and `Math`,
     /// and of the static properties of some of them, such as `Object.assign`,
     /// count as such reads too, unless the program can change those
-    /// properties, as in `Object.assign = a`, or uses `eval` or `with`. A value without side effects, such as an array
+    /// properties, as in `Object.assign = a`, lets the global escape, as in
+    /// `const O = Object`, or uses `eval` or `with`. A value without side effects, such as an array
     /// literal or a function expression, can also move past other code,
     /// but not into a branch, a loop, or a function. An anonymous function
     /// or class that moves does not take its `name` from the variable. It

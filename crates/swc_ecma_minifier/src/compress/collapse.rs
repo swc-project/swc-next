@@ -30,11 +30,11 @@ use std::{collections::BTreeMap, ops::Bound};
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, ArrowFunctionExpression, AssignmentOperator, AssignmentTargetData, Ast,
-    AstUtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class, CommentKind, DeclData,
-    Expr, ExprData, ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, NodeId,
-    NodeKindData, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
-    SimpleAssignmentTarget, SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, SymbolId,
+    Argument, ArgumentData, ArrowFunctionExpression, AssignmentOperator, AssignmentTarget,
+    AssignmentTargetData, Ast, AstUtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class,
+    CommentKind, DeclData, Expr, ExprData, ForStatementInit, ForStatementInitData,
+    ForStatementLeftData, Function, NodeId, NodeKindData, ObjectPropertyKindData, PropertyKey,
+    PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, SymbolId,
     UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
     YieldExpression,
 };
@@ -315,60 +315,150 @@ impl Builder {
 }
 
 /// The indices of the `STABLE_GLOBALS` in `reads` whose static properties
-/// the program can change: it assigns, updates, or deletes a property, as in
-/// `Object.keys = a`, or passes the global to a call, as in
-/// `Object.defineProperty(Object, "keys", a)`.
+/// the program can change: it assigns, updates, or deletes a property of
+/// one, as in `Object.keys = a`, or through a property named after one, as
+/// in `globalThis.Object = a` and `globalThis.Object.keys = a`, or lets the
+/// global escape, as in `const O = Object` or
+/// `Object.defineProperty(Object, "keys", a)`. A global read that a member
+/// access, a call, `new`, `typeof`, or a binary operator takes does not
+/// escape.
 fn patched_globals(ast: &Ast<'_>, reads: &[(NodeId, usize)]) -> u32 {
-    let reads: FxHashMap<NodeId, usize> = reads.iter().copied().collect();
-    let global = |expr: Expr| reads.get(&skip_parentheses(ast, expr).node_id()).copied();
-    let member_of = |expr: Expr| match ast.expr_data(skip_parentheses(ast, expr)) {
-        ExprData::MemberExpression(member) => global(member.object(ast)),
-        _ => None,
+    let mut finder = Patched {
+        ast,
+        reads: reads.iter().copied().collect(),
+        parents: Vec::new(),
+        patched: 0,
     };
-    let target_of = |target: SimpleAssignmentTarget| match ast.simple_assignment_target_data(target)
-    {
-        SimpleAssignmentTargetData::MemberExpression(member) => global(member.object(ast)),
-        _ => None,
-    };
-    let arguments_of = |arguments: SubRange<Argument>| {
-        arguments
-            .iter()
-            .filter_map(
-                |id| match ast.argument_data(ast.get_node_in_sub_range(id)) {
-                    ArgumentData::Expr(expr) => global(expr),
-                    ArgumentData::SpreadElement(_) => None,
-                },
-            )
-            .collect()
-    };
-    let mut patched = 0;
-    for index in 0..ast.node_count() {
-        let found: Vec<usize> = match ast.kind_data(NodeId::from_usize(index)) {
-            NodeKindData::AssignmentExpression(assignment) => {
-                match ast.assignment_target_data(assignment.left(ast)) {
-                    AssignmentTargetData::SimpleAssignmentTarget(target) => {
-                        target_of(target).into_iter().collect()
-                    }
-                    _ => Vec::new(),
-                }
+    ast.root_program().visit_with(&mut finder);
+    finder.patched
+}
+
+/// Finds the globals that `patched_globals` returns.
+struct Patched<'a, 'b> {
+    ast: &'b Ast<'a>,
+    reads: FxHashMap<NodeId, usize>,
+    /// The nodes around the current node, innermost last.
+    parents: Vec<NodeKindData>,
+    patched: u32,
+}
+
+impl Patched<'_, '_> {
+    /// The parent of the node at `depth` in `parents`, past parentheses.
+    fn parent(&self, mut depth: usize) -> Option<(usize, NodeKindData)> {
+        while depth > 0 {
+            depth -= 1;
+            let node = self.parents[depth];
+            if !matches!(node, NodeKindData::ParenthesizedExpression(_)) {
+                return Some((depth, node));
             }
-            NodeKindData::UpdateExpression(update) => {
-                target_of(update.argument(ast)).into_iter().collect()
-            }
-            NodeKindData::UnaryExpression(unary)
-                if unary.operator(ast) == UnaryOperator::Delete =>
-            {
-                member_of(unary.argument(ast)).into_iter().collect()
-            }
-            NodeKindData::CallExpression(call) => arguments_of(call.arguments(ast)),
-            NodeKindData::NewExpression(new) => arguments_of(new.arguments(ast)),
-            _ => Vec::new(),
+        }
+        None
+    }
+
+    /// Whether `member`, whose parent is at `depth`, is written.
+    fn written(&self, member: NodeId, depth: usize) -> bool {
+        let ast = self.ast;
+        let is_member = |target: AssignmentTarget| {
+            matches!(ast.assignment_target_data(target),
+                AssignmentTargetData::SimpleAssignmentTarget(target)
+                    if matches!(ast.simple_assignment_target_data(target),
+                        SimpleAssignmentTargetData::MemberExpression(written)
+                            if written.node_id() == member))
         };
-        for index in found {
-            patched |= 1 << index;
+        match self.parent(depth) {
+            Some((_, NodeKindData::AssignmentExpression(assignment))) => {
+                is_member(assignment.left(ast))
+            }
+            Some((_, NodeKindData::ForInStatement(statement))) => {
+                matches!(ast.for_statement_left_data(statement.left(ast)),
+                    ForStatementLeftData::AssignmentTarget(target) if is_member(target))
+            }
+            Some((_, NodeKindData::ForOfStatement(statement))) => {
+                matches!(ast.for_statement_left_data(statement.left(ast)),
+                    ForStatementLeftData::AssignmentTarget(target) if is_member(target))
+            }
+            Some((_, NodeKindData::UnaryExpression(unary))) => {
+                unary.operator(ast) == UnaryOperator::Delete
+            }
+            Some((
+                _,
+                NodeKindData::UpdateExpression(_)
+                | NodeKindData::ArrayPattern(_)
+                | NodeKindData::ObjectPattern(_)
+                | NodeKindData::AssignmentPattern(_)
+                | NodeKindData::BindingRestElement(_)
+                | NodeKindData::BindingProperty(_),
+            )) => true,
+            _ => false,
         }
     }
-    patched
+}
+
+impl<'a> Visit<'a> for Patched<'a, '_> {
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        let ast = self.ast;
+        match node {
+            // `globalThis.Object = a` replaces a global, and
+            // `globalThis.Object.assign = a` changes one of its properties.
+            NodeKindData::AssignmentExpression(assignment) => {
+                if let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                    ast.assignment_target_data(assignment.left(ast))
+                    && let SimpleAssignmentTargetData::MemberExpression(member) =
+                        ast.simple_assignment_target_data(target)
+                {
+                    let object = match ast.expr_data(skip_parentheses(ast, member.object(ast))) {
+                        ExprData::MemberExpression(object) => Some(object),
+                        _ => None,
+                    };
+                    for member in std::iter::once(member).chain(object) {
+                        if let PropertyKeyData::IdentifierName(name) =
+                            ast.property_key_data(member.property(ast))
+                            && let Some(index) = STABLE_GLOBALS.iter().position(|global| {
+                                *global == ast.get_utf8(name.name(ast)).as_bytes()
+                            })
+                        {
+                            self.patched |= 1 << index;
+                        }
+                    }
+                }
+            }
+            NodeKindData::IdentifierReference(reference) => {
+                if let Some(&index) = self.reads.get(&reference.node_id()) {
+                    let read = reference.node_id();
+                    let escapes = match self.parent(self.parents.len()) {
+                        Some((depth, NodeKindData::MemberExpression(member))) => {
+                            skip_parentheses(ast, member.object(ast)).node_id() != read
+                                || self.written(member.node_id(), depth)
+                        }
+                        Some((_, NodeKindData::CallExpression(call))) => {
+                            skip_parentheses(ast, call.callee(ast)).node_id() != read
+                        }
+                        Some((_, NodeKindData::NewExpression(new))) => {
+                            skip_parentheses(ast, new.callee(ast)).node_id() != read
+                        }
+                        Some((_, NodeKindData::UnaryExpression(unary))) => {
+                            unary.operator(ast) != UnaryOperator::Typeof
+                        }
+                        Some((_, NodeKindData::BinaryExpression(_))) => false,
+                        _ => true,
+                    };
+                    if escapes {
+                        self.patched |= 1 << index;
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.parents.push(node);
+    }
+
+    fn leave_node(&mut self, _node: NodeKindData) {
+        self.parents.pop();
+    }
 }
 
 /// Whether `scope` is in a function or a class static block that is nested
