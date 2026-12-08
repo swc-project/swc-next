@@ -922,6 +922,9 @@ fn redeclares_catch_param(
     struct Redeclaration<'a, 'b> {
         ast: &'b Ast<'a>,
         name: &'b [u8],
+        /// The functions and classes around the current node, whose `var`
+        /// declarations declare their own bindings.
+        depth: usize,
         found: bool,
     }
     /// Finds a binding of the name, also in a pattern, as `{ a: e }`.
@@ -952,11 +955,19 @@ fn redeclares_catch_param(
             binds.found
         }
 
-        fn declares_in(&self, declaration: VariableDeclaration) -> bool {
-            declaration
-                .declarators(self.ast)
-                .iter()
-                .any(|id| self.declares(self.ast.get_node_in_sub_range(id)))
+        /// Whether `declaration` is a `var` declaration that declares the
+        /// name in a declarator that `writes` accepts.
+        fn declares_in(
+            &self,
+            declaration: VariableDeclaration,
+            writes: impl Fn(VariableDeclarator) -> bool,
+        ) -> bool {
+            self.depth == 0
+                && declaration.kind(self.ast) == VariableKind::Var
+                && declaration.declarators(self.ast).iter().any(|id| {
+                    let declarator = self.ast.get_node_in_sub_range(id);
+                    writes(declarator) && self.declares(declarator)
+                })
         }
     }
     impl<'a> Visit<'a> for Redeclaration<'a, '_> {
@@ -966,8 +977,16 @@ fn redeclares_catch_param(
 
         fn enter_node(&mut self, node: NodeKindData) {
             let left = match node {
-                NodeKindData::VariableDeclarator(declarator) => {
-                    self.found |= declarator.init(self.ast).is_some() && self.declares(declarator);
+                NodeKindData::Function(_)
+                | NodeKindData::ArrowFunctionExpression(_)
+                | NodeKindData::Class(_) => {
+                    self.depth += 1;
+                    return;
+                }
+                NodeKindData::VariableDeclaration(declaration) => {
+                    let ast = self.ast;
+                    self.found |=
+                        self.declares_in(declaration, |declarator| declarator.init(ast).is_some());
                     return;
                 }
                 NodeKindData::ForInStatement(statement) => statement.left(self.ast),
@@ -977,7 +996,18 @@ fn redeclares_catch_param(
             if let ForStatementLeftData::VariableDeclaration(declaration) =
                 self.ast.for_statement_left_data(left)
             {
-                self.found |= self.declares_in(declaration);
+                self.found |= self.declares_in(declaration, |_| true);
+            }
+        }
+
+        fn leave_node(&mut self, node: NodeKindData) {
+            if matches!(
+                node,
+                NodeKindData::Function(_)
+                    | NodeKindData::ArrowFunctionExpression(_)
+                    | NodeKindData::Class(_)
+            ) {
+                self.depth -= 1;
             }
         }
     }
@@ -990,6 +1020,7 @@ fn redeclares_catch_param(
     let mut finder = Redeclaration {
         ast,
         name: name.as_bytes(),
+        depth: 0,
         found: false,
     };
     clause.body(ast).visit_with(&mut finder);
