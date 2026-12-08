@@ -76,7 +76,8 @@ The minifier comparison example minifies scripts with the SWC Next minifier
 and with the `swc_ecma_minifier` crate, both with default options. It records
 the minify time of each, and reports an output that does not parse or that
 reads a global name that the input does not read, which usually means that a
-used declaration was removed. The summary script compares the raw, gzip, and
+used declaration was removed. It also counts the SWC Next outputs that
+change when they are minified again without mangling. The summary script compares the raw, gzip, and
 Brotli sizes of the inputs that both minifiers handle.
 
 ```sh

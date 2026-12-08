@@ -10,8 +10,11 @@
 //! where `<n>` is the input's index in `<out-dir>/report.json`. The report
 //! records the minify time of each minifier and an error when the output does
 //! not parse again or reads a global name that the input does not read, which
-//! usually means that the minifier removed a declaration that is still used. Inputs are parsed as scripts and keep comments, so both minifiers
-//! see `/* #__PURE__ */` annotations. Both use their default options.
+//! usually means that the minifier removed a declaration that is still used.
+//! It also records whether the SWC Next output changes when it is minified
+//! again without mangling, which its fixture tests do not allow. Inputs are
+//! parsed as scripts and keep comments, so both minifiers see
+//! `/* #__PURE__ */` annotations. Both use their default options.
 
 use std::{
     env, fs,
@@ -128,6 +131,9 @@ fn run(index: usize, input: &Path, out_dir: &Path) -> String {
                     }
                     Err(error) => Some(format!("output: {error}")),
                 };
+                if name == "next" && !next::is_stable(&code) {
+                    fields.push("\"unstable\":true".to_owned());
+                }
                 fs::write(out_dir.join(name).join(format!("{index}.js")), code).unwrap();
                 error
             }

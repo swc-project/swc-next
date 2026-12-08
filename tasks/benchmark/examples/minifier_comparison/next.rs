@@ -20,6 +20,21 @@ fn options(comments: CommentMode) -> Options {
 }
 
 pub fn minify(source: &str) -> Outcome {
+    minify_with(source, MinifierOptions::default())
+}
+
+/// Whether minifying `code` again without mangling changes it. Names are
+/// chosen before compression removes references, so only compression must
+/// be stable.
+pub fn is_stable(code: &str) -> bool {
+    let options = MinifierOptions {
+        mangle: None,
+        ..MinifierOptions::default()
+    };
+    matches!(minify_with(code, options).result, Ok(repeated) if repeated == code)
+}
+
+fn minify_with(source: &str, minifier_options: MinifierOptions) -> Outcome {
     let allocator = Allocator::new();
     let result = Parser::init(
         &allocator,
@@ -36,7 +51,7 @@ pub fn minify(source: &str) -> Outcome {
     }
     let mut ast = result.ast;
     let start = Instant::now();
-    Minifier::minify(&mut ast, MinifierOptions::default());
+    Minifier::minify(&mut ast, minifier_options);
     let time = start.elapsed().as_secs_f64();
     let code = generate(
         &ast,

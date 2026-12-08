@@ -1,6 +1,7 @@
 // Summarizes the report of the minifier_comparison example: total raw, gzip,
-// and Brotli sizes of each minifier's output, total minify times, errors,
-// and the inputs where the SWC Next output is largest compared to swc.
+// and Brotli sizes of each minifier's output, total minify times, errors, the
+// number of unstable SWC Next outputs, and the inputs where the SWC Next
+// output is largest compared to swc.
 //
 // node tasks/benchmark/examples/minifier_comparison/summarize.mjs <out-dir> [count]
 
@@ -48,6 +49,7 @@ for (const entry of report) {
   rows.push(row);
 }
 
+const unstable = report.filter((entry) => entry.unstable).map((entry) => entry.input);
 const pct = (a, b) => `${(((a - b) / b) * 100).toFixed(2)}%`;
 console.log(`Inputs compared: ${rows.length}/${report.length}, ${input} bytes`);
 console.log('| minifier | raw | gzip | brotli | minify time (s) | errors |');
@@ -66,6 +68,8 @@ console.log(
 const wins = rows.filter((r) => r.next.gzip < r.swc.gzip).length;
 const losses = rows.filter((r) => r.next.gzip > r.swc.gzip).length;
 console.log(`\nPer input (gzip): next smaller ${wins}, swc smaller ${losses}, equal ${rows.length - wins - losses}`);
+
+console.log(`next outputs that change when minified again: ${unstable.length}`);
 
 for (const name of names) {
   if (totals[name].errors.length === 0) continue;
