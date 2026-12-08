@@ -1,0 +1,33 @@
+---
+source: crates/swc_ecma_transformer_v1/tests/compile.rs
+---
+import { _ as _ts_decorate } from "@swc/helpers/_/_ts_decorate";
+import { _ as _ts_metadata } from "@swc/helpers/_/_ts_metadata";
+import { Dep } from "./dep";
+import { PropType } from "./prop";
+import { RetType } from "./ret";
+import * as ns from "./ns";
+export class Service {
+  prop;
+  constructor(dep, t, sub) {
+  }
+  method(dep) {
+    return {};
+  }
+  get value() {
+    return {};
+  }
+}
+_ts_decorate([Dec(), _ts_metadata("design:type", typeof PropType === "undefined" ? Object : PropType)], Service.prototype, "prop", void 0);
+_ts_decorate([Dec(), _ts_metadata("design:type", Function), _ts_metadata("design:paramtypes", [typeof Dep === "undefined" ? Object : Dep]), _ts_metadata("design:returntype", typeof RetType === "undefined" ? Object : RetType)], Service.prototype, "method", null);
+_ts_decorate([Dec(), _ts_metadata("design:type", typeof RetType === "undefined" ? Object : RetType), _ts_metadata("design:paramtypes", [])], Service.prototype, "value", null);
+Service = _ts_decorate([Dec(), _ts_metadata("design:type", Function), _ts_metadata("design:paramtypes", [typeof Dep === "undefined" ? Object : Dep, typeof UnusedT === "undefined" ? Object : UnusedT, typeof ns === "undefined" || typeof ns.Sub === "undefined" ? Object : ns.Sub])], Service);
+export function create() {
+  const Dep1 = 1;
+  class Inner {
+    constructor(dep) {
+    }
+  }
+  Inner = _ts_decorate([Dec(), _ts_metadata("design:type", Function), _ts_metadata("design:paramtypes", [typeof Dep === "undefined" ? Object : Dep])], Inner);
+  return [Dep1, Inner];
+}

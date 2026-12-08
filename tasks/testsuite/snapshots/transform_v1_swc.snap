@@ -1,6 +1,6 @@
 transform_v1 * swc
 ========================
-Positive Passed: 613/2113 (29.01%)
+Positive Passed: 614/2113 (29.06%)
 Negative Passed: 0/0 (0.00%)
 Panicked: 0/2113 (0.00%)
 Skipped: 1441/2113 (68.20%)
@@ -58,7 +58,6 @@ Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/class-p
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/export-import-assign/input/input.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/regressions/issues-11xxx/11761/input/a.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/regressions/issues-11xxx/11761/input/c.ts - transformed output differs from expected output
-Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/regressions/issues-1xxx/1362/case1/input/index.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/regressions/issues-1xxx/1515/case1/input/index.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/regressions/issues-2xxx/2606/1/input/index.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/typescript/regressions/issues-2xxx/2964/case-2/input/index.ts - transformed output differs from expected output

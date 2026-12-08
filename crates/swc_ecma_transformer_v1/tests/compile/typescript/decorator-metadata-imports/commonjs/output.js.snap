@@ -1,0 +1,45 @@
+---
+source: crates/swc_ecma_transformer_v1/tests/compile.rs
+---
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+0 && (module.exports = { Service: null, create: null });
+function _export(target, all) {
+  for (var name in all) Object.defineProperty(target, name, { enumerable: true, get: Object.getOwnPropertyDescriptor(all, name).get });
+}
+_export(exports, { get Service() {
+  return Service;
+}, get create() {
+  return create;
+} });
+const _interop_require_wildcard = require("@swc/helpers/_/_interop_require_wildcard");
+const _ts_decorate = require("@swc/helpers/_/_ts_decorate");
+const _ts_metadata = require("@swc/helpers/_/_ts_metadata");
+const _dep = require("./dep");
+const _prop = require("./prop");
+const _ret = require("./ret");
+const _ns = /* #__PURE__ */ _interop_require_wildcard._(require("./ns"));
+class Service {
+  prop;
+  constructor(dep, t, sub) {
+  }
+  method(dep) {
+    return {};
+  }
+  get value() {
+    return {};
+  }
+}
+_ts_decorate._([Dec(), _ts_metadata._("design:type", typeof _prop.PropType === "undefined" ? Object : _prop.PropType)], Service.prototype, "prop", void 0);
+_ts_decorate._([Dec(), _ts_metadata._("design:type", Function), _ts_metadata._("design:paramtypes", [typeof _dep.Dep === "undefined" ? Object : _dep.Dep]), _ts_metadata._("design:returntype", typeof _ret.RetType === "undefined" ? Object : _ret.RetType)], Service.prototype, "method", null);
+_ts_decorate._([Dec(), _ts_metadata._("design:type", typeof _ret.RetType === "undefined" ? Object : _ret.RetType), _ts_metadata._("design:paramtypes", [])], Service.prototype, "value", null);
+Service = _ts_decorate._([Dec(), _ts_metadata._("design:type", Function), _ts_metadata._("design:paramtypes", [typeof _dep.Dep === "undefined" ? Object : _dep.Dep, typeof UnusedT === "undefined" ? Object : UnusedT, typeof _ns === "undefined" || typeof _ns.Sub === "undefined" ? Object : _ns.Sub])], Service);
+function create() {
+  const Dep = 1;
+  class Inner {
+    constructor(dep) {
+    }
+  }
+  Inner = _ts_decorate._([Dec(), _ts_metadata._("design:type", Function), _ts_metadata._("design:paramtypes", [typeof _dep.Dep === "undefined" ? Object : _dep.Dep])], Inner);
+  return [Dep, Inner];
+}
