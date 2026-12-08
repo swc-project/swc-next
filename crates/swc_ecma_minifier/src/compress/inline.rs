@@ -123,6 +123,33 @@ impl MovedFunctions {
         }
     }
 
+    /// The function that a candidate variable read by `use_id` names, when
+    /// the variable holds it whenever the use runs: its declarator is at the
+    /// top level of its function, see `function_of`, and the use follows the
+    /// declarator outside nested functions and classes, which can run
+    /// earlier.
+    pub(super) fn candidate_function(
+        &self,
+        semantic: &Semantic<'_>,
+        use_id: ReferenceId,
+    ) -> Option<Expr> {
+        let candidate = self
+            .candidates
+            .iter()
+            .find(|candidate| candidate.use_id == use_id)?;
+        let declarator = candidate.declarator?;
+        let nested = candidate.between.iter().any(|&scope| {
+            matches!(
+                semantic.scope(scope).kind,
+                ScopeKind::Function
+                    | ScopeKind::FunctionBody
+                    | ScopeKind::Class
+                    | ScopeKind::StaticBlock
+            )
+        });
+        (declarator.end <= candidate.use_extent.start && !nested).then_some(candidate.function)
+    }
+
     /// Adds the functions whose bindings have one use left outside removed
     /// code as candidates. Uses are only ever removed, so such a binding
     /// keeps that use or loses it.

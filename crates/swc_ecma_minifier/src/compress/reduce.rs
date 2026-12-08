@@ -1869,11 +1869,18 @@ impl Reduction {
         }
         let callee = skip_parentheses(ast, call.callee(ast));
         let (params, value) = match ast.expr_data(callee) {
-            // A local function declaration, which `reduce_funcs` can move to
-            // the call. Its body is not evaluated in itself, which a
-            // recursive function would do.
+            // A local function, which `reduce_funcs` can move to the call. Its
+            // body is not evaluated in itself, which a recursive function
+            // would do.
             ExprData::IdentifierReference(_) if outer.is_empty() => {
-                iife::function_value(ast, self.declared_function(context, callee)?)?
+                match self.declared_function(context, callee) {
+                    Some(function) => iife::function_value(ast, function)?,
+                    None => {
+                        let semantic = context.semantic;
+                        let use_id = semantic.reference_of(callee.node_id())?;
+                        iife::inlinable(ast, self.moved.candidate_function(semantic, use_id)?)?
+                    }
+                }
             }
             _ => iife::inlinable(ast, callee)?,
         };
