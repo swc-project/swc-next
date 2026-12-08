@@ -40,6 +40,8 @@ fn resolver<'ast>(ast: &'ast Ast<'ast>) -> JsNameResolver {
         scope_depth: 0,
         next_scope: 2,
         is_module: false,
+        handle_types: ast.lang().is_typescript(),
+        in_type: false,
         decl_kind: DeclKind::Lexical,
         strict_mode: false,
     };
@@ -116,6 +118,13 @@ enum ScopeOwner {
     SwitchStatement(SwitchStatement),
     TsModuleDeclaration(TsModuleDeclaration),
     TsEnumDeclaration(TsEnumDeclaration),
+    TsFunctionType(TsFunctionType),
+    TsConstructorType(TsConstructorType),
+    TsMappedType(TsMappedType),
+    TsMethodSignature(TsMethodSignature),
+    TsCallSignatureDeclaration(TsCallSignatureDeclaration),
+    TsConstructSignatureDeclaration(TsConstructSignatureDeclaration),
+    TsIndexSignature(TsIndexSignature),
 }
 
 impl ScopeOwner {
@@ -139,6 +148,13 @@ impl ScopeOwner {
             Self::SwitchStatement(node) => node.node_id(),
             Self::TsModuleDeclaration(node) => node.node_id(),
             Self::TsEnumDeclaration(node) => node.node_id(),
+            Self::TsFunctionType(node) => node.node_id(),
+            Self::TsConstructorType(node) => node.node_id(),
+            Self::TsMappedType(node) => node.node_id(),
+            Self::TsMethodSignature(node) => node.node_id(),
+            Self::TsCallSignatureDeclaration(node) => node.node_id(),
+            Self::TsConstructSignatureDeclaration(node) => node.node_id(),
+            Self::TsIndexSignature(node) => node.node_id(),
         }
     }
 
@@ -150,7 +166,12 @@ impl ScopeOwner {
             | Self::Function(_)
             | Self::FunctionBody(_)
             | Self::ArrowFunctionExpression(_)
-            | Self::Class(_) => ScopeKind::Fn,
+            | Self::Class(_)
+            | Self::TsFunctionType(_)
+            | Self::TsConstructorType(_)
+            | Self::TsMethodSignature(_)
+            | Self::TsCallSignatureDeclaration(_)
+            | Self::TsConstructSignatureDeclaration(_) => ScopeKind::Fn,
             Self::ImplicitBlockStatement(_)
             | Self::BlockStatement(_)
             | Self::SetterBody(_)
@@ -161,7 +182,9 @@ impl ScopeOwner {
             | Self::ForOfStatement(_)
             | Self::SwitchStatement(_)
             | Self::TsModuleDeclaration(_)
-            | Self::TsEnumDeclaration(_) => ScopeKind::Block,
+            | Self::TsEnumDeclaration(_)
+            | Self::TsMappedType(_)
+            | Self::TsIndexSignature(_) => ScopeKind::Block,
         }
     }
 }
@@ -184,6 +207,8 @@ struct Resolver<'ast> {
     scope_depth: usize,
     next_scope: usize,
     is_module: bool,
+    handle_types: bool,
+    in_type: bool,
     decl_kind: DeclKind,
     strict_mode: bool,
 }
@@ -193,7 +218,12 @@ impl<'ast> Resolver<'ast> {
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1609>.
     fn visit_namespace_root(&mut self, name: TsQualifiedName) {
         match self.ast.ts_qualified_name_left_data(name.left(self.ast)) {
-            TsQualifiedNameLeftData::BindingIdentifier(id) => self.modify(id, DeclKind::Lexical),
+            TsQualifiedNameLeftData::BindingIdentifier(id) => {
+                self.modify(id, DeclKind::Lexical);
+                if self.handle_types {
+                    self.declare_type(id);
+                }
+            }
             TsQualifiedNameLeftData::TsQualifiedName(name) => self.visit_namespace_root(name),
             _ => {}
         }
@@ -264,6 +294,7 @@ impl<'ast> Resolver<'ast> {
     {
         let decl_kind = self.decl_kind;
         let strict_mode = self.strict_mode;
+        let in_type = self.in_type;
 
         let kind = owner.kind();
         let child_scope = ScopeId::from_usize(self.next_scope);
@@ -283,6 +314,7 @@ impl<'ast> Resolver<'ast> {
         self.scope_depth -= 1;
         self.decl_kind = decl_kind;
         self.strict_mode = strict_mode;
+        self.in_type = in_type;
     }
 
     /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L427>.
@@ -344,8 +376,23 @@ impl<'ast> Resolver<'ast> {
         self.resolve_value_hashed(hash, name)
     }
 
+    fn resolve_type(&self, name: &[u8]) -> Option<SymbolId> {
+        for scope in self.active_scopes().iter().rev() {
+            if let Some(&symbol) = scope.declared_types.get(name) {
+                return Some(symbol);
+            }
+        }
+        None
+    }
+
     fn resolve_ref(&mut self, name: AstUtf8) -> SymbolId {
         let bytes = self.name(name);
+        if self.handle_types
+            && self.in_type
+            && let Some(symbol) = self.resolve_type(bytes)
+        {
+            return symbol;
+        }
         let hash = FxBuildHasher.hash_one(bytes);
         if let Some(symbol) = self.resolve_value_hashed(hash, bytes) {
             return symbol;
@@ -428,12 +475,19 @@ impl<'ast> Resolver<'ast> {
         if function.r#async(self.ast) {
             self.features.insert(AstFeatures::ASYNC_FUNCTION);
         }
+        if self.handle_types {
+            function.type_parameters(self.ast).visit_with(self);
+            function.this_param(self.ast).visit_with(self);
+        }
         let parameters = function.params(self.ast);
         self.predeclare_parameters(parameters);
         let old_kind = self.decl_kind;
         self.decl_kind = DeclKind::Param;
         parameters.visit_with(self);
         self.decl_kind = old_kind;
+        if self.handle_types {
+            function.return_type(self.ast).visit_with(self);
+        }
 
         let body = function.body(self.ast);
         self.set_owner_scope_once(ScopeOwner::FunctionBody(body), self.current());
@@ -503,7 +557,9 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L684>.
     fn visit_binding_identifier(&mut self, identifier: BindingIdentifier) {
-        if self.decl_kind != DeclKind::Param {
+        if self.in_type {
+            self.declare_type(identifier);
+        } else if self.decl_kind != DeclKind::Param {
             self.modify(identifier, self.decl_kind);
         }
     }
@@ -603,12 +659,18 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
             self.features.insert(AstFeatures::ASYNC_FUNCTION);
         }
         self.with_child(ScopeOwner::ArrowFunctionExpression(arrow), |child| {
+            if child.handle_types {
+                arrow.type_parameters(child.ast).visit_with(child);
+            }
             let parameters = arrow.params(child.ast);
             child.predeclare_parameters(parameters);
             let old_kind = child.decl_kind;
             child.decl_kind = DeclKind::Param;
             parameters.visit_with(child);
             child.decl_kind = old_kind;
+            if child.handle_types {
+                arrow.return_type(child.ast).visit_with(child);
+            }
 
             match child.ast.arrow_function_body_data(arrow.body(child.ast)) {
                 ArrowFunctionBodyData::FunctionBody(body) => {
@@ -632,12 +694,24 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
             ClassType::ClassDeclaration => {
                 if let Some(identifier) = class.id(self.ast) {
                     self.modify(identifier, DeclKind::Lexical);
+                    if self.handle_types {
+                        self.declare_type(identifier);
+                    }
                 }
                 self.with_child(ScopeOwner::Class(class), |child| {
                     let old_strict_mode = child.strict_mode;
                     child.strict_mode = true;
+                    if child.handle_types {
+                        class.type_parameters(child.ast).visit_with(child);
+                    }
                     class.decorators(child.ast).visit_with(child);
                     class.super_class(child.ast).visit_with(child);
+                    if child.handle_types {
+                        let in_type = std::mem::replace(&mut child.in_type, true);
+                        class.super_type_arguments(child.ast).visit_with(child);
+                        class.implements(child.ast).visit_with(child);
+                        child.in_type = in_type;
+                    }
                     class.body(child.ast).visit_with(child);
                     child.strict_mode = old_strict_mode;
                 });
@@ -647,11 +721,23 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
                 self.with_child(ScopeOwner::Class(class), |child| {
                     if let Some(identifier) = class.id(child.ast) {
                         child.modify(identifier, DeclKind::Lexical);
+                        if child.handle_types {
+                            child.declare_type(identifier);
+                        }
                     }
                     let old_strict_mode = child.strict_mode;
                     child.strict_mode = true;
+                    if child.handle_types {
+                        class.type_parameters(child.ast).visit_with(child);
+                    }
                     class.decorators(child.ast).visit_with(child);
                     class.super_class(child.ast).visit_with(child);
+                    if child.handle_types {
+                        let in_type = std::mem::replace(&mut child.in_type, true);
+                        class.super_type_arguments(child.ast).visit_with(child);
+                        class.implements(child.ast).visit_with(child);
+                        child.in_type = in_type;
+                    }
                     class.body(child.ast).visit_with(child);
                     child.strict_mode = old_strict_mode;
                 });
@@ -677,6 +763,9 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
             property.key(self.ast).visit_with(self);
         }
         property.value(self.ast).visit_with(self);
+        if self.handle_types {
+            property.type_annotation(self.ast).visit_with(self);
+        }
     }
 
     /// Next AST adapter for SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L136>.
@@ -884,17 +973,29 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1136>.
     fn visit_import_specifier(&mut self, specifier: ImportSpecifier) {
-        self.modify(specifier.local(self.ast), DeclKind::Lexical);
+        let local = specifier.local(self.ast);
+        self.modify(local, DeclKind::Lexical);
+        if self.handle_types {
+            self.declare_type(local);
+        }
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2035>.
     fn visit_import_default_specifier(&mut self, specifier: ImportDefaultSpecifier) {
-        self.modify(specifier.local(self.ast), DeclKind::Lexical);
+        let local = specifier.local(self.ast);
+        self.modify(local, DeclKind::Lexical);
+        if self.handle_types {
+            self.declare_type(local);
+        }
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2061>.
     fn visit_import_namespace_specifier(&mut self, specifier: ImportNamespaceSpecifier) {
-        self.modify(specifier.local(self.ast), DeclKind::Lexical);
+        let local = specifier.local(self.ast);
+        self.modify(local, DeclKind::Lexical);
+        if self.handle_types {
+            self.declare_type(local);
+        }
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1217>.
@@ -931,12 +1032,23 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
             }
             ExportDefaultDeclarationKindData::Class(class) => {
                 self.features.insert(AstFeatures::CLASS);
-                let old_strict_mode = self.strict_mode;
-                self.strict_mode = true;
-                class.decorators(self.ast).visit_with(self);
-                class.super_class(self.ast).visit_with(self);
-                class.body(self.ast).visit_with(self);
-                self.strict_mode = old_strict_mode;
+                self.with_child(ScopeOwner::Class(class), |child| {
+                    let old_strict_mode = child.strict_mode;
+                    child.strict_mode = true;
+                    if child.handle_types {
+                        class.type_parameters(child.ast).visit_with(child);
+                    }
+                    class.decorators(child.ast).visit_with(child);
+                    class.super_class(child.ast).visit_with(child);
+                    if child.handle_types {
+                        let in_type = std::mem::replace(&mut child.in_type, true);
+                        class.super_type_arguments(child.ast).visit_with(child);
+                        class.implements(child.ast).visit_with(child);
+                        child.in_type = in_type;
+                    }
+                    class.body(child.ast).visit_with(child);
+                    child.strict_mode = old_strict_mode;
+                });
             }
             _ => {}
         }
@@ -979,7 +1091,11 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1395>.
     fn visit_ts_enum_declaration(&mut self, declaration: TsEnumDeclaration) {
-        self.modify(declaration.id(self.ast), DeclKind::Lexical);
+        let id = declaration.id(self.ast);
+        self.modify(id, DeclKind::Lexical);
+        if self.handle_types {
+            self.declare_type(id);
+        }
         self.with_child(ScopeOwner::TsEnumDeclaration(declaration), |child| {
             for slot in declaration.body(child.ast).members(child.ast).iter() {
                 let member = child.ast.get_node_in_sub_range(slot);
@@ -1018,7 +1134,12 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1586>.
     fn visit_ts_module_declaration(&mut self, declaration: TsModuleDeclaration) {
         match self.ast.ts_module_name_data(declaration.id(self.ast)) {
-            TsModuleNameData::BindingIdentifier(id) => self.modify(id, DeclKind::Lexical),
+            TsModuleNameData::BindingIdentifier(id) => {
+                self.modify(id, DeclKind::Lexical);
+                if self.handle_types {
+                    self.declare_type(id);
+                }
+            }
             TsModuleNameData::TsQualifiedName(name) => self.visit_namespace_root(name),
             TsModuleNameData::StringLiteral(_) => {}
         }
@@ -1032,7 +1153,11 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1487>.
     fn visit_ts_import_equals_declaration(&mut self, declaration: TsImportEqualsDeclaration) {
-        self.modify(declaration.id(self.ast), DeclKind::Lexical);
+        let id = declaration.id(self.ast);
+        self.modify(id, DeclKind::Lexical);
+        if self.handle_types {
+            self.declare_type(id);
+        }
         declaration.module_reference(self.ast).visit_with(self);
     }
 
@@ -1056,9 +1181,143 @@ impl<'ast> Visit<'ast> for Resolver<'ast> {
         }
     }
 
-    // Type annotations were deliberately disabled in the legacy resolver.
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L618>.
-    fn visit_ts_type(&mut self, _: TsType) {}
+    fn visit_ts_type(&mut self, node: TsType) {
+        if self.handle_types {
+            let in_type = std::mem::replace(&mut self.in_type, true);
+            node.visit_children_with(self);
+            self.in_type = in_type;
+        }
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1746>.
+    fn visit_ts_type_parameter_declaration(&mut self, decl: TsTypeParameterDeclaration) {
+        if !self.handle_types {
+            return;
+        }
+        let in_type = std::mem::replace(&mut self.in_type, true);
+        for slot in decl.params(self.ast).iter() {
+            let param = self.ast.get_node_in_sub_range(slot);
+            self.declare_type(param.name(self.ast));
+        }
+        decl.params(self.ast).visit_with(self);
+        self.in_type = in_type;
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1682>.
+    fn visit_ts_type_query(&mut self, query: TsTypeQuery) {
+        if !self.handle_types {
+            return;
+        }
+        let in_type = std::mem::replace(&mut self.in_type, false);
+        query.expr_name(self.ast).visit_with(self);
+        self.in_type = true;
+        query.type_arguments(self.ast).visit_with(self);
+        self.in_type = in_type;
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1517>.
+    fn visit_ts_import_type(&mut self, import_type: TsImportType) {
+        if !self.handle_types {
+            return;
+        }
+        import_type.type_arguments(self.ast).visit_with(self);
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1454>.
+    fn visit_ts_function_type(&mut self, ty: TsFunctionType) {
+        if !self.handle_types {
+            return;
+        }
+        self.with_child(ScopeOwner::TsFunctionType(ty), |child| {
+            child.in_type = true;
+            ty.type_parameters(child.ast).visit_with(child);
+            ty.this_param(child.ast).visit_with(child);
+            ty.params(child.ast).visit_with(child);
+            ty.return_type(child.ast).visit_with(child);
+        });
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1381>.
+    fn visit_ts_constructor_type(&mut self, ty: TsConstructorType) {
+        if !self.handle_types {
+            return;
+        }
+        self.with_child(ScopeOwner::TsConstructorType(ty), |child| {
+            child.in_type = true;
+            ty.type_parameters(child.ast).visit_with(child);
+            ty.params(child.ast).visit_with(child);
+            ty.return_type(child.ast).visit_with(child);
+        });
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1554>.
+    fn visit_ts_mapped_type(&mut self, ty: TsMappedType) {
+        if !self.handle_types {
+            return;
+        }
+        self.with_child(ScopeOwner::TsMappedType(ty), |child| {
+            child.in_type = true;
+            ty.visit_children_with(child);
+        });
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1568>.
+    fn visit_ts_method_signature(&mut self, sig: TsMethodSignature) {
+        if !self.handle_types {
+            return;
+        }
+        if sig.computed(self.ast) {
+            let in_type = std::mem::replace(&mut self.in_type, false);
+            sig.key(self.ast).visit_with(self);
+            self.in_type = in_type;
+        }
+        self.with_child(ScopeOwner::TsMethodSignature(sig), |child| {
+            child.in_type = true;
+            sig.type_parameters(child.ast).visit_with(child);
+            sig.this_param(child.ast).visit_with(child);
+            sig.params(child.ast).visit_with(child);
+            sig.return_type(child.ast).visit_with(child);
+        });
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1351>.
+    fn visit_ts_call_signature_declaration(&mut self, sig: TsCallSignatureDeclaration) {
+        if !self.handle_types {
+            return;
+        }
+        self.with_child(ScopeOwner::TsCallSignatureDeclaration(sig), |child| {
+            child.in_type = true;
+            sig.type_parameters(child.ast).visit_with(child);
+            sig.this_param(child.ast).visit_with(child);
+            sig.params(child.ast).visit_with(child);
+            sig.return_type(child.ast).visit_with(child);
+        });
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1365>.
+    fn visit_ts_construct_signature_declaration(&mut self, sig: TsConstructSignatureDeclaration) {
+        if !self.handle_types {
+            return;
+        }
+        self.with_child(ScopeOwner::TsConstructSignatureDeclaration(sig), |child| {
+            child.in_type = true;
+            sig.type_parameters(child.ast).visit_with(child);
+            sig.params(child.ast).visit_with(child);
+            sig.return_type(child.ast).visit_with(child);
+        });
+    }
+
+    /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L1476>.
+    fn visit_ts_index_signature(&mut self, sig: TsIndexSignature) {
+        if !self.handle_types {
+            return;
+        }
+        self.with_child(ScopeOwner::TsIndexSignature(sig), |child| {
+            child.in_type = true;
+            sig.visit_children_with(child);
+        });
+    }
 }
 
 struct Hoister<'resolver, 'ast> {
@@ -1144,7 +1403,10 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
                 .ts_module_name_data(declaration.id(self.resolver.ast))
             {
                 TsModuleNameData::BindingIdentifier(id) => {
-                    self.resolver.modify(id, DeclKind::Lexical)
+                    self.resolver.modify(id, DeclKind::Lexical);
+                    if self.resolver.handle_types {
+                        self.resolver.declare_type(id);
+                    }
                 }
                 TsModuleNameData::TsQualifiedName(name) => self.resolver.visit_namespace_root(name),
                 TsModuleNameData::StringLiteral(_) => {}
@@ -1155,16 +1417,22 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2106>.
     fn visit_ts_enum_declaration(&mut self, declaration: TsEnumDeclaration) {
         if !self.in_block {
-            self.resolver
-                .modify(declaration.id(self.resolver.ast), DeclKind::Lexical);
+            let id = declaration.id(self.resolver.ast);
+            self.resolver.modify(id, DeclKind::Lexical);
+            if self.resolver.handle_types {
+                self.resolver.declare_type(id);
+            }
         }
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2106>.
     fn visit_ts_import_equals_declaration(&mut self, declaration: TsImportEqualsDeclaration) {
         if !self.in_block {
-            self.resolver
-                .modify(declaration.id(self.resolver.ast), DeclKind::Lexical);
+            let id = declaration.id(self.resolver.ast);
+            self.resolver.modify(id, DeclKind::Lexical);
+            if self.resolver.handle_types {
+                self.resolver.declare_type(id);
+            }
         }
     }
 
@@ -1228,6 +1496,9 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
         }
         if let Some(identifier) = class.id(self.resolver.ast) {
             self.resolver.modify(identifier, DeclKind::Lexical);
+            if self.resolver.handle_types {
+                self.resolver.declare_type(identifier);
+            }
         }
     }
 
@@ -1247,6 +1518,9 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
             ExportDefaultDeclarationKindData::Class(class) => {
                 if let Some(identifier) = class.id(self.resolver.ast) {
                     self.resolver.modify(identifier, DeclKind::Lexical);
+                    if self.resolver.handle_types {
+                        self.resolver.declare_type(identifier);
+                    }
                 }
                 class.visit_with(self);
             }
@@ -1304,20 +1578,29 @@ impl<'ast> Visit<'ast> for Hoister<'_, 'ast> {
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2048>.
     fn visit_import_specifier(&mut self, specifier: ImportSpecifier) {
-        self.resolver
-            .modify(specifier.local(self.resolver.ast), DeclKind::Lexical);
+        let local = specifier.local(self.resolver.ast);
+        self.resolver.modify(local, DeclKind::Lexical);
+        if self.resolver.handle_types {
+            self.resolver.declare_type(local);
+        }
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2035>.
     fn visit_import_default_specifier(&mut self, specifier: ImportDefaultSpecifier) {
-        self.resolver
-            .modify(specifier.local(self.resolver.ast), DeclKind::Lexical);
+        let local = specifier.local(self.resolver.ast);
+        self.resolver.modify(local, DeclKind::Lexical);
+        if self.resolver.handle_types {
+            self.resolver.declare_type(local);
+        }
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2061>.
     fn visit_import_namespace_specifier(&mut self, specifier: ImportNamespaceSpecifier) {
-        self.resolver
-            .modify(specifier.local(self.resolver.ast), DeclKind::Lexical);
+        let local = specifier.local(self.resolver.ast);
+        self.resolver.modify(local, DeclKind::Lexical);
+        if self.resolver.handle_types {
+            self.resolver.declare_type(local);
+        }
     }
 
     /// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_base/src/resolver/mod.rs#L2090>.

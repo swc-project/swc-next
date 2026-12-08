@@ -1,0 +1,12 @@
+{
+  "filename": "input.ts",
+  "transformer": {
+    "module": {
+      "type": "commonjs"
+    },
+    "decorators": {
+      "version": "legacy",
+      "metadata": true
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "filename": "input.ts",
+  "transformer": {
+    "decorators": {
+      "version": "legacy",
+      "metadata": true
+    }
+  }
+}
