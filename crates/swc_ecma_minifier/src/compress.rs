@@ -889,7 +889,6 @@ fn is_undefined_string(ast: &Ast<'_>, expr: Expr) -> bool {
         if ast.get_wtf8(literal.value(ast)).as_bytes() == b"undefined")
 }
 
-/// The name of the identifier that a shorthand binding property binds.
 /// Whether the only declaration of `symbol` is the identifier that a
 /// `catch` clause binds, as `e` in `catch (e) {}`.
 fn is_catch_param(ast: &Ast<'_>, semantic: &Semantic<'_>, symbol: SymbolId) -> bool {
@@ -1185,6 +1184,7 @@ fn concise_arrow_body(ast: &mut Ast<'_>, node: ArrowFunctionExpression) {
     node.set_body(ast, ArrowFunctionBody::Expr(value));
 }
 
+/// The name of the identifier that a shorthand binding property binds.
 fn binding_name(ast: &Ast<'_>, pattern: BindingPattern) -> Option<AstUtf8> {
     match ast.binding_pattern_data(pattern) {
         BindingPatternData::BindingIdentifier(binding) => Some(binding.name(ast)),
