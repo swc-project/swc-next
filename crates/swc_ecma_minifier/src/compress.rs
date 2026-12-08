@@ -168,6 +168,10 @@ impl Candidates {
         let mut in_function = IdSet::default();
         // Used names of function and class expressions.
         let mut expression_names = Vec::new();
+        // Unused `let` and `const` bindings, which stay when they keep a
+        // function in a nested block from binding its name in the enclosing
+        // function.
+        let mut unused_lexical = Vec::new();
         for entry in semantic.iter_symbols() {
             // Dynamic lookup can read or write these bindings at any time.
             // Leaving them out of `in_function` also keeps reductions away.
@@ -253,7 +257,11 @@ impl Candidates {
                 && in_function.contains(entry.id)
                 && semantic.uses(entry.id).is_empty()
             {
-                candidates.unused.insert(declaration.node);
+                if entry.symbol.flags.contains(SymbolFlags::BLOCK_SCOPED_VAR) {
+                    unused_lexical.push((entry.symbol.name, declaration.node));
+                } else {
+                    candidates.unused.insert(declaration.node);
+                }
             }
         }
         // Constructor names that the program assigns.
@@ -386,6 +394,11 @@ impl Candidates {
             own_arguments: &own_arguments,
         };
         let mut reduction = Reduction::build(ast, &context);
+        for (name, node) in unused_lexical {
+            if !reduction.blocks_function(ast, name) {
+                candidates.unused.insert(node);
+            }
+        }
         // A name whose uses are all in removed code, such as the `console`
         // calls that `drop_console` removes, is unused.
         for (symbol, node) in expression_names {
