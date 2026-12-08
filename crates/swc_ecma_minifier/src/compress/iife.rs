@@ -259,7 +259,7 @@ impl Compressor {
     /// Replaces a call of a function that only returns a value with the
     /// value, with each parameter read replaced with its argument.
     pub(super) fn inline_call(&mut self, ast: &mut Ast<'_>, call: CallExpression) -> Option<Expr> {
-        if call.optional(ast) {
+        if call.optional(ast) || super::inline::noinline(ast, ast.span(call.node_id()).start) {
             return None;
         }
         let (params, value) = inlinable(ast, skip_parentheses(ast, call.callee(ast)))?;

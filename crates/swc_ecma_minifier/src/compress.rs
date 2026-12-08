@@ -3544,6 +3544,9 @@ mod tests {
 
         let output = minify_with_comments("function f(){function g(){h()}/* note */g()}");
         assert_eq!(output, "function f(){/* note */!function(){h()}()}");
+
+        let output = minify_with_comments("function f(){return/*@__NOINLINE__*/(()=>1)()}");
+        assert_eq!(output, "function f(){return/*@__NOINLINE__*/(()=>1)()}");
     }
 
     #[test]

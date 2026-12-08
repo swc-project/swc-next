@@ -363,8 +363,9 @@ pub struct CompressOptions {
     /// variable that nothing assigns, or a function expression, which
     /// cannot change when it moves. A function that reads `this`,
     /// `arguments`, `super`, or `new.target`, or is async or a generator,
-    /// stays. Reads of local variables that nothing assigns are found by
-    /// `collapse_vars`. Enabled by default.
+    /// stays, and so does a call annotated with `/*@__NOINLINE__*/` or
+    /// `/*#__NOINLINE__*/`. Reads of local variables that nothing assigns
+    /// are found by `collapse_vars`. Enabled by default.
     pub inline: bool,
     /// Join adjacent `var`, `let`, or `const` declarations of the same kind,
     /// such as `var a; var b` to `var a, b`, and move `var` declarations into

@@ -1856,7 +1856,7 @@ impl Reduction {
         call: CallExpression,
         outer: &FxHashMap<SymbolId, Value<'a>>,
     ) -> Option<Value<'a>> {
-        if call.optional(ast) {
+        if call.optional(ast) || noinline(ast, ast.span(call.node_id()).start) {
             return None;
         }
         let (params, value) = iife::inlinable(ast, skip_parentheses(ast, call.callee(ast)))?;
