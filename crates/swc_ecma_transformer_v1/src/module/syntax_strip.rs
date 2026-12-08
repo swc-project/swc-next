@@ -3,7 +3,7 @@ use swc_next_ecma_ast::*;
 use crate::common::build;
 
 use super::{
-    ImportInterop, ModuleType,
+    ImportInterop, ModuleType, common_js,
     module_record::{
         ExportName, LocalExportEntries, LocalExportEntry, RequestedModules, SourceModule,
         SourceModuleItem, binding_name, default_export_name, external_ts_import_equals_source,
@@ -57,6 +57,12 @@ pub(super) fn lower(cx: &mut ModuleCtx<'_, '_>) -> SyntaxStrippedModule {
         module.body.push(define_es_module(cx, exports));
     }
 
+    let lexer_reexport = if is_common_js {
+        common_js::emit_lexer_reexport(cx, &requested_modules)
+    } else {
+        None
+    };
+
     let (mut bindings, imports) =
         handle_import_export(cx, &mut module, requested_modules, is_common_js);
     let mut statements = Vec::with_capacity(body.len());
@@ -73,10 +79,16 @@ pub(super) fn lower(cx: &mut ModuleCtx<'_, '_>) -> SyntaxStrippedModule {
     bindings.extend(local_export_entries.into_values());
     if !bindings.is_empty() && !module.is_export_assign {
         util::sort_export_bindings(cx.ast, &mut bindings);
+        if is_common_js && bindings.len() > 1 {
+            module
+                .body
+                .extend(common_js::emit_lexer_exports_init(cx, &bindings));
+        }
         let exports = exports(cx, &mut module, is_common_js);
         emit_export_stmts(cx, exports, bindings, &mut module.body);
     }
 
+    module.body.extend(lexer_reexport);
     module.body.extend(imports);
     module.body.extend(statements);
     if let Some(value) = export_assign {

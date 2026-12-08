@@ -3,7 +3,7 @@ transform_v2 * swc
 Positive Passed: 253/2113 (11.97%)
 Negative Passed: 0/0 (0.00%)
 Panicked: 0/2113 (0.00%)
-Skipped: 1624/2113 (76.86%)
+Skipped: 1623/2113 (76.81%)
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/compat/class_fields_use_set/basic/1/input/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/compat/class_fields_use_set/basic/2/input/input.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/compat/class_fields_use_set/basic/3/input/input.js - transformed output differs from expected output
@@ -30,6 +30,7 @@ Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/integration/rspack
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/integration/rspack-10260/es2022_define/input/index.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/integration/rspack-10260/es2022_set/input/index.ts - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/interop/babel/input/index.js - transformed output differs from expected output
+Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/interop/node/input/index.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/interop/none/input/index.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/interop/swc/input/index.js - transformed output differs from expected output
 Failed: tasks/testsuite/fixtures/swc/crates/swc/tests/compile/minify/regressions/issues-2xxx/2020/case1/input/index.js - transformed output differs from expected output

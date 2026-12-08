@@ -287,9 +287,7 @@ fn map_module(config: &Config) -> Option<Option<JsModule>> {
             }
         })
     });
-    if kind == JsModuleType::CommonJs
-        && export_interop_annotation.unwrap_or(interop == Some(JsModuleInterop::Node))
-    {
+    if kind == JsModuleType::CommonJs && export_interop_annotation == Some(false) {
         return None;
     }
 

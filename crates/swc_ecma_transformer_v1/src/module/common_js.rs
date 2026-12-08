@@ -6,6 +6,7 @@ use crate::common::build;
 
 use super::{
     ImportInterop, amd,
+    module_record::{LocalExportEntry, RequestedModules},
     module_ref_rewriter::rewrite_import_bindings,
     syntax_strip,
     util::{self, ModuleCtx},
@@ -213,4 +214,72 @@ fn cjs_import_meta_url(cx: &mut ModuleCtx<'_, '_>) -> Expr {
     let url = build::call(cx.ast, path_to_file_url, [filename], false);
     let to_string = build::member(cx.ast, url, "toString");
     build::call(cx.ast, to_string, [], false)
+}
+
+/// Emit [cjs-module-lexer](https://github.com/nodejs/cjs-module-lexer)-friendly exports list:
+/// ```javascript
+/// 0 && (module.exports = { foo: null, bar: null });
+/// ```
+///
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/common_js.rs#L483>.
+pub(super) fn emit_lexer_exports_init(
+    cx: &mut ModuleCtx<'_, '_>,
+    bindings: &[LocalExportEntry],
+) -> Option<Stmt> {
+    if bindings.len() <= 1 {
+        return None;
+    }
+    let props: Vec<_> = bindings
+        .iter()
+        .map(|binding| {
+            let name = cx.ast.get_utf8(binding.exported.name);
+            let value = cx.ast.expr_null_literal(DUMMY_SP);
+            util::property(cx.ast, name, value, PropertyKind::Init)
+        })
+        .collect();
+    let object = util::object(cx.ast, props);
+    let module = cx.global("module");
+    let target = build::member(cx.ast, module, "exports");
+    let assign = build::assign(cx.ast, target, object);
+    let zero = cx.ast.expr_numeric_literal(DUMMY_SP, 0.0, None);
+    let expr = cx
+        .ast
+        .expr_logical_expression(DUMMY_SP, zero, assign, LogicalOperator::And);
+    Some(cx.ast.stmt_expression_statement(DUMMY_SP, expr))
+}
+
+/// Emit [cjs-module-lexer](https://github.com/nodejs/cjs-module-lexer)-friendly re-export list:
+/// ```javascript
+/// 0 && __export(require("foo")) && __export(require("bar"));
+/// ```
+///
+/// SWC: <https://github.com/swc-project/swc/blob/21ef54a5bf2b4d616df0c61ce134c9d3e81b9432/crates/swc_ecma_transforms_module/src/common_js.rs#L551>.
+pub(super) fn emit_lexer_reexport(
+    cx: &mut ModuleCtx<'_, '_>,
+    requested_modules: &RequestedModules,
+) -> Option<Stmt> {
+    let mut expr = None;
+    for (request, data) in requested_modules {
+        if !data.usage.has_star_export() {
+            continue;
+        }
+        let source = cx
+            .ast
+            .string_literal(DUMMY_SP, request.specifier.into(), AstUtf8::EMPTY);
+        let require = cx.make_require_call(source);
+        let export = cx.global("__export");
+        let call = build::call(cx.ast, export, [require], false);
+        expr = Some(match expr {
+            None => {
+                let zero = cx.ast.expr_numeric_literal(DUMMY_SP, 0.0, None);
+                cx.ast
+                    .expr_logical_expression(DUMMY_SP, zero, call, LogicalOperator::And)
+            }
+            Some(left) => {
+                cx.ast
+                    .expr_logical_expression(DUMMY_SP, left, call, LogicalOperator::And)
+            }
+        });
+    }
+    expr.map(|expr| cx.ast.stmt_expression_statement(DUMMY_SP, expr))
 }
