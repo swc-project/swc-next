@@ -6743,12 +6743,22 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     .and_then(|primary| self.parse_type_from_primary(primary))
                     .or_else(|| self.report_expected_type())
             }
-            TokenTag::LeftBracket
-            | TokenTag::Question
-            | TokenTag::LogicalNot
-            | TokenTag::BitwiseAnd
-            | TokenTag::BitwiseOr
-            | TokenTag::Extends => {
+            TokenTag::BitwiseAnd => {
+                let primary = self.ast.ts_type_ts_type_reference(span, name, None);
+                self.parse_type_continuation_from_intersection(primary, span.start)
+                    .or_else(|| self.report_expected_type())
+            }
+            TokenTag::BitwiseOr => {
+                let primary = self.ast.ts_type_ts_type_reference(span, name, None);
+                self.parse_type_continuation_from_union(primary, span.start)
+                    .or_else(|| self.report_expected_type())
+            }
+            TokenTag::Extends => {
+                let primary = self.ast.ts_type_ts_type_reference(span, name, None);
+                self.parse_conditional_type_with(|_| Some(primary))
+                    .or_else(|| self.report_expected_type())
+            }
+            TokenTag::LeftBracket | TokenTag::Question | TokenTag::LogicalNot => {
                 let primary = self.ast.ts_type_ts_type_reference(span, name, None);
                 self.parse_type_continuation(primary)
                     .or_else(|| self.report_expected_type())
@@ -7054,7 +7064,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     }
                 }
                 if self.current_token.tag() == TokenTag::Dot {
-                    let name = self.parse_entity_name_from_token(token)?;
+                    let name = self.parse_qualified_name_from_token(token)?;
                     return from_reference(self, token.start(), name);
                 }
                 return Some(from_type(self.type_keyword_from_token(token)));
@@ -7074,7 +7084,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             TokenTag::Keyof | TokenTag::Unique | TokenTag::Readonly if !token.is_escaped() => {
                 self.advance()?;
                 if self.current_token.tag() == TokenTag::Dot {
-                    let name = self.parse_entity_name_from_token(token)?;
+                    let name = self.parse_qualified_name_from_token(token)?;
                     return from_reference(self, token.start(), name);
                 }
                 return self.parse_type_operator_after_keyword(token).map(from_type);
@@ -7082,7 +7092,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             TokenTag::Infer if !token.is_escaped() => {
                 self.advance()?;
                 if self.current_token.tag() == TokenTag::Dot {
-                    let name = self.parse_entity_name_from_token(token)?;
+                    let name = self.parse_qualified_name_from_token(token)?;
                     return from_reference(self, token.start(), name);
                 }
                 return self.parse_infer_type_after_keyword(token).map(from_type);
@@ -8671,6 +8681,56 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_entity_name(&mut self) -> Option<TsTypeName> {
         let token = self.consume_identifier(IdentifierRole::Name)?;
         self.parse_entity_name_from_token(token)
+    }
+
+    #[inline(never)]
+    fn parse_type_continuation_from_intersection(
+        &mut self,
+        primary: TsType,
+        start: u32,
+    ) -> Option<TsType> {
+        let mut ty = self.parse_binary_type_chain_from(
+            primary,
+            start,
+            TokenTag::BitwiseAnd,
+            BinaryTypeKind::Intersection,
+            Self::parse_postfix_type,
+        )?;
+        if self.current_token.tag() == TokenTag::BitwiseOr {
+            ty = self.parse_binary_type_chain_from(
+                ty,
+                start,
+                TokenTag::BitwiseOr,
+                BinaryTypeKind::Union,
+                Self::parse_intersection_type,
+            )?;
+        }
+        self.parse_conditional_type_with(|_| Some(ty))
+    }
+
+    #[inline(never)]
+    fn parse_type_continuation_from_union(
+        &mut self,
+        primary: TsType,
+        start: u32,
+    ) -> Option<TsType> {
+        let ty = self.parse_binary_type_chain_from(
+            primary,
+            start,
+            TokenTag::BitwiseOr,
+            BinaryTypeKind::Union,
+            Self::parse_intersection_type,
+        )?;
+        self.parse_conditional_type_with(|_| Some(ty))
+    }
+
+    fn parse_qualified_name_from_token(&mut self, token: Token) -> Option<TsTypeName> {
+        let name = self.identifier_name(token);
+        let identifier = self.ast.identifier_reference(token.span(), name);
+        self.extend_qualified_name(
+            TsQualifiedNameLeft::IdentifierReference(identifier),
+            token.start(),
+        )
     }
 
     fn parse_entity_name_from_token(&mut self, token: Token) -> Option<TsTypeName> {
