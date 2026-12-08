@@ -582,6 +582,16 @@ fn comments() {
 
         let invalid = Comment::new(Span::new(0, 99), CommentKind::Block);
         assert!(invalid.text(ast.source()).is_none());
+        assert!(
+            Comment::new(Span::new(0, 5), CommentKind::Block)
+                .text("/*x")
+                .is_none()
+        );
+        assert!(
+            Comment::new(Span::new(0, 6), CommentKind::Line)
+                .text("let x;")
+                .is_none()
+        );
 
         let map = ast.create_comments_map();
         assert_eq!(map.get(&8).unwrap().len(), 1);
