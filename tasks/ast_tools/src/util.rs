@@ -219,10 +219,7 @@ pub fn generate_field_to_extra_data(
             format_ident!("node_id"),
             quote!((#value).node_id().into_raw()),
         ),
-        AstType::SubRange(_) => (
-            format_ident!("sub_range"),
-            quote!(SubRange::new((#value).start, (#value).end)),
-        ),
+        AstType::SubRange(_) => (format_ident!("sub_range"), quote!((#value).rebrand())),
         AstType::Option(option) => match &schema.types[option.inner_type_id] {
             AstType::Struct(_) | AstType::Enum(_) => (
                 format_ident!("optional_node_id"),
@@ -295,10 +292,7 @@ pub fn generate_extra_data_to_field(
             let ty = field_ty.repr_ident(schema);
             quote!(#ty(NodeId::new((#data).node_id.raw())))
         }
-        AstType::SubRange(_) => quote! {{
-            let range = (#data).sub_range;
-            SubRange::new(range.start, range.end)
-        }},
+        AstType::SubRange(_) => quote!((#data).sub_range.rebrand()),
         AstType::Option(option) => match &schema.types[option.inner_type_id] {
             AstType::Struct(_) | AstType::Enum(_) => {
                 let ty = schema.types[option.inner_type_id].repr_ident(schema);
@@ -309,13 +303,12 @@ pub fn generate_extra_data_to_field(
             }
             AstType::Primitive(primitive) if primitive.name == "AstUtf8" => quote! {{
                 let value = (#data).utf8;
-                (value.start != u32::MAX || value.end != 0)
-                    .then(|| AstUtf8::new(value.start, value.end))
+                (value.start != u32::MAX || value.end != 0).then(|| value.rebrand())
             }},
             AstType::SubRange(_) => quote! {{
                 let range = (#data).sub_range;
                 (range.start.raw() != u32::MAX || range.end.raw() != u32::MAX)
-                    .then(|| SubRange::new(range.start, range.end))
+                    .then(|| range.rebrand())
             }},
             AstType::Primitive(primitive) if primitive.name == "Span" => quote! {{
                 let span = (#data).span;
@@ -328,14 +321,8 @@ pub fn generate_extra_data_to_field(
             _ => unreachable!("Unexpected extra-data option: {}", field_ty.name()),
         },
         AstType::Primitive(primitive) => match primitive.name {
-            "AstUtf8" => quote! {{
-                let value = (#data).utf8;
-                AstUtf8::new(value.start, value.end)
-            }},
-            "AstWtf8" => quote! {{
-                let value = (#data).wtf8;
-                AstWtf8::new(value.start, value.end)
-            }},
+            "AstUtf8" => quote!((#data).utf8.rebrand()),
+            "AstWtf8" => quote!((#data).wtf8.rebrand()),
             "Span" => quote!((#data).span),
             "f64" => quote! {{
                 let units = (#data).units;

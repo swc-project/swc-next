@@ -7841,12 +7841,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Program<B> {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Directive<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -7856,7 +7851,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Program<B> {
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -7865,12 +7860,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Program<B> {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Stmt<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -7880,7 +7870,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Program<B> {
                     _extra_start,
                     2usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -9074,12 +9064,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TemplateLite
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<TemplateElement<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -9092,7 +9077,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TemplateLite
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -9101,12 +9086,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TemplateLite
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Expr<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9116,7 +9096,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TemplateLite
                     _extra_start,
                     2usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -9243,12 +9223,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrayPattern
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Option<BindingPattern<B>>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -9261,7 +9236,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrayPattern
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -9299,12 +9274,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ObjectPatter
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<BindingProperty<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -9317,7 +9287,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ObjectPatter
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -9728,12 +9698,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for SwitchStatem
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<SwitchCase<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -9746,7 +9711,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for SwitchStatem
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -9781,12 +9746,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for SwitchCase<B
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Stmt<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9796,7 +9756,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for SwitchCase<B
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -10390,12 +10350,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Decorator<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10405,7 +10360,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -10504,12 +10459,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(5usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<TsClassImplements<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -10522,7 +10472,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
                     _extra_start,
                     5usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -10593,12 +10543,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for MethodDefini
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Decorator<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10608,7 +10553,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for MethodDefini
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -10683,12 +10628,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Decorator<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10698,7 +10638,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -10978,12 +10918,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FunctionBody
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Directive<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10993,7 +10928,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FunctionBody
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -11002,12 +10937,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FunctionBody
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Stmt<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -11017,7 +10947,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FunctionBody
                     _extra_start,
                     2usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -11128,12 +11058,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<FormalParameterItem<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -11146,7 +11071,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -11184,12 +11109,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Decorator<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -11199,7 +11119,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -11290,12 +11210,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Decorator<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -11305,7 +11220,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -11638,12 +11553,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CallExpressi
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Argument<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -11653,7 +11563,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CallExpressi
                     _extra_start,
                     1usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -11809,12 +11719,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for NewExpressio
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Argument<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -11824,7 +11729,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for NewExpressio
                     _extra_start,
                     1usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -11958,12 +11863,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportDeclar
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) = <SubRange<ImportDeclarationSpecifier<B>> as VisitMutWith<
             'a,
@@ -11976,7 +11876,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportDeclar
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -11991,12 +11891,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportDeclar
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<ImportAttribute<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -12009,7 +11904,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportDeclar
                     _extra_start,
                     2usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -12120,12 +12015,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportNamedD
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<ExportSpecifier<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -12138,7 +12028,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportNamedD
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -12175,12 +12065,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportNamedD
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<ImportAttribute<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -12193,7 +12078,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportNamedD
                     _extra_start,
                     3usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -12273,12 +12158,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportAllDec
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<ImportAttribute<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -12291,7 +12171,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportAllDec
                     _extra_start,
                     1usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -13075,12 +12955,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodDefi
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Decorator<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13090,7 +12965,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodDefi
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -13629,12 +13504,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTemplateLi
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<TemplateElement<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -13647,7 +13517,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTemplateLi
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -13656,12 +13526,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTemplateLi
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<TsType<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13671,7 +13536,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTemplateLi
                     _extra_start,
                     2usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -14697,12 +14562,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsIndexSigna
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) = <SubRange<TsIndexSignatureParameter<B>> as VisitMutWith<
             'a,
@@ -14715,7 +14575,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsIndexSigna
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -14861,12 +14721,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsInterfaceD
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<TsInterfaceHeritage<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -14879,7 +14734,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsInterfaceD
                     _extra_start,
                     1usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -15145,12 +15000,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleBloc
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Directive<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -15160,7 +15010,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleBloc
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -15169,12 +15019,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleBloc
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Stmt<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -15184,7 +15029,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleBloc
                     _extra_start,
                     2usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -15235,12 +15080,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsParameterP
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<Decorator<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -15250,7 +15090,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsParameterP
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -15741,12 +15581,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxElement<B
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<JsxChild<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -15756,7 +15591,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxElement<B
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -15847,12 +15682,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxOpeningEl
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<JsxAttributeItem<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(
@@ -15865,7 +15695,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxOpeningEl
                     _extra_start,
                     1usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }
@@ -15916,12 +15746,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxFragment<
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                {
-                    let range = (ast.read_extra_data(offset)).sub_range;
-                    SubRange::new(range.start, range.end)
-                }
-            }
+            unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
         };
         if let Some(field_value) =
             <SubRange<JsxChild<B>> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -15931,7 +15756,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxFragment<
                     _extra_start,
                     0usize,
                     ExtraData {
-                        sub_range: SubRange::new((field_value).start, (field_value).end),
+                        sub_range: (field_value).rebrand(),
                     },
                 );
             }

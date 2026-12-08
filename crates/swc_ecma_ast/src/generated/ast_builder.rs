@@ -18,13 +18,13 @@ impl<'a, B> Ast<'a, B> {
     ) -> Program<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((directives).start, (directives).end),
+                sub_range: (directives).rebrand(),
             })
             .units
         };
         let _extra_field1 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((body).start, (body).end),
+                sub_range: (body).rebrand(),
             })
             .units
         };
@@ -4435,13 +4435,13 @@ impl<'a, B> Ast<'a, B> {
     ) -> TemplateLiteral<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((quasis).start, (quasis).end),
+                sub_range: (quasis).rebrand(),
             })
             .units
         };
         let _extra_field1 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((expressions).start, (expressions).end),
+                sub_range: (expressions).rebrand(),
             })
             .units
         };
@@ -4615,7 +4615,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> ArrayPattern<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((elements).start, (elements).end),
+                sub_range: (elements).rebrand(),
             })
             .units
         };
@@ -4642,7 +4642,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> ObjectPattern<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((properties).start, (properties).end),
+                sub_range: (properties).rebrand(),
             })
             .units
         };
@@ -4898,7 +4898,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> SwitchStatement<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((cases).start, (cases).end),
+                sub_range: (cases).rebrand(),
             })
             .units
         };
@@ -4925,7 +4925,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> SwitchCase<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((consequent).start, (consequent).end),
+                sub_range: (consequent).rebrand(),
             })
             .units
         };
@@ -5276,13 +5276,13 @@ impl<'a, B> Ast<'a, B> {
     ) -> Class<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((decorators).start, (decorators).end),
+                sub_range: (decorators).rebrand(),
             })
             .units
         };
         let _extra_field4 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((implements).start, (implements).end),
+                sub_range: (implements).rebrand(),
             })
             .units
         };
@@ -5350,7 +5350,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> MethodDefinition<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((decorators).start, (decorators).end),
+                sub_range: (decorators).rebrand(),
             })
             .units
         };
@@ -5404,7 +5404,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> PropertyDefinition<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((decorators).start, (decorators).end),
+                sub_range: (decorators).rebrand(),
             })
             .units
         };
@@ -5513,13 +5513,13 @@ impl<'a, B> Ast<'a, B> {
     ) -> FunctionBody<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((directives).start, (directives).end),
+                sub_range: (directives).rebrand(),
             })
             .units
         };
         let _extra_field1 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((body).start, (body).end),
+                sub_range: (body).rebrand(),
             })
             .units
         };
@@ -5622,7 +5622,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> FormalParameters<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((items).start, (items).end),
+                sub_range: (items).rebrand(),
             })
             .units
         };
@@ -5652,7 +5652,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> FormalParameter<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((decorators).start, (decorators).end),
+                sub_range: (decorators).rebrand(),
             })
             .units
         };
@@ -5691,7 +5691,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> FormalParameterRest<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((decorators).start, (decorators).end),
+                sub_range: (decorators).rebrand(),
             })
             .units
         };
@@ -5895,7 +5895,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> CallExpression<B> {
         let _extra_field1 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((arguments).start, (arguments).end),
+                sub_range: (arguments).rebrand(),
             })
             .units
         };
@@ -5974,7 +5974,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> NewExpression<B> {
         let _extra_field1 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((arguments).start, (arguments).end),
+                sub_range: (arguments).rebrand(),
             })
             .units
         };
@@ -6093,13 +6093,13 @@ impl<'a, B> Ast<'a, B> {
     ) -> ImportDeclaration<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((specifiers).start, (specifiers).end),
+                sub_range: (specifiers).rebrand(),
             })
             .units
         };
         let _extra_field1 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((attributes).start, (attributes).end),
+                sub_range: (attributes).rebrand(),
             })
             .units
         };
@@ -6212,13 +6212,13 @@ impl<'a, B> Ast<'a, B> {
     ) -> ExportNamedDeclaration<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((specifiers).start, (specifiers).end),
+                sub_range: (specifiers).rebrand(),
             })
             .units
         };
         let _extra_field2 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((attributes).start, (attributes).end),
+                sub_range: (attributes).rebrand(),
             })
             .units
         };
@@ -6273,7 +6273,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> ExportAllDeclaration<B> {
         let _extra_field1 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((attributes).start, (attributes).end),
+                sub_range: (attributes).rebrand(),
             })
             .units
         };
@@ -7422,7 +7422,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> TsMethodDefinition<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((decorators).start, (decorators).end),
+                sub_range: (decorators).rebrand(),
             })
             .units
         };
@@ -7773,13 +7773,13 @@ impl<'a, B> Ast<'a, B> {
     ) -> TsTemplateLiteralType<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((quasis).start, (quasis).end),
+                sub_range: (quasis).rebrand(),
             })
             .units
         };
         let _extra_field1 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((types).start, (types).end),
+                sub_range: (types).rebrand(),
             })
             .units
         };
@@ -8358,7 +8358,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> TsIndexSignature<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((parameters).start, (parameters).end),
+                sub_range: (parameters).rebrand(),
             })
             .units
         };
@@ -8419,7 +8419,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> TsInterfaceDeclaration<B> {
         let _extra_field1 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((extends).start, (extends).end),
+                sub_range: (extends).rebrand(),
             })
             .units
         };
@@ -8603,13 +8603,13 @@ impl<'a, B> Ast<'a, B> {
     ) -> TsModuleBlock<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((directives).start, (directives).end),
+                sub_range: (directives).rebrand(),
             })
             .units
         };
         let _extra_field1 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((body).start, (body).end),
+                sub_range: (body).rebrand(),
             })
             .units
         };
@@ -8664,7 +8664,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> TsParameterProperty<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((decorators).start, (decorators).end),
+                sub_range: (decorators).rebrand(),
             })
             .units
         };
@@ -9559,7 +9559,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> JsxElement<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((children).start, (children).end),
+                sub_range: (children).rebrand(),
             })
             .units
         };
@@ -9595,7 +9595,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> JsxOpeningElement<B> {
         let _extra_field1 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((attributes).start, (attributes).end),
+                sub_range: (attributes).rebrand(),
             })
             .units
         };
@@ -9648,7 +9648,7 @@ impl<'a, B> Ast<'a, B> {
     ) -> JsxFragment<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
-                sub_range: SubRange::new((children).start, (children).end),
+                sub_range: (children).rebrand(),
             })
             .units
         };

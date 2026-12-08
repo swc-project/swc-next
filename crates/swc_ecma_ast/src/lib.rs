@@ -58,7 +58,6 @@ use crate::strings::StringPool;
 /// [`AstCtx::with_mut`], and [`brand::guard!`] instantiate `B` with a fresh
 /// invariant [`brand::Brand<'id>`] so handles from different ASTs cannot be
 /// mixed at compile time.
-#[repr(C)]
 pub struct Ast<'a, B = brand::Brand<'static>> {
     allocator: &'a Allocator,
 

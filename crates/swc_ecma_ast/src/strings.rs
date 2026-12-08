@@ -86,7 +86,6 @@ macro_rules! define_ast_string {
                 self.start == self.end
             }
 
-            #[allow(dead_code)]
             #[inline]
             pub(crate) const fn rebrand<U>(self) -> $name<U> {
                 $name::new(self.start, self.end)

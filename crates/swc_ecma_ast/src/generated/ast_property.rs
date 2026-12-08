@@ -25,12 +25,7 @@ impl<B> Program<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn body<'a>(self, ast: &Ast<'a, B>) -> SubRange<Stmt<B>> {
@@ -44,12 +39,7 @@ impl<B> Program<B> {
         let offset = unsafe { start.unchecked_add(2usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_hashbang<'a>(self, ast: &mut Ast<'a, B>, hashbang: Option<Hashbang<B>>) {
@@ -77,7 +67,7 @@ impl<B> Program<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((directives).start, (directives).end),
+                    sub_range: (directives).rebrand(),
                 },
             );
         }
@@ -98,7 +88,7 @@ impl<B> Program<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((body).start, (body).end),
+                    sub_range: (body).rebrand(),
                 },
             );
         }
@@ -2319,12 +2309,7 @@ impl<B> StringLiteral<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let value = (ast.read_extra_data(offset)).wtf8;
-                AstWtf8::new(value.start, value.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).wtf8.rebrand() }
     }
     #[inline]
     pub fn raw<'a>(self, ast: &Ast<'a, B>) -> AstUtf8<B> {
@@ -2338,12 +2323,7 @@ impl<B> StringLiteral<B> {
         let offset = unsafe { start.unchecked_add(2usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let value = (ast.read_extra_data(offset)).utf8;
-                AstUtf8::new(value.start, value.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).utf8.rebrand() }
     }
     #[inline]
     pub fn set_value<'a>(self, ast: &mut Ast<'a, B>, value: AstWtf8<B>) {
@@ -2423,8 +2403,7 @@ impl<B> NumericLiteral<B> {
         unsafe {
             {
                 let value = (ast.read_extra_data(offset)).utf8;
-                (value.start != u32::MAX || value.end != 0)
-                    .then(|| AstUtf8::new(value.start, value.end))
+                (value.start != u32::MAX || value.end != 0).then(|| value.rebrand())
             }
         }
     }
@@ -2530,12 +2509,7 @@ impl<B> RegExpLiteral<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let value = (ast.read_extra_data(offset)).utf8;
-                AstUtf8::new(value.start, value.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).utf8.rebrand() }
     }
     #[inline]
     pub fn flags<'a>(self, ast: &Ast<'a, B>) -> AstUtf8<B> {
@@ -2549,12 +2523,7 @@ impl<B> RegExpLiteral<B> {
         let offset = unsafe { start.unchecked_add(2usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let value = (ast.read_extra_data(offset)).utf8;
-                AstUtf8::new(value.start, value.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).utf8.rebrand() }
     }
     #[inline]
     pub fn set_pattern<'a>(self, ast: &mut Ast<'a, B>, pattern: AstUtf8<B>) {
@@ -2612,12 +2581,7 @@ impl<B> TemplateLiteral<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn expressions<'a>(self, ast: &Ast<'a, B>) -> SubRange<Expr<B>> {
@@ -2631,12 +2595,7 @@ impl<B> TemplateLiteral<B> {
         let offset = unsafe { start.unchecked_add(2usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_quasis<'a>(self, ast: &mut Ast<'a, B>, quasis: SubRange<TemplateElement<B>>) {
@@ -2654,7 +2613,7 @@ impl<B> TemplateLiteral<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((quasis).start, (quasis).end),
+                    sub_range: (quasis).rebrand(),
                 },
             );
         }
@@ -2675,7 +2634,7 @@ impl<B> TemplateLiteral<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((expressions).start, (expressions).end),
+                    sub_range: (expressions).rebrand(),
                 },
             );
         }
@@ -2702,12 +2661,7 @@ impl<B> TemplateElement<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let value = (ast.read_extra_data(offset)).wtf8;
-                AstWtf8::new(value.start, value.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).wtf8.rebrand() }
     }
     #[inline]
     pub fn raw<'a>(self, ast: &Ast<'a, B>) -> AstUtf8<B> {
@@ -2721,12 +2675,7 @@ impl<B> TemplateElement<B> {
         let offset = unsafe { start.unchecked_add(2usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let value = (ast.read_extra_data(offset)).utf8;
-                AstUtf8::new(value.start, value.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).utf8.rebrand() }
     }
     #[inline]
     pub fn set_tail<'a>(self, ast: &mut Ast<'a, B>, tail: bool) {
@@ -2979,12 +2928,7 @@ impl<B> ArrayPattern<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_rest<'a>(self, ast: &mut Ast<'a, B>, rest: Option<BindingRestElement<B>>) {
@@ -3016,7 +2960,7 @@ impl<B> ArrayPattern<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((elements).start, (elements).end),
+                    sub_range: (elements).rebrand(),
                 },
             );
         }
@@ -3045,12 +2989,7 @@ impl<B> ObjectPattern<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_rest<'a>(self, ast: &mut Ast<'a, B>, rest: Option<BindingRestElement<B>>) {
@@ -3082,7 +3021,7 @@ impl<B> ObjectPattern<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((properties).start, (properties).end),
+                    sub_range: (properties).rebrand(),
                 },
             );
         }
@@ -3791,12 +3730,7 @@ impl<B> SwitchStatement<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_discriminant<'a>(self, ast: &mut Ast<'a, B>, discriminant: Expr<B>) {
@@ -3823,7 +3757,7 @@ impl<B> SwitchStatement<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((cases).start, (cases).end),
+                    sub_range: (cases).rebrand(),
                 },
             );
         }
@@ -3847,12 +3781,7 @@ impl<B> SwitchCase<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_test<'a>(self, ast: &mut Ast<'a, B>, test: Option<Expr<B>>) {
@@ -3880,7 +3809,7 @@ impl<B> SwitchCase<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((consequent).start, (consequent).end),
+                    sub_range: (consequent).rebrand(),
                 },
             );
         }
@@ -4606,12 +4535,7 @@ impl<B> Directive<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let value = (ast.read_extra_data(offset)).utf8;
-                AstUtf8::new(value.start, value.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).utf8.rebrand() }
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: StringLiteral<B>) {
@@ -4702,12 +4626,7 @@ impl<B> Class<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn type_parameters<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterDeclaration<B>> {
@@ -4781,12 +4700,7 @@ impl<B> Class<B> {
         let offset = unsafe { start.unchecked_add(5usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn body<'a>(self, ast: &Ast<'a, B>) -> ClassBody<B> {
@@ -4844,7 +4758,7 @@ impl<B> Class<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((decorators).start, (decorators).end),
+                    sub_range: (decorators).rebrand(),
                 },
             );
         }
@@ -4934,7 +4848,7 @@ impl<B> Class<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((implements).start, (implements).end),
+                    sub_range: (implements).rebrand(),
                 },
             );
         }
@@ -5023,12 +4937,7 @@ impl<B> MethodDefinition<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn key<'a>(self, ast: &Ast<'a, B>) -> PropertyKey<B> {
@@ -5121,7 +5030,7 @@ impl<B> MethodDefinition<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((decorators).start, (decorators).end),
+                    sub_range: (decorators).rebrand(),
                 },
             );
         }
@@ -5226,12 +5135,7 @@ impl<B> PropertyDefinition<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn key<'a>(self, ast: &Ast<'a, B>) -> PropertyKey<B> {
@@ -5363,7 +5267,7 @@ impl<B> PropertyDefinition<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((decorators).start, (decorators).end),
+                    sub_range: (decorators).rebrand(),
                 },
             );
         }
@@ -5701,12 +5605,7 @@ impl<B> FunctionBody<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn body<'a>(self, ast: &Ast<'a, B>) -> SubRange<Stmt<B>> {
@@ -5720,12 +5619,7 @@ impl<B> FunctionBody<B> {
         let offset = unsafe { start.unchecked_add(2usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_directives<'a>(self, ast: &mut Ast<'a, B>, directives: SubRange<Directive<B>>) {
@@ -5743,7 +5637,7 @@ impl<B> FunctionBody<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((directives).start, (directives).end),
+                    sub_range: (directives).rebrand(),
                 },
             );
         }
@@ -5764,7 +5658,7 @@ impl<B> FunctionBody<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((body).start, (body).end),
+                    sub_range: (body).rebrand(),
                 },
             );
         }
@@ -5960,12 +5854,7 @@ impl<B> FormalParameters<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_kind<'a>(self, ast: &mut Ast<'a, B>, kind: FormalParameterKind) {
@@ -5998,7 +5887,7 @@ impl<B> FormalParameters<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((items).start, (items).end),
+                    sub_range: (items).rebrand(),
                 },
             );
         }
@@ -6034,12 +5923,7 @@ impl<B> FormalParameter<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeAnnotation<B>> {
@@ -6109,7 +5993,7 @@ impl<B> FormalParameter<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((decorators).start, (decorators).end),
+                    sub_range: (decorators).rebrand(),
                 },
             );
         }
@@ -6183,12 +6067,7 @@ impl<B> FormalParameterRest<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeAnnotation<B>> {
@@ -6234,7 +6113,7 @@ impl<B> FormalParameterRest<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((decorators).start, (decorators).end),
+                    sub_range: (decorators).rebrand(),
                 },
             );
         }
@@ -6739,12 +6618,7 @@ impl<B> CallExpression<B> {
         let offset = unsafe { start.unchecked_add(1usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_optional<'a>(self, ast: &mut Ast<'a, B>, optional: bool) {
@@ -6804,7 +6678,7 @@ impl<B> CallExpression<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((arguments).start, (arguments).end),
+                    sub_range: (arguments).rebrand(),
                 },
             );
         }
@@ -6981,12 +6855,7 @@ impl<B> NewExpression<B> {
         let offset = unsafe { start.unchecked_add(1usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_callee<'a>(self, ast: &mut Ast<'a, B>, callee: Expr<B>) {
@@ -7036,7 +6905,7 @@ impl<B> NewExpression<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((arguments).start, (arguments).end),
+                    sub_range: (arguments).rebrand(),
                 },
             );
         }
@@ -7284,12 +7153,7 @@ impl<B> ImportDeclaration<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn attributes<'a>(self, ast: &Ast<'a, B>) -> SubRange<ImportAttribute<B>> {
@@ -7303,12 +7167,7 @@ impl<B> ImportDeclaration<B> {
         let offset = unsafe { start.unchecked_add(2usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn phase<'a>(self, ast: &Ast<'a, B>) -> Option<ImportPhase> {
@@ -7363,7 +7222,7 @@ impl<B> ImportDeclaration<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((specifiers).start, (specifiers).end),
+                    sub_range: (specifiers).rebrand(),
                 },
             );
         }
@@ -7388,7 +7247,7 @@ impl<B> ImportDeclaration<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((attributes).start, (attributes).end),
+                    sub_range: (attributes).rebrand(),
                 },
             );
         }
@@ -7596,12 +7455,7 @@ impl<B> ExportNamedDeclaration<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn source<'a>(self, ast: &Ast<'a, B>) -> Option<StringLiteral<B>> {
@@ -7634,12 +7488,7 @@ impl<B> ExportNamedDeclaration<B> {
         let offset = unsafe { start.unchecked_add(3usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_export_kind<'a>(self, ast: &mut Ast<'a, B>, export_kind: ImportOrExportKind) {
@@ -7676,7 +7525,7 @@ impl<B> ExportNamedDeclaration<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((specifiers).start, (specifiers).end),
+                    sub_range: (specifiers).rebrand(),
                 },
             );
         }
@@ -7719,7 +7568,7 @@ impl<B> ExportNamedDeclaration<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((attributes).start, (attributes).end),
+                    sub_range: (attributes).rebrand(),
                 },
             );
         }
@@ -7802,12 +7651,7 @@ impl<B> ExportAllDeclaration<B> {
         let offset = unsafe { start.unchecked_add(1usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_export_kind<'a>(self, ast: &mut Ast<'a, B>, export_kind: ImportOrExportKind) {
@@ -7862,7 +7706,7 @@ impl<B> ExportAllDeclaration<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((attributes).start, (attributes).end),
+                    sub_range: (attributes).rebrand(),
                 },
             );
         }
@@ -9299,12 +9143,7 @@ impl<B> TsMethodDefinition<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn key<'a>(self, ast: &Ast<'a, B>) -> PropertyKey<B> {
@@ -9397,7 +9236,7 @@ impl<B> TsMethodDefinition<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((decorators).start, (decorators).end),
+                    sub_range: (decorators).rebrand(),
                 },
             );
         }
@@ -9969,12 +9808,7 @@ impl<B> TsTemplateLiteralType<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn types<'a>(self, ast: &Ast<'a, B>) -> SubRange<TsType<B>> {
@@ -9988,12 +9822,7 @@ impl<B> TsTemplateLiteralType<B> {
         let offset = unsafe { start.unchecked_add(2usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_quasis<'a>(self, ast: &mut Ast<'a, B>, quasis: SubRange<TemplateElement<B>>) {
@@ -10011,7 +9840,7 @@ impl<B> TsTemplateLiteralType<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((quasis).start, (quasis).end),
+                    sub_range: (quasis).rebrand(),
                 },
             );
         }
@@ -10032,7 +9861,7 @@ impl<B> TsTemplateLiteralType<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((types).start, (types).end),
+                    sub_range: (types).rebrand(),
                 },
             );
         }
@@ -11617,12 +11446,7 @@ impl<B> TsIndexSignature<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_readonly<'a>(self, ast: &mut Ast<'a, B>, readonly: bool) {
@@ -11667,7 +11491,7 @@ impl<B> TsIndexSignature<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((parameters).start, (parameters).end),
+                    sub_range: (parameters).rebrand(),
                 },
             );
         }
@@ -11833,12 +11657,7 @@ impl<B> TsInterfaceDeclaration<B> {
         let offset = unsafe { start.unchecked_add(1usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn body<'a>(self, ast: &Ast<'a, B>) -> TsInterfaceBody<B> {
@@ -11911,7 +11730,7 @@ impl<B> TsInterfaceDeclaration<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((extends).start, (extends).end),
+                    sub_range: (extends).rebrand(),
                 },
             );
         }
@@ -12324,12 +12143,7 @@ impl<B> TsModuleBlock<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn body<'a>(self, ast: &Ast<'a, B>) -> SubRange<Stmt<B>> {
@@ -12343,12 +12157,7 @@ impl<B> TsModuleBlock<B> {
         let offset = unsafe { start.unchecked_add(2usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_directives<'a>(self, ast: &mut Ast<'a, B>, directives: SubRange<Directive<B>>) {
@@ -12366,7 +12175,7 @@ impl<B> TsModuleBlock<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((directives).start, (directives).end),
+                    sub_range: (directives).rebrand(),
                 },
             );
         }
@@ -12387,7 +12196,7 @@ impl<B> TsModuleBlock<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((body).start, (body).end),
+                    sub_range: (body).rebrand(),
                 },
             );
         }
@@ -12490,12 +12299,7 @@ impl<B> TsParameterProperty<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_override<'a>(self, ast: &mut Ast<'a, B>, r#override: bool) {
@@ -12537,7 +12341,7 @@ impl<B> TsParameterProperty<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((decorators).start, (decorators).end),
+                    sub_range: (decorators).rebrand(),
                 },
             );
         }
@@ -13356,12 +13160,7 @@ impl<B> JsxElement<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn closing_element<'a>(self, ast: &Ast<'a, B>) -> Option<JsxClosingElement<B>> {
@@ -13411,7 +13210,7 @@ impl<B> JsxElement<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((children).start, (children).end),
+                    sub_range: (children).rebrand(),
                 },
             );
         }
@@ -13489,12 +13288,7 @@ impl<B> JsxOpeningElement<B> {
         let offset = unsafe { start.unchecked_add(1usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn set_self_closing<'a>(self, ast: &mut Ast<'a, B>, self_closing: bool) {
@@ -13553,7 +13347,7 @@ impl<B> JsxOpeningElement<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((attributes).start, (attributes).end),
+                    sub_range: (attributes).rebrand(),
                 },
             );
         }
@@ -13609,12 +13403,7 @@ impl<B> JsxFragment<B> {
         let offset = unsafe { start.unchecked_add(0usize) };
         debug_assert!(offset + 2usize <= ast.extra_data.len());
         let offset = ExtraDataId::from_usize_unchecked(offset);
-        unsafe {
-            {
-                let range = (ast.read_extra_data(offset)).sub_range;
-                SubRange::new(range.start, range.end)
-            }
-        }
+        unsafe { (ast.read_extra_data(offset)).sub_range.rebrand() }
     }
     #[inline]
     pub fn closing_fragment<'a>(self, ast: &Ast<'a, B>) -> JsxClosingFragment<B> {
@@ -13663,7 +13452,7 @@ impl<B> JsxFragment<B> {
             ast.write_extra_data(
                 offset,
                 ExtraData {
-                    sub_range: SubRange::new((children).start, (children).end),
+                    sub_range: (children).rebrand(),
                 },
             );
         }

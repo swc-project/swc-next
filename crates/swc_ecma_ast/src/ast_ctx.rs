@@ -147,9 +147,8 @@ impl<'a> AstCtx<'a> {
     /// Runs `f` with a safely branded, immutable view of the AST.
     #[inline]
     pub fn with<R>(&self, f: impl for<'id> FnOnce(&Ast<'a, Brand<'id>>) -> R) -> R {
-        // SAFETY: `Ast<'a, B>` is `#[repr(C)]` with a zero-sized `PhantomData` brand,
-        // so `Ast<'a, Brand<'static>>` and `Ast<'a, Brand<'id>>` have identical layout;
-        // `'id` is fresh and invariant for this invocation.
+        // SAFETY: `Ast<'a, Brand<'static>>` and `Ast<'a, Brand<'id>>` differ only
+        // in lifetime and therefore have identical layout; `'id` is fresh and invariant.
         let ast = unsafe { &*(&raw const self.ast).cast::<Ast<'a, Brand<'_>>>() };
         f(ast)
     }
@@ -157,9 +156,9 @@ impl<'a> AstCtx<'a> {
     /// Runs `f` with a safely branded, mutable view of the AST.
     #[inline]
     pub fn with_mut<R>(&mut self, f: impl for<'id> FnOnce(&mut Ast<'a, Brand<'id>>) -> R) -> R {
-        // SAFETY: `Ast<'a, B>` is `#[repr(C)]` with a zero-sized `PhantomData` brand,
-        // so `Ast<'a, Brand<'static>>` and `Ast<'a, Brand<'id>>` have identical layout;
-        // `'id` is fresh and invariant, and `&mut self` guarantees exclusive access.
+        // SAFETY: `Ast<'a, Brand<'static>>` and `Ast<'a, Brand<'id>>` differ only
+        // in lifetime and therefore have identical layout; `'id` is fresh and invariant,
+        // and `&mut self` guarantees exclusive access.
         let ast = unsafe { &mut *(&raw mut self.ast).cast::<Ast<'a, Brand<'_>>>() };
         f(ast)
     }
@@ -168,7 +167,7 @@ impl<'a> AstCtx<'a> {
     #[inline]
     pub fn borrow<'b, 'id>(&'b self, _guard: Guard<'id>) -> &'b Ast<'a, Brand<'id>> {
         // SAFETY: `guard` is linearly consumed and pins a unique invariant `'id`;
-        // `Ast<'a, B>` is `#[repr(C)]`, so `Brand<'static>` and `Brand<'id>` have identical layout.
+        // `Ast<'a, Brand<'static>>` and `Ast<'a, Brand<'id>>` differ only in lifetime.
         unsafe { &*(&raw const self.ast).cast::<Ast<'a, Brand<'id>>>() }
     }
 
@@ -176,7 +175,7 @@ impl<'a> AstCtx<'a> {
     #[inline]
     pub fn borrow_mut<'b, 'id>(&'b mut self, _guard: Guard<'id>) -> &'b mut Ast<'a, Brand<'id>> {
         // SAFETY: `guard` is linearly consumed, pins a unique invariant `'id`,
-        // `&mut self` guarantees exclusive access, and `Ast<'a, B>` is `#[repr(C)]`.
+        // `&mut self` guarantees exclusive access, and both types differ only in lifetime.
         unsafe { &mut *(&raw mut self.ast).cast::<Ast<'a, Brand<'id>>>() }
     }
 

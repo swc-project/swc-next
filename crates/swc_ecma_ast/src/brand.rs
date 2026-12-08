@@ -71,16 +71,8 @@
 use std::marker::PhantomData;
 
 /// Zero-sized invariant lifetime brand identifying a single AST instance.
-#[repr(transparent)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Brand<'id>(PhantomData<fn(&'id ()) -> &'id ()>);
-
-impl<'id> Brand<'id> {
-    #[inline(always)]
-    const fn new() -> Self {
-        Self(PhantomData)
-    }
-}
 
 /// Linear token granting a unique invariant lifetime brand `'id`.
 ///
@@ -91,24 +83,12 @@ pub struct Guard<'id>(Brand<'id>);
 
 #[doc(hidden)]
 pub mod __private {
+    use std::marker::PhantomData;
+
     use super::{Brand, Guard};
 
     /// Stack anchor used by [`crate::brand::guard!`] to pin a unique lifetime brand.
     pub struct Anchor(());
-
-    impl Anchor {
-        #[inline(always)]
-        pub const fn new() -> Self {
-            Self(())
-        }
-    }
-
-    impl Default for Anchor {
-        #[inline(always)]
-        fn default() -> Self {
-            Self::new()
-        }
-    }
 
     impl Drop for Anchor {
         #[inline(always)]
@@ -127,6 +107,11 @@ pub mod __private {
         fn drop(&mut self) {}
     }
 
+    #[inline(always)]
+    pub const fn new_anchor() -> Anchor {
+        Anchor(())
+    }
+
     /// Creates a pinned `(DropGuard, Guard)` pair bound to `anchor`.
     ///
     /// # Safety
@@ -139,9 +124,9 @@ pub mod __private {
         (
             DropGuard {
                 _anchor: anchor,
-                _brand: Brand::new(),
+                _brand: Brand(PhantomData),
             },
-            Guard(Brand::new()),
+            Guard(Brand(PhantomData)),
         )
     }
 }
@@ -154,7 +139,7 @@ pub mod __private {
 #[doc(hidden)]
 macro_rules! __brand_guard {
     ($name:ident) => {
-        let anchor = $crate::brand::__private::Anchor::new();
+        let anchor = $crate::brand::__private::new_anchor();
         // SAFETY: Both `anchor` and `_drop_guard` are hygienic bindings that
         // cannot be moved, dropped early, or reused; `_drop_guard` always
         // drops immediately before `anchor`.
