@@ -8,7 +8,10 @@
 //! heritage of a class is outside its body, as in the specification.
 //!
 //! A direct `eval` in a class body can read a private name, so no private
-//! name is renamed in a program that reads `eval`.
+//! name is renamed in a program that reads `eval`. A private method's
+//! `name` reads its key, as `#a`, and so does the `name` of an anonymous
+//! function or class that initializes a private field, so no private name is
+//! renamed either when `keep_fnames` or `keep_classnames` keeps such a name.
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
@@ -21,16 +24,19 @@ const FIRST: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$";
 const REST: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$0123456789";
 
 /// Renames the private names of the program in place.
-pub(crate) fn rename(ast: &mut Ast<'_>) {
+pub(crate) fn rename(ast: &mut Ast<'_>, keep_fnames: bool, keep_classnames: bool) {
     let mut collector = Collector {
         ast,
+        keep_fnames,
+        keep_classnames,
         classes: Vec::new(),
         stack: Vec::new(),
         uses: Vec::new(),
         eval: false,
+        kept: false,
     };
     ast.root_program().visit_with(&mut collector);
-    if collector.eval || collector.uses.is_empty() {
+    if collector.eval || collector.kept || collector.uses.is_empty() {
         return;
     }
     let Collector { classes, uses, .. } = collector;
@@ -84,6 +90,8 @@ struct Class {
 
 struct Collector<'a, 'b> {
     ast: &'b Ast<'a>,
+    keep_fnames: bool,
+    keep_classnames: bool,
     classes: Vec<Class>,
     /// The class bodies around the current node, innermost last.
     stack: Vec<usize>,
@@ -91,23 +99,37 @@ struct Collector<'a, 'b> {
     uses: Vec<(PrivateIdentifier, usize, usize)>,
     /// Whether the program reads `eval`.
     eval: bool,
+    /// Whether a function or a class takes a private name that
+    /// `keep_fnames` or `keep_classnames` keeps.
+    kept: bool,
 }
 
 impl Collector<'_, '_> {
     /// The private names that the elements of `body` declare.
-    fn declared(&self, body: ClassBody) -> Vec<(Vec<u8>, usize)> {
+    fn declared(&mut self, body: ClassBody) -> Vec<(Vec<u8>, usize)> {
         let ast = self.ast;
         let mut names: Vec<(Vec<u8>, usize)> = Vec::new();
         for id in body.body(ast).iter() {
-            let key = match ast.class_element_data(ast.get_node_in_sub_range(id)) {
-                ClassElementData::MethodDefinition(method) => method.key(ast),
-                ClassElementData::PropertyDefinition(property) => property.key(ast),
+            let (key, named) = match ast.class_element_data(ast.get_node_in_sub_range(id)) {
+                ClassElementData::MethodDefinition(method) => (method.key(ast), self.keep_fnames),
+                ClassElementData::PropertyDefinition(property) => (
+                    property.key(ast),
+                    property.value(ast).is_some_and(|value| {
+                        crate::mangle::takes_name(
+                            ast,
+                            value,
+                            self.keep_fnames,
+                            self.keep_classnames,
+                        )
+                    }),
+                ),
                 _ => continue,
             };
-            if let Some(name) = private_key(ast, key)
-                && !names.iter().any(|(declared, _)| *declared == name)
-            {
-                names.push((name, 0));
+            if let Some(name) = private_key(ast, key) {
+                self.kept |= named;
+                if !names.iter().any(|(declared, _)| *declared == name) {
+                    names.push((name, 0));
+                }
             }
         }
         names

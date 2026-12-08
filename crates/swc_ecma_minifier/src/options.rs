@@ -44,7 +44,8 @@ pub struct MangleOptions {
     /// Keep the names of function declarations and expressions, and of the
     /// bindings and property keys that give their names to anonymous
     /// functions and methods, as in `const a = () => {}`, `{ a: () => {} }`,
-    /// and `class { a() {} }`. A function's `name` property reads its name.
+    /// and `class { a() {} }`, also private names, as in `class { #a() {} }`.
+    /// A function's `name` property reads its name.
     /// Compression still removes the unused names of function expressions
     /// and the names of function declarations that move to their use, and
     /// moves anonymous functions out of the bindings that name them, unless
