@@ -38,7 +38,8 @@ use swc_next_ecma_semantic::{
 
 use super::{
     collapse::has_annotation,
-    reduce::{Context, Declarations, contains, keeps_left, reads_follow, sorted_references},
+    order::Extent,
+    reduce::{Context, Declarations, Declarator, keeps_left, reads_follow, sorted_references},
     value::{Value, skip_parentheses},
 };
 use crate::{id_set::IdSet, mangle::Renames};
@@ -86,7 +87,7 @@ pub(super) struct MovedFunctions {
     /// more than one use left and is checked again only when it loses a use.
     pending: Vec<(SymbolId, bool)>,
     loops: Loops,
-    /// Start positions of the references and bindings named `await`,
+    /// Tree positions of the references and bindings named `await`,
     /// sorted.
     awaits: Vec<u32>,
 }
@@ -107,7 +108,7 @@ impl MovedFunctions {
         let awaits = if pending.is_empty() {
             Vec::new()
         } else {
-            await_names(ast, context.semantic, context.renames)
+            await_names(ast, context)
         };
         Self {
             pending,
@@ -200,7 +201,7 @@ impl MovedFunctions {
     ) -> bool {
         let semantic = context.semantic;
         let candidates = without_carried_private_names(std::mem::take(&mut self.candidates));
-        let candidates = without_moved_await_operators(ast, semantic, candidates);
+        let candidates = without_moved_await_operators(ast, context, candidates);
         let candidates = without_deep_moves(semantic, candidates);
         // A function that moves leaves its scope, so its name shadows no
         // other function, and its use is replaced, so a binding cannot
@@ -227,8 +228,7 @@ impl MovedFunctions {
         let (shadowed, moving) = loop {
             let shadowed = shadowed(
                 ast,
-                semantic,
-                context.renames,
+                context,
                 &|symbol| removed(symbol) || leaving.contains(symbol) && !keeps_name(symbol),
                 &|id| replaced(id) || replaced_uses.contains(id),
                 &|index| leaving.contains(candidates[index].symbol),
@@ -236,7 +236,7 @@ impl MovedFunctions {
                 previous.as_deref(),
                 references,
             );
-            let moving = self.moving(ast, semantic, removed, &candidates, &shadowed);
+            let moving = self.moving(ast, context, removed, &candidates, &shadowed);
             if moving.len() == leaving.iter().count() {
                 break (shadowed, moving);
             }
@@ -286,7 +286,7 @@ impl MovedFunctions {
     fn moving(
         &self,
         ast: &Ast<'_>,
-        semantic: &Semantic<'_>,
+        context: &Context<'_, '_>,
         removed: &dyn Fn(SymbolId) -> bool,
         candidates: &[Candidate],
         shadowed: &[Option<Shadow>],
@@ -306,7 +306,7 @@ impl MovedFunctions {
             if let Some(declarator) = candidate.declarator
                 && !reads_follow(
                     ast,
-                    semantic,
+                    context,
                     self,
                     &[candidate.use_id],
                     candidate.symbol,
@@ -368,7 +368,7 @@ fn without_carried_private_names(candidates: Vec<Candidate>) -> Vec<Candidate> {
         return candidates;
     }
     let mut by_use: Vec<usize> = (0..candidates.len()).collect();
-    by_use.sort_unstable_by_key(|&index| candidates[index].use_span.start);
+    by_use.sort_unstable_by_key(|&index| candidates[index].use_extent.start);
     // Each round finds the candidates one more level out.
     loop {
         let mut changed = false;
@@ -377,11 +377,11 @@ fn without_carried_private_names(candidates: Vec<Candidate>) -> Vec<Candidate> {
                 continue;
             }
             let first = by_use.partition_point(|&nested| {
-                candidates[nested].use_span.start < candidate.span.start
+                candidates[nested].use_extent.start < candidate.extent.start
             });
             if by_use[first..]
                 .iter()
-                .take_while(|&&nested| candidates[nested].use_span.start < candidate.span.end)
+                .take_while(|&&nested| candidates[nested].use_extent.start < candidate.extent.end)
                 .any(|&nested| private[nested])
             {
                 private[index] = true;
@@ -408,7 +408,7 @@ fn without_carried_private_names(candidates: Vec<Candidate>) -> Vec<Candidate> {
 /// moves is not known yet, so any candidate counts.
 fn without_moved_await_operators(
     ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
+    context: &Context<'_, '_>,
     candidates: Vec<Candidate>,
 ) -> Vec<Candidate> {
     if !candidates.iter().any(|candidate| candidate.await_params) {
@@ -432,7 +432,7 @@ fn without_moved_await_operators(
         .enumerate()
         .map(|(index, candidate)| {
             !candidate.await_params
-                || !moved_awaits(ast, semantic, &candidates, &arrows, &results, index, 0)
+                || !moved_awaits(ast, context, &candidates, &arrows, &results, index, 0)
         })
         .collect();
     candidates
@@ -447,7 +447,7 @@ fn without_moved_await_operators(
 /// one.
 fn moved_awaits(
     ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
+    context: &Context<'_, '_>,
     candidates: &[Candidate],
     arrows: &FxHashMap<NodeId, Vec<usize>>,
     results: &[Cell<Option<bool>>],
@@ -463,21 +463,13 @@ fn moved_awaits(
     let candidate = &candidates[index];
     let result = awaits_at(
         ast,
-        semantic,
+        context,
         &candidate.between,
-        candidate.use_span,
+        candidate.use_extent,
         &|node| {
             arrows.get(&node).is_some_and(|holders| {
                 holders.iter().any(|&holder| {
-                    moved_awaits(
-                        ast,
-                        semantic,
-                        candidates,
-                        arrows,
-                        results,
-                        holder,
-                        depth + 1,
-                    )
+                    moved_awaits(ast, context, candidates, arrows, results, holder, depth + 1)
                 })
             })
         },
@@ -579,49 +571,49 @@ fn use_depth(
     Ok(depth)
 }
 
-/// Loop statements, which can run a use more than once. Their spans are
+/// Loop statements, which can run a use more than once. Their extents are
 /// either nested or disjoint.
 #[derive(Default)]
 struct Loops {
-    /// Spans, by start, with an enclosing loop before the loops it holds.
-    spans: Vec<Span>,
+    /// Extents, by start, with an enclosing loop before the loops it holds.
+    extents: Vec<Extent>,
     /// The index of the innermost loop that holds each loop.
     parents: Vec<Option<usize>>,
 }
 
 impl Loops {
-    fn new(loops: &[Span]) -> Self {
-        let mut spans = loops.to_vec();
-        spans.sort_unstable_by_key(|span| (span.start, std::cmp::Reverse(span.end)));
-        let mut parents = Vec::with_capacity(spans.len());
+    fn new(loops: &[Extent]) -> Self {
+        let mut extents = loops.to_vec();
+        extents.sort_unstable_by_key(|extent| (extent.start, std::cmp::Reverse(extent.end)));
+        let mut parents = Vec::with_capacity(extents.len());
         let mut open: Vec<usize> = Vec::new();
-        for (index, span) in spans.iter().enumerate() {
+        for (index, extent) in extents.iter().enumerate() {
             while open
                 .last()
-                .is_some_and(|&last| !contains(spans[last], *span))
+                .is_some_and(|&last| !extents[last].contains(*extent))
             {
                 open.pop();
             }
             parents.push(open.last().copied());
             open.push(index);
         }
-        Self { spans, parents }
+        Self { extents, parents }
     }
 
     /// Whether a loop inside `outer`, other than `outer`, holds `inner`.
-    fn holds(&self, outer: Span, inner: Span) -> bool {
+    fn holds(&self, outer: Extent, inner: Extent) -> bool {
         // Every loop that holds `inner` holds the last loop that starts
         // before it.
         let mut current = self
-            .spans
-            .partition_point(|span| span.start <= inner.start)
+            .extents
+            .partition_point(|extent| extent.start <= inner.start)
             .checked_sub(1);
         while let Some(index) = current {
-            let span = self.spans[index];
-            if !contains(outer, span) || span == outer {
+            let extent = self.extents[index];
+            if !outer.contains(extent) || extent == outer {
                 return false;
             }
-            if contains(span, inner) {
+            if extent.contains(inner) {
                 return true;
             }
             current = self.parents[index];
@@ -637,19 +629,19 @@ struct Candidate {
     function: Expr,
     /// The node that declares the binding.
     binding: NodeId,
-    /// The span of the declarator that holds the function, if any.
-    declarator: Option<Span>,
+    /// The extent of the declarator that holds the function, if any.
+    declarator: Option<Extent>,
     /// The binding whose only use initializes this binding, when this
     /// binding is an alias of the function that it names.
     source: Option<SymbolId>,
     /// The scope of the declaration.
     scope: ScopeId,
-    /// The span of the function.
-    span: Span,
+    /// The extent of the function.
+    extent: Extent,
     /// The only reference.
     use_id: ReferenceId,
-    /// The span of the only reference.
-    use_span: Span,
+    /// The extent of the only reference.
+    use_extent: Extent,
     /// Scopes between the reference and the declaration, innermost first,
     /// then the scopes that the function leaves, such as a block that holds
     /// a `var` declarator.
@@ -944,10 +936,10 @@ fn candidate(
             Ok(found) => found,
             Err(found) => return found,
         };
-    let span = ast.span(function.node_id());
-    let use_span = ast.span(reference.node);
+    let extent = context.order.extent(function.node_id());
+    let use_extent = context.order.extent(reference.node);
     // A recursive call keeps the function's name.
-    if contains(span, use_span) {
+    if extent.contains(use_extent) {
         return Found::Never;
     }
     if declarations.noinline.contains(reference.node) {
@@ -959,15 +951,14 @@ fn candidate(
     // in front of the statement of the use and could mark another call as
     // pure.
     let (removed, start) = match declarator {
-        Some(removed) => (
-            removed,
-            declarations
-                .statement(declaration.node)
-                .map_or(removed.start, |declarator| {
-                    ast.span(declarator.holder.node_id()).start
-                }),
+        Some(declarator) => (
+            ast.span(declarator.node.node_id()),
+            ast.span(declarator.holder.node_id()).start,
         ),
-        None => (span, span.start),
+        None => {
+            let span = ast.span(function.node_id());
+            (span, span.start)
+        }
     };
     if has_annotation(ast, removed) || annotated_before(ast, start, &PURE_ANNOTATIONS) {
         return Found::Never;
@@ -1000,13 +991,13 @@ fn candidate(
     // enclosing function is async.
     let await_params = match ast.expr_data(function) {
         ExprData::ArrowFunctionExpression(arrow) => {
-            let params = ast.span(arrow.params(ast).node_id());
+            let params = context.order.extent(arrow.params(ast).node_id());
             let first = awaits.partition_point(|&start| start < params.start);
             awaits.get(first).is_some_and(|&start| start < params.end)
         }
         _ => false,
     };
-    if await_params && awaits_at(ast, semantic, &between, use_span, &|_| false) {
+    if await_params && awaits_at(ast, context, &between, use_extent, &|_| false) {
         return Found::Never;
     }
     scopes_left(semantic, function, reference.scope, &mut between);
@@ -1015,7 +1006,7 @@ fn candidate(
     let crosses_class = between
         .iter()
         .any(|&scope| semantic.scope(scope).kind == ScopeKind::Class);
-    let private = declarations.has_private_name(span);
+    let private = declarations.has_private_name(extent);
     if crosses_class && private {
         return Found::Never;
     }
@@ -1026,7 +1017,7 @@ fn candidate(
     // A use in a loop would create a function object, and use it as a
     // value, each time it runs.
     let declaration_scope = semantic.scope(declaration.scope).node;
-    if loops.holds(ast.span(declaration_scope), use_span) {
+    if loops.holds(context.order.extent(declaration_scope), use_extent) {
         return Found::Never;
     }
     // The function would become strict code.
@@ -1040,12 +1031,12 @@ fn candidate(
         symbol,
         function,
         binding: declaration.node,
-        declarator,
+        declarator: declarator.map(|declarator| declarator.extent),
         source,
         scope: declaration.scope,
-        span,
+        extent,
         use_id,
-        use_span,
+        use_extent,
         between,
         crosses_class,
         private,
@@ -1078,9 +1069,10 @@ fn exposes_identity(
     named || function.generator(ast) || !strict && own_arguments.contains(function.node_id())
 }
 
-/// The start positions of the references and bindings that are printed as
+/// The tree positions of the references and bindings that are printed as
 /// `await`, sorted.
-fn await_names(ast: &Ast<'_>, semantic: &Semantic<'_>, renames: &Renames) -> Vec<u32> {
+fn await_names(ast: &Ast<'_>, context: &Context<'_, '_>) -> Vec<u32> {
+    let (semantic, renames, order) = (context.semantic, context.renames, context.order);
     let mut starts: Vec<u32> = semantic
         .iter_references()
         .filter(|entry| {
@@ -1091,13 +1083,13 @@ fn await_names(ast: &Ast<'_>, semantic: &Semantic<'_>, renames: &Renames) -> Vec
                 ast.get_utf8(reference.name).as_bytes(),
             ) == b"await"
         })
-        .map(|entry| ast.span(entry.reference.node).start)
+        .map(|entry| order.extent(entry.reference.node).start)
         .collect();
     for entry in semantic.iter_symbols() {
         let name = ast.get_wtf8(semantic.symbol(entry.id).name).as_bytes();
         for declaration in semantic.declarations(entry.id) {
             if printed(renames, declaration.node, name) == b"await" {
-                starts.push(ast.span(declaration.node).start);
+                starts.push(order.extent(declaration.node).start);
             }
         }
     }
@@ -1105,8 +1097,8 @@ fn await_names(ast: &Ast<'_>, semantic: &Semantic<'_>, renames: &Renames) -> Vec
     starts
 }
 
-/// The function that `symbol` names, the span of the declarator that holds
-/// it, and the binding whose only use initializes `symbol` when `symbol` is
+/// The function that `symbol` names, the declarator that holds it, and the
+/// binding whose only use initializes `symbol` when `symbol` is
 /// an alias.
 fn function_of(
     ast: &Ast<'_>,
@@ -1115,7 +1107,7 @@ fn function_of(
     live: &dyn Fn(SymbolId) -> LiveUses,
     symbol: SymbolId,
     depth: u32,
-) -> Result<(Expr, Option<Span>, Option<SymbolId>), Found> {
+) -> Result<(Expr, Option<Declarator>, Option<SymbolId>), Found> {
     let semantic = context.semantic;
     let flags = semantic.symbol(symbol).flags;
     let declaration = semantic.declarations(symbol).next().ok_or(Found::Never)?;
@@ -1172,7 +1164,7 @@ fn function_of(
     if !dominates {
         return Err(Found::Never);
     }
-    let declarator = Some(declarator.span);
+    let declarator = Some(declarator);
     match ast.expr_data(init) {
         ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
             Ok((init, declarator, None))
@@ -1255,11 +1247,12 @@ enum Boundary {
 /// is an operator, so that its parameters do too.
 fn awaits_at(
     ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
+    context: &Context<'_, '_>,
     between: &[ScopeId],
-    use_span: Span,
+    use_extent: Extent,
     moved: &dyn Fn(NodeId) -> bool,
 ) -> bool {
+    let semantic = context.semantic;
     for &scope in between {
         let scope = semantic.scope(scope);
         if scope.kind != ScopeKind::Function {
@@ -1270,7 +1263,11 @@ fn awaits_at(
                 if arrow.r#async(ast) {
                     return true;
                 }
-                if !contains(ast.span(arrow.params(ast).node_id()), use_span) {
+                if !context
+                    .order
+                    .extent(arrow.params(ast).node_id())
+                    .contains(use_extent)
+                {
                     return false;
                 }
                 if moved(scope.node) {
@@ -1372,8 +1369,7 @@ fn scopes_left(
 #[expect(clippy::too_many_arguments)]
 fn shadowed(
     ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
-    renames: &Renames,
+    context: &Context<'_, '_>,
     removed: &dyn Fn(SymbolId) -> bool,
     replaced: &dyn Fn(ReferenceId) -> bool,
     moves: &dyn Fn(usize) -> bool,
@@ -1381,6 +1377,7 @@ fn shadowed(
     previous: Option<&[Option<Shadow>]>,
     references: &mut Vec<(u32, ReferenceId)>,
 ) -> Vec<Option<Shadow>> {
+    let (semantic, renames, order) = (context.semantic, context.renames, context.order);
     let mut shadowed = vec![None; candidates.len()];
     if candidates
         .iter()
@@ -1389,14 +1386,14 @@ fn shadowed(
         return shadowed;
     }
     if references.is_empty() {
-        *references = sorted_references(ast, semantic);
+        *references = sorted_references(order, semantic);
     }
     let mut by_use: Vec<usize> = (0..candidates.len()).collect();
-    by_use.sort_unstable_by_key(|&index| candidates[index].use_span.start);
+    by_use.sort_unstable_by_key(|&index| candidates[index].use_extent.start);
     // The candidate whose content last visited each candidate, plus one.
     let mut visited = vec![0; candidates.len()];
     let mut stack = Vec::new();
-    let mut spans = Vec::new();
+    let mut extents = Vec::new();
     // The bindings of each scope between a use and a declaration, by printed
     // name, in order. Many candidates can share a scope, so each scope is
     // read once.
@@ -1453,23 +1450,23 @@ fn shadowed(
             })
         };
         stack.clear();
-        spans.clear();
-        stack.push((candidate.span, true));
-        // The spans whose references move with the candidate, and whether
+        extents.clear();
+        stack.push((candidate.extent, true));
+        // The extents whose references move with the candidate, and whether
         // the code of each moves with it: a nested candidate moves into the
         // moving code only when it moves.
-        while let Some((span, moving)) = stack.pop() {
-            spans.push((span, moving));
+        while let Some((extent, moving)) = stack.pop() {
+            extents.push((extent, moving));
             let first =
-                by_use.partition_point(|&index| candidates[index].use_span.start < span.start);
+                by_use.partition_point(|&index| candidates[index].use_extent.start < extent.start);
             for &nested in &by_use[first..] {
                 let nested_candidate = &candidates[nested];
-                if nested_candidate.use_span.start >= span.end {
+                if nested_candidate.use_extent.start >= extent.end {
                     break;
                 }
-                if visited[nested] != index + 1 && !contains(span, nested_candidate.span) {
+                if visited[nested] != index + 1 && !extent.contains(nested_candidate.extent) {
                     visited[nested] = index + 1;
-                    stack.push((nested_candidate.span, moving && moves(nested)));
+                    stack.push((nested_candidate.extent, moving && moves(nested)));
                 }
             }
         }
@@ -1479,13 +1476,13 @@ fn shadowed(
         // bindings of that function.
         let shadows = |id: ReferenceId| {
             let reference = semantic.reference(id);
-            let position = ast.span(reference.node);
+            let position = order.extent(reference.node);
             !replaced(id)
                 && !reference.symbol.is_some_and(|symbol| {
                     semantic.declarations(symbol).all(|declaration| {
-                        let declared = ast.span(declaration.node);
-                        spans.iter().any(|&(span, moving)| {
-                            contains(span, declared) && (moving || contains(span, position))
+                        let declared = order.extent(declaration.node);
+                        extents.iter().any(|&(extent, moving)| {
+                            extent.contains(declared) && (moving || extent.contains(position))
                         })
                     })
                 })
@@ -1496,22 +1493,22 @@ fn shadowed(
             shadowed[index] = Some(shadow);
             continue;
         }
-        // Spans are visited in the same order in each round.
-        let first_span = resume.map_or(0, |shadow| shadow.span);
+        // Extents are visited in the same order in each round.
+        let first_extent = resume.map_or(0, |shadow| shadow.extent);
         shadowed[index] =
-            spans[first_span..]
+            extents[first_extent..]
                 .iter()
                 .enumerate()
-                .find_map(|(offset, &(span, _))| {
-                    let span_index = first_span + offset;
+                .find_map(|(offset, &(extent, _))| {
+                    let extent_index = first_extent + offset;
                     let first = match resume {
-                        Some(shadow) if shadow.span == span_index => shadow.reference,
-                        _ => references.partition_point(|(start, _)| *start < span.start),
+                        Some(shadow) if shadow.extent == extent_index => shadow.reference,
+                        _ => references.partition_point(|(start, _)| *start < extent.start),
                     };
                     references[first..]
                         .iter()
                         .enumerate()
-                        .take_while(|(_, (start, _))| *start < span.end)
+                        .take_while(|(_, (start, _))| *start < extent.end)
                         .find_map(|(reference_offset, &(_, id))| {
                             let reference = semantic.reference(id);
                             // Only a resolved reference of a renamed symbol is
@@ -1527,7 +1524,7 @@ fn shadowed(
                             let blocker = binding(name)?;
                             shadows(id).then_some(Shadow {
                                 blocker,
-                                span: span_index,
+                                extent: extent_index,
                                 reference: first + reference_offset,
                             })
                         })
@@ -1541,8 +1538,8 @@ fn shadowed(
 #[derive(Clone, Copy)]
 struct Shadow {
     blocker: SymbolId,
-    /// The index of the span that holds the reference.
-    span: usize,
+    /// The index of the extent that holds the reference.
+    extent: usize,
     /// The index of the reference in the sorted references.
     reference: usize,
 }

@@ -40,6 +40,7 @@ mod defines;
 mod effects;
 mod inline;
 mod loops;
+mod order;
 mod parameters;
 mod properties;
 mod reduce;
@@ -56,7 +57,8 @@ use dead_code::{Branch, Hoisted};
 use defines::Defines;
 use effects::may_have_side_effects;
 use inline::MovedFunctions;
-use reduce::{Constant, Reduction};
+use order::TreeOrder;
+use reduce::{Constant, Declarations, Reduction};
 use statements::StatementList;
 use value::{Value, skip_parentheses};
 
@@ -162,8 +164,22 @@ impl Candidates {
         if options.const_to_let {
             candidates.kept_consts = declarations::kept_consts(ast, &semantic, &dynamic);
         }
+        // The analyses that compare positions in the tree take them from the
+        // walk that scans the declarations.
+        let positions = options.unused
+            || options.reduce_vars
+            || options.collapse_vars
+            || options.reduce_funcs
+            || options.side_effects
+            || options.iife_params
+            || !options.keep_fargs;
+        let (declarations, order) = if positions {
+            Declarations::scan(ast)
+        } else {
+            Default::default()
+        };
         let mut collapse = options.collapse_vars.then(collapse::Builder::default);
-        let mut starts = ParameterStarts::default();
+        let mut starts = ParameterStarts::new(&order);
         let mut local_vars = IdMap::default();
         let mut in_function = IdSet::default();
         // Used names of function and class expressions.
@@ -282,7 +298,7 @@ impl Candidates {
             }
             if let Some(collapse) = &mut collapse {
                 collapse.reference(
-                    ast,
+                    &order,
                     &semantic,
                     &dynamic,
                     &mut candidates.collapse,
@@ -392,8 +408,9 @@ impl Candidates {
             dropped_calls: &candidates.dropped_calls,
             dynamic: &dynamic,
             own_arguments: &own_arguments,
+            order: &order,
         };
-        let mut reduction = Reduction::build(ast, &context);
+        let mut reduction = Reduction::build(ast, &context, declarations);
         for (name, node) in unused_lexical {
             if !reduction.blocks_function(ast, name) {
                 candidates.unused.insert(node);
@@ -491,7 +508,7 @@ impl Candidates {
                         Some(declaration) => {
                             starts.get(ast, &semantic, flags, declaration.scope)?
                         }
-                        None => initialized_from(ast, flags, ast.root_program().node_id())?,
+                        None => initialized_from(ast, &order, flags, ast.root_program().node_id())?,
                     };
                     Some((entry.id, start))
                 })
@@ -502,7 +519,7 @@ impl Candidates {
                     && reference.flags.is_read_only()
                     && pure_symbols
                         .get(symbol)
-                        .is_some_and(|start| ast.span(reference.node).start >= *start)
+                        .is_some_and(|start| order.extent(reference.node).start >= *start)
                 {
                     candidates.pure_reads.insert(reference.node);
                 }
@@ -689,33 +706,48 @@ fn is_global_var(scope: ScopeKind, flags: SymbolFlags) -> bool {
     scope == ScopeKind::Global && flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
 }
 
-/// The offset from which reads of a binding declared in `scope` are
+/// The tree position from which reads of a binding declared in `scope` are
 /// initialized. A parameter or a catch binding is uninitialized while its
 /// list or pattern is evaluated, as in `function f(a = b, b) {}`.
-fn initialized_from(ast: &Ast<'_>, flags: SymbolFlags, scope: NodeId) -> Option<u32> {
+fn initialized_from(
+    ast: &Ast<'_>,
+    order: &TreeOrder,
+    flags: SymbolFlags,
+    scope: NodeId,
+) -> Option<u32> {
     if !flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
         return Some(0);
     }
-    parameters_end(ast, scope)
+    parameters_end(ast, order, scope)
 }
 
-/// The end of the parameters of a function or of a `catch` clause.
-fn parameters_end(ast: &Ast<'_>, scope: NodeId) -> Option<u32> {
+/// The end of the parameters of a function or of a `catch` clause in the
+/// tree.
+fn parameters_end(ast: &Ast<'_>, order: &TreeOrder, scope: NodeId) -> Option<u32> {
     let pattern = match ast.kind_data(scope) {
         NodeKindData::Function(function) => function.params(ast).node_id(),
         NodeKindData::ArrowFunctionExpression(arrow) => arrow.params(ast).node_id(),
         NodeKindData::CatchClause(catch) => catch.param(ast)?.node_id(),
         _ => return None,
     };
-    Some(ast.span(pattern).end)
+    Some(order.extent(pattern).end)
 }
 
 /// `initialized_from` for the parameters of each scope. The parameters of
 /// a function share their scope, so each scope is looked up once.
-#[derive(Default)]
-struct ParameterStarts(IdMap<ScopeId, Option<u32>>);
+struct ParameterStarts<'o> {
+    order: &'o TreeOrder,
+    starts: IdMap<ScopeId, Option<u32>>,
+}
 
-impl ParameterStarts {
+impl<'o> ParameterStarts<'o> {
+    fn new(order: &'o TreeOrder) -> Self {
+        Self {
+            order,
+            starts: IdMap::default(),
+        }
+    }
+
     /// `initialized_from` for a symbol whose declaration with `flags` is in
     /// `scope`.
     fn get(
@@ -728,11 +760,11 @@ impl ParameterStarts {
         if !flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
             return Some(0);
         }
-        if let Some(&start) = self.0.get(scope) {
+        if let Some(&start) = self.starts.get(scope) {
             return start;
         }
-        let start = parameters_end(ast, semantic.scope(scope).node);
-        self.0.insert(scope, start);
+        let start = parameters_end(ast, self.order, semantic.scope(scope).node);
+        self.starts.insert(scope, start);
         start
     }
 }
