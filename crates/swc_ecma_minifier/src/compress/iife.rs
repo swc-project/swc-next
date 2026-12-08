@@ -48,7 +48,8 @@ struct Read {
     node: NodeId,
     /// Whether the read is in a nested function that is inlined first; see
     /// `runs_later`. If that function stays, it can declare a name that a
-    /// moved read would take, so only a constant moves there.
+    /// moved read would take, so only a constant moves there; see
+    /// `runs_later_in`.
     nested: bool,
 }
 
@@ -290,7 +291,7 @@ impl Compressor {
                     }
                 }
                 (Some(argument), Some(read)) => {
-                    if read.nested && !is_constant(ast, argument)
+                    if read.nested && !is_constant(ast, argument) && runs_later_in(ast, value, read)
                         || !self.is_movable_argument(ast, argument)
                     {
                         return None;
@@ -372,6 +373,56 @@ fn is_constant(ast: &Ast<'_>, expr: Expr) -> bool {
             unary.operator(ast) == UnaryOperator::Void && is_constant(ast, unary.argument(ast))
         }
         _ => false,
+    }
+}
+
+/// Whether `read` is still in a function or a class in `value`. A nested
+/// function that was inlined before has moved its code out.
+fn runs_later_in(ast: &Ast<'_>, value: Expr, read: Read) -> bool {
+    let mut finder = Nested {
+        ast,
+        read: read.node,
+        depth: 0,
+        nested: true,
+    };
+    value.visit_with(&mut finder);
+    finder.nested
+}
+
+/// Finds whether a read is in a function or a class, or is missing.
+struct Nested<'a, 'b> {
+    ast: &'b Ast<'a>,
+    read: NodeId,
+    depth: usize,
+    nested: bool,
+}
+
+impl<'a> Visit<'a> for Nested<'a, '_> {
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        match node {
+            NodeKindData::Function(_)
+            | NodeKindData::ArrowFunctionExpression(_)
+            | NodeKindData::Class(_) => self.depth += 1,
+            NodeKindData::IdentifierReference(reference) if reference.node_id() == self.read => {
+                self.nested = self.depth > 0;
+            }
+            _ => {}
+        }
+    }
+
+    fn leave_node(&mut self, node: NodeKindData) {
+        if matches!(
+            node,
+            NodeKindData::Function(_)
+                | NodeKindData::ArrowFunctionExpression(_)
+                | NodeKindData::Class(_)
+        ) {
+            self.depth -= 1;
+        }
     }
 }
 

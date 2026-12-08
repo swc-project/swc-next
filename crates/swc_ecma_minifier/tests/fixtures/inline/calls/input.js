@@ -13,3 +13,4 @@ export function u(v) { return (function (w) { return function () { if (w) v(); }
 export const v = (() => eval(""))();
 export function w(b) { return (() => b.c)()(); }
 export function x(b) { return delete (() => b.c)(); }
+export function y(b) { return (function (c) { return (function (d) { return d + c; })(1); })(b); }
