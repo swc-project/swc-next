@@ -483,6 +483,8 @@ pub struct CompressOptions {
     /// A `var` variable that only plain assignments whose values are unused
     /// write, as in `a = f();`, is removed too, and each assignment is
     /// replaced with its value.
+    /// The unused binding of a `catch` clause is removed, as in
+    /// `catch (e) {}` to `catch {}`.
     /// Enabled by default.
     pub unused: bool,
 }

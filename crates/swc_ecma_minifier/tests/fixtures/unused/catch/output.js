@@ -1,0 +1,1 @@
+export function a(){try{b()}catch{return 1}}export function c(){try{b()}catch(t){return t}}export function d(){try{b()}catch({message:t}){return 1}}export function f(){try{b()}catch{return 1}}export function h(){try{b()}catch(t){return()=>t}}export function i(){try{b()}catch(e){var e=1}return e}export function j(){try{b()}catch(e){for(var e in b);}return e}

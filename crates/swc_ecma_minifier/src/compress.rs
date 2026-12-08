@@ -9,13 +9,13 @@ use swc_next_ecma_ast::{
     BindingProperty, BlockStatement, CallExpression, CatchClause, Class, ClassType,
     ConditionalExpression, DeclData, Directive, ExportDefaultDeclaration,
     ExportDefaultDeclarationKindData, Expr, ExprData, ForStatement, ForStatementInitData,
-    FormalParameter, Function, FunctionBody, FunctionType, GetSpan, IdentifierReference,
-    IfStatement, LogicalExpression, MemberExpression, MethodDefinition, NodeId, NodeKind,
-    NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey, PropertyKeyData,
-    ScopeId, SimpleAssignmentTargetData, SourceType, Span, StaticBlock, Stmt, StmtData, SubRange,
-    SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
-    TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator,
-    VariableKind, WhileStatement,
+    ForStatementLeftData, FormalParameter, Function, FunctionBody, FunctionType, GetSpan,
+    IdentifierReference, IfStatement, LogicalExpression, MemberExpression, MethodDefinition,
+    NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey,
+    PropertyKeyData, ScopeId, SimpleAssignmentTargetData, SourceType, Span, StaticBlock, Stmt,
+    StmtData, SubRange, SwitchCase, SymbolId, TaggedTemplateExpression, TraverseAction,
+    TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryExpression, UnaryOperator,
+    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, WhileStatement,
 };
 use swc_next_ecma_semantic::{
     AnalyzeOptions, NameResolution, Semantic, SymbolFlags, analyze, scope::ScopeKind,
@@ -118,6 +118,8 @@ struct Candidates {
     /// Function bodies in strict code, whose `"use strict"` directives have
     /// no effect.
     strict_bodies: IdSet<NodeId>,
+    /// The bindings of `catch` clauses without uses, which are removed.
+    unused_catch_params: IdSet<NodeId>,
     renames: Renames,
     collapse: Collapse,
     property_renames: PropertyRenames,
@@ -444,11 +446,32 @@ impl Candidates {
                 candidates.unused.insert(node);
             }
         }
+        // The bindings of `catch` clauses that are identifiers, which are
+        // removed when they are unused.
+        let mut catch_params = IdSet::default();
+        if options.unused {
+            for entry in semantic.iter_symbols() {
+                if entry.symbol.flags.contains(SymbolFlags::CATCH_VAR)
+                    && !dynamic.contains(&semantic, entry.id)
+                    && is_catch_param(ast, &semantic, entry.id)
+                {
+                    catch_params.insert(entry.id);
+                }
+            }
+        }
         // A name whose uses are all in removed code, such as the `console`
         // calls that `drop_console` removes, is unused.
         for (symbol, node) in expression_names {
             if !reduction.is_used(&semantic, symbol) {
                 candidates.unused_names.insert(node);
+            }
+        }
+        for symbol in catch_params.iter() {
+            if !reduction.is_used(&semantic, symbol)
+                && let Some(declaration) = semantic.declarations(symbol).next()
+                && !redeclares_catch_param(ast, &semantic, symbol, declaration.scope)
+            {
+                candidates.unused_catch_params.insert(declaration.node);
             }
         }
         candidates.moved = std::mem::take(&mut reduction.moved);
@@ -520,6 +543,8 @@ impl Candidates {
                         && !(options.unused
                             && !options.keep_fnames
                             && entry.symbol.flags.contains(SymbolFlags::FUNCTION_EXPRESSION))
+                        // An unused `catch` binding is removed.
+                        && !catch_params.contains(entry.id)
                         && !dynamic.contains(&semantic, entry.id)
                         && !semantic.declarations(entry.id).any(|declaration| {
                             is_global_var(semantic.scope(declaration.scope).kind, declaration.flags)
@@ -865,6 +890,90 @@ fn is_undefined_string(ast: &Ast<'_>, expr: Expr) -> bool {
 }
 
 /// The name of the identifier that a shorthand binding property binds.
+/// Whether the only declaration of `symbol` is the identifier that a
+/// `catch` clause binds, as `e` in `catch (e) {}`.
+fn is_catch_param(ast: &Ast<'_>, semantic: &Semantic<'_>, symbol: SymbolId) -> bool {
+    let mut declarations = semantic.declarations(symbol);
+    let (Some(declaration), None) = (declarations.next(), declarations.next()) else {
+        return false;
+    };
+    let NodeKindData::CatchClause(clause) = ast.kind_data(semantic.scope(declaration.scope).node)
+    else {
+        return false;
+    };
+    clause.param(ast).is_some_and(|param| {
+        matches!(ast.binding_pattern_data(param),
+            BindingPatternData::BindingIdentifier(binding) if binding.node_id() == declaration.node)
+    })
+}
+
+/// Whether a `var` declaration in the `catch` clause of `scope` writes the
+/// name of its binding `symbol`, as in `catch (e) { var e = 1; }` and
+/// `catch (e) { for (var e in a); }`. Such a declaration writes the binding
+/// of the clause, not the variable that it declares, so the binding is
+/// kept.
+fn redeclares_catch_param(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    symbol: SymbolId,
+    scope: ScopeId,
+) -> bool {
+    struct Redeclaration<'a, 'b> {
+        ast: &'b Ast<'a>,
+        name: &'b [u8],
+        found: bool,
+    }
+    impl Redeclaration<'_, '_> {
+        fn declares(&self, declarator: VariableDeclarator) -> bool {
+            matches!(self.ast.binding_pattern_data(declarator.id(self.ast)),
+                BindingPatternData::BindingIdentifier(binding)
+                    if self.ast.get_utf8(binding.name(self.ast)).as_bytes() == self.name)
+        }
+
+        fn declares_in(&self, declaration: VariableDeclaration) -> bool {
+            declaration
+                .declarators(self.ast)
+                .iter()
+                .any(|id| self.declares(self.ast.get_node_in_sub_range(id)))
+        }
+    }
+    impl<'a> Visit<'a> for Redeclaration<'a, '_> {
+        fn ast(&self) -> &Ast<'a> {
+            self.ast
+        }
+
+        fn enter_node(&mut self, node: NodeKindData) {
+            let left = match node {
+                NodeKindData::VariableDeclarator(declarator) => {
+                    self.found |= declarator.init(self.ast).is_some() && self.declares(declarator);
+                    return;
+                }
+                NodeKindData::ForInStatement(statement) => statement.left(self.ast),
+                NodeKindData::ForOfStatement(statement) => statement.left(self.ast),
+                _ => return,
+            };
+            if let ForStatementLeftData::VariableDeclaration(declaration) =
+                self.ast.for_statement_left_data(left)
+            {
+                self.found |= self.declares_in(declaration);
+            }
+        }
+    }
+
+    let clause = semantic.scope(scope).node;
+    let NodeKindData::CatchClause(clause) = ast.kind_data(clause) else {
+        return true;
+    };
+    let name = ast.get_wtf8(semantic.symbol(symbol).name);
+    let mut finder = Redeclaration {
+        ast,
+        name: name.as_bytes(),
+        found: false,
+    };
+    clause.body(ast).visit_with(&mut finder);
+    finder.found
+}
+
 /// The directives of a body without the `"use strict"` directives that have
 /// no effect: all of them in `strict` code, and repeated ones otherwise.
 /// Returns `None` when none is removed. A directive that a following string
@@ -2540,6 +2649,18 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: CatchClause,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<CatchClause> {
+        // `catch (a) {}` becomes `catch {}` when `a` is unused. A pattern
+        // can run code, so it is kept.
+        if let Some(param) = node.param(ctx.ast)
+            && let BindingPatternData::BindingIdentifier(binding) =
+                ctx.ast.binding_pattern_data(param)
+            && self
+                .candidates
+                .unused_catch_params
+                .contains(binding.node_id())
+        {
+            node.set_param(ctx.ast, None);
+        }
         if let Some(Some(scope)) = self.var_scopes.last_mut()
             && node.param(ctx.ast).is_some()
         {
