@@ -18,3 +18,4 @@ export function z() { const b = ((c) => c + 1)(1); return b * b; }
 export function a1(b) { return ((c) => c === null || c === void 0)(b); }
 export function a2(b) { return (function (c) { return c ? c : {}; })(b); }
 export function a3(b) { const c = d(); return c(b); function e(f) { return f.g; } function d() { return b ? e : 0; } }
+export function a4(b) { return ((c) => ((d) => b.e)(c)())(1); }

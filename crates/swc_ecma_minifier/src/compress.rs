@@ -3170,7 +3170,8 @@ impl Compressor {
                 let value = self.compress_moved(ast, value, context.flags());
                 return Some(self.kept_branch(ast, node, value));
             }
-            self.reference_positions.remove(node.node_id());
+            // The mark stays: substituting an outer call's argument can make
+            // this call inlinable when its ancestors are compressed again.
         }
         match ast.expr_data(node) {
             ExprData::IdentifierReference(_) | ExprData::MemberExpression(_) => {
