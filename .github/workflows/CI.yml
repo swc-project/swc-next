@@ -57,6 +57,10 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2v1
       - name: Run cargo check for all targets
         run: cargo check --all --all-targets
+      # No workspace crate enables every feature of `swc_next`, such as
+      # `js_minifier`, so the checks above do not build them.
+      - name: Run cargo check for all features of swc_next
+        run: cargo check -p swc_next --all-features --all-targets
 
   cargo-test:
     name: Test (${{ matrix.name }})
@@ -74,6 +78,8 @@ jobs:
       - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2v1
       - name: Run tests
         run: cargo test --workspace --locked
+      - name: Run tests for all features of swc_next
+        run: cargo test -p swc_next --all-features --locked
 
   cargo-test-main:
     name: Test
