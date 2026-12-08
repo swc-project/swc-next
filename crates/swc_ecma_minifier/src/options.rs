@@ -489,7 +489,7 @@ pub struct CompressOptions {
     /// write, as in `a = f();`, is removed too, and each assignment is
     /// replaced with its value.
     /// The unused binding of a `catch` clause is removed, as in
-    /// `catch (e) {}` to `catch {}`.
+    /// `catch (e) {}` to `catch {}`, which needs ES2019.
     /// Enabled by default.
     pub unused: bool,
 }
