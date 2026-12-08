@@ -348,7 +348,8 @@ impl Candidates {
                     if let Some(&binding) = local_vars.get(symbol) {
                         candidates.typeofs.insert(reference.node, binding);
                     }
-                    if options.conditionals && in_function.contains(symbol) {
+                    if (options.conditionals || options.comparisons) && in_function.contains(symbol)
+                    {
                         candidates.local_references.insert(reference.node);
                     }
                 }
@@ -2828,11 +2829,18 @@ impl Compressor {
                 } else {
                     None
                 };
-                removed.or_else(|| {
-                    (self.options.booleans && context.unused)
-                        .then(|| booleans::flip_unused_logical(ast, node, logical))
-                        .flatten()
-                })
+                removed
+                    .or_else(|| {
+                        self.options
+                            .comparisons
+                            .then(|| self.compress_nullish_check(ast, logical))
+                            .flatten()
+                    })
+                    .or_else(|| {
+                        (self.options.booleans && context.unused)
+                            .then(|| booleans::flip_unused_logical(ast, node, logical))
+                            .flatten()
+                    })
             }
             ExprData::UnaryExpression(unary)
                 if self.options.booleans

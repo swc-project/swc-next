@@ -8,7 +8,8 @@ that are referenced once to their reference, and removes unused local
 declarations, unused names of function and class expressions, and computations
 whose values are unused and have no side effects. It rewrites `if` statements
 and returns as shorter expressions and shortens comparisons, such as `===` to
-`==` for operands of the same type, and property names, such as `a["b"]` to
+`==` for operands of the same type and `a === null || a === void 0` to
+`a == null`, and property names, such as `a["b"]` to
 `a.b`. Arrow functions that only return a value lose their block body, such
 as `() => { return a; }` to `() => a`. It calls global constructors whose result does not depend on `new`,
 such as `new Error(a)`, without `new`; this assumes that the program does not
