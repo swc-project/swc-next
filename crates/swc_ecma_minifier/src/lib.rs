@@ -43,6 +43,7 @@ mod compress;
 mod dynamic;
 mod id_set;
 mod mangle;
+mod mangle_private;
 mod mangle_props;
 mod options;
 
