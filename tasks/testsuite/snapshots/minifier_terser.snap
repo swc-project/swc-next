@@ -1,6 +1,6 @@
 minifier * terser
 ========================
-Positive Passed: 261/1577 (16.55%)
+Positive Passed: 262/1577 (16.61%)
 Negative Passed: 597/610 (97.87%)
 Panicked: 0/2187 (0.00%)
 Skipped: 353/2187 (16.14%)
@@ -219,7 +219,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructurin
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/unused_destructuring_getter_side_effect_2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/unused_destructuring_multipass/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/destructuring/unused_destructuring_object_method_param/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/directives/class_directives_compression/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/assign_binding/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/assign_chain/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/cascade_drop_assign/input.js - output differs from reference output

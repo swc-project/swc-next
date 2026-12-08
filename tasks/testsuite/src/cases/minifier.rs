@@ -126,6 +126,7 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
             const_to_let: option("const_to_let"),
             dead_code: option("dead_code"),
             defines: defines(config.get("global_defs")),
+            directives: option("directives"),
             // Terser and SWC disable `drop_console` even with `defaults`.
             drop_console: config.get("drop_console") == Some(&Value::Bool(true)),
             drop_debugger: option("drop_debugger"),

@@ -19,7 +19,8 @@ local variable that is read once, and an assignment to a local variable, into
 the read that follows, such as `var a = f(); return a.b` to `return f().b`. It
 also joins adjacent statements: expression statements with the comma operator
 and declarations of the same kind, and it removes empty statements, unneeded
-blocks, and `debugger` statements. Opt-in options replace user-defined global
+blocks, `debugger` statements, and `"use strict"` directives in code that is
+already strict. Opt-in options replace user-defined global
 constants, such as `process.env.NODE_ENV`, before folding, and remove
 `console` calls and the unused calls of functions that the options mark as
 pure. When the parser keeps comments, calls annotated with

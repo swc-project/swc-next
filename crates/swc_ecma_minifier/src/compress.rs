@@ -7,14 +7,15 @@ use swc_next_ecma_ast::{
     AssignmentOperator, AssignmentPattern, AssignmentTargetData, Ast, AstCtx, AstUtf8,
     BinaryExpression, BinaryOperator, BindingIdentifier, BindingPattern, BindingPatternData,
     BindingProperty, BlockStatement, CallExpression, CatchClause, Class, ClassType,
-    ConditionalExpression, DeclData, ExportDefaultDeclaration, ExportDefaultDeclarationKindData,
-    Expr, ExprData, ForStatement, ForStatementInitData, FormalParameter, Function, FunctionBody,
-    FunctionType, GetSpan, IdentifierReference, IfStatement, LogicalExpression, MemberExpression,
-    MethodDefinition, NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition,
-    PropertyKey, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Span, StaticBlock, Stmt,
-    StmtData, SubRange, SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut,
-    TraverseMutCtx, TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration,
-    VariableDeclarator, VariableKind, WhileStatement,
+    ConditionalExpression, DeclData, Directive, ExportDefaultDeclaration,
+    ExportDefaultDeclarationKindData, Expr, ExprData, ForStatement, ForStatementInitData,
+    FormalParameter, Function, FunctionBody, FunctionType, GetSpan, IdentifierReference,
+    IfStatement, LogicalExpression, MemberExpression, MethodDefinition, NodeId, NodeKind,
+    NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey, PropertyKeyData,
+    ScopeId, SimpleAssignmentTargetData, SourceType, Span, StaticBlock, Stmt, StmtData, SubRange,
+    SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
+    TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator,
+    VariableKind, WhileStatement,
 };
 use swc_next_ecma_semantic::{
     AnalyzeOptions, NameResolution, Semantic, SymbolFlags, analyze, scope::ScopeKind,
@@ -114,6 +115,9 @@ struct Candidates {
     /// Reads that can be the root of a callee in `pure_funcs`: removing
     /// them cannot make a declaration removable.
     pure_roots: IdSet<NodeId>,
+    /// Function bodies in strict code, whose `"use strict"` directives have
+    /// no effect.
+    strict_bodies: IdSet<NodeId>,
     renames: Renames,
     collapse: Collapse,
     property_renames: PropertyRenames,
@@ -139,6 +143,7 @@ impl Candidates {
             && !options.side_effects
             && !options.typeofs
             && !options.unused
+            && !options.directives
             && !options.drop_console
             && options.pure_funcs.is_empty()
             && options.defines.is_empty()
@@ -153,6 +158,28 @@ impl Candidates {
         let ast = unsafe { ast.ast_mut() };
         // Dynamic lookup can observe declarations absent from the static use index.
         let dynamic = DynamicScopes::build(ast, &semantic);
+        if options.directives {
+            for entry in semantic.iter_scopes() {
+                let body = match ast.kind_data(entry.scope.node) {
+                    NodeKindData::Function(function) => Some(function.body(ast)),
+                    NodeKindData::ArrowFunctionExpression(arrow) => {
+                        match ast.arrow_function_body_data(arrow.body(ast)) {
+                            ArrowFunctionBodyData::FunctionBody(body) => Some(body),
+                            ArrowFunctionBodyData::Expr(_) => None,
+                        }
+                    }
+                    _ => None,
+                };
+                if let Some(body) = body
+                    && entry
+                        .scope
+                        .parent
+                        .is_some_and(|parent| semantic.scope(parent).flags.strict)
+                {
+                    candidates.strict_bodies.insert(body.node_id());
+                }
+            }
+        }
         if let Some(mangle) = mangle {
             candidates.renames = Renames::build(ast, &semantic, &dynamic, mangle);
             if let Some(props) = &mangle.props {
@@ -838,6 +865,45 @@ fn is_undefined_string(ast: &Ast<'_>, expr: Expr) -> bool {
 }
 
 /// The name of the identifier that a shorthand binding property binds.
+/// The directives of a body without the `"use strict"` directives that have
+/// no effect: all of them in `strict` code, and repeated ones otherwise.
+/// Returns `None` when none is removed. A directive that a following string
+/// statement would replace is kept.
+fn redundant_directives(
+    ast: &mut Ast<'_>,
+    directives: SubRange<Directive>,
+    body: SubRange<Stmt>,
+    strict: bool,
+) -> Option<SubRange<Directive>> {
+    let mut seen = strict;
+    let mut kept = Vec::new();
+    let mut removed = false;
+    for id in directives.iter() {
+        let directive = ast.get_node_in_sub_range(id);
+        if ast.get_utf8(directive.value(ast)) == "use strict" {
+            if seen {
+                removed = true;
+                continue;
+            }
+            seen = true;
+        }
+        kept.push(directive);
+    }
+    if !removed {
+        return None;
+    }
+    // Without directives, a leading string statement would become one.
+    if kept.is_empty()
+        && body.get_node(ast, 0).is_some_and(|statement| {
+            matches!(ast.stmt_data(statement), StmtData::ExpressionStatement(statement)
+                if matches!(ast.expr_data(statement.expression(ast)), ExprData::StringLiteral(_)))
+        })
+    {
+        return None;
+    }
+    Some(ast.add_sub_range(kept))
+}
+
 /// Replaces the block body of an arrow function that only returns a value
 /// with the value, as in `() => { return a; }` to `() => a`.
 fn concise_arrow_body(ast: &mut Ast<'_>, node: ArrowFunctionExpression) {
@@ -2102,6 +2168,14 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             rewrite.binary.set_operator(ctx.ast, operator);
         }
         let ast = &mut *ctx.ast;
+        if self.options.directives {
+            let strict = ast.source_type() == SourceType::Module;
+            if let Some(directives) =
+                redundant_directives(ast, node.directives(ast), node.body(ast), strict)
+            {
+                node.set_directives(ast, directives);
+            }
+        }
         if let Some(body) = self.compress_scope_list(ast, node.body(ast)) {
             node.set_body(ast, body);
         }
@@ -2247,6 +2321,14 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<FunctionBody> {
         let ast = &mut *ctx.ast;
+        if self.options.directives {
+            let strict = self.candidates.strict_bodies.contains(node.node_id());
+            if let Some(directives) =
+                redundant_directives(ast, node.directives(ast), node.body(ast), strict)
+            {
+                node.set_directives(ast, directives);
+            }
+        }
         // Values move first: the tail rewrite depends on the statements that
         // remain.
         if let Some(body) = self.collapse(ast, node.body(ast), true) {
