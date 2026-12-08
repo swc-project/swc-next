@@ -1340,7 +1340,18 @@ impl Reduction {
         };
         match container {
             Container::Function(function) => function.visit_with(&mut finder),
-            Container::Declarator(declarator) => declarator.visit_with(&mut finder),
+            Container::Declarator(declarator) => {
+                declarator.visit_with(&mut finder);
+                // The traversal drops a removed declarator whole, or keeps
+                // the side effects of its initializer without the reads of
+                // local bindings that cannot throw; see `container`.
+                for &id in &finder.found {
+                    let node = context.semantic.reference(id).node;
+                    if is_pure_local_read(ast, context, node) {
+                        self.dropped_reads.insert(node);
+                    }
+                }
+            }
             Container::Class(class) => class.body(ast).visit_with(&mut finder),
             Container::Effects(declarator) => {
                 if let Some(init) = declarator.init(ast) {
@@ -1501,8 +1512,12 @@ impl Reduction {
         }
         let declarator = declarations.statement(declaration.node)?;
         let container = Container::Declarator(declarator.node);
+        // A read of a local binding that is initialized whenever it can run
+        // cannot throw, so an alias such as `var a = b` is removed with its
+        // read.
+        let pure = |node: NodeId| replaced(node) || is_pure_local_read(ast, context, node);
         let constant = match declarator.init {
-            Some(init) if may_have_side_effects_with(ast, init, &replaced) => {
+            Some(init) if may_have_side_effects_with(ast, init, &pure) => {
                 if self.constant(ast, context, init).is_none() {
                     // The initializer of a declarator in skipped code never
                     // runs. The traversal removes the declarator before it
