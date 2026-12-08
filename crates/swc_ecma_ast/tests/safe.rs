@@ -505,7 +505,7 @@ fn borrow_and_borrow_mut() {
     assert_eq!(ast.node_kinds().raw, [NodeKind::IdentifierReference]);
 }
 
-/// Verifies `Key<SubRange>::split_off` and `remove_first` on a three-statement list (`; ; ;`).
+/// Verifies `SubRange::split_off` and `remove_first` on a three-statement list (`; ; ;`).
 #[test]
 fn sub_range_operations() {
     let allocator = Allocator::new();
@@ -530,7 +530,7 @@ fn sub_range_operations() {
     });
 }
 
-/// Verifies branded `Key<Comment>` inspection, text decoding (`Comment::value`),
+/// Verifies `Comment` inspection, text decoding (`Comment::text`),
 /// `create_comments_map`, `retarget_comments`, `set_attached_comments`, and `clear_attached_comments`.
 ///
 /// Source:
