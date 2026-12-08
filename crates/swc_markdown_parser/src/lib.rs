@@ -1310,6 +1310,18 @@ mod tests {
             );
 
             assert_eq!(
+                links("Contact +alerts@example.org.", options),
+                ["+alerts@example.org"]
+            );
+
+            assert_eq!(
+                links("Contact alerts+deploy@example.org.", options),
+                ["alerts+deploy@example.org"]
+            );
+
+            assert!(links(r"Contact \+alerts@example.org.", options).is_empty());
+
+            assert_eq!(
                 links("(.archive@example.org)", options),
                 [".archive@example.org"]
             );

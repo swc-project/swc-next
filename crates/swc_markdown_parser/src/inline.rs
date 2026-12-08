@@ -726,24 +726,20 @@ impl<'a> Parser<'a> {
                     };
                     (p, next, kind)
                 }),
-                b if autolink::EMAIL_LOCAL_BYTES.contains(b)
-                    && (b != b'+' || self.options.dialect == Dialect::Extended) =>
-                {
-                    autolink::literal(
-                        &self.input.text[p..end],
-                        (p > start).then(|| bytes[p - 1]),
-                        self.options.dialect,
-                        autolinks,
-                        || {
-                            nodes.last().and_then(|node| {
-                                (p == text_start + 1 && matches!(node.kind, InlineKind::Autolink))
-                                    .then(|| node.span.text(self.source))
-                            })
-                        },
-                        &mut self.work,
-                    )
-                    .map(|size| (p, p + size, InlineKind::Autolink))
-                }
+                b if autolink::EMAIL_LOCAL_BYTES.contains(b) => autolink::literal(
+                    &self.input.text[p..end],
+                    (p > start).then(|| bytes[p - 1]),
+                    self.options.dialect,
+                    autolinks,
+                    || {
+                        nodes.last().and_then(|node| {
+                            (p == text_start + 1 && matches!(node.kind, InlineKind::Autolink))
+                                .then(|| node.span.text(self.source))
+                        })
+                    },
+                    &mut self.work,
+                )
+                .map(|size| (p, p + size, InlineKind::Autolink)),
                 _ => None,
             };
             if let Some((begin, next, kind)) = value {
