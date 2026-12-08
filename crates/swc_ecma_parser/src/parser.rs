@@ -11901,59 +11901,64 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
         let result = (|| {
             let mut end = start + 1;
-            while self.current_token.tag() != TokenTag::RightBrace
-                && self.current_token.tag() != TokenTag::Eof
-            {
-                let property = if self.eat(TokenTag::Spread)? {
-                    let spread_start = self.lexer.state.prev_token_end - 3;
-                    let expression = self.parse_expr(
-                        Precedence::Assignment,
-                        ParseExpressionOpts {
-                            allow_type_binding_identifiers: true,
-                        },
-                    )?;
-                    let spread = self.ast.spread_element(
-                        Span::new(spread_start, expression.span(&self.ast).end),
-                        expression,
-                    );
-                    ObjectPropertyKind::SpreadElement(spread)
-                } else {
-                    self.parse_cover_property()?
-                };
-                end = property.span(&self.ast).end;
-                self.cover.scratch.append(property);
-                let comma = self.current_token.span();
-                if self.eat(TokenTag::Comma)? {
-                    if self.current_token.tag() == TokenTag::RightBrace
-                        && let Some(spread) = property.as_spread_element(&self.ast)
-                    {
-                        self.record_cover_trailing_comma(spread, comma);
-                    }
-                } else if self.current_token.tag() != TokenTag::RightBrace {
-                    self.report_expected(
-                        self.current_token.span(),
-                        "Expected ',' or '}' in object",
-                        ReportOptions {
-                            help: Some(Cow::Borrowed(
-                                "Add a comma between properties or close the object with '}'.",
-                            )),
-                            ..ReportOptions::default()
-                        },
-                    );
-                    return None;
-                }
-            }
             if self.current_token.tag() != TokenTag::RightBrace {
-                self.report(
-                    Span::new(start, end),
-                    "Unterminated object",
-                    ReportOptions {
-                        help: Some(Cow::Borrowed("Add a closing '}' to complete the object.")),
-                        labels: vec![self.label(Span::new(start, start + 1), "Opened here")],
-                        ..ReportOptions::default()
-                    },
-                );
-                return None;
+                loop {
+                    if self.current_token.tag() == TokenTag::Eof {
+                        self.report(
+                            Span::new(start, end),
+                            "Unterminated object",
+                            ReportOptions {
+                                help: Some(Cow::Borrowed(
+                                    "Add a closing '}' to complete the object.",
+                                )),
+                                labels: vec![self.label(Span::new(start, start + 1), "Opened here")],
+                                ..ReportOptions::default()
+                            },
+                        );
+                        return None;
+                    }
+                    let property = if self.eat(TokenTag::Spread)? {
+                        let spread_start = self.lexer.state.prev_token_end - 3;
+                        let expression = self.parse_expr(
+                            Precedence::Assignment,
+                            ParseExpressionOpts {
+                                allow_type_binding_identifiers: true,
+                            },
+                        )?;
+                        let spread = self.ast.spread_element(
+                            Span::new(spread_start, expression.span(&self.ast).end),
+                            expression,
+                        );
+                        ObjectPropertyKind::SpreadElement(spread)
+                    } else {
+                        self.parse_cover_property()?
+                    };
+                    end = property.span(&self.ast).end;
+                    self.cover.scratch.append(property);
+                    let comma = self.current_token.span();
+                    if self.eat(TokenTag::Comma)? {
+                        if self.current_token.tag() == TokenTag::RightBrace {
+                            if let Some(spread) = property.as_spread_element(&self.ast) {
+                                self.record_cover_trailing_comma(spread, comma);
+                            }
+                            break;
+                        }
+                    } else if self.current_token.tag() == TokenTag::RightBrace {
+                        break;
+                    } else {
+                        self.report_expected(
+                            self.current_token.span(),
+                            "Expected ',' or '}' in object",
+                            ReportOptions {
+                                help: Some(Cow::Borrowed(
+                                    "Add a comma between properties or close the object with '}'.",
+                                )),
+                                ..ReportOptions::default()
+                            },
+                        );
+                        return None;
+                    }
+                }
             }
             end = self.current_token.end();
             self.advance()?;
