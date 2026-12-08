@@ -102,6 +102,12 @@ const STABLE_GLOBALS: [&[u8]; 18] = [
 const STABLE_NAMESPACES: usize = 9;
 
 impl Collapse {
+    /// Whether `read` cannot throw and reads a binding that no code
+    /// assigns, so code that runs before or after it cannot change it.
+    pub(super) fn is_stable(&self, read: NodeId) -> bool {
+        self.stable.contains(read)
+    }
+
     /// Records the read of each binding whose initializer can move into it,
     /// and the bindings with a second read that the traversal can remove.
     pub(super) fn set_reads(
@@ -1788,7 +1794,7 @@ impl Compressor {
     /// the operands whose context changed, as the traversal would have
     /// compressed it there. Moved values come from positions whose value is
     /// used, so only the operands that the new context reaches change.
-    fn compress_moved(&mut self, ast: &mut Ast<'_>, expr: Expr, flags: Flags) -> Expr {
+    pub(super) fn compress_moved(&mut self, ast: &mut Ast<'_>, expr: Expr, flags: Flags) -> Expr {
         if Context::at(ast, expr, flags).flags() == 0 {
             return expr;
         }
@@ -1834,7 +1840,12 @@ impl Compressor {
 
     /// Compresses an expression whose child was replaced, as its exit hooks
     /// would. Returns the expression that replaces it, if any.
-    fn recompress(&mut self, ast: &mut Ast<'_>, expr: Expr, flags: Flags) -> Option<Expr> {
+    pub(super) fn recompress(
+        &mut self,
+        ast: &mut Ast<'_>,
+        expr: Expr,
+        flags: Flags,
+    ) -> Option<Expr> {
         match ast.expr_data(expr) {
             ExprData::BinaryExpression(binary) => self.compress_binary(ast, binary),
             ExprData::MemberExpression(member) if self.options.properties => {

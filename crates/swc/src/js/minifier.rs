@@ -101,6 +101,8 @@ pub struct JsCompressConfig {
     /// Remove trailing parameters of immediately called function
     /// expressions that are unused or receive no argument.
     pub iife_params: Option<bool>,
+    /// Replace calls of functions that only return a value with the value.
+    pub inline: Option<bool>,
     /// Join adjacent declarations of the same kind, and move uninitialized
     /// `var` declarations of a function to its first `var` declaration.
     pub join_vars: Option<bool>,
@@ -168,6 +170,7 @@ impl From<JsCompressConfig> for CompressOptions {
             hoist_vars: options.hoist_vars.unwrap_or(defaults.hoist_vars),
             if_return: options.if_return.unwrap_or(defaults.if_return),
             iife_params: options.iife_params.unwrap_or(defaults.iife_params),
+            inline: options.inline.unwrap_or(defaults.inline),
             join_vars: options.join_vars.unwrap_or(defaults.join_vars),
             keep_classnames: options.keep_classnames.unwrap_or(defaults.keep_classnames),
             keep_fargs: options.keep_fargs.unwrap_or(defaults.keep_fargs),

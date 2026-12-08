@@ -4,7 +4,8 @@ JavaScript AST optimization for SWC Next. Compression folds constant
 expressions, removes branches that constant conditions never run, shortens
 booleans, negations, and unshadowed global constants, shortens `typeof`
 comparisons with `"undefined"`, inlines local constants, moves local functions
-that are referenced once to their reference, and removes unused local
+that are referenced once to their reference, replaces calls of functions that
+only return a value with the value, and removes unused local
 declarations, unused names of function and class expressions, and computations
 whose values are unused and have no side effects. It rewrites `if` statements
 and returns as shorter expressions and shortens comparisons, such as `===` to

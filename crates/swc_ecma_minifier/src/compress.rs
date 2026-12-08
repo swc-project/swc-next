@@ -39,6 +39,7 @@ mod dead_code;
 mod declarations;
 mod defines;
 mod effects;
+mod iife;
 mod inline;
 mod loops;
 mod order;
@@ -120,6 +121,8 @@ struct Candidates {
     strict_bodies: IdSet<NodeId>,
     /// The bindings of `catch` clauses without uses, which are removed.
     unused_catch_params: IdSet<NodeId>,
+    /// Functions whose calls become their values; see `iife`.
+    inline: iife::Inline,
     renames: Renames,
     collapse: Collapse,
     property_renames: PropertyRenames,
@@ -488,6 +491,9 @@ impl Candidates {
             {
                 candidates.unused_catch_params.insert(declaration.node);
             }
+        }
+        if options.inline {
+            candidates.inline = iife::Inline::build(ast, &semantic, &dynamic, &reduction);
         }
         candidates.moved = std::mem::take(&mut reduction.moved);
         candidates.removed_functions = reduction.functions;
@@ -3136,6 +3142,16 @@ impl Compressor {
     /// is used as `context` says. Returns the expression that replaces it,
     /// if any.
     fn compress_expr(&mut self, ast: &mut Ast<'_>, node: Expr, context: Context) -> Option<Expr> {
+        // A call that `collapse_vars` gives a function is compressed again
+        // here too.
+        if self.options.inline
+            && let ExprData::CallExpression(call) = ast.expr_data(node)
+            && let Some(value) = self.inline_call(ast, call)
+        {
+            // The value takes the context of the call, such as a test where
+            // only its truthiness is used.
+            return Some(self.compress_moved(ast, value, context.flags()));
+        }
         match ast.expr_data(node) {
             ExprData::IdentifierReference(_) | ExprData::MemberExpression(_) => {
                 self.global(ast, node)

@@ -1,0 +1,460 @@
+//! Calls of functions that only return a value (`inline`).
+//!
+//! `(function (a) { return a.b; })(c)` becomes `c.b`: the function is called
+//! where it is written, so the call is replaced with the returned value, and
+//! each parameter read takes its argument. The analysis finds the
+//! parameters that are read at most once and that nothing writes, outside
+//! nested functions and classes, which can run the read later, except
+//! functions that are inlined first. Only a constant moves into those,
+//! because a function that stays can declare a name that a moved read would
+//! take. The
+//! traversal decides each call when it leaves the call, so the function and
+//! the arguments are final, and a function that compression reduced to a
+//! returned value, or a callee that folded to a function, is inlined in the
+//! same pass. An argument moves into the read of its parameter only when
+//! the move cannot change its value or what runs before it: a constant, or a
+//! read of a local variable that nothing assigns. The expressions around a
+//! read that takes an argument are compressed again, so a constant argument
+//! folds as if it were written there.
+
+use rustc_hash::FxHashMap;
+use swc_next_ecma_ast::{
+    ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, Ast, CallExpression, Expr,
+    ExprData, FormalParameterItem, FormalParameterItemData, FormalParameterPatternData,
+    FormalParameters, Function, FunctionBody, NodeId, NodeKindData, ScopeId, StmtData,
+    TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryOperator, Visit, VisitWith,
+};
+use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
+
+use super::{Compressor, FunctionContext, reduce::Reduction, undefined, value::skip_parentheses};
+use crate::{dynamic::DynamicScopes, id_set::IdSet};
+
+/// The parameters whose reads an inlined call can replace, decided before
+/// the traversal.
+#[derive(Default)]
+pub(super) struct Inline {
+    /// The only read of each parameter that is read at most once and that
+    /// nothing writes, by binding node. `None` for an unused parameter.
+    reads: FxHashMap<NodeId, Option<Read>>,
+    /// Reads that `collapse_vars` would target outside a function; see
+    /// `Reduction::nested_collapse_reads`.
+    blocked: IdSet<NodeId>,
+}
+
+/// The read of a parameter.
+#[derive(Clone, Copy)]
+struct Read {
+    node: NodeId,
+    /// Whether the read is in a nested function that is inlined first; see
+    /// `runs_later`. If that function stays, it can declare a name that a
+    /// moved read would take, so only a constant moves there.
+    nested: bool,
+}
+
+impl Inline {
+    /// Finds the parameters of function expressions and arrow functions,
+    /// and of the function declarations that `reduce_funcs` can move.
+    pub(super) fn build(
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        dynamic: &DynamicScopes,
+        reduction: &Reduction,
+    ) -> Self {
+        let mut inline = Self::default();
+        inline.blocked.extend(&reduction.nested_collapse_reads);
+        // Functions that are called where they are written and only return
+        // a value, which are inlined before the calls around them.
+        let mut transparent = IdSet::default();
+        for index in 0..ast.node_count() {
+            let node = NodeId::from_usize(index);
+            if let NodeKindData::CallExpression(call) = ast.kind_data(node) {
+                let callee = skip_parentheses(ast, call.callee(ast));
+                if !call.optional(ast) && inlinable(ast, callee).is_some() {
+                    transparent.insert(callee.node_id());
+                }
+            }
+        }
+        for entry in semantic.iter_scopes() {
+            if entry.scope.kind != ScopeKind::Function {
+                continue;
+            }
+            let params = match ast.kind_data(entry.scope.node) {
+                NodeKindData::Function(function) => function.params(ast),
+                NodeKindData::ArrowFunctionExpression(arrow) => arrow.params(ast),
+                _ => continue,
+            };
+            for id in params.items(ast).iter() {
+                let item = ast.get_node_in_sub_range(id);
+                if let Some((binding, read)) = parameter_read(
+                    ast,
+                    semantic,
+                    dynamic,
+                    reduction,
+                    &transparent,
+                    item,
+                    entry.id,
+                ) {
+                    inline.reads.insert(binding, read);
+                }
+            }
+        }
+        inline
+    }
+}
+
+/// The binding of a parameter that is read at most once, outside nested
+/// functions and classes, and that nothing writes, with its read.
+fn parameter_read(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    dynamic: &DynamicScopes,
+    reduction: &Reduction,
+    transparent: &IdSet<NodeId>,
+    item: FormalParameterItem,
+    function: ScopeId,
+) -> Option<(NodeId, Option<Read>)> {
+    let FormalParameterItemData::FormalParameter(parameter) = ast.formal_parameter_item_data(item)
+    else {
+        return None;
+    };
+    if parameter.initializer(ast).is_some() {
+        return None;
+    }
+    let FormalParameterPatternData::BindingIdentifier(binding) =
+        ast.formal_parameter_pattern_data(parameter.pattern(ast))
+    else {
+        return None;
+    };
+    let symbol = semantic.symbol_of(binding.node_id())?;
+    let mut declarations = semantic.declarations(symbol);
+    if dynamic.contains(semantic, symbol)
+        || declarations.next().is_none()
+        || declarations.next().is_some()
+    {
+        return None;
+    }
+    // Every use must be a read, also in code that the traversal removes,
+    // where a write would still run until then.
+    if semantic
+        .uses(symbol)
+        .iter()
+        .any(|id| !semantic.reference(*id).flags.is_read_only())
+    {
+        return None;
+    }
+    let mut uses = reduction.live_uses(semantic, symbol);
+    let read = match (uses.next(), uses.next()) {
+        (None, _) => None,
+        (Some(id), None) => {
+            let reference = semantic.reference(id);
+            if !reference.flags.is_read_only()
+                || reference.resolution() != NameResolution::Resolved(symbol)
+                || runs_later(semantic, Some(transparent), reference.scope, function)
+            {
+                return None;
+            }
+            Some(Read {
+                node: reference.node,
+                nested: runs_later(semantic, None, reference.scope, function),
+            })
+        }
+        _ => return None,
+    };
+    Some((binding.node_id(), read))
+}
+
+/// Whether `scope` is in a function, a class, or a class static block that
+/// is nested in `function`, whose code runs later or more than once. A
+/// function in `transparent` is inlined first, so its code moves out of it.
+fn runs_later(
+    semantic: &Semantic<'_>,
+    transparent: Option<&IdSet<NodeId>>,
+    scope: ScopeId,
+    function: ScopeId,
+) -> bool {
+    let mut ancestor = Some(scope);
+    while let Some(id) = ancestor {
+        if id == function {
+            return false;
+        }
+        let scope = semantic.scope(id);
+        if matches!(scope.kind, ScopeKind::StaticBlock | ScopeKind::Class)
+            || scope.kind == ScopeKind::Function
+                && transparent.is_none_or(|transparent| !transparent.contains(scope.node))
+        {
+            return true;
+        }
+        ancestor = scope.parent;
+    }
+    true
+}
+
+/// The value that a function body only returns: `a` for `return a;`. A body
+/// with a directive or another statement, or `return;`, returns `None`.
+fn returned_value(ast: &Ast<'_>, body: FunctionBody) -> Option<Expr> {
+    let statements = body.body(ast);
+    if !body.directives(ast).is_empty() || statements.len() != 1 {
+        return None;
+    }
+    let StmtData::ReturnStatement(statement) = ast.stmt_data(statements.get_node(ast, 0)?) else {
+        return None;
+    };
+    statement.argument(ast)
+}
+
+/// The value that an arrow function only returns.
+fn arrow_value(ast: &Ast<'_>, arrow: ArrowFunctionExpression) -> Option<Expr> {
+    match ast.arrow_function_body_data(arrow.body(ast)) {
+        ArrowFunctionBodyData::Expr(value) => Some(value),
+        ArrowFunctionBodyData::FunctionBody(body) => returned_value(ast, body),
+    }
+}
+
+/// The parameters and the returned value of a callee that can be inlined:
+/// a function expression without a name, that is not async or a
+/// generator, and that does not read `this`, `arguments`, `super`, or
+/// `new.target`, or an arrow function that is not async, which takes these
+/// from its surroundings. A function that reads `eval` stays, because a
+/// direct `eval` runs in its scope.
+fn inlinable(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters, Expr)> {
+    // A direct `eval` runs in the scope of the function.
+    let mut finder = Eval { ast, found: false };
+    callee.visit_with(&mut finder);
+    if finder.found {
+        return None;
+    }
+    match ast.expr_data(callee) {
+        ExprData::Function(function) => {
+            if function.id(ast).is_some() || function.generator(ast) || function.r#async(ast) {
+                return None;
+            }
+            let value = returned_value(ast, function.body(ast))?;
+            if uses_function_context(ast, function) {
+                return None;
+            }
+            Some((function.params(ast), value))
+        }
+        ExprData::ArrowFunctionExpression(arrow) if !arrow.r#async(ast) => {
+            Some((arrow.params(ast), arrow_value(ast, arrow)?))
+        }
+        _ => None,
+    }
+}
+
+fn uses_function_context(ast: &Ast<'_>, function: Function) -> bool {
+    let mut finder = FunctionContext { ast, found: false };
+    function.visit_with(&mut finder);
+    finder.found
+}
+
+impl Compressor {
+    /// Replaces a call of a function that only returns a value with the
+    /// value, with each parameter read replaced with its argument.
+    pub(super) fn inline_call(&mut self, ast: &mut Ast<'_>, call: CallExpression) -> Option<Expr> {
+        if call.optional(ast) {
+            return None;
+        }
+        let (params, value) = inlinable(ast, skip_parentheses(ast, call.callee(ast)))?;
+        if params.rest(ast).is_some() {
+            return None;
+        }
+        let items = params.items(ast);
+        let arguments = call.arguments(ast);
+        let mut replacements = FxHashMap::default();
+        for index in 0..items.len().max(arguments.len()) {
+            let argument = match arguments
+                .get_node(ast, index)
+                .map(|id| ast.argument_data(id))
+            {
+                Some(ArgumentData::Expr(argument)) => Some(argument),
+                Some(ArgumentData::SpreadElement(_)) => return None,
+                None => None,
+            };
+            let Some(item) = items.get_node(ast, index) else {
+                // An argument without a parameter is dropped.
+                if argument.is_some_and(|argument| !is_constant(ast, argument)) {
+                    return None;
+                }
+                continue;
+            };
+            let read = self.parameter_read(ast, item)?;
+            match (argument, read) {
+                (None, None) => {}
+                // A parameter without an argument holds `undefined`.
+                (None, Some(read)) => {
+                    let span = ast.span(read.node);
+                    replacements.insert(read.node, undefined(ast, span));
+                }
+                (Some(argument), None) => {
+                    if !is_constant(ast, argument) {
+                        return None;
+                    }
+                }
+                (Some(argument), Some(read)) => {
+                    if read.nested && !is_constant(ast, argument)
+                        || !self.is_movable_argument(ast, argument)
+                    {
+                        return None;
+                    }
+                    replacements.insert(read.node, argument);
+                }
+            }
+        }
+        // A value that moves out of its function must not give
+        // `collapse_vars` a read that only a second pass would take.
+        let mut finder = Blocked {
+            ast,
+            blocked: &self.candidates.inline.blocked,
+            found: false,
+        };
+        value.visit_with(&mut finder);
+        if finder.found {
+            return None;
+        }
+        if replacements.is_empty() {
+            return Some(value);
+        }
+        let mut substitute = Substitute {
+            compressor: self,
+            replacements,
+            changed: Vec::new(),
+        };
+        let mut ctx = TraverseMutCtx::new(ast, ());
+        Some(match value.traverse_mut_with(&mut substitute, &mut ctx) {
+            TraverseAction::ReplaceSkip(new)
+            | TraverseAction::ReplaceContinue(new)
+            | TraverseAction::ReplaceStop(new) => new,
+            _ => value,
+        })
+    }
+
+    /// The only read of a parameter, or `None` when it is unused. Returns
+    /// `None` too when the parameter does not qualify; see `Inline`.
+    fn parameter_read(&self, ast: &Ast<'_>, item: FormalParameterItem) -> Option<Option<Read>> {
+        let FormalParameterItemData::FormalParameter(parameter) =
+            ast.formal_parameter_item_data(item)
+        else {
+            return None;
+        };
+        let FormalParameterPatternData::BindingIdentifier(binding) =
+            ast.formal_parameter_pattern_data(parameter.pattern(ast))
+        else {
+            return None;
+        };
+        self.candidates
+            .inline
+            .reads
+            .get(&binding.node_id())
+            .copied()
+    }
+
+    /// Whether `argument` can move into the read of its parameter: its value
+    /// and what runs before it cannot change.
+    fn is_movable_argument(&self, ast: &Ast<'_>, argument: Expr) -> bool {
+        let argument = skip_parentheses(ast, argument);
+        match ast.expr_data(argument) {
+            ExprData::IdentifierReference(_) => {
+                self.candidates.collapse.is_stable(argument.node_id())
+            }
+            _ => is_constant(ast, argument),
+        }
+    }
+}
+
+/// Whether `expr` is a primitive literal or `void` of one.
+fn is_constant(ast: &Ast<'_>, expr: Expr) -> bool {
+    match ast.expr_data(skip_parentheses(ast, expr)) {
+        ExprData::StringLiteral(_)
+        | ExprData::NumericLiteral(_)
+        | ExprData::BigIntLiteral(_)
+        | ExprData::BooleanLiteral(_)
+        | ExprData::NullLiteral(_) => true,
+        ExprData::UnaryExpression(unary) => {
+            unary.operator(ast) == UnaryOperator::Void && is_constant(ast, unary.argument(ast))
+        }
+        _ => false,
+    }
+}
+
+/// Finds reads of `eval`.
+struct Eval<'a, 'b> {
+    ast: &'b Ast<'a>,
+    found: bool,
+}
+
+impl<'a> Visit<'a> for Eval<'a, '_> {
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        if let NodeKindData::IdentifierReference(reference) = node {
+            self.found |= self.ast.get_utf8(reference.name(self.ast)) == "eval";
+        }
+    }
+}
+
+/// Finds the reads in `blocked`.
+struct Blocked<'a, 'b> {
+    ast: &'b Ast<'a>,
+    blocked: &'b IdSet<NodeId>,
+    found: bool,
+}
+
+impl<'a> Visit<'a> for Blocked<'a, '_> {
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        if let NodeKindData::IdentifierReference(reference) = node {
+            self.found |= self.blocked.contains(reference.node_id());
+        }
+    }
+}
+
+/// Replaces parameter reads with their arguments in a returned value, and
+/// compresses the expressions around them again.
+struct Substitute<'c> {
+    compressor: &'c mut Compressor,
+    replacements: FxHashMap<NodeId, Expr>,
+    /// Whether a descendant of each expression on the path was replaced.
+    changed: Vec<bool>,
+}
+
+impl<'ast> TraverseMut<'ast> for Substitute<'_> {
+    fn enter_expr(
+        &mut self,
+        node: Expr,
+        _ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<Expr> {
+        if let Some(argument) = self.replacements.remove(&node.node_id()) {
+            if let Some(changed) = self.changed.last_mut() {
+                *changed = true;
+            }
+            return TraverseAction::ReplaceSkip(argument);
+        }
+        if self.replacements.is_empty() {
+            return TraverseAction::Skip;
+        }
+        self.changed.push(false);
+        TraverseAction::Continue
+    }
+
+    fn exit_expr(
+        &mut self,
+        node: Expr,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<Expr> {
+        if !self.changed.pop().unwrap_or(false) {
+            return TraverseAction::Continue;
+        }
+        if let Some(parent) = self.changed.last_mut() {
+            *parent = true;
+        }
+        match self.compressor.recompress(ctx.ast, node, 0) {
+            Some(new) => TraverseAction::ReplaceSkip(new),
+            None => TraverseAction::Continue,
+        }
+    }
+}

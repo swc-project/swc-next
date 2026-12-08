@@ -87,6 +87,11 @@ pub(super) struct Reduction {
     /// binding. The second read can be the repeated read in `a ? a : b`,
     /// which the conditionals rewrite removes; see `booleans::read_branch`.
     pub(super) collapse_pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    /// Reads in functions and classes that would let `collapse_vars` move
+    /// a value into them if they were not nested. A call that becomes the
+    /// value of its function would leave such a read for a second pass, so
+    /// `inline` keeps the call; see `iife`.
+    pub(super) nested_collapse_reads: IdSet<NodeId>,
     /// The name references of writes that the traversal replaces with their
     /// values, because their bindings are removed; see `write_only`.
     pub(super) dropped_writes: IdSet<NodeId>,
@@ -978,6 +983,18 @@ impl Reduction {
             let (Some(declaration), None) = (iter.next(), iter.next()) else {
                 continue;
             };
+            let Some(declarator) = declarations.statement(declaration.node) else {
+                continue;
+            };
+            let Some(init) = declarator.init else {
+                continue;
+            };
+            for read in std::iter::once(read).chain(second) {
+                let reference = semantic.reference(read);
+                if in_nested_code(semantic, reference.scope, declaration.scope) {
+                    self.nested_collapse_reads.insert(reference.node);
+                }
+            }
             // A function that moves to its use leaves its declarator, and a
             // binding that keeps a function from moving stays.
             if self.moved.declarators.contains(declaration.node)
@@ -985,12 +1002,6 @@ impl Reduction {
             {
                 continue;
             }
-            let Some(declarator) = declarations.statement(declaration.node) else {
-                continue;
-            };
-            let Some(init) = declarator.init else {
-                continue;
-            };
             let kind = match declarator.kind {
                 VariableKind::Var => true,
                 VariableKind::Let | VariableKind::Const => {
@@ -1104,7 +1115,7 @@ impl Reduction {
     }
 
     /// The uses of `symbol` outside removed code.
-    fn live_uses<'s>(
+    pub(super) fn live_uses<'s>(
         &'s self,
         semantic: &'s Semantic<'_>,
         symbol: SymbolId,
