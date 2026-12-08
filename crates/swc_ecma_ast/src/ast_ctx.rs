@@ -178,17 +178,11 @@ impl<'a> AstCtx<'a> {
         // `&mut self` guarantees exclusive access, and both types differ only in lifetime.
         unsafe { &mut *(&raw mut self.ast).cast::<Ast<'a, Brand<'id>>>() }
     }
-
-    /// Converts this context into a safely branded owned AST tied to `guard`.
-    #[inline]
-    pub fn open<'id>(self, _guard: Guard<'id>) -> Ast<'a, Brand<'id>> {
-        self.ast.rebrand()
-    }
 }
 
-impl<'a, B> From<Ast<'a, B>> for AstCtx<'a> {
+impl<'a> From<Ast<'a>> for AstCtx<'a> {
     #[inline]
-    fn from(ast: Ast<'a, B>) -> Self {
-        Self { ast: ast.rebrand() }
+    fn from(ast: Ast<'a>) -> Self {
+        Self { ast }
     }
 }

@@ -418,7 +418,7 @@ fn rewrite_statements_and_clone() {
 }
 
 /// Verifies flat `guard!` scopes holding two distinct branded ASTs simultaneously,
-/// `BigIntLiteral::value`, `AstCtx::from`, `node_kind`/`kind_data`, and raw `NodeId` side tables.
+/// `BigIntLiteral::value`, `node_kind`/`kind_data`, and raw `NodeId` side tables.
 ///
 /// Copies identifier data from `x + 0x10_00n` in a source AST into a destination AST (`x`).
 #[test]
@@ -426,23 +426,24 @@ fn multi_ast_guard_and_side_table() {
     let allocator = Allocator::new();
 
     // Build source AST using flat `guard!` scope without closures.
-    guard!(g_src);
-    let mut src_ast = AstCtx::new("", &allocator).open(g_src);
-    let big_raw = src_ast.add_utf8("0x10_00");
-    let big = src_ast.expr_big_int_literal(Span::new(0, 7), big_raw);
-    let x = ident_expr(&mut src_ast, "x");
-    let expr = src_ast.expr_binary_expression(Span::new(0, 11), x, big, BinaryOperator::Add);
-    src_ast.set_root_expression(expr);
+    let mut src_ctx = AstCtx::new("", &allocator);
+    {
+        guard!(g_src);
+        let src_ast = src_ctx.borrow_mut(g_src);
+        let big_raw = src_ast.add_utf8("0x10_00");
+        let big = src_ast.expr_big_int_literal(Span::new(0, 7), big_raw);
+        let x = ident_expr(src_ast, "x");
+        let expr = src_ast.expr_binary_expression(Span::new(0, 11), x, big, BinaryOperator::Add);
+        src_ast.set_root_expression(expr);
+    }
 
-    let src_ctx = AstCtx::from(src_ast);
-
-    // Open source and destination ASTs side-by-side and copy value data across them,
+    // Borrow source and destination ASTs side-by-side and copy value data across them,
     // while indexing per-node metadata in a side table keyed by raw `NodeId`.
-    let dst_ctx = AstCtx::new("", &allocator);
+    let mut dst_ctx = AstCtx::new("", &allocator);
     guard!(g_read);
     guard!(g_dst);
     let src = src_ctx.borrow(g_read);
-    let mut dst = dst_ctx.open(g_dst);
+    let dst = dst_ctx.borrow_mut(g_dst);
 
     let mut labels: HashMap<NodeId, &str> = HashMap::new();
     let src_bin = src.root_expression().as_binary_expression(src).unwrap();
@@ -451,7 +452,7 @@ fn multi_ast_guard_and_side_table() {
     assert_eq!(src_big.value(src), Some(0x1000u32.into()));
 
     let copied_name = src.get_utf8(src_ident.name(src));
-    let dst_ident = ident_expr(&mut dst, copied_name);
+    let dst_ident = ident_expr(dst, copied_name);
     dst.set_root_expression(dst_ident);
     labels.insert(dst_ident.node_id().into_raw(), "copied_from_src");
 
@@ -575,12 +576,12 @@ fn comments() {
         assert_eq!(c0.attached_to, 8);
         assert_eq!(c0.kind, CommentKind::Line);
         assert_eq!(c0.position, CommentPosition::Leading);
-        assert_eq!(ast.get_utf8(ast.comment_value(&c0).unwrap()), " hi");
+        assert_eq!(c0.text(ast.source()), Some(" hi"));
         assert_eq!(c1.attached_to, 6);
-        assert_eq!(ast.get_utf8(ast.comment_value(&c1).unwrap()), " ok ");
+        assert_eq!(c1.text(ast.source()), Some(" ok "));
 
         let invalid = Comment::new(Span::new(0, 99), CommentKind::Block);
-        assert!(ast.comment_value(&invalid).is_none());
+        assert!(invalid.text(ast.source()).is_none());
 
         let map = ast.create_comments_map();
         assert_eq!(map.get(&8).unwrap().len(), 1);
@@ -590,10 +591,7 @@ fn comments() {
     ctx.with_mut(|ast| ast.retain_comments(|c| c.kind == CommentKind::Block));
     ctx.with(|ast| {
         assert_eq!(ast.comments().len(), 1);
-        assert_eq!(
-            ast.get_utf8(ast.comment_value(&ast.comments()[0]).unwrap()),
-            " ok "
-        );
+        assert_eq!(ast.comments()[0].text(ast.source()), Some(" ok "));
     });
 
     ctx.with_mut(|ast| ast.clear_attached_comments());

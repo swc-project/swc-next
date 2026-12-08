@@ -70,7 +70,7 @@ let ast = unsafe { ctx.ast() };
 let body = ast.root_program().body(ast);
 ```
 
-To avoid `unsafe` with zero runtime overhead, enter a branded scope through `AstCtx::with` / `AstCtx::with_mut` (or `brand::guard!` with `AstCtx::borrow` / `borrow_mut` / `open`):
+To avoid `unsafe` with zero runtime overhead, enter a branded scope through `AstCtx::with` / `AstCtx::with_mut` (or `brand::guard!` with `AstCtx::borrow` / `borrow_mut`):
 
 ```rust
 // Safe branded API: handle ownership is checked at compile time.

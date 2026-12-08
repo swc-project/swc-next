@@ -6,7 +6,7 @@
 //!
 //! Enter a safely branded scope through [`crate::AstCtx::with`],
 //! [`crate::AstCtx::with_mut`], or [`guard!`] with [`crate::AstCtx::borrow`] /
-//! [`crate::AstCtx::borrow_mut`] / [`crate::AstCtx::open`].
+//! [`crate::AstCtx::borrow_mut`].
 //!
 //! ```
 //! use swc_next_allocator::Allocator;
@@ -77,8 +77,7 @@ pub struct Brand<'id>(PhantomData<fn(&'id ()) -> &'id ()>);
 /// Linear token granting a unique invariant lifetime brand `'id`.
 ///
 /// Create one on the stack with [`guard!`], then pass it to
-/// [`crate::AstCtx::borrow`], [`crate::AstCtx::borrow_mut`], or
-/// [`crate::AstCtx::open`].
+/// [`crate::AstCtx::borrow`] or [`crate::AstCtx::borrow_mut`].
 pub struct Guard<'id>(Brand<'id>);
 
 #[doc(hidden)]

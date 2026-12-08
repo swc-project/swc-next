@@ -81,23 +81,6 @@ pub struct Ast<'a, B = brand::Brand<'static>> {
     _brand: PhantomData<fn(B) -> B>,
 }
 
-impl<'a, B> Ast<'a, B> {
-    #[inline(always)]
-    pub(crate) fn rebrand<U>(self) -> Ast<'a, U> {
-        Ast {
-            allocator: self.allocator,
-            root: self.root,
-            source_type: self.source_type,
-            lang: self.lang,
-            attached_comments: self.attached_comments,
-            nodes: self.nodes,
-            extra_data: self.extra_data,
-            strings: self.strings,
-            _brand: PhantomData,
-        }
-    }
-}
-
 multi_index_vec! {
     /// Arena-backed structure-of-arrays storage for flattening AST nodes.
     pub(crate) struct NodeData<'a, NodeId> {
@@ -204,30 +187,6 @@ impl<'a, B> Ast<'a, B> {
     /// Returns attached comments in source order.
     pub fn comments(&self) -> &[Comment] {
         &self.attached_comments
-    }
-
-    /// Returns the comment's text handle inside this AST's source if `comment.span`
-    /// identifies a valid UTF-8 comment range in `self.source()`.
-    #[inline]
-    pub fn comment_value(&self, comment: &Comment) -> Option<AstUtf8<B>> {
-        let bytes = self.source().as_bytes();
-        let start = comment.span.start as usize;
-        let end = comment.span.end as usize;
-        let first = *bytes.get(start)?;
-        let head = match first {
-            b'<' => 4usize,
-            b'-' => 3usize,
-            _ => 2usize,
-        };
-        let tail = if comment.kind == CommentKind::Block {
-            2usize
-        } else {
-            0usize
-        };
-        let text_start = start.checked_add(head)?;
-        let text_end = end.checked_sub(tail)?;
-        self.source().get(text_start..text_end)?;
-        Some(AstUtf8::new(text_start as u32, text_end as u32))
     }
 
     /// Retains only attached comments matching `predicate`, preserving source order.
