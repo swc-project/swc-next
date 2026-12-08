@@ -1340,6 +1340,11 @@ fn block_quotes() {
     let source = "> The page is called\n\n{{ site.title\n| escape }} in the navigation.\n";
     assert_eq!(format(source, layout, syntax), source);
 
+    let source = "> {{ page.title\n> | upcase\n| escape }}\n";
+    let expected = "> {{ page.title\n> | upcase\n\n| escape }}\n";
+    assert_eq!(format(source, layout, syntax), expected);
+    assert_eq!(format_extended(source, layout, syntax), expected);
+
     let source = "> $$\n> x^2\nOutside.\n";
     assert_eq!(
         format(source, layout, syntax),

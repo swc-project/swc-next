@@ -2,14 +2,16 @@
 //! open-container and leaf state needed to recognize unmarked paragraph continuations.
 
 use crate::ItemBlocks;
-use std::{iter, ops::Range};
+use std::{collections::HashMap, iter, ops::Range};
+
+use smallvec::SmallVec;
 
 use super::{
     BlockScope, FenceMark, HtmlEnd, Marker, ParagraphContinuation, Parser, alert_label,
     can_continue, complete_html_tag,
     delimited::{DelimitedBlock, DelimitedBlocks, MathFence},
-    extent, fence_close, fence_open, html_mode, lazy_candidate, list_marker,
-    paragraph_continuation, quote, table, thematic, visible,
+    extent, fence_close, fence_open, html_mode, lazy_candidate, liquid_block_delimiter,
+    list_marker, paragraph_continuation, quote, table, thematic, visible,
 };
 use crate::{
     Block, BlockExtension, BlockKind, Dialect, List, ListItem, MAX_DEPTH, SourceLine, SourceLines,
@@ -19,7 +21,7 @@ use crate::{
 impl Parser<'_> {
     pub(super) fn quote(
         &mut self,
-        lines: &[SourceLine],
+        input: ContainerInput<'_>,
         depth: usize,
         first: SourceLine,
         parent: Option<ContainerCursor<'_>>,
@@ -34,7 +36,7 @@ impl Parser<'_> {
             Some(label) => (first.marker(label.len() + 3), None),
             None => (first, parent),
         };
-        let body = self.container_body(lines, depth, ContainerPrefix::Quote, first, parent);
+        let body = self.container_body(input, depth, ContainerPrefix::Quote, first, parent);
         let kind = match label {
             Some(label) => BlockKind::Extension(BlockExtension::Alert {
                 label,
@@ -47,19 +49,20 @@ impl Parser<'_> {
 
     pub(super) fn list(
         &mut self,
-        lines: &[SourceLine],
+        mut input: ContainerInput<'_>,
         depth: usize,
         first: Marker,
         mut parent: Option<ContainerCursor<'_>>,
     ) -> (usize, BlockKind) {
         let source = self.source;
+        let lines = input.lines;
         let mut items = Vec::new();
         let mut p = 0;
         let mut mark = first;
         let mut consumed;
         loop {
             let body = self.container_body(
-                &lines[p..],
+                input.at(p),
                 depth,
                 ContainerPrefix::ListItem(mark.width),
                 mark.body,
@@ -98,23 +101,16 @@ impl Parser<'_> {
     #[inline(always)]
     fn container_body(
         &mut self,
-        lines: &[SourceLine],
+        mut input: ContainerInput<'_>,
         depth: usize,
         prefix: ContainerPrefix,
         first: SourceLine,
         parent: Option<ContainerCursor<'_>>,
     ) -> ContainerBody {
         let source = self.source;
-        let mut scan = ContainerScan::new(depth, prefix, first, self.options.dialect);
-        let mut local = ContainerCursor {
-            scan: &mut scan,
-            lines,
-            row: 0,
-        };
-        let mut parent = parent;
-        if parent.as_mut().is_some_and(|cursor| !cursor.opened(depth)) {
-            parent = None;
-        }
+        let lines = input.lines;
+        let mut local = None;
+        let mut parent = parent.filter(|cursor| cursor.opened(depth));
         let body = &mut self.projected_lines;
         body.clear();
         body.push(first);
@@ -125,21 +121,40 @@ impl Parser<'_> {
             }
             let child = if let Some(child) = prefix.strip(source, line) {
                 child
-            } else if (lazy_candidate(source, line)
-                || line.first_content_byte(source) == Some(b'{'))
-                && local.accepts(source, i, &mut parent)
-            {
-                SourceLine { lazy: true, ..line }
             } else {
-                break;
+                if !(lazy_candidate(source, line) || line.first_content_byte(source) == Some(b'{'))
+                {
+                    break;
+                }
+                let shared = parent.as_mut().and_then(|cursor| {
+                    let accepted = cursor.lazy_at(source, i, depth);
+                    (!cursor.scan.reached_limit).then_some(accepted)
+                });
+                if shared.is_none() {
+                    parent = None;
+                }
+                // A local scan is needed for a potentially lazy row when no
+                // ancestor scan reaches far enough to classify it.
+                let accepted = shared.unwrap_or_else(|| {
+                    local
+                        .get_or_insert_with(|| {
+                            ContainerScan::new(depth, prefix, first, self.options.dialect)
+                        })
+                        .cursor(input.at(0))
+                        .lazy_at(source, i, depth)
+                });
+                if !accepted {
+                    break;
+                }
+                SourceLine { lazy: true, ..line }
             };
             empty_item = empty_item && child.blank(source);
             body.push(child);
         }
         let scanned = body.len();
-        let cursor = parent.unwrap_or(local);
-        let shared =
-            (!cursor.scan.records.is_empty() && !cursor.scan.reached_limit).then_some(cursor);
+        let shared = parent
+            .or_else(|| local.as_mut().map(|scan| scan.cursor(input)))
+            .filter(|cursor| !cursor.scan.records.is_empty() && !cursor.scan.reached_limit);
         let body = SourceLines::from(body.as_slice());
         let mut task = None;
         let (consumed, blocks) = if matches!(prefix, ContainerPrefix::Quote) && shared.is_none() {
@@ -238,7 +253,7 @@ impl Parser<'_> {
 
     pub(super) fn footnote(
         &mut self,
-        lines: &[SourceLine],
+        input: ContainerInput<'_>,
         after: SourceLine,
         label: Span,
         depth: usize,
@@ -252,7 +267,7 @@ impl Parser<'_> {
                 indent
             },
         );
-        let body = self.container_body(lines, depth, ContainerPrefix::Footnote, first_body, None);
+        let body = self.container_body(input, depth, ContainerPrefix::Footnote, first_body, None);
         (
             body.consumed,
             BlockKind::Extension(BlockExtension::Footnote {
@@ -307,7 +322,7 @@ pub(super) fn strip_task(source: &str, lines: &mut SourceLines) -> Option<Task> 
     Some(Task { marker, checked })
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum ContainerPrefix {
     Quote,
     ListItem(usize),
@@ -353,9 +368,51 @@ struct ContainerBody {
     task: Option<Task>,
 }
 
+/// Liquid lookahead is reusable across siblings with the same prefix projection.
+/// The owning block pass gives all entries a single source-line coordinate space.
+#[derive(Default)]
+pub(super) struct ProjectedDelimiters {
+    liquid: Option<HashMap<SmallVec<[ContainerPrefix; 2]>, DelimitedBlocks>>,
+}
+
+impl ProjectedDelimiters {
+    fn liquid(&mut self, root: ContainerPrefix, stack: &[ContainerPrefix]) -> &mut DelimitedBlocks {
+        let prefixes = iter::once(root).chain(stack.iter().copied());
+        self.liquid
+            .get_or_insert_with(HashMap::new)
+            .entry(prefixes.collect())
+            .or_default()
+    }
+}
+
+/// A suffix of the block pass's lines and its shared delimiter lookahead.
+pub(super) struct ContainerInput<'a> {
+    pub(super) lines: &'a [SourceLine],
+    start: usize,
+    delimiters: &'a mut ProjectedDelimiters,
+}
+
+impl<'a> ContainerInput<'a> {
+    pub(super) fn new(
+        lines: &'a [SourceLine],
+        start: usize,
+        delimiters: &'a mut ProjectedDelimiters,
+    ) -> Self {
+        Self {
+            lines,
+            start,
+            delimiters,
+        }
+    }
+
+    fn at(&mut self, offset: usize) -> ContainerInput<'_> {
+        ContainerInput::new(&self.lines[offset..], self.start + offset, self.delimiters)
+    }
+}
+
 pub(super) struct ContainerCursor<'a> {
     scan: &'a mut ContainerScan,
-    lines: &'a [SourceLine],
+    input: ContainerInput<'a>,
     row: usize,
 }
 
@@ -363,28 +420,9 @@ impl ContainerCursor<'_> {
     pub(super) fn at(&mut self, offset: usize) -> ContainerCursor<'_> {
         ContainerCursor {
             scan: self.scan,
-            lines: self.lines,
+            input: self.input.at(0),
             row: self.row + offset,
         }
-    }
-
-    fn accepts(
-        &mut self,
-        source: &str,
-        offset: usize,
-        parent: &mut Option<ContainerCursor<'_>>,
-    ) -> bool {
-        let depth = self.scan.depth;
-        if let Some(shared) = parent {
-            let accepted = shared.lazy_at(source, offset, depth);
-            if !shared.scan.reached_limit {
-                return accepted;
-            }
-            // The child can see farther from its own root when its ancestor's
-            // lookahead stops at the nesting limit.
-            *parent = None;
-        }
-        self.lazy_at(source, offset, depth)
     }
 
     fn lazy_at(&mut self, source: &str, offset: usize, depth: usize) -> bool {
@@ -405,14 +443,14 @@ impl ContainerCursor<'_> {
         let scan = &mut self.scan;
         while scan.records.len() <= row {
             let i = scan.records.len();
-            let line = self.lines[i];
-            let following = &self.lines[i + 1..];
+            let mut input = self.input.at(i);
+            let line = input.lines[0];
             let record = if i == 0 {
-                scan.observe(source, scan.first, i, following);
+                scan.observe(source, scan.first, &mut input);
                 ContainerLine::Opened(0..(1 + scan.stack.len()) as u8)
-            } else if let Some(child) = scan.root.prefix.strip(source, line) {
-                scan.observe(source, child, i, following)
-            } else if scan.continue_paragraph(source, line, i, following) {
+            } else if let Some(child) = scan.root.strip(source, line) {
+                scan.observe(source, child, &mut input)
+            } else if scan.continue_paragraph(source, line, &mut input) {
                 ContainerLine::Lazy(0..(1 + scan.stack.len()) as u8)
             } else {
                 ContainerLine::None
@@ -433,34 +471,20 @@ enum ContainerLine {
 /// AST builder can revisit earlier rows at another depth without replaying their prefixes.
 struct ContainerScan {
     depth: usize,
-    root: OpenContainer,
+    root: ContainerPrefix,
     first: SourceLine,
     dialect: Dialect,
-    stack: Vec<OpenContainer>,
+    stack: Vec<ContainerPrefix>,
     leaf: OpenLeaf,
     records: Vec<ContainerLine>,
     reached_limit: bool,
-}
-
-struct OpenContainer {
-    prefix: ContainerPrefix,
-    delimited: DelimitedBlocks,
-}
-
-impl OpenContainer {
-    fn new(prefix: ContainerPrefix) -> Self {
-        Self {
-            prefix,
-            delimited: DelimitedBlocks::default(),
-        }
-    }
 }
 
 impl ContainerScan {
     fn new(depth: usize, prefix: ContainerPrefix, first: SourceLine, dialect: Dialect) -> Self {
         Self {
             depth,
-            root: OpenContainer::new(prefix),
+            root: prefix,
             first,
             dialect,
             stack: Vec::new(),
@@ -470,17 +494,24 @@ impl ContainerScan {
         }
     }
 
+    fn cursor<'a>(&'a mut self, input: ContainerInput<'a>) -> ContainerCursor<'a> {
+        ContainerCursor {
+            scan: self,
+            input,
+            row: 0,
+        }
+    }
+
     fn continue_paragraph(
         &mut self,
         source: &str,
         line: SourceLine,
-        row: usize,
-        following: &[SourceLine],
+        input: &mut ContainerInput<'_>,
     ) -> bool {
         if !matches!(self.leaf, OpenLeaf::Paragraph(_))
             || !(lazy_candidate(source, line)
                 || line.first_content_byte(source) == Some(b'{')
-                    && self.lazy_liquid(source, line, row, following))
+                    && self.lazy_liquid(source, line, input))
         {
             return false;
         }
@@ -493,27 +524,34 @@ impl ContainerScan {
     }
 
     #[cold]
-    fn lazy_liquid(
-        &mut self,
-        source: &str,
-        line: SourceLine,
-        row: usize,
-        following: &[SourceLine],
-    ) -> bool {
-        let (delimited, following) = self.delimited_lines(source, following);
-        delimited.liquid_closes_inline(source, line, row, following)
+    fn lazy_liquid(&self, source: &str, line: SourceLine, input: &mut ContainerInput<'_>) -> bool {
+        let Some(line) = visible(source, line) else {
+            return false;
+        };
+        let Some(delimiter) = liquid_block_delimiter(line.content.text(source)) else {
+            return false;
+        };
+        input
+            .delimiters
+            .liquid(self.root, &self.stack)
+            .liquid_closes_inline(
+                source,
+                delimiter,
+                line,
+                input.start,
+                self.delimited_lines(source, &input.lines[1..]),
+            )
     }
 
     fn observe(
         &mut self,
         source: &str,
         mut line: SourceLine,
-        row: usize,
-        following: &[SourceLine],
+        input: &mut ContainerInput<'_>,
     ) -> ContainerLine {
         for i in 0..self.stack.len() {
-            let Some(child) = self.stack[i].prefix.strip(source, line) else {
-                if self.continue_paragraph(source, line, row, following) {
+            let Some(child) = self.stack[i].strip(source, line) else {
+                if self.continue_paragraph(source, line, input) {
                     return ContainerLine::Lazy((1 + i) as u8..(1 + self.stack.len()) as u8);
                 }
                 self.stack.truncate(i);
@@ -544,7 +582,7 @@ impl ContainerScan {
                 return ContainerLine::None;
             }
             OpenLeaf::Delimited { end } => {
-                if row == end {
+                if input.start == end {
                     self.leaf = OpenLeaf::None;
                 }
                 return ContainerLine::None;
@@ -578,10 +616,10 @@ impl ContainerScan {
             } else {
                 break;
             };
-            self.stack.push(OpenContainer::new(prefix));
+            self.stack.push(prefix);
             line = child;
         }
-        self.leaf = self.open_leaf(source, line, row, following);
+        self.leaf = self.open_leaf(source, line, input);
         if self.stack.len() > matched {
             self.reached_limit |= self.stack.len() == MAX_DEPTH;
             ContainerLine::Opened((1 + matched) as u8..(1 + self.stack.len()) as u8)
@@ -594,8 +632,7 @@ impl ContainerScan {
         &mut self,
         source: &str,
         line: SourceLine,
-        row: usize,
-        following: &[SourceLine],
+        input: &mut ContainerInput<'_>,
     ) -> OpenLeaf {
         if let Some(mark) = fence_open(source, line) {
             return OpenLeaf::Fence(mark);
@@ -611,7 +648,7 @@ impl ContainerScan {
             return OpenLeaf::Html(mode);
         }
         if matches!(text.as_bytes().first(), Some(b'{' | b'$')) {
-            let Some(block) = self.delimited_block(source, visible, row, following) else {
+            let Some(block) = self.delimited_block(source, visible, input) else {
                 return OpenLeaf::Paragraph(line);
             };
             let end = match block {
@@ -624,9 +661,11 @@ impl ContainerScan {
                     closing: Some((end, _)),
                     ..
                 } => end,
+                // Keep the first unprefixed row outside the container even
+                // when the interrupted opener falls back to a paragraph.
                 DelimitedBlock::Interrupted { first_lazy } => first_lazy - 1,
             };
-            return if end == row {
+            return if end == input.start {
                 OpenLeaf::None
             } else {
                 OpenLeaf::Delimited { end }
@@ -640,34 +679,37 @@ impl ContainerScan {
     }
 
     fn delimited_block(
-        &mut self,
+        &self,
         source: &str,
         first: SourceLine,
-        row: usize,
-        following: &[SourceLine],
+        input: &mut ContainerInput<'_>,
     ) -> Option<DelimitedBlock> {
-        let dialect = self.dialect;
-        let (delimited, following) = self.delimited_lines(source, following);
-        delimited.open(source, first, row, following, dialect)
+        if first.lazy {
+            return None;
+        }
+        let text = first.content.text(source);
+        let following = self.delimited_lines(source, &input.lines[1..]);
+        if text.starts_with('$') {
+            return DelimitedBlock::math(source, first, input.start, following, self.dialect);
+        }
+        let delimiter = liquid_block_delimiter(text)?;
+        input.delimiters.liquid(self.root, &self.stack).liquid(
+            source,
+            delimiter,
+            first,
+            input.start,
+            following,
+        )
     }
 
     fn delimited_lines<'a>(
-        &'a mut self,
+        &'a self,
         source: &'a str,
         following: &'a [SourceLine],
-    ) -> (
-        &'a mut DelimitedBlocks,
-        impl Iterator<Item = SourceLine> + 'a,
-    ) {
-        let root = self.root.prefix;
-        let (delimited, ancestors, inner) = match self.stack.split_last_mut() {
-            Some((frame, ancestors)) => (&mut frame.delimited, &*ancestors, Some(frame.prefix)),
-            None => (&mut self.root.delimited, &[][..], None),
-        };
-        let following = following.iter().copied().map_while(move |mut line| {
-            let prefixes =
-                iter::once(root).chain(ancestors.iter().map(|frame| frame.prefix).chain(inner));
-            for prefix in prefixes {
+    ) -> impl Iterator<Item = SourceLine> + 'a {
+        let prefixes = iter::once(self.root).chain(self.stack.iter().copied());
+        following.iter().copied().map_while(move |mut line| {
+            for prefix in prefixes.clone() {
                 let Some(child) = prefix.strip(source, line) else {
                     return lazy_candidate(source, line)
                         .then_some(SourceLine { lazy: true, ..line });
@@ -675,7 +717,6 @@ impl ContainerScan {
                 line = child;
             }
             Some(line)
-        });
-        (delimited, following)
+        })
     }
 }

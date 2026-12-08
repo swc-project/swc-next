@@ -5,7 +5,7 @@ mod table;
 
 use std::{borrow::Cow, cell::Cell};
 
-use self::container::ContainerCursor;
+use self::container::{ContainerCursor, ContainerInput, ProjectedDelimiters};
 use self::delimited::{DelimitedBlocks, math_open};
 pub use self::delimited::{liquid_block_delimiter, starts_display_math};
 use self::html::{HtmlEnd, complete_html_tag, html_mode};
@@ -106,6 +106,7 @@ impl<'a> Parser<'a> {
         };
         let mut result = ItemBlocks::new();
         let mut delimited = DelimitedBlocks::default();
+        let mut projected_delimiters = ProjectedDelimiters::default();
         let mut last_description = None;
         let mut p = 0;
         let mut definition_paragraph = false;
@@ -146,7 +147,7 @@ impl<'a> Parser<'a> {
                 && let Some(inner) = quote(source, line)
             {
                 self.quote(
-                    rest,
+                    ContainerInput::new(rest, p, &mut projected_delimiters),
                     depth,
                     inner,
                     containers.as_mut().map(|scan| scan.at(p)),
@@ -155,13 +156,16 @@ impl<'a> Parser<'a> {
                 && let Some(marker) = list_marker(source, line)
             {
                 self.list(
-                    &lines[p..],
+                    ContainerInput::new(&lines[p..], p, &mut projected_delimiters),
                     depth,
                     marker,
                     containers.as_mut().map(|scan| scan.at(p)),
                 )
             } else if first == Some(b'[')
-                && let Some(special) = self.footnote_definition(&lines[p..], depth)
+                && let Some(special) = self.footnote_definition(
+                    ContainerInput::new(&lines[p..], p, &mut projected_delimiters),
+                    depth,
+                )
             {
                 special
             } else if matches!(first, Some(b'{' | b'$'))
@@ -927,10 +931,10 @@ fn footnote_label(text: &str) -> Option<&str> {
 impl Parser<'_> {
     fn footnote_definition(
         &mut self,
-        lines: &[SourceLine],
+        input: ContainerInput<'_>,
         depth: usize,
     ) -> Option<(usize, BlockKind)> {
-        let first = visible(self.source, lines[0])?;
+        let first = visible(self.source, input.lines[0])?;
         let label = footnote_label(first.content.text(self.source))?;
         if self.options.dialect == Dialect::Extended && self.indexed_definitions.is_none() {
             self.definition_index
@@ -942,7 +946,7 @@ impl Parser<'_> {
             first.content.start + 2 + label.len(),
         );
         let after = first.marker(label.len() + 4);
-        Some(self.footnote(lines, after, label, depth))
+        Some(self.footnote(input, after, label, depth))
     }
 
     fn description_list(

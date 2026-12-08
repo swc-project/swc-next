@@ -14,6 +14,8 @@ pub(super) struct DelimitedBlocks {
 
 #[derive(Clone, Copy)]
 struct LiquidEnd {
+    // First row of the proven suffix in this projection.
+    from: usize,
     // The closing row, or the last row actually inspected.
     row: usize,
     closing: LiquidClosing,
@@ -73,27 +75,27 @@ impl DelimitedBlocks {
         }
         let text = visible_line.content.text(source);
         if text.starts_with('$') {
-            let fence = MathFence::open(text, visible_line.content.start, dialect)?;
-            let closing = if dialect == Dialect::Extended {
-                match fence.find_end(source, row + 1, following) {
-                    MathEnd::Closed(end, closing) => Some((end, closing)),
-                    MathEnd::Interrupted(first_lazy) => {
-                        return Some(DelimitedBlock::Interrupted { first_lazy });
-                    }
-                    MathEnd::Unclosed(_) => return None,
-                }
-            } else {
-                None
-            };
-            return Some(DelimitedBlock::Math { fence, closing });
+            return DelimitedBlock::math(source, visible_line, row, following, dialect);
         }
 
         let delimiter = liquid_block_delimiter(text)?;
+        self.liquid(source, delimiter, visible_line, row, following)
+    }
+
+    pub(super) fn liquid(
+        &mut self,
+        source: &str,
+        delimiter: &str,
+        visible_line: SourceLine,
+        row: usize,
+        following: impl Iterator<Item = SourceLine>,
+    ) -> Option<DelimitedBlock> {
         // A valid closer beyond a missing prefix identifies an interrupted block.
         let LiquidEnd {
             row: end,
             closing,
             first_lazy,
+            ..
         } = self.liquid_end(source, delimiter, row, visible_line, following);
         let LiquidClosing::Block(closing) = closing else {
             return None;
@@ -112,16 +114,11 @@ impl DelimitedBlocks {
     pub(super) fn liquid_closes_inline(
         &mut self,
         source: &str,
+        delimiter: &str,
         line: SourceLine,
         row: usize,
         following: impl Iterator<Item = SourceLine>,
     ) -> bool {
-        let Some(line) = visible(source, line) else {
-            return false;
-        };
-        let Some(delimiter) = liquid_block_delimiter(line.content.text(source)) else {
-            return false;
-        };
         matches!(
             self.liquid_end(source, delimiter, row, line, following)
                 .closing,
@@ -138,38 +135,70 @@ impl DelimitedBlocks {
         following: impl Iterator<Item = SourceLine>,
     ) -> LiquidEnd {
         let slot = &mut self.liquid[usize::from(delimiter == "}}")];
-        slot.filter(|end| end.row >= row && end.first_lazy.is_none_or(|lazy| lazy > row))
-            .unwrap_or_else(|| {
-                let mut end = LiquidEnd {
-                    row,
-                    closing: LiquidClosing::Missing,
-                    first_lazy: None,
-                };
-                for (row, line) in (row..).zip(iter::once(first).chain(following)) {
-                    end.row = row;
-                    if line.lazy {
-                        end.first_lazy.get_or_insert(row);
-                    }
-                    if let Some((prefix, tail)) = line.content.text(source).split_once(delimiter) {
-                        let start = line.content.start + prefix.len();
-                        end.closing = if tail.trim().is_empty() {
-                            LiquidClosing::Block(Span::new(start, start + delimiter.len()))
-                        } else {
-                            LiquidClosing::Inline
-                        };
-                        break;
-                    }
-                }
-                if !matches!(end.closing, LiquidClosing::Block(_)) {
-                    end.first_lazy = None;
-                }
+        if let Some(mut end) = slot.filter(|end| (end.from..=end.row).contains(&row)) {
+            if end.first_lazy.is_some_and(|lazy| lazy <= row) {
+                // The closing row still applies after a missing prefix.
+                // Advance to the next missing prefix within the proven range.
+                end.from = row;
+                end.first_lazy = following
+                    .take(end.row - row)
+                    .position(|line| line.lazy)
+                    .map(|offset| row + 1 + offset);
                 *slot = Some(end);
-                end
-            })
+            }
+            return end;
+        }
+
+        let mut end = LiquidEnd {
+            from: row,
+            row,
+            closing: LiquidClosing::Missing,
+            first_lazy: None,
+        };
+        for (row, line) in (row..).zip(iter::once(first).chain(following)) {
+            end.row = row;
+            if line.lazy {
+                end.first_lazy.get_or_insert(row);
+            }
+            if let Some((prefix, tail)) = line.content.text(source).split_once(delimiter) {
+                let start = line.content.start + prefix.len();
+                end.closing = if tail.trim().is_empty() {
+                    LiquidClosing::Block(Span::new(start, start + delimiter.len()))
+                } else {
+                    LiquidClosing::Inline
+                };
+                break;
+            }
+        }
+        if !matches!(end.closing, LiquidClosing::Block(_)) {
+            end.first_lazy = None;
+        }
+        *slot = Some(end);
+        end
     }
 }
 
 impl DelimitedBlock {
+    pub(super) fn math(
+        source: &str,
+        line: SourceLine,
+        row: usize,
+        following: impl Iterator<Item = SourceLine>,
+        dialect: Dialect,
+    ) -> Option<Self> {
+        let fence = MathFence::open(line.content.text(source), line.content.start, dialect)?;
+        let closing = if dialect == Dialect::Extended {
+            match fence.find_end(source, row + 1, following) {
+                MathEnd::Closed(end, closing) => Some((end, closing)),
+                MathEnd::Interrupted(first_lazy) => return Some(Self::Interrupted { first_lazy }),
+                MathEnd::Unclosed(_) => return None,
+            }
+        } else {
+            None
+        };
+        Some(Self::Math { fence, closing })
+    }
+
     pub(super) fn interrupts_paragraph(&self) -> bool {
         !matches!(self, Self::Interrupted { .. })
     }

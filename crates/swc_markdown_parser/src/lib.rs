@@ -1640,6 +1640,21 @@ mod tests {
             assert!(matches!(outside.kind, BlockKind::Paragraph(_)));
             assert_eq!(doc.text(outside.span), "| escape");
             assert!(matches!(later_quote.kind, BlockKind::BlockQuote(_)));
+
+            let doc = parse_with_options("> {{ first\nOutside.\n> {{ second\n> }}", options);
+            let [first, outside, second] = doc.blocks.as_slice() else {
+                panic!()
+            };
+            assert!(matches!(first.kind, BlockKind::BlockQuote(_)));
+            assert!(matches!(outside.kind, BlockKind::Paragraph(_)));
+            assert_eq!(doc.text(outside.span), "Outside.");
+            let BlockKind::BlockQuote(children) = &second.kind else {
+                panic!()
+            };
+            assert!(matches!(
+                children[0].kind,
+                BlockKind::Extension(BlockExtension::Liquid { .. })
+            ));
         }
     }
 
