@@ -145,6 +145,10 @@ pub(super) struct Reduction {
     /// whether the traversal keeps the first branch: the consequent, the
     /// loop body, or the left operand.
     pub(super) branches: FxHashMap<NodeId, bool>,
+    /// Statements that follow a `return`, `throw`, `break`, or `continue`
+    /// in their list, which the traversal removes; see
+    /// `remove_unreachable`.
+    pub(super) unreachable: IdSet<NodeId>,
     /// Branches whose tests are not constant yet.
     pending_branches: Vec<NodeId>,
     /// The statements and expressions in code that the decided branches
@@ -693,6 +697,7 @@ impl Reduction {
             && !options.reduce_vars
             && !options.collapse_vars
             && !options.reduce_funcs
+            && !options.dead_code
         {
             reduction.parameters = parameters::trailing_parameters(
                 ast,
@@ -864,6 +869,12 @@ impl Reduction {
             // A kept branch can move `var` declarations to the top level,
             // where they can be inlined.
             let joined = options.dead_code && self.decide_branches(ast, context, declarations);
+            // A decided branch can always jump.
+            if options.dead_code {
+                let mut ready = std::mem::take(&mut self.ready);
+                self.remove_unreachable(ast, context, &mut ready);
+                self.ready = ready;
+            }
             if options.unused {
                 self.remove_unused(ast, context, declarations);
             }
@@ -1823,6 +1834,82 @@ impl Reduction {
         BranchDecision::Decided { first, dead }
     }
 
+    /// Records the statements that follow a `return`, `throw`, `break`, or
+    /// `continue` in a statement list below the top level, and marks their
+    /// references as removed. A statement that hoists a function stays, and
+    /// so does one that declares a name that code outside the removed
+    /// statements reads or writes, such as a function that stays: a `var`
+    /// there holds `undefined`, and a lexical binding there is in its
+    /// temporal dead zone. A name that code outside the program can see,
+    /// such as a `var` in a block at the top level of a script, stays too.
+    fn remove_unreachable(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        ready: &mut Vec<SymbolId>,
+    ) {
+        let semantic = context.semantic;
+        // The statement lists of the program, found from its root, so a
+        // list that a transform detached is not one.
+        let mut lists = StatementLists {
+            ast,
+            lists: Vec::new(),
+        };
+        ast.root_program().visit_with(&mut lists);
+        // Each unreachable statement, with the references in it.
+        let mut candidates = Vec::new();
+        for list in lists.lists {
+            let statements: Vec<Stmt> = list
+                .iter()
+                .map(|id| ast.get_node_in_sub_range(id))
+                .collect();
+            let Some(jump) = statements
+                .iter()
+                .position(|&statement| always_jumps(ast, &self.branches, statement))
+            else {
+                continue;
+            };
+            for &statement in &statements[jump + 1..] {
+                if !hoists_function(ast, statement) {
+                    let mut references = References {
+                        ast,
+                        semantic,
+                        found: Vec::new(),
+                    };
+                    statement.visit_with(&mut references);
+                    let nodes = references
+                        .found
+                        .iter()
+                        .map(|&id| semantic.reference(id).node)
+                        .collect::<Vec<_>>();
+                    candidates.push((statement, nodes));
+                }
+            }
+        }
+        // A use in another removed statement is not a use. A statement that
+        // stays makes its uses count again, so this repeats until no more
+        // statements stay.
+        loop {
+            let mut removed = IdSet::default();
+            for (_, nodes) in &candidates {
+                for &node in nodes {
+                    removed.insert(node);
+                }
+            }
+            let count = candidates.len();
+            candidates.retain(|&(statement, _)| {
+                !declares_used_outside(ast, context, statement, &removed)
+            });
+            if candidates.len() == count {
+                break;
+            }
+        }
+        for (statement, _) in candidates {
+            self.unreachable.insert(statement.node_id());
+            self.remove_dead(ast, context, Skipped::Stmt(statement), ready);
+        }
+    }
+
     /// Marks the references in skipped code as removed. The skipped code is
     /// walked by node, so a node elsewhere that shares a source span, as a
     /// clone from a transform does, stays a use.
@@ -2522,6 +2609,124 @@ impl<'a> Visit<'a> for DeadCode<'a, '_> {
         self.dead.insert(node.node_id());
         node.visit_children_with(self);
     }
+}
+
+/// Whether `statement` always ends with a `return`, `throw`, `break`, or
+/// `continue`, so the statements after it in its list never run: a jump, a
+/// block with one, or an `if` statement whose branches both always jump, or
+/// whose constant or decided test runs a branch that always jumps; see
+/// `Reduction::branches`. A labeled statement can end with a `break` that
+/// targets it, so it does not count.
+fn always_jumps(ast: &Ast<'_>, branches: &FxHashMap<NodeId, bool>, statement: Stmt) -> bool {
+    match ast.stmt_data(statement) {
+        StmtData::ReturnStatement(_)
+        | StmtData::ThrowStatement(_)
+        | StmtData::BreakStatement(_)
+        | StmtData::ContinueStatement(_) => true,
+        StmtData::BlockStatement(block) => block
+            .body(ast)
+            .iter()
+            .any(|id| always_jumps(ast, branches, ast.get_node_in_sub_range(id))),
+        StmtData::IfStatement(statement) => {
+            let consequent = || always_jumps(ast, branches, statement.consequent(ast));
+            let alternate = || {
+                statement
+                    .alternate(ast)
+                    .is_some_and(|alternate| always_jumps(ast, branches, alternate))
+            };
+            // A constant test, as `if (true)` from a replaced global, runs
+            // one branch, and so does a test that inlined bindings decide.
+            let decided = branches
+                .get(&statement.node_id())
+                .copied()
+                .or_else(|| Value::of(ast, statement.test(ast)).and_then(Value::to_boolean));
+            match decided {
+                Some(true) => consequent(),
+                Some(false) => alternate(),
+                None => consequent() && alternate(),
+            }
+        }
+        _ => false,
+    }
+}
+
+/// Collects the statement lists below the top level: the bodies of
+/// functions, blocks, static blocks, and `switch` cases. The top-level names
+/// of a script are visible to other scripts, and the exports of a module to
+/// its importers.
+struct StatementLists<'a, 'b> {
+    ast: &'b Ast<'a>,
+    lists: Vec<SubRange<Stmt>>,
+}
+
+impl<'a> Visit<'a> for StatementLists<'a, '_> {
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        let ast = self.ast;
+        self.lists.push(match node {
+            NodeKindData::FunctionBody(body) => body.body(ast),
+            NodeKindData::BlockStatement(block) => block.body(ast),
+            NodeKindData::StaticBlock(block) => block.body(ast),
+            NodeKindData::SwitchCase(case) => case.consequent(ast),
+            _ => return,
+        });
+    }
+}
+
+/// Whether `statement` declares a name that a reference outside the
+/// `removed` statements reads or writes, that code outside the program can
+/// see, or that dynamic lookup can see.
+fn declares_used_outside(
+    ast: &Ast<'_>,
+    context: &Context<'_, '_>,
+    statement: Stmt,
+    removed: &IdSet<NodeId>,
+) -> bool {
+    struct Bindings<'a, 'b> {
+        ast: &'b Ast<'a>,
+        semantic: &'b Semantic<'a>,
+        dynamic: &'b DynamicScopes,
+        in_function: &'b IdSet<SymbolId>,
+        removed: &'b IdSet<NodeId>,
+        found: bool,
+    }
+    impl<'a> Visit<'a> for Bindings<'a, '_> {
+        fn ast(&self) -> &Ast<'a> {
+            self.ast
+        }
+
+        fn enter_node(&mut self, node: NodeKindData) {
+            if self.found {
+                return;
+            }
+            let NodeKindData::BindingIdentifier(binding) = node else {
+                return;
+            };
+            let Some(symbol) = self.semantic.symbol_of(binding.node_id()) else {
+                return;
+            };
+            self.found = self.dynamic.contains(self.semantic, symbol)
+                || !self.in_function.contains(symbol)
+                || self
+                    .semantic
+                    .uses(symbol)
+                    .iter()
+                    .any(|id| !self.removed.contains(self.semantic.reference(*id).node));
+        }
+    }
+    let mut finder = Bindings {
+        ast,
+        semantic: context.semantic,
+        dynamic: context.dynamic,
+        in_function: context.in_function,
+        removed,
+        found: false,
+    };
+    statement.visit_with(&mut finder);
+    finder.found
 }
 
 /// Approximate printed length of a constant, or `None` for a BigInt.
