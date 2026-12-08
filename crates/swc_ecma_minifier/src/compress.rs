@@ -3,18 +3,18 @@ use std::cell::{Cell, RefCell};
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
-    ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, AssignmentPattern,
-    AssignmentTargetData, Ast, AstCtx, AstUtf8, BinaryExpression, BinaryOperator,
-    BindingIdentifier, BindingPattern, BindingPatternData, BindingProperty, BlockStatement,
-    CallExpression, CatchClause, Class, ClassType, ConditionalExpression, DeclData,
-    ExportDefaultDeclaration, ExportDefaultDeclarationKindData, Expr, ExprData, ForStatement,
-    ForStatementInitData, FormalParameter, Function, FunctionBody, FunctionType, GetSpan,
-    IdentifierReference, IfStatement, LogicalExpression, MemberExpression, MethodDefinition,
-    NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey,
-    PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Span, StaticBlock, Stmt, StmtData,
-    SubRange, SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
-    TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator,
-    VariableKind, WhileStatement,
+    ArrowFunctionBody, ArrowFunctionBodyData, ArrowFunctionExpression, AssignmentExpression,
+    AssignmentOperator, AssignmentPattern, AssignmentTargetData, Ast, AstCtx, AstUtf8,
+    BinaryExpression, BinaryOperator, BindingIdentifier, BindingPattern, BindingPatternData,
+    BindingProperty, BlockStatement, CallExpression, CatchClause, Class, ClassType,
+    ConditionalExpression, DeclData, ExportDefaultDeclaration, ExportDefaultDeclarationKindData,
+    Expr, ExprData, ForStatement, ForStatementInitData, FormalParameter, Function, FunctionBody,
+    FunctionType, GetSpan, IdentifierReference, IfStatement, LogicalExpression, MemberExpression,
+    MethodDefinition, NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition,
+    PropertyKey, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Span, StaticBlock, Stmt,
+    StmtData, SubRange, SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut,
+    TraverseMutCtx, TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration,
+    VariableDeclarator, VariableKind, WhileStatement,
 };
 use swc_next_ecma_semantic::{
     AnalyzeOptions, NameResolution, Semantic, SymbolFlags, analyze, scope::ScopeKind,
@@ -837,6 +837,33 @@ fn is_undefined_string(ast: &Ast<'_>, expr: Expr) -> bool {
 }
 
 /// The name of the identifier that a shorthand binding property binds.
+/// Replaces the block body of an arrow function that only returns a value
+/// with the value, as in `() => { return a; }` to `() => a`.
+fn concise_arrow_body(ast: &mut Ast<'_>, node: ArrowFunctionExpression) {
+    if node.expression(ast) {
+        return;
+    }
+    let ArrowFunctionBodyData::FunctionBody(body) = ast.arrow_function_body_data(node.body(ast))
+    else {
+        return;
+    };
+    let statements = body.body(ast);
+    if !body.directives(ast).is_empty() || statements.len() != 1 {
+        return;
+    }
+    let Some(statement) = statements.get_node(ast, 0) else {
+        return;
+    };
+    let StmtData::ReturnStatement(statement) = ast.stmt_data(statement) else {
+        return;
+    };
+    let Some(value) = statement.argument(ast) else {
+        return;
+    };
+    node.set_expression(ast, true);
+    node.set_body(ast, ArrowFunctionBody::Expr(value));
+}
+
 fn binding_name(ast: &Ast<'_>, pattern: BindingPattern) -> Option<AstUtf8> {
     match ast.binding_pattern_data(pattern) {
         BindingPatternData::BindingIdentifier(binding) => Some(binding.name(ast)),
@@ -2414,9 +2441,12 @@ impl<'ast> TraverseMut<'ast> for Compressor {
 
     fn exit_arrow_function_expression(
         &mut self,
-        _node: ArrowFunctionExpression,
-        _ctx: &mut TraverseMutCtx<'_, 'ast>,
+        node: ArrowFunctionExpression,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<ArrowFunctionExpression> {
+        if self.options.arrows {
+            concise_arrow_body(ctx.ast, node);
+        }
         self.exit_function_scope();
         self.async_generators.pop();
         TraverseAction::Continue
