@@ -4,4 +4,5 @@ async function c() { return { d(await) { return await; } }; }
 use(a, b, c);
 async function e() { return (() => await)(); }
 function* f() { return (() => yield)(); }
-use(e, f);
+async function g() { return (() => (await) => 1)(); }
+use(e, f, g);

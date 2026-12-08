@@ -503,7 +503,7 @@ impl<'a> Visit<'a> for Nested<'a, '_> {
     }
 }
 
-/// Finds reads of `eval`, `await`, and `yield`.
+/// Finds reads of `eval`, and the names `await` and `yield`.
 struct Names<'a, 'b> {
     ast: &'b Ast<'a>,
     found: bool,
@@ -515,12 +515,16 @@ impl<'a> Visit<'a> for Names<'a, '_> {
     }
 
     fn enter_node(&mut self, node: NodeKindData) {
-        if let NodeKindData::IdentifierReference(reference) = node {
-            self.found |= matches!(
+        self.found |= match node {
+            NodeKindData::IdentifierReference(reference) => matches!(
                 self.ast.get_utf8(reference.name(self.ast)),
                 "eval" | "await" | "yield"
-            );
-        }
+            ),
+            NodeKindData::BindingIdentifier(binding) => {
+                matches!(self.ast.get_utf8(binding.name(self.ast)), "await" | "yield")
+            }
+            _ => false,
+        };
     }
 }
 
