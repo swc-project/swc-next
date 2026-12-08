@@ -54,8 +54,12 @@ impl Compressor {
         {
             test = negate(ast, test, true);
             // A block kept around an `if` without `else` is not needed in
-            // the alternate.
-            alternate = Some(statements::unwrap_block(ast, consequent));
+            // the alternate. With `blocks` off, the block stays.
+            alternate = Some(if self.options.blocks {
+                statements::unwrap_block(ast, consequent)
+            } else {
+                consequent
+            });
             consequent = kept;
         }
         if alternate.is_none() {
