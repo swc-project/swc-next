@@ -359,9 +359,10 @@ pub struct CompressOptions {
     /// `reduce_funcs` moves to the call, whose body only returns a value with
     /// the value, as in `(function (a) { return a.b; })(c)` to `c.b`. Each
     /// parameter must be read at most once, outside nested functions and
-    /// classes, and its argument must be a constant, a read of a local
-    /// variable that nothing assigns, or a function expression, which
-    /// cannot change when it moves. A function that reads `this`,
+    /// classes, or twice when a rewrite removes one read, as `a ? a : b` to
+    /// `a || b`. Its argument must be a constant or a read of a local
+    /// variable that nothing assigns, which cannot change when it moves. A
+    /// function that reads `this`,
     /// `arguments`, `super`, or `new.target`, or is async or a generator,
     /// stays, and so does a call annotated with `/*@__NOINLINE__*/` or
     /// `/*#__NOINLINE__*/`. Reads of local variables that nothing assigns

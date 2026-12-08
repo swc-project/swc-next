@@ -1229,7 +1229,6 @@ fn binding_name(ast: &Ast<'_>, pattern: BindingPattern) -> Option<AstUtf8> {
     }
 }
 
-/// Whether a shorthand property's key still spells `name`.
 /// Expands a shorthand property, as `{ a }`, whose value is no longer a
 /// read of its key's name.
 fn expand_shorthand(ast: &mut Ast<'_>, node: ObjectProperty) {
@@ -1244,6 +1243,7 @@ fn expand_shorthand(ast: &mut Ast<'_>, node: ObjectProperty) {
     }
 }
 
+/// Whether a shorthand property's key still spells `name`.
 fn key_is(ast: &Ast<'_>, key: PropertyKey, name: Option<AstUtf8>) -> bool {
     matches!(ast.property_key_data(key), PropertyKeyData::IdentifierName(key)
         if name.is_some_and(|name| ast.get_utf8(name) == ast.get_utf8(key.name(ast))))
