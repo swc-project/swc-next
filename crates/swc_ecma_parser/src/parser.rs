@@ -9747,84 +9747,133 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         allow_type_binding_identifiers: bool,
         minimum: Precedence,
     ) -> Option<Expr> {
-        let tag = self.current_token.tag();
-
-        if matches!(tag, TokenTag::Increment | TokenTag::Decrement) {
-            return self.parse_update_expression(true, None);
-        }
-
-        if tag.is_unary_operator() {
-            return self.parse_unary_expression();
-        }
-
-        if tag == TokenTag::LeftParen {
-            // Select the grammar mode before parsing the cover so `minimum` does not
-            // need to remain live across the parse.
-            if minimum <= Precedence::Assignment {
-                return self.parse_parenthesized_or_arrow_function::<true>();
-            }
-            return self.parse_parenthesized_or_arrow_function::<false>();
-        }
-
-        if tag == TokenTag::Await && self.context.contains(Context::AWAIT) {
-            if allow_type_binding_identifiers && self.ts_context.in_type_binding() {
-                return self.parse_identifier();
-            }
-            let token = self.current_token;
-            let can_classify_as_module = self
-                .boundary_context
-                .contains(BoundaryContext::DETECT_MODULE_AWAIT);
-            self.advance_without_escape_check()?;
-            self.report_if_escaped_keyword(token);
-            let ambiguous_script_different_ast =
-                can_classify_as_module && self.is_ambiguous_await_prefix();
-            let diagnostics_len = self.diagnostics.len();
-            let expression = self.parse_await_expression(token.start())?;
-            if can_classify_as_module {
-                // A recovered operand cannot establish that `await` is a keyword.
-                let ambiguous = ambiguous_script_different_ast
-                    || !self.diagnostics.is_clean_since(diagnostics_len);
-                if let Some(first) = self.module_detection.record_await(ambiguous) {
-                    self.diagnostics.defer(first.diagnostic());
+        let token = self.current_token;
+        match token.tag() {
+            TokenTag::Increment | TokenTag::Decrement => self.parse_update_expression(true, None),
+            tag if tag.is_unary_operator() => self.parse_unary_expression(),
+            TokenTag::LeftParen => {
+                // Select the grammar mode before parsing the cover so `minimum` does not
+                // need to remain live across the parse.
+                if minimum <= Precedence::Assignment {
+                    self.parse_parenthesized_or_arrow_function::<true>()
+                } else {
+                    self.parse_parenthesized_or_arrow_function::<false>()
                 }
             }
-            return Some(expression);
-        }
-
-        if tag == TokenTag::Yield
-            && self.context.contains(Context::YIELD)
-            && minimum < Precedence::Add
-        {
-            if allow_type_binding_identifiers && self.ts_context.in_type_binding() {
-                return self.parse_identifier();
+            TokenTag::LeftBracket => self.parse_array_expression(),
+            TokenTag::LeftBrace => self.parse_object_expression(),
+            TokenTag::New => self.parse_new_expression(),
+            TokenTag::NoSubstitutionTemplate => Some(Expr::TemplateLiteral(
+                self.parse_no_substitution_template(false)?,
+            )),
+            TokenTag::TemplateHead => {
+                Some(Expr::TemplateLiteral(self.parse_template_literal(false)?))
             }
-            return self.parse_yield_expression();
-        }
-
-        if tag == TokenTag::New {
-            return self.parse_new_expression();
-        }
-
-        if tag == TokenTag::Import {
-            return self.parse_import_expression();
-        }
-
-        if tag == TokenTag::Async {
-            return self.parse_async_function_or_arrow(minimum);
-        }
-
-        if tag == TokenTag::LessThan && self.lang.is_typescript() {
-            let start = self.current_token.start();
-            if let Some(arrow) = self.try_parse_generic_arrow(false, start)? {
-                return Some(arrow);
+            TokenTag::Function => Some(Expr::Function(
+                self.parse_function(
+                    ParseFunctionOpts {
+                        is_expression: true,
+                        ..ParseFunctionOpts::default()
+                    },
+                    None,
+                )?
+                .into_function_expression(),
+            )),
+            TokenTag::Async => self.parse_async_function_or_arrow(minimum),
+            TokenTag::Await => {
+                if self.context.contains(Context::AWAIT) {
+                    if allow_type_binding_identifiers && self.ts_context.in_type_binding() {
+                        return self.parse_identifier();
+                    }
+                    let can_classify_as_module = self
+                        .boundary_context
+                        .contains(BoundaryContext::DETECT_MODULE_AWAIT);
+                    self.advance_without_escape_check()?;
+                    self.report_if_escaped_keyword(token);
+                    let ambiguous_script_different_ast =
+                        can_classify_as_module && self.is_ambiguous_await_prefix();
+                    let diagnostics_len = self.diagnostics.len();
+                    let expression = self.parse_await_expression(token.start())?;
+                    if can_classify_as_module {
+                        // A recovered operand cannot establish that `await` is a keyword.
+                        let ambiguous = ambiguous_script_different_ast
+                            || !self.diagnostics.is_clean_since(diagnostics_len);
+                        if let Some(first) = self.module_detection.record_await(ambiguous) {
+                            self.diagnostics.defer(first.diagnostic());
+                        }
+                    }
+                    Some(expression)
+                } else {
+                    self.parse_recovered_await_or_yield(minimum)
+                }
             }
-            if !self.lang.is_jsx() {
-                return self.parse_type_assertion();
+            TokenTag::Yield => {
+                if self.context.contains(Context::YIELD) && minimum < Precedence::Add {
+                    if allow_type_binding_identifiers && self.ts_context.in_type_binding() {
+                        return self.parse_identifier();
+                    }
+                    self.parse_yield_expression()
+                } else {
+                    self.parse_recovered_await_or_yield(minimum)
+                }
             }
-            return self.parse_jsx_expression();
+            TokenTag::Import => self.parse_import_expression(),
+            TokenTag::LessThan if self.lang.is_typescript() => {
+                let start = token.start();
+                if let Some(arrow) = self.try_parse_generic_arrow(false, start)? {
+                    return Some(arrow);
+                }
+                if !self.lang.is_jsx() {
+                    return self.parse_type_assertion();
+                }
+                self.parse_jsx_expression()
+            }
+            TokenTag::LessThan if self.lang.is_jsx() => self.parse_jsx_expression(),
+            TokenTag::Slash | TokenTag::SlashAssign => self.parse_regexp_literal(),
+            TokenTag::Super => self.parse_super_expression(),
+            TokenTag::Class => Some(Expr::Class(self.parse_class(
+                ParseClassOpts {
+                    is_expression: true,
+                    ..ParseClassOpts::default()
+                },
+                None,
+            )?)),
+            TokenTag::At => {
+                let (start, decorators) = self.parse_decorators()?;
+                Some(Expr::Class(self.parse_class_decorated(
+                    ParseClassOpts {
+                        is_expression: true,
+                        ..ParseClassOpts::default()
+                    },
+                    Some(start),
+                    decorators,
+                )?))
+            }
+            TokenTag::PrivateIdentifier => {
+                let private = self.parse_private_identifier()?;
+                if self.current_token.tag() != TokenTag::In || minimum > Precedence::Compare {
+                    self.report(
+                        token.span(),
+                        "Private names are only valid in property accesses (`obj.#field`) or `in` expressions (`#field in obj`)",
+                        ReportOptions::default(),
+                    );
+                }
+                Some(Expr::PrivateIdentifier(private))
+            }
+            tag if tag.is_identifier_like() => self.parse_identifier(),
+            _ => {
+                let found = self.describe_token(token);
+                self.report(
+                    token.span(),
+                    Cow::Owned(format!("Unexpected token '{}'", found.as_ref())),
+                    ReportOptions {
+                        help: Some(Cow::Borrowed("Expected an expression")),
+                        ..ReportOptions::default()
+                    },
+                );
+                None
+            }
         }
-
-        self.parse_primary_expression(minimum)
     }
 
     fn parse_primary_expression(&mut self, minimum: Precedence) -> Option<Expr> {
