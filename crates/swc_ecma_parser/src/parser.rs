@@ -9652,7 +9652,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             } else if token.tag().is_assignment_operator() {
                 self.parse_assignment_expression(left, token.tag())?
             } else {
-                self.parse_infix(precedence, left)?
+                self.parse_infix(token, precedence, left, is_ts)?
             };
         }
         Some(left)
@@ -9704,30 +9704,24 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
-    fn parse_infix(&mut self, precedence: Precedence, left: Expr) -> Option<Expr> {
-        let token = self.current_token;
+    fn parse_infix(
+        &mut self,
+        token: Token,
+        precedence: Precedence,
+        left: Expr,
+        is_ts: bool,
+    ) -> Option<Expr> {
         match token.tag() {
-            TokenTag::As | TokenTag::Satisfies if self.lang.is_typescript() => {
-                return self.parse_as_or_satisfies_expression(left, token.tag());
-            }
-            TokenTag::LogicalNot
-                if self.lang.is_typescript() && !token.has_line_terminator_before() =>
-            {
-                return self.parse_postfix_expression::<false>(left);
-            }
-            _ => {}
-        }
-
-        if token.tag() == TokenTag::Arrow {
-            return self.parse_simple_arrow_function(left);
-        }
-
-        match token.tag() {
+            TokenTag::Arrow => self.parse_simple_arrow_function(left),
             TokenTag::Increment | TokenTag::Decrement => {
                 self.parse_update_expression(false, Some(left))
             }
             TokenTag::Question => self.parse_conditional_expression(left),
             TokenTag::Comma => self.parse_sequence_expression(precedence, left),
+            TokenTag::As | TokenTag::Satisfies if is_ts => {
+                self.parse_as_or_satisfies_expression(left, token.tag())
+            }
+            TokenTag::LogicalNot => self.parse_postfix_expression::<false>(left),
             _ => {
                 let found = self.describe_token(token);
                 self.report(
