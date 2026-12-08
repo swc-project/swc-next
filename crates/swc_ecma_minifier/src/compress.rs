@@ -207,7 +207,9 @@ impl Candidates {
         } else {
             Default::default()
         };
-        let mut collapse = options.collapse_vars.then(collapse::Builder::default);
+        let mut collapse = options
+            .collapse_vars
+            .then(|| collapse::Builder::new(options.pristine_globals));
         let mut starts = ParameterStarts::new(&order);
         let mut local_vars = IdMap::default();
         let mut in_function = IdSet::default();
@@ -327,6 +329,7 @@ impl Candidates {
             }
             if let Some(collapse) = &mut collapse {
                 collapse.reference(
+                    ast,
                     &order,
                     &semantic,
                     &dynamic,
@@ -389,7 +392,13 @@ impl Candidates {
             .constructors
             .retain(|_, index| written_constructors & (1 << *index) == 0);
         if let Some(collapse) = collapse {
-            collapse.finish(&semantic, &own_arguments, &mut candidates.collapse);
+            collapse.finish(
+                ast,
+                &semantic,
+                &dynamic,
+                &own_arguments,
+                &mut candidates.collapse,
+            );
         }
 
         if !defines.chains.is_empty() {

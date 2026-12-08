@@ -224,7 +224,12 @@ pub struct CompressOptions {
     /// value moves past statements and other code only when they cannot
     /// observe or change the move, such as declarations without
     /// initializers, function declarations, and reads of local variables
-    /// that nothing assigns. A value without side effects, such as an array
+    /// that nothing assigns. With `pristine_globals`, reads of standard
+    /// globals that the program does not assign, such as `Object` and `Math`,
+    /// and of the static properties of some of them, such as `Object.assign`,
+    /// count as such reads too, unless the program can change those
+    /// properties, as in `Object.assign = a`, lets the global escape, as in
+    /// `const O = Object`, or uses `eval` or `with`. A value without side effects, such as an array
     /// literal or a function expression, can also move past other code,
     /// but not into a branch, a loop, or a function. An anonymous function
     /// or class that moves does not take its `name` from the variable. It
@@ -399,7 +404,8 @@ pub struct CompressOptions {
     /// `Object`, `Error` and its subclasses, and `RegExp` with a string
     /// pattern or string flags. A name is skipped when a binding, an
     /// assignment in the program, `eval`, or a `with` statement can change
-    /// it. Enabled by default.
+    /// it. It also lets `collapse_vars` move values past reads of standard
+    /// globals, such as `Object.assign`. Enabled by default.
     pub pristine_globals: bool,
     /// Shorten property names: `a["b"]` to `a.b`, and `{ "a": b }` to
     /// `{ a: b }`. Only ASCII names are converted. Enabled by default.

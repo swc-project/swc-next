@@ -12,7 +12,8 @@
 //!
 //! A value with side effects or reads moves only to a read that runs first
 //! in the target, after constants and reads of variables that nothing
-//! writes. A value without side effects and reads, such as an array literal
+//! writes, and with `pristine_globals`, reads of standard globals that the
+//! program does not assign, such as `Object.assign`. A value without side effects and reads, such as an array literal
 //! or a function expression, can move to any read that the target always
 //! runs once. Reads in branches, in loops, and in functions are not
 //! targets. A value stays where it would nest more than 256 expressions
@@ -29,12 +30,13 @@ use std::{collections::BTreeMap, ops::Bound};
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, ArrowFunctionExpression, AssignmentOperator, AssignmentTargetData, Ast,
-    AstUtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class, CommentKind, DeclData,
-    Expr, ExprData, ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, NodeId,
-    NodeKindData, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
-    SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
-    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, YieldExpression,
+    Argument, ArgumentData, ArrowFunctionExpression, AssignmentOperator, AssignmentTarget,
+    AssignmentTargetData, Ast, AstUtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class,
+    CommentKind, DeclData, Expr, ExprData, ForStatementInit, ForStatementInitData,
+    ForStatementLeftData, Function, NodeId, NodeKindData, ObjectPropertyKindData, PropertyKey,
+    PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, SymbolId,
+    UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
+    YieldExpression,
 };
 use swc_next_ecma_semantic::{
     Declaration, NameResolution, Reference, Semantic, SymbolFlags, scope::ScopeKind,
@@ -80,7 +82,24 @@ pub(super) struct Collapse {
     /// until the next write: not global object properties, function
     /// expression names, constants, or imports.
     assignable: IdSet<NodeId>,
+    /// Reads of the standard global objects in `STABLE_NAMESPACES`, whose
+    /// static properties, such as `Object.assign`, are data that no value
+    /// changes; see `CompressOptions::pristine_globals`.
+    namespaces: IdSet<NodeId>,
 }
+
+/// Standard globals whose reads are stable when the program does not assign
+/// them, with `pristine_globals`. The first `STABLE_NAMESPACES` names also
+/// have only data properties, unlike `RegExp`, whose legacy static
+/// properties such as `RegExp.$1` change when a regular expression runs.
+const STABLE_GLOBALS: [&[u8]; 18] = [
+    b"Object", b"Array", b"Math", b"JSON", b"Number", b"String", b"Symbol", b"Reflect", b"Promise",
+    b"Boolean", b"Date", b"Error", b"Map", b"Set", b"WeakMap", b"WeakSet", b"RegExp", b"BigInt",
+];
+
+/// The number of names at the start of `STABLE_GLOBALS` whose static
+/// properties are data.
+const STABLE_NAMESPACES: usize = 9;
 
 impl Collapse {
     /// Records the read of each binding whose initializer can move into it,
@@ -115,9 +134,22 @@ pub(super) struct Builder {
     /// Reads of initialized symbols, which are stable if nothing writes the
     /// symbol.
     reads: Vec<(NodeId, SymbolId, bool)>,
+    /// Whether reads of `STABLE_GLOBALS` can be stable.
+    pristine_globals: bool,
+    /// Reads of `STABLE_GLOBALS`, with the index of the name.
+    global_reads: Vec<(NodeId, usize)>,
+    /// The `STABLE_GLOBALS` names that the program assigns.
+    written_globals: u32,
 }
 
 impl Builder {
+    pub(super) fn new(pristine_globals: bool) -> Self {
+        Self {
+            pristine_globals,
+            ..Self::default()
+        }
+    }
+
     /// Classifies a symbol with a single declaration that dynamic lookup
     /// cannot see.
     pub(super) fn symbol(
@@ -189,6 +221,7 @@ impl Builder {
     /// Records a reference.
     pub(super) fn reference(
         &mut self,
+        ast: &Ast<'_>,
         order: &TreeOrder,
         semantic: &Semantic<'_>,
         dynamic: &DynamicScopes,
@@ -197,6 +230,23 @@ impl Builder {
     ) {
         if reference.flags.is_read() && dynamic.shadows(reference.scope) {
             collapse.dynamic.insert(reference.node);
+        }
+        if self.pristine_globals
+            && reference.resolution() == NameResolution::Unresolved
+            && let Some(index) = STABLE_GLOBALS
+                .iter()
+                .position(|name| *name == ast.get_utf8(reference.name).as_bytes())
+        {
+            if reference.flags.is_write() {
+                self.written_globals |= 1 << index;
+            } else if !dynamic.shadows(reference.scope)
+                && matches!(
+                    ast.kind_data(reference.node),
+                    NodeKindData::IdentifierReference(_)
+                )
+            {
+                self.global_reads.push((reference.node, index));
+            }
         }
         let NameResolution::Resolved(symbol) = reference.resolution() else {
             return;
@@ -226,10 +276,26 @@ impl Builder {
     /// write them.
     pub(super) fn finish(
         self,
+        ast: &Ast<'_>,
         semantic: &Semantic<'_>,
+        dynamic: &DynamicScopes,
         own_arguments: &IdSet<NodeId>,
         collapse: &mut Collapse,
     ) {
+        // A direct `eval` or a `with` statement can assign any global.
+        let written = if dynamic.is_empty() {
+            self.written_globals | patched_globals(ast, &self.global_reads)
+        } else {
+            u32::MAX
+        };
+        for (node, index) in self.global_reads {
+            if written & (1 << index) == 0 {
+                collapse.stable.insert(node);
+                if index < STABLE_NAMESPACES {
+                    collapse.namespaces.insert(node);
+                }
+            }
+        }
         for (node, symbol, captured) in self.reads {
             if self.written.contains(symbol) {
                 continue;
@@ -245,6 +311,153 @@ impl Builder {
                 collapse.stable.insert(node);
             }
         }
+    }
+}
+
+/// The indices of the `STABLE_GLOBALS` in `reads` whose static properties
+/// the program can change: it assigns, updates, or deletes a property of
+/// one, as in `Object.keys = a`, or through a property named after one, as
+/// in `globalThis.Object = a` and `globalThis.Object.keys = a`, or lets the
+/// global escape, as in `const O = Object` or
+/// `Object.defineProperty(Object, "keys", a)`. A global read that a member
+/// access, a call, `new`, `typeof`, or a binary operator takes does not
+/// escape.
+fn patched_globals(ast: &Ast<'_>, reads: &[(NodeId, usize)]) -> u32 {
+    let mut finder = Patched {
+        ast,
+        reads: reads.iter().copied().collect(),
+        parents: Vec::new(),
+        patched: 0,
+    };
+    ast.root_program().visit_with(&mut finder);
+    finder.patched
+}
+
+/// Finds the globals that `patched_globals` returns.
+struct Patched<'a, 'b> {
+    ast: &'b Ast<'a>,
+    reads: FxHashMap<NodeId, usize>,
+    /// The nodes around the current node, innermost last.
+    parents: Vec<NodeKindData>,
+    patched: u32,
+}
+
+impl Patched<'_, '_> {
+    /// The parent of the node at `depth` in `parents`, past parentheses.
+    fn parent(&self, mut depth: usize) -> Option<(usize, NodeKindData)> {
+        while depth > 0 {
+            depth -= 1;
+            let node = self.parents[depth];
+            if !matches!(node, NodeKindData::ParenthesizedExpression(_)) {
+                return Some((depth, node));
+            }
+        }
+        None
+    }
+
+    /// Whether `member`, whose parent is at `depth`, is written.
+    fn written(&self, member: NodeId, depth: usize) -> bool {
+        let ast = self.ast;
+        let is_member = |target: AssignmentTarget| {
+            matches!(ast.assignment_target_data(target),
+                AssignmentTargetData::SimpleAssignmentTarget(target)
+                    if matches!(ast.simple_assignment_target_data(target),
+                        SimpleAssignmentTargetData::MemberExpression(written)
+                            if written.node_id() == member))
+        };
+        match self.parent(depth) {
+            Some((_, NodeKindData::AssignmentExpression(assignment))) => {
+                is_member(assignment.left(ast))
+            }
+            Some((_, NodeKindData::ForInStatement(statement))) => {
+                matches!(ast.for_statement_left_data(statement.left(ast)),
+                    ForStatementLeftData::AssignmentTarget(target) if is_member(target))
+            }
+            Some((_, NodeKindData::ForOfStatement(statement))) => {
+                matches!(ast.for_statement_left_data(statement.left(ast)),
+                    ForStatementLeftData::AssignmentTarget(target) if is_member(target))
+            }
+            Some((_, NodeKindData::UnaryExpression(unary))) => {
+                unary.operator(ast) == UnaryOperator::Delete
+            }
+            Some((
+                _,
+                NodeKindData::UpdateExpression(_)
+                | NodeKindData::ArrayPattern(_)
+                | NodeKindData::ObjectPattern(_)
+                | NodeKindData::AssignmentPattern(_)
+                | NodeKindData::BindingRestElement(_)
+                | NodeKindData::BindingProperty(_),
+            )) => true,
+            _ => false,
+        }
+    }
+}
+
+impl<'a> Visit<'a> for Patched<'a, '_> {
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        let ast = self.ast;
+        match node {
+            // `globalThis.Object = a` replaces a global, and
+            // `globalThis.Object.assign = a` changes one of its properties.
+            NodeKindData::AssignmentExpression(assignment) => {
+                if let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                    ast.assignment_target_data(assignment.left(ast))
+                    && let SimpleAssignmentTargetData::MemberExpression(member) =
+                        ast.simple_assignment_target_data(target)
+                {
+                    let object = match ast.expr_data(skip_parentheses(ast, member.object(ast))) {
+                        ExprData::MemberExpression(object) => Some(object),
+                        _ => None,
+                    };
+                    for member in std::iter::once(member).chain(object) {
+                        if let PropertyKeyData::IdentifierName(name) =
+                            ast.property_key_data(member.property(ast))
+                            && let Some(index) = STABLE_GLOBALS.iter().position(|global| {
+                                *global == ast.get_utf8(name.name(ast)).as_bytes()
+                            })
+                        {
+                            self.patched |= 1 << index;
+                        }
+                    }
+                }
+            }
+            NodeKindData::IdentifierReference(reference) => {
+                if let Some(&index) = self.reads.get(&reference.node_id()) {
+                    let read = reference.node_id();
+                    let escapes = match self.parent(self.parents.len()) {
+                        Some((depth, NodeKindData::MemberExpression(member))) => {
+                            skip_parentheses(ast, member.object(ast)).node_id() != read
+                                || self.written(member.node_id(), depth)
+                        }
+                        Some((_, NodeKindData::CallExpression(call))) => {
+                            skip_parentheses(ast, call.callee(ast)).node_id() != read
+                        }
+                        Some((_, NodeKindData::NewExpression(new))) => {
+                            skip_parentheses(ast, new.callee(ast)).node_id() != read
+                        }
+                        Some((_, NodeKindData::UnaryExpression(unary))) => {
+                            unary.operator(ast) != UnaryOperator::Typeof
+                        }
+                        Some((_, NodeKindData::BinaryExpression(_))) => false,
+                        _ => true,
+                    };
+                    if escapes {
+                        self.patched |= 1 << index;
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.parents.push(node);
+    }
+
+    fn leave_node(&mut self, _node: NodeKindData) {
+        self.parents.pop();
     }
 }
 
@@ -1350,6 +1563,17 @@ impl Compressor {
                     && let PropertyKeyData::Expr(key) = ast.property_key_data(member.property(ast))
                 {
                     visit!(key, new => member.set_property(ast, PropertyKey::Expr(new)));
+                }
+                // A static property of a standard global object, such as
+                // `Object.assign`, is data.
+                if !member.computed(ast)
+                    && self
+                        .candidates
+                        .collapse
+                        .namespaces
+                        .contains(skip_parentheses(ast, member.object(ast)).node_id())
+                {
+                    return Walk::Clean;
                 }
                 // A getter can run.
                 return Walk::Dirty;
