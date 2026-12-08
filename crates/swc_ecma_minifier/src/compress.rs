@@ -3019,6 +3019,13 @@ mod tests {
         assert!(output.ends_with("{_(),h()}"), "{output}");
 
         let output =
+            minify_with_comments("function f(g){var a=g(1);var b=/*#__PURE__*/g.n(a);return g(2)}");
+        assert!(output.ends_with("{return n(1),n(2)}"), "{output}");
+
+        let output = minify_with_comments("function f(g){var a=g(1);/*#__PURE__*/g.n(a);return 1}");
+        assert!(output.ends_with("{return n(1),1}"), "{output}");
+
+        let output =
             minify_with_comments("function f(c,g,k){return !c ? /*#__PURE__*/g(2) : k(1)}");
         assert!(output.contains(":/* #__PURE__ */ "), "{output}");
 
