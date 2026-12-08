@@ -72,11 +72,12 @@ fn scan_link_part(text: &str, work: &mut usize, stop: impl Fn(char) -> bool) -> 
 }
 
 /// GFM literal links consume a single word; punctuation outside a balanced URL stays ordinary text.
-pub(super) fn literal(
+pub(super) fn literal<'a>(
     text: &str,
     previous: Option<u8>,
     dialect: Dialect,
     autolinks: LiteralAutolinks,
+    preceding_link: impl FnOnce() -> Option<&'a str>,
     work: &mut usize,
 ) -> Option<usize> {
     // An ASCII letter would extend the scheme, www prefix, or email name.
@@ -89,11 +90,20 @@ pub(super) fn literal(
         return Some(size);
     }
     if autolinks.emails
-        && !previous.is_some_and(|byte| byte == b'/' || EMAIL_LOCAL_BYTES.contains(byte))
+        && !previous.is_some_and(|byte| EMAIL_LOCAL_BYTES.contains(byte))
+        && (previous != Some(b'/') || preceding_link().is_some_and(is_bare_email))
     {
         return bare_email(text, work);
     }
     None
+}
+
+#[cold]
+fn is_bare_email(text: &str) -> bool {
+    // A slash can separate immediately adjacent email links. In other
+    // contexts it keeps a possible email inside the surrounding path.
+    let mut work = text.len();
+    bare_email(text, &mut work) == Some(text.len())
 }
 
 fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize) -> Option<usize> {

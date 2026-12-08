@@ -734,6 +734,12 @@ impl<'a> Parser<'a> {
                         (p > start).then(|| bytes[p - 1]),
                         self.options.dialect,
                         autolinks,
+                        || {
+                            nodes.last().and_then(|node| {
+                                (p == text_start + 1 && matches!(node.kind, InlineKind::Autolink))
+                                    .then(|| node.span.text(self.source))
+                            })
+                        },
                         &mut self.work,
                     )
                     .map(|size| (p, p + size, InlineKind::Autolink))

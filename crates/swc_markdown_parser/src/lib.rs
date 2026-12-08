@@ -1265,6 +1265,10 @@ mod tests {
             assert!(links("Clone ssh://git@github.com/org/repo.git", options).is_empty());
 
             assert!(links("See /home/user@example.com/file", options).is_empty());
+            assert_eq!(
+                links("scyther@pokemon.com/beedrill@pokemon.com", options),
+                ["scyther@pokemon.com", "beedrill@pokemon.com"]
+            );
 
             assert_eq!(
                 links("Mail user@example.com", options),
