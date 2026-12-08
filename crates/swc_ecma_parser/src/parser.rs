@@ -3066,7 +3066,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 return Some(self.ast.add_sub_range([first]));
             }
             self.scratch_a.append(first);
-            while self.eat(TokenTag::Comma)? {
+            loop {
+                self.advance()?;
                 if !can_start_binding_pattern(self.current_token.tag()) {
                     self.report_expected(
                         self.current_token.span(),
@@ -3077,6 +3078,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 }
                 let declarator = self.parse_variable_declarator(kind, context)?;
                 self.scratch_a.append(declarator);
+                if self.current_token.tag() != TokenTag::Comma {
+                    break;
+                }
             }
             Some(self.add_extra_from_scratch_a(checkpoint))
         })();
@@ -3119,28 +3123,34 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 ReportOptions::default(),
             );
         }
-        let definite = self.lang.is_typescript()
-            && !self.current_token.has_line_terminator_before()
-            && self.eat(TokenTag::LogicalNot)?;
-        let mut end = if definite {
-            self.lexer.state.prev_token_end
-        } else {
-            id_span.end
-        };
-        if definite && (context == DeclaratorCtx::ForLoop || self.is_destructuring_pattern(id)) {
-            self.report(
-                Span::new(end - 1, end),
-                "A definite assignment assertion is not permitted in this context",
-                ReportOptions::default(),
-            );
-        }
-        let type_annotation =
-            if self.lang.is_typescript() && self.current_token.tag() == TokenTag::Colon {
-                let annotation = self.parse_type_annotation()?;
-                end = annotation.span(&self.ast).end;
-                Some(annotation)
+        let (definite, type_annotation, mut end) =
+            if self.current_token.tag() == TokenTag::Assign || !self.lang.is_typescript() {
+                (false, None, id_span.end)
             } else {
-                None
+                let definite = !self.current_token.has_line_terminator_before()
+                    && self.eat(TokenTag::LogicalNot)?;
+                let mut end = if definite {
+                    self.lexer.state.prev_token_end
+                } else {
+                    id_span.end
+                };
+                if definite
+                    && (context == DeclaratorCtx::ForLoop || self.is_destructuring_pattern(id))
+                {
+                    self.report(
+                        Span::new(end - 1, end),
+                        "A definite assignment assertion is not permitted in this context",
+                        ReportOptions::default(),
+                    );
+                }
+                let type_annotation = if self.current_token.tag() == TokenTag::Colon {
+                    let annotation = self.parse_type_annotation()?;
+                    end = annotation.span(&self.ast).end;
+                    Some(annotation)
+                } else {
+                    None
+                };
+                (definite, type_annotation, end)
             };
         let init = if self.eat(TokenTag::Assign)? {
             let expression =
