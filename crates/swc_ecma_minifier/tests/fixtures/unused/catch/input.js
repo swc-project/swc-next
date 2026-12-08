@@ -6,4 +6,5 @@ export function h() { try { b(); } catch (e) { return () => e; } }
 export function i() { try { b(); } catch (e) { var e = 1; } return e; }
 export function j() { try { b(); } catch (e) { for (var e in b); } return e; }
 export function k() { try { b(); } catch (e) { var { l: e } = b; } return e; }
+export function l() { try { b(); } catch (e) { const m = e; } }
 export function n() { try { b(); } catch (e) { b(() => { const e = 1; return e; }); } }

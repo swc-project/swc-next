@@ -2588,8 +2588,8 @@ fn is_removable_kind(
 }
 
 /// Whether `node` reads a local binding that is initialized whenever it
-/// can run: a `var` binding, a function declaration, or a parameter read
-/// after the parameter list.
+/// can run: a `var` binding, a function declaration, or a parameter or a
+/// `catch` binding read after the parameter list or the binding pattern.
 fn is_pure_local_read(ast: &Ast<'_>, context: &Context<'_, '_>, node: NodeId) -> bool {
     let semantic = context.semantic;
     if ast.node_kind(node) != NodeKind::IdentifierReference {
@@ -2605,15 +2605,20 @@ fn is_pure_local_read(ast: &Ast<'_>, context: &Context<'_, '_>, node: NodeId) ->
     let flags = semantic.symbol(symbol).flags;
     reference.flags.is_read_only()
         && context.in_function.contains(symbol)
-        && !flags.contains(SymbolFlags::CATCH_VAR)
         && flags.intersects(
-            SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::PARAMETER | SymbolFlags::FUNCTION,
+            SymbolFlags::FUNCTION_SCOPED_VAR
+                | SymbolFlags::PARAMETER
+                | SymbolFlags::FUNCTION
+                | SymbolFlags::CATCH_VAR,
         )
         && !flags.contains(SymbolFlags::FUNCTION_EXPRESSION)
         // A parameter is uninitialized while the parameter list runs, as in
-        // `function (a = (b = c, 1), c) {}`.
+        // `function (a = (b = c, 1), c) {}`, and so is a `catch` binding
+        // while its pattern runs.
         && semantic.declarations(symbol).all(|declaration| {
-            !declaration.flags.contains(SymbolFlags::PARAMETER)
+            !declaration
+                .flags
+                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
                 || parameters_end(ast, context.order, semantic.scope(declaration.scope).node)
                     .is_some_and(|end| context.order.extent(node).start >= end)
         })
