@@ -44,6 +44,11 @@ impl IdentifierBlocks {
     }
 
     #[inline(always)]
+    pub(in crate::lexer) fn scan_plain(&mut self, source: &[u8], start: u32) -> Option<u32> {
+        self.scan_end(source, start)
+    }
+
+    #[inline(always)]
     fn scan_end(&mut self, source: &[u8], start: u32) -> Option<u32> {
         let shift = start.wrapping_sub(self.start);
         if shift >= BLOCK {

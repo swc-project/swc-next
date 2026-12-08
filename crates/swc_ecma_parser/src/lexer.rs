@@ -290,8 +290,11 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             *target = Token::new(start, start + 1, SIMPLE_PUNCT_TAG[byte as usize], flags);
             self.handle_fast_token(*target);
             return true;
-        } else if class == FastClass::Identifier {
-            return self.try_identifier_token::<LINE_BREAK>(target, start);
+        } else if (class as u8) <= FastClass::PlainIdentifier as u8 {
+            if class == FastClass::Identifier {
+                return self.try_identifier_token::<LINE_BREAK>(target, start);
+            }
+            return self.try_plain_identifier_token::<LINE_BREAK>(target, start);
         }
 
         /// Scans a token of one of the classes the two tests above do not cover, and returns
@@ -350,7 +353,10 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                     lexer.cursor = end;
                     *target = Token::new(start, end, tag, flags);
                 }
-                FastClass::Slow | FastClass::Identifier | FastClass::Punctuation => return false,
+                FastClass::Slow
+                | FastClass::Identifier
+                | FastClass::PlainIdentifier
+                | FastClass::Punctuation => return false,
             }
             lexer.handle_fast_token(*target);
             true
@@ -371,6 +377,22 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     ) -> bool {
         let flags = fast_token_flags(LINE_BREAK);
         if !self.scan_ascii_identifier(start, flags, target) {
+            return false;
+        }
+        self.handle_fast_token(*target);
+        true
+    }
+
+    /// Reads an ASCII identifier at `start` whose first byte cannot start any keyword.
+    /// See [`Self::try_identifier_token`].
+    #[inline(never)]
+    fn try_plain_identifier_token<const LINE_BREAK: bool>(
+        &mut self,
+        target: &mut Token,
+        start: u32,
+    ) -> bool {
+        let flags = fast_token_flags(LINE_BREAK);
+        if !self.scan_ascii_plain_identifier(start, flags, target) {
             return false;
         }
         self.handle_fast_token(*target);
@@ -651,6 +673,18 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         true
     }
 
+    /// Scans an ASCII identifier whose first byte cannot start a keyword and builds its token with
+    /// `flags`.
+    #[inline(always)]
+    fn scan_ascii_plain_identifier(&mut self, start: u32, flags: u8, target: &mut Token) -> bool {
+        let Some(pos) = self.identifiers.scan_plain(self.source, start) else {
+            return false;
+        };
+        self.cursor = pos;
+        *target = Token::new(start, pos, TokenTag::Identifier, flags);
+        true
+    }
+
     /// Scans a decimal integer without a fraction, exponent, separator,
     /// suffix, or legacy octal digits. Other numbers use [`Self::scan_number`].
     /// `byte` is the digit at `start`.
@@ -695,7 +729,12 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
 
         let current_char = self.source[self.cursor as usize];
         if is_ident_start_ascii(current_char) {
-            if self.scan_ascii_identifier(self.cursor, self.state.token_flags, target) {
+            let scanned = if KEYWORD_START[current_char as usize] {
+                self.scan_ascii_identifier(self.cursor, self.state.token_flags, target)
+            } else {
+                self.scan_ascii_plain_identifier(self.cursor, self.state.token_flags, target)
+            };
+            if scanned {
                 self.clear_token_flags();
             } else {
                 *target = self.scan_identifier_or_keyword(false)?;
@@ -1398,8 +1437,10 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             TokenTag::PrivateIdentifier
         } else if has_escape {
             get_escaped_keyword_type(lexeme)
-        } else {
+        } else if KEYWORD_START[lexeme[0] as usize] {
             get_keyword_type(lexeme)
+        } else {
+            TokenTag::Identifier
         };
 
         Ok(self.create_token(tag, start, self.cursor))
@@ -2010,16 +2051,28 @@ const OPERATOR_EXTENDS: [bool; 256] = {
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 enum FastClass {
-    Slow,
-    Identifier,
-    Punctuation,
-    Digit,
-    Dot,
-    Operator,
-    Quote,
-    Slash,
+    Punctuation = 0,
+    Identifier = 1,
+    PlainIdentifier = 2,
+    Slow = 3,
+    Digit = 4,
+    Dot = 5,
+    Operator = 6,
+    Quote = 7,
+    Slash = 8,
 }
+
+const KEYWORD_START: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut i = 0;
+    while i < KEYWORDS.len() {
+        table[KEYWORDS[i].0[0] as usize] = true;
+        i += 1;
+    }
+    table
+};
 
 const FAST_CLASS: [FastClass; 256] = {
     let mut table = [FastClass::Slow; 256];
@@ -2030,7 +2083,11 @@ const FAST_CLASS: [FastClass; 256] = {
             || byte == b'_' as usize
             || byte == b'$' as usize
         {
-            table[byte] = FastClass::Identifier;
+            table[byte] = if KEYWORD_START[byte] {
+                FastClass::Identifier
+            } else {
+                FastClass::PlainIdentifier
+            };
         } else if !matches!(SIMPLE_PUNCT_TAG[byte], TokenTag::Eof) {
             table[byte] = FastClass::Punctuation;
         }

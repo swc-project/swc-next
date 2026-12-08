@@ -19,6 +19,11 @@ impl IdentifierScanner {
     }
 
     #[inline(always)]
+    pub(in crate::lexer) fn scan_plain(&mut self, source: &[u8], start: u32) -> Option<u32> {
+        super::scan_ascii_identifier_continue::<false>(source, start + 1)
+    }
+
+    #[inline(always)]
     pub(in crate::lexer) fn scan_jsx_end(&mut self, source: &[u8], start: u32) -> Option<u32> {
         super::scan_ascii_identifier_continue::<true>(source, start + 1)
     }
