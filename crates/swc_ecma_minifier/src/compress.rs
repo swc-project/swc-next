@@ -149,6 +149,7 @@ impl Candidates {
             && !options.typeofs
             && !options.unused
             && !options.directives
+            && !options.inline
             && !options.drop_console
             && options.pure_funcs.is_empty()
             && options.defines.is_empty()
@@ -210,6 +211,7 @@ impl Candidates {
             || options.reduce_funcs
             || options.side_effects
             || options.iife_params
+            || options.inline
             || !options.keep_fargs;
         let (declarations, order) = if positions {
             Declarations::scan(ast)
