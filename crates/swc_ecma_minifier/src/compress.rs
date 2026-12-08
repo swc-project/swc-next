@@ -9,13 +9,13 @@ use swc_next_ecma_ast::{
     BindingProperty, BlockStatement, CallExpression, CatchClause, Class, ClassType,
     ConditionalExpression, DeclData, Directive, ExportDefaultDeclaration,
     ExportDefaultDeclarationKindData, Expr, ExprData, ForStatement, ForStatementInitData,
-    FormalParameter, Function, FunctionBody, FunctionType, GetSpan, IdentifierReference,
-    IfStatement, LogicalExpression, MemberExpression, MethodDefinition, NodeId, NodeKind,
-    NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey, PropertyKeyData,
-    ScopeId, SimpleAssignmentTargetData, SourceType, Span, StaticBlock, Stmt, StmtData, SubRange,
-    SwitchCase, TaggedTemplateExpression, TraverseAction, TraverseMut, TraverseMutCtx,
-    TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator,
-    VariableKind, WhileStatement,
+    ForStatementLeftData, FormalParameter, Function, FunctionBody, FunctionType, GetSpan,
+    IdentifierReference, IfStatement, LogicalExpression, MemberExpression, MethodDefinition,
+    NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey,
+    PropertyKeyData, PropertyKind, ScopeId, SimpleAssignmentTargetData, SourceType, Span,
+    StaticBlock, Stmt, StmtData, SubRange, SwitchCase, SymbolId, TaggedTemplateExpression,
+    TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryExpression, UnaryOperator,
+    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, WhileStatement,
 };
 use swc_next_ecma_semantic::{
     AnalyzeOptions, NameResolution, Semantic, SymbolFlags, analyze, scope::ScopeKind,
@@ -118,6 +118,8 @@ struct Candidates {
     /// Function bodies in strict code, whose `"use strict"` directives have
     /// no effect.
     strict_bodies: IdSet<NodeId>,
+    /// The bindings of `catch` clauses without uses, which are removed.
+    unused_catch_params: IdSet<NodeId>,
     renames: Renames,
     collapse: Collapse,
     property_renames: PropertyRenames,
@@ -444,11 +446,32 @@ impl Candidates {
                 candidates.unused.insert(node);
             }
         }
+        // The bindings of `catch` clauses that are identifiers, which are
+        // removed when they are unused.
+        let mut catch_params = IdSet::default();
+        if options.unused {
+            for entry in semantic.iter_symbols() {
+                if entry.symbol.flags.contains(SymbolFlags::CATCH_VAR)
+                    && !dynamic.contains(&semantic, entry.id)
+                    && is_catch_param(ast, &semantic, entry.id)
+                {
+                    catch_params.insert(entry.id);
+                }
+            }
+        }
         // A name whose uses are all in removed code, such as the `console`
         // calls that `drop_console` removes, is unused.
         for (symbol, node) in expression_names {
             if !reduction.is_used(&semantic, symbol) {
                 candidates.unused_names.insert(node);
+            }
+        }
+        for symbol in catch_params.iter() {
+            if !reduction.is_used(&semantic, symbol)
+                && let Some(declaration) = semantic.declarations(symbol).next()
+                && !redeclares_catch_param(ast, &semantic, symbol, declaration.scope)
+            {
+                candidates.unused_catch_params.insert(declaration.node);
             }
         }
         candidates.moved = std::mem::take(&mut reduction.moved);
@@ -520,6 +543,8 @@ impl Candidates {
                         && !(options.unused
                             && !options.keep_fnames
                             && entry.symbol.flags.contains(SymbolFlags::FUNCTION_EXPRESSION))
+                        // An unused `catch` binding is removed.
+                        && !catch_params.contains(entry.id)
                         && !dynamic.contains(&semantic, entry.id)
                         && !semantic.declarations(entry.id).any(|declaration| {
                             is_global_var(semantic.scope(declaration.scope).kind, declaration.flags)
@@ -864,7 +889,143 @@ fn is_undefined_string(ast: &Ast<'_>, expr: Expr) -> bool {
         if ast.get_wtf8(literal.value(ast)).as_bytes() == b"undefined")
 }
 
-/// The name of the identifier that a shorthand binding property binds.
+/// Whether the only declaration of `symbol` is the identifier that a
+/// `catch` clause binds, as `e` in `catch (e) {}`.
+fn is_catch_param(ast: &Ast<'_>, semantic: &Semantic<'_>, symbol: SymbolId) -> bool {
+    let mut declarations = semantic.declarations(symbol);
+    let (Some(declaration), None) = (declarations.next(), declarations.next()) else {
+        return false;
+    };
+    let NodeKindData::CatchClause(clause) = ast.kind_data(semantic.scope(declaration.scope).node)
+    else {
+        return false;
+    };
+    clause.param(ast).is_some_and(|param| {
+        matches!(ast.binding_pattern_data(param),
+            BindingPatternData::BindingIdentifier(binding) if binding.node_id() == declaration.node)
+    })
+}
+
+/// Whether a `var` declaration in the `catch` clause of `scope` writes the
+/// name of its binding `symbol`, as in `catch (e) { var e = 1; }`,
+/// `catch (e) { var { a: e } = b; }`, and
+/// `catch (e) { for (var e in a); }`. Such a declaration writes the binding
+/// of the clause, not the variable that it declares, so the binding is
+/// kept.
+fn redeclares_catch_param(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    symbol: SymbolId,
+    scope: ScopeId,
+) -> bool {
+    struct Redeclaration<'a, 'b> {
+        ast: &'b Ast<'a>,
+        name: &'b [u8],
+        /// The functions and classes around the current node, whose `var`
+        /// declarations declare their own bindings.
+        depth: usize,
+        found: bool,
+    }
+    /// Finds a binding of the name, also in a pattern, as `{ a: e }`.
+    struct Binds<'a, 'b> {
+        ast: &'b Ast<'a>,
+        name: &'b [u8],
+        found: bool,
+    }
+    impl<'a> Visit<'a> for Binds<'a, '_> {
+        fn ast(&self) -> &Ast<'a> {
+            self.ast
+        }
+
+        fn enter_node(&mut self, node: NodeKindData) {
+            if let NodeKindData::BindingIdentifier(binding) = node {
+                self.found |= self.ast.get_utf8(binding.name(self.ast)).as_bytes() == self.name;
+            }
+        }
+    }
+    impl Redeclaration<'_, '_> {
+        fn declares(&self, declarator: VariableDeclarator) -> bool {
+            let mut binds = Binds {
+                ast: self.ast,
+                name: self.name,
+                found: false,
+            };
+            declarator.id(self.ast).visit_with(&mut binds);
+            binds.found
+        }
+
+        /// Whether `declaration` is a `var` declaration that declares the
+        /// name in a declarator that `writes` accepts.
+        fn declares_in(
+            &self,
+            declaration: VariableDeclaration,
+            writes: impl Fn(VariableDeclarator) -> bool,
+        ) -> bool {
+            self.depth == 0
+                && declaration.kind(self.ast) == VariableKind::Var
+                && declaration.declarators(self.ast).iter().any(|id| {
+                    let declarator = self.ast.get_node_in_sub_range(id);
+                    writes(declarator) && self.declares(declarator)
+                })
+        }
+    }
+    impl<'a> Visit<'a> for Redeclaration<'a, '_> {
+        fn ast(&self) -> &Ast<'a> {
+            self.ast
+        }
+
+        fn enter_node(&mut self, node: NodeKindData) {
+            let left = match node {
+                NodeKindData::Function(_)
+                | NodeKindData::ArrowFunctionExpression(_)
+                | NodeKindData::Class(_) => {
+                    self.depth += 1;
+                    return;
+                }
+                NodeKindData::VariableDeclaration(declaration) => {
+                    let ast = self.ast;
+                    self.found |=
+                        self.declares_in(declaration, |declarator| declarator.init(ast).is_some());
+                    return;
+                }
+                NodeKindData::ForInStatement(statement) => statement.left(self.ast),
+                NodeKindData::ForOfStatement(statement) => statement.left(self.ast),
+                _ => return,
+            };
+            if let ForStatementLeftData::VariableDeclaration(declaration) =
+                self.ast.for_statement_left_data(left)
+            {
+                self.found |= self.declares_in(declaration, |_| true);
+            }
+        }
+
+        fn leave_node(&mut self, node: NodeKindData) {
+            if matches!(
+                node,
+                NodeKindData::Function(_)
+                    | NodeKindData::ArrowFunctionExpression(_)
+                    | NodeKindData::Class(_)
+            ) {
+                self.depth -= 1;
+            }
+        }
+    }
+
+    let clause = semantic.scope(scope).node;
+    let NodeKindData::CatchClause(clause) = ast.kind_data(clause) else {
+        return true;
+    };
+    let name = ast.get_wtf8(semantic.symbol(symbol).name);
+    let mut finder = Redeclaration {
+        ast,
+        name: name.as_bytes(),
+        depth: 0,
+        found: false,
+    };
+    clause.body(ast).visit_with(&mut finder);
+    finder.found
+}
+
 /// The directives of a body without the `"use strict"` directives that have
 /// no effect: all of them in `strict` code, and repeated ones otherwise.
 /// Returns `None` when none is removed. A directive that a following string
@@ -904,6 +1065,98 @@ fn redundant_directives(
     Some(ast.add_sub_range(kept))
 }
 
+/// Replaces a method of an object literal that only returns a value with an
+/// arrow function, as in `{ a(b) { return b; } }` to `{ a: (b) => b }`, when
+/// the method does not read `this`, `arguments`, `super`, `new.target`, or
+/// `eval`, because an arrow function takes these from its surroundings. The
+/// arrow function gets the name of the key too. `__proto__` keeps its
+/// method, because `__proto__: a` sets the prototype.
+fn method_to_arrow(ast: &mut Ast<'_>, property: ObjectProperty) {
+    if !property.method(ast) || property.kind(ast) != PropertyKind::Init {
+        return;
+    }
+    let key = property.key(ast);
+    let proto = match ast.property_key_data(key) {
+        PropertyKeyData::IdentifierName(name) => ast.get_utf8(name.name(ast)) == "__proto__",
+        PropertyKeyData::Expr(expr) if !property.computed(ast) => {
+            matches!(ast.expr_data(expr), ExprData::StringLiteral(literal)
+                if ast.get_wtf8(literal.value(ast)).as_bytes() == b"__proto__")
+        }
+        _ => false,
+    };
+    if proto {
+        return;
+    }
+    let ExprData::Function(function) = ast.expr_data(property.value(ast)) else {
+        return;
+    };
+    if function.generator(ast) || function.id(ast).is_some() {
+        return;
+    }
+    let body = function.body(ast);
+    let statements = body.body(ast);
+    if !body.directives(ast).is_empty() || statements.len() != 1 {
+        return;
+    }
+    let Some(StmtData::ReturnStatement(statement)) = statements
+        .get_node(ast, 0)
+        .map(|statement| ast.stmt_data(statement))
+    else {
+        return;
+    };
+    let Some(value) = statement.argument(ast) else {
+        return;
+    };
+    let mut finder = FunctionContext { ast, found: false };
+    function.visit_with(&mut finder);
+    if finder.found {
+        return;
+    }
+    let span = function.span(ast);
+    let r#async = function.r#async(ast);
+    let params = function.params(ast);
+    let arrow = ast.expr_arrow_function_expression(
+        span,
+        true,
+        r#async,
+        None,
+        params,
+        None,
+        ArrowFunctionBody::Expr(value),
+    );
+    property.set_value(ast, arrow);
+    property.set_method(ast, false);
+}
+
+/// Finds reads of `this`, `arguments`, `super`, `new.target`, and `eval`,
+/// also in nested functions and classes, which is conservative.
+struct FunctionContext<'a, 'b> {
+    ast: &'b Ast<'a>,
+    found: bool,
+}
+
+impl<'a> Visit<'a> for FunctionContext<'a, '_> {
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        self.found |= match node {
+            NodeKindData::ThisExpression(_)
+            | NodeKindData::Super(_)
+            | NodeKindData::MetaProperty(_) => true,
+            // A direct `eval` can read them too.
+            NodeKindData::IdentifierReference(reference) => {
+                matches!(
+                    self.ast.get_utf8(reference.name(self.ast)),
+                    "arguments" | "eval"
+                )
+            }
+            _ => false,
+        };
+    }
+}
+
 /// Replaces the block body of an arrow function that only returns a value
 /// with the value, as in `() => { return a; }` to `() => a`.
 fn concise_arrow_body(ast: &mut Ast<'_>, node: ArrowFunctionExpression) {
@@ -931,6 +1184,7 @@ fn concise_arrow_body(ast: &mut Ast<'_>, node: ArrowFunctionExpression) {
     node.set_body(ast, ArrowFunctionBody::Expr(value));
 }
 
+/// The name of the identifier that a shorthand binding property binds.
 fn binding_name(ast: &Ast<'_>, pattern: BindingPattern) -> Option<AstUtf8> {
     match ast.binding_pattern_data(pattern) {
         BindingPatternData::BindingIdentifier(binding) => Some(binding.name(ast)),
@@ -2076,6 +2330,7 @@ impl Compressor {
         }
         if self.options.if_return {
             self.compress_loop_tail(ast, node);
+            tails::trim_switch_break(ast, node);
         }
         if self.options.hoist_vars && self.hoisting_vars() {
             self.hoist_loop_head(ast, node);
@@ -2540,6 +2795,18 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: CatchClause,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<CatchClause> {
+        // `catch (a) {}` becomes `catch {}` when `a` is unused. A pattern
+        // can run code, so it is kept.
+        if let Some(param) = node.param(ctx.ast)
+            && let BindingPatternData::BindingIdentifier(binding) =
+                ctx.ast.binding_pattern_data(param)
+            && self
+                .candidates
+                .unused_catch_params
+                .contains(binding.node_id())
+        {
+            node.set_param(ctx.ast, None);
+        }
         if let Some(Some(scope)) = self.var_scopes.last_mut()
             && node.param(ctx.ast).is_some()
         {
@@ -2656,6 +2923,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         }
         if self.options.properties {
             properties::object_property(ast, node);
+        }
+        // Without `keep_fargs`, the unused parameters of an arrow function
+        // are removed, but not those of a method.
+        if self.options.arrows && self.options.keep_fargs {
+            method_to_arrow(ast, node);
         }
         TraverseAction::Continue
     }

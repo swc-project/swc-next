@@ -198,7 +198,11 @@ fn serialize_bool_or<S: Serializer, T: Serialize>(
 #[serde(default, deny_unknown_fields)]
 pub struct CompressOptions {
     /// Shorten arrow functions whose body only returns a value, such as
-    /// `(a) => { return a.b; }` to `(a) => a.b`. Enabled by default.
+    /// `(a) => { return a.b; }` to `(a) => a.b`, and replace such methods of
+    /// object literals with arrow functions, such as `{ a(b) { return b; } }`
+    /// to `{ a: (b) => b }`, when they do not read `this`, `arguments`,
+    /// `super`, or `new.target`. Methods are kept without `keep_fargs`.
+    /// Enabled by default.
     pub arrows: bool,
     /// Remove empty statements, merge blocks that declare no block-scoped
     /// names into the enclosing statement list, and replace a block body,
@@ -324,7 +328,8 @@ pub struct CompressOptions {
     pub hoist_vars: bool,
     /// Shorten returns: `if (a) return b; return c` to `return a ? b : c`,
     /// and `return void 0` to `return`. Remove a `return;` that ends a
-    /// function and a `continue;` that ends a loop body, and move the
+    /// function, a `continue;` that ends a loop body, and a `break;` that ends
+    /// the last case of a `switch` statement, and move the
     /// statements after `if (a) return;` at the end of a function into
     /// `if (!a)`, and those after `if (a) { b(); continue; }` at the end of
     /// a loop body into its `else` branch. At the end of a function,
@@ -483,6 +488,8 @@ pub struct CompressOptions {
     /// A `var` variable that only plain assignments whose values are unused
     /// write, as in `a = f();`, is removed too, and each assignment is
     /// replaced with its value.
+    /// The unused binding of a `catch` clause is removed, as in
+    /// `catch (e) {}` to `catch {}`, which needs ES2019.
     /// Enabled by default.
     pub unused: bool,
 }
