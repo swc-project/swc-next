@@ -1150,7 +1150,9 @@ fn method_to_arrow(ast: &mut Ast<'_>, property: ObjectProperty) {
 }
 
 /// Finds reads of `this`, `arguments`, `super`, `new.target`, and `eval`,
-/// also in nested functions and classes, which is conservative.
+/// also in nested functions and classes, which is conservative. Also finds
+/// the names `await` and `yield`, which are keywords in an arrow function
+/// or a returned value in an async function or a generator.
 struct FunctionContext<'a, 'b> {
     ast: &'b Ast<'a>,
     found: bool,
@@ -1170,8 +1172,11 @@ impl<'a> Visit<'a> for FunctionContext<'a, '_> {
             NodeKindData::IdentifierReference(reference) => {
                 matches!(
                     self.ast.get_utf8(reference.name(self.ast)),
-                    "arguments" | "eval"
+                    "arguments" | "eval" | "await" | "yield"
                 )
+            }
+            NodeKindData::BindingIdentifier(binding) => {
+                matches!(self.ast.get_utf8(binding.name(self.ast)), "await" | "yield")
             }
             _ => false,
         };
