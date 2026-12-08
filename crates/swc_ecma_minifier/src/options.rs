@@ -267,6 +267,10 @@ pub struct CompressOptions {
     /// `if (a) return; else b()` to `if (a) return; b()`. Enabled by
     /// default.
     pub conditionals: bool,
+    /// Remove `"use strict"` directives that have no effect: those in code
+    /// that is already strict, such as a function in a strict function or a
+    /// module, and repeated ones. Enabled by default.
+    pub directives: bool,
     /// Remove code that a constant condition never runs, such as the
     /// branches of `if (0) a(); else b()` and `!0 ? a : b`, `!1 && a`, and
     /// `while (0) a()`. `var` names declared in removed code are kept. A
@@ -495,6 +499,7 @@ impl Default for CompressOptions {
             const_to_let: true,
             dead_code: true,
             defines: BTreeMap::new(),
+            directives: true,
             drop_console: false,
             drop_debugger: true,
             evaluate: true,
@@ -535,6 +540,7 @@ impl CompressOptions {
             conditionals: false,
             const_to_let: false,
             dead_code: false,
+            directives: false,
             defines: BTreeMap::new(),
             drop_console: false,
             drop_debugger: false,

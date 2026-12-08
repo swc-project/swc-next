@@ -1,0 +1,1 @@
+function a(){"use strict";return function(){return this}}function b(){"use strict";return this}function c(){return function(){"use strict";return this}}function d(){"use strict";return()=>this}function e(){"use strict";return function(){"use client";return this}}function f(){"use strict";return class{m(){return this}}}x=[a,b,c,d,e,f];

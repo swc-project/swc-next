@@ -79,6 +79,8 @@ pub struct JsCompressConfig {
     /// such as `{ "process.env.NODE_ENV": "production" }`. Values are `null`,
     /// booleans, numbers, or strings. Defaults to none.
     pub defines: Option<BTreeMap<String, DefineValue>>,
+    /// Remove `"use strict"` directives that have no effect.
+    pub directives: Option<bool>,
     /// Replace calls of global `console` methods with `undefined`, without
     /// evaluating their arguments. Defaults to false.
     pub drop_console: Option<bool>,
@@ -157,6 +159,7 @@ impl From<JsCompressConfig> for CompressOptions {
             const_to_let: options.const_to_let.unwrap_or(defaults.const_to_let),
             dead_code: options.dead_code.unwrap_or(defaults.dead_code),
             defines: options.defines.unwrap_or(defaults.defines),
+            directives: options.directives.unwrap_or(defaults.directives),
             drop_console: options.drop_console.unwrap_or(defaults.drop_console),
             drop_debugger: options.drop_debugger.unwrap_or(defaults.drop_debugger),
             evaluate: options.evaluate.unwrap_or(defaults.evaluate),
