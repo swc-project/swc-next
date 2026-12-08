@@ -42,8 +42,9 @@ pub(super) struct Inline {
     /// `a === null || a === void 0` to `a == null` and `a ? a : b` to
     /// `a || b`, which leaves the other one.
     pairs: FxHashMap<NodeId, (Read, Read)>,
-    /// Reads that `collapse_vars` would target outside a function; see
-    /// `Reduction::nested_collapse_reads`.
+    /// Reads that `collapse_vars` would target outside a function, and
+    /// uses that a function would move to; see
+    /// `Reduction::nested_collapse_reads` and `MovedFunctions::nested_uses`.
     blocked: IdSet<NodeId>,
 }
 
@@ -69,6 +70,7 @@ impl Inline {
     ) -> Self {
         let mut inline = Self::default();
         inline.blocked.extend(&reduction.nested_collapse_reads);
+        inline.blocked.extend(&reduction.moved.nested_uses);
         // Functions that are called where they are written and only return
         // a value, which are inlined before the calls around them.
         let mut transparent = IdSet::default();

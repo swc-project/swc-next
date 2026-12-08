@@ -55,6 +55,11 @@ pub(super) enum LiveUses {
 /// Single-use functions, and the moves decided for them.
 #[derive(Default)]
 pub(super) struct MovedFunctions {
+    /// The only uses of functions that do not move because the use is in a
+    /// nested function or class. `inline` keeps a call that would move such
+    /// a use out of its function, which only a second pass would move then;
+    /// see `iife`.
+    pub(super) nested_uses: IdSet<NodeId>,
     /// The function that replaces each moved reference.
     pub(super) uses: FxHashMap<NodeId, Expr>,
     /// The keys of `uses`, which the traversal tests for each reference.
@@ -175,6 +180,10 @@ impl MovedFunctions {
                     false
                 }
                 Found::Never => false,
+                Found::Nested(use_node) => {
+                    self.nested_uses.insert(use_node);
+                    false
+                }
                 Found::NotYet => {
                     *waits = true;
                     true
@@ -901,6 +910,8 @@ enum Found {
     /// function does not move, also not to the initializer of an alias.
     Kept(Expr),
     Never,
+    /// The use, which is in a nested function or class.
+    Nested(NodeId),
     /// The binding is an alias of a function whose binding has more than
     /// one use left.
     NotYet,
@@ -985,7 +996,7 @@ fn candidate(
     let Some(mut between) =
         scopes_between(ast, semantic, reference.scope, declaration.scope, boundary)
     else {
-        return Found::Never;
+        return Found::Nested(reference.node);
     };
     // `await` in the parameters of an arrow function is an operator when the
     // enclosing function is async.
