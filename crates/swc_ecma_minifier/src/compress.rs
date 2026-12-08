@@ -183,7 +183,12 @@ impl Candidates {
             }
         }
         if let Some(mangle) = mangle {
-            crate::mangle_private::rename(ast, mangle.keep_fnames, mangle.keep_classnames);
+            crate::mangle_private::rename(
+                ast,
+                mangle.keep_fnames,
+                mangle.keep_classnames,
+                &mangle.reserved,
+            );
             candidates.renames = Renames::build(ast, &semantic, &dynamic, mangle);
             if let Some(props) = &mangle.props {
                 let keep_names = (mangle.keep_fnames, mangle.keep_classnames);

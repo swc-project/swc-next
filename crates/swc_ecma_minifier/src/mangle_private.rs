@@ -11,7 +11,10 @@
 //! name is renamed in a program that reads `eval`. A private method's
 //! `name` reads its key, as `#a`, and so does the `name` of an anonymous
 //! function or class that initializes a private field, so no private name is
-//! renamed either when `keep_fnames` or `keep_classnames` keeps such a name.
+//! renamed either when `keep_fnames` or `keep_classnames` keeps such a name,
+//! or when a decorator, which receives the name, decorates a private
+//! element. A reserved name, as `a` for `#a`, keeps its name, and no other
+//! name takes it.
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
@@ -24,7 +27,12 @@ const FIRST: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$";
 const REST: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$0123456789";
 
 /// Renames the private names of the program in place.
-pub(crate) fn rename(ast: &mut Ast<'_>, keep_fnames: bool, keep_classnames: bool) {
+pub(crate) fn rename(
+    ast: &mut Ast<'_>,
+    keep_fnames: bool,
+    keep_classnames: bool,
+    reserved: &[String],
+) {
     let mut collector = Collector {
         ast,
         keep_fnames,
@@ -41,30 +49,44 @@ pub(crate) fn rename(ast: &mut Ast<'_>, keep_fnames: bool, keep_classnames: bool
     }
     let Collector { classes, uses, .. } = collector;
 
+    let reserved = |name: &[u8]| reserved.iter().any(|reserved| reserved.as_bytes() == name);
+
     // The first name index of each class, after the names of the classes
-    // around it, and the index of each of its names.
-    let mut indices: Vec<Vec<usize>> = Vec::with_capacity(classes.len());
-    let mut bases = Vec::with_capacity(classes.len());
+    // around it, and the index of each of its names that is not reserved.
+    let mut indices: Vec<Vec<Option<usize>>> = Vec::with_capacity(classes.len());
+    let mut ends = Vec::with_capacity(classes.len());
     for class in &classes {
-        let base = class.parent.map_or(0, |parent: usize| {
-            bases[parent] + classes[parent].names.len()
-        });
-        bases.push(base);
-        let mut order: Vec<usize> = (0..class.names.len()).collect();
+        let base = class.parent.map_or(0, |parent: usize| ends[parent]);
+        let mut order: Vec<usize> = (0..class.names.len())
+            .filter(|&name| !reserved(&class.names[name].0))
+            .collect();
         order.sort_by_key(|&name| std::cmp::Reverse(class.names[name].1));
-        let mut index = vec![0; class.names.len()];
+        ends.push(base + order.len());
+        let mut index = vec![None; class.names.len()];
         for (rank, name) in order.into_iter().enumerate() {
-            index[name] = base + rank;
+            index[name] = Some(base + rank);
         }
         indices.push(index);
     }
 
+    // The short names that are not reserved, in order.
+    let mut short_names = Vec::new();
+    let mut next = 0;
     let mut names = FxHashMap::default();
     for (identifier, class, name) in uses {
-        let index = indices[class][name];
+        let Some(index) = indices[class][name] else {
+            continue;
+        };
+        while short_names.len() <= index {
+            let name = short_name(next);
+            next += 1;
+            if !reserved(name.as_bytes()) {
+                short_names.push(name);
+            }
+        }
         let name = *names
             .entry(index)
-            .or_insert_with(|| ast.add_utf8(&short_name(index)));
+            .or_insert_with(|| ast.add_utf8(&short_names[index]));
         identifier.set_name(ast, name);
     }
 }
@@ -100,7 +122,8 @@ struct Collector<'a, 'b> {
     /// Whether the program reads `eval`.
     eval: bool,
     /// Whether a function or a class takes a private name that
-    /// `keep_fnames` or `keep_classnames` keeps.
+    /// `keep_fnames` or `keep_classnames` keeps, or a decorator receives
+    /// one.
     kept: bool,
 }
 
@@ -111,17 +134,21 @@ impl Collector<'_, '_> {
         let mut names: Vec<(Vec<u8>, usize)> = Vec::new();
         for id in body.body(ast).iter() {
             let (key, named) = match ast.class_element_data(ast.get_node_in_sub_range(id)) {
-                ClassElementData::MethodDefinition(method) => (method.key(ast), self.keep_fnames),
+                ClassElementData::MethodDefinition(method) => (
+                    method.key(ast),
+                    self.keep_fnames || !method.decorators(ast).is_empty(),
+                ),
                 ClassElementData::PropertyDefinition(property) => (
                     property.key(ast),
-                    property.value(ast).is_some_and(|value| {
-                        crate::mangle::takes_name(
-                            ast,
-                            value,
-                            self.keep_fnames,
-                            self.keep_classnames,
-                        )
-                    }),
+                    !property.decorators(ast).is_empty()
+                        || property.value(ast).is_some_and(|value| {
+                            crate::mangle::takes_name(
+                                ast,
+                                value,
+                                self.keep_fnames,
+                                self.keep_classnames,
+                            )
+                        }),
                 ),
                 _ => continue,
             };
