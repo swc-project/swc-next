@@ -14,3 +14,4 @@ export const v = (() => eval(""))();
 export function w(b) { return (() => b.c)()(); }
 export function x(b) { return delete (() => b.c)(); }
 export function y(b) { return (function (c) { return (function (d) { return d + c; })(1); })(b); }
+export function z() { const b = ((c) => c + 1)(1); return b * b; }

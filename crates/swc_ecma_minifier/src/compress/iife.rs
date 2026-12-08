@@ -218,7 +218,7 @@ fn arrow_value(ast: &Ast<'_>, arrow: ArrowFunctionExpression) -> Option<Expr> {
 /// `new.target`, or an arrow function that is not async, which takes these
 /// from its surroundings. A function that reads `eval` stays, because a
 /// direct `eval` runs in its scope.
-fn inlinable(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters, Expr)> {
+pub(super) fn inlinable(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters, Expr)> {
     let inlinable = match ast.expr_data(callee) {
         ExprData::Function(function) => {
             if function.id(ast).is_some() || function.generator(ast) || function.r#async(ast) {
