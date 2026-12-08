@@ -67,6 +67,58 @@
 //! let p = ast_a.root_program();
 //! let _ = p.body(ast_b);
 //! ```
+//!
+//! Raw-only operations (`truncate`, `set_attached_comments`, `set_data`, and
+//! `replace_data`) are restricted to `Ast<'_, Brand<'static>>` and cannot be
+//! called inside a branded scope:
+//!
+//! ```compile_fail,E0599
+//! use swc_next_allocator::Allocator;
+//! use swc_next_ecma_ast::AstCtx;
+//!
+//! let alloc = Allocator::new();
+//! let mut ctx = AstCtx::new("", &alloc);
+//! ctx.with_mut(|ast| unsafe {
+//!     ast.truncate(0, 0);
+//! });
+//! ```
+//!
+//! ```compile_fail,E0599
+//! use swc_next_allocator::{Allocator, vec::ArenaVec};
+//! use swc_next_ecma_ast::AstCtx;
+//!
+//! let alloc = Allocator::new();
+//! let mut ctx = AstCtx::new("", &alloc);
+//! ctx.with_mut(|ast| {
+//!     ast.set_attached_comments(ArenaVec::new_in(&alloc));
+//! });
+//! ```
+//!
+//! ```compile_fail,E0599
+//! use swc_next_allocator::Allocator;
+//! use swc_next_ecma_ast::{AstCtx, AstNode, DUMMY_SP};
+//!
+//! let alloc = Allocator::new();
+//! let mut ctx = AstCtx::new("", &alloc);
+//! ctx.with_mut(|ast| {
+//!     let a = ast.stmt_empty_statement(DUMMY_SP);
+//!     let b = ast.stmt_empty_statement(DUMMY_SP);
+//!     unsafe { ast.set_data(a.node_id().into_raw(), b.node_id().into_raw()) };
+//! });
+//! ```
+//!
+//! ```compile_fail,E0599
+//! use swc_next_allocator::Allocator;
+//! use swc_next_ecma_ast::{AstCtx, DUMMY_SP};
+//!
+//! let alloc = Allocator::new();
+//! let mut ctx = AstCtx::new("", &alloc);
+//! ctx.with_mut(|ast| {
+//!     let a = ast.stmt_empty_statement(DUMMY_SP);
+//!     let b = ast.stmt_empty_statement(DUMMY_SP);
+//!     unsafe { ast.replace_data(a, b) };
+//! });
+//! ```
 
 use std::marker::PhantomData;
 
