@@ -53,3 +53,9 @@
 - **Legacy SWC transformer:** Runs normal TypeScript stripping on declaration files (`Lang::Dts`), which strips `declare` declarations and type-only constructs but leaves behind statements such as `export default value;`, `export { ... } from ...;`, `export {};`, directives, and comments, and still runs downstream passes (such as module lowering).
 - **v1 transformer:** When `typescript` is enabled and `ast.lang() == Lang::Dts`, clears the program's directives, body, hashbang, and attached comments, and returns immediately without running downstream passes.
 - **Rationale:** Matches `tsc` and SWC Next v2 semantics—TypeScript declaration files (`.d.ts`, `.d.mts`, `.d.cts`, `.d.<ext>.ts`) describe ambient types and should never emit JavaScript output.
+
+## ADR-008: Always emit `cjs-module-lexer` export interop annotations in CommonJS
+
+- **Legacy SWC transformer:** Exposes `module.exportInteropAnnotation`, defaulting to `true` only when `importInterop` is `"node"` and `false` otherwise (`"swc"` / `"babel"` / `"none"`).
+- **v1 transformer:** Always emits `cjs-module-lexer` static export annotations (`0 && (module.exports = { ... });` when there are multiple named exports, and `0 && __export(require("..."));` for `export *` re-exports) in CommonJS output, and omits the `exportInteropAnnotation` option.
+- **Rationale:** Node.js relies on `cjs-module-lexer` (whose supported patterns are frozen) to statically detect named exports when native ESM imports a compiled CommonJS module. Because v1 CommonJS uses `_export(exports, { ... })` and `_export_star(...)` helpers that `cjs-module-lexer` cannot analyze on its own, emitting the dead-code annotations unconditionally ensures out-of-the-box Node.js ESM/CJS interop with zero runtime cost—matching esbuild and Bun—without requiring users to discover and toggle a compiler-specific flag.

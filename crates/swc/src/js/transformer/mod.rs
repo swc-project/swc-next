@@ -293,9 +293,6 @@ pub struct JsCommonJsModuleConfig {
     // /// @default "transform"
     // #[cfg_attr(feature = "bridge", bridge(ts_type = "\"transform\" | \"preserve\""))]
     // pub import_meta: Option<JsImportMeta>,
-    // /// Emit `cjs-module-lexer` annotations for static named-export detection in Node.js.
-    // /// Defaults to `true` when `interop` is `"node"`, else `false`.
-    // pub export_interop_annotation: Option<bool>,
     // /// Lazily evaluate static `require()` calls on first binding access.
     // ///
     // /// @default false

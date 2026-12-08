@@ -110,11 +110,11 @@ test("transform forwards transformer v1 options", () => {
     assert.equal(decorators.diagnostics.length, 0);
     assert.doesNotMatch(decorators.code, /@dec/);
 
-    const moduleShorthand = transform("export const x = 1;", {
+    const moduleShorthand = transform("export const x = 1;\nexport const y = 2;", {
       transformer: { module: "commonjs" },
     });
     assert.equal(moduleShorthand.diagnostics.length, 0);
-    assert.match(moduleShorthand.code, /Object\.defineProperty\(exports, "x"/);
+    assert.match(moduleShorthand.code, /0 && \(module\.exports = \{/);
 
     const moduleOptions = transform("import foo from 'foo';\nimport('bar');\nexport const x = foo;", {
       transformer: {
