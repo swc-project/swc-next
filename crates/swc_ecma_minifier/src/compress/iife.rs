@@ -218,13 +218,7 @@ fn arrow_value(ast: &Ast<'_>, arrow: ArrowFunctionExpression) -> Option<Expr> {
 /// from its surroundings. A function that reads `eval` stays, because a
 /// direct `eval` runs in its scope.
 fn inlinable(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters, Expr)> {
-    // A direct `eval` runs in the scope of the function.
-    let mut finder = Eval { ast, found: false };
-    callee.visit_with(&mut finder);
-    if finder.found {
-        return None;
-    }
-    match ast.expr_data(callee) {
+    let inlinable = match ast.expr_data(callee) {
         ExprData::Function(function) => {
             if function.id(ast).is_some() || function.generator(ast) || function.r#async(ast) {
                 return None;
@@ -233,13 +227,17 @@ fn inlinable(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters, Expr)> {
             if uses_function_context(ast, function) {
                 return None;
             }
-            Some((function.params(ast), value))
+            (function.params(ast), value)
         }
         ExprData::ArrowFunctionExpression(arrow) if !arrow.r#async(ast) => {
-            Some((arrow.params(ast), arrow_value(ast, arrow)?))
+            (arrow.params(ast), arrow_value(ast, arrow)?)
         }
-        _ => None,
-    }
+        _ => return None,
+    };
+    // A direct `eval` runs in the scope of the function.
+    let mut finder = Eval { ast, found: false };
+    callee.visit_with(&mut finder);
+    (!finder.found).then_some(inlinable)
 }
 
 fn uses_function_context(ast: &Ast<'_>, function: Function) -> bool {
