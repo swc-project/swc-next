@@ -384,15 +384,26 @@ test("generateSync forwards generator options", () => {
   );
 });
 
-test("encoder invalidates stale JSX attribute raw text", () => {
-  const { program } = parseSync(
-    'const element = <div title="old" />;',
-    { lang: "tsx" },
-  );
-  const value = program.body[0].declarations[0].init.openingElement.attributes[0].value;
+test("encoder preserves JSX attribute entities and invalidates stale raw text", () => {
+  for (const lang of ["jsx", "tsx"]) {
+    const edited = parseSync('const element = <div title="old" />;', { lang }).program;
+    edited.body[0].declarations[0].init.openingElement.attributes[0].value.value = "new";
+    assert.equal(generateSync(edited).code, 'const element = <div title="new" />;\n');
 
-  value.value = "new";
-  assert.equal(generateSync(program).code, 'const element = <div title="new" />;\n');
+    const editedEntity = parseSync('<C title="Tom &amp; Jerry\n  Live" />;', { lang }).program;
+    editedEntity.body[0].expression.openingElement.attributes[0].value.value = "Tom & Jerry";
+    assert.equal(generateSync(editedEntity).code, '<C title={"Tom & Jerry"} />;\n');
+
+    for (const source of [
+      '<C title="Tom &amp; Jerry\n  Live" />;',
+      '<C title="Tom &#38; Jerry\n  Live" />;',
+      '<C title="&#xD800;" />;',
+    ]) {
+      const program = parseSync(source, { lang }).program;
+      assert.equal(generateSync(program).code, `${source}\n`);
+      assert.equal(generateSync(program, { minify: true }).code, source.replace(" />", "/>"));
+    }
+  }
 });
 
 test("encoder preserves JSX text entities and escapes modified or synthetic text", () => {
