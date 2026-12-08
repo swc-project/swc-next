@@ -2350,10 +2350,19 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     #[inline]
     fn parse_statement_inner(&mut self) -> Option<Stmt> {
-        if self.lang.is_typescript() && self.is_start_of_ts_declaration()? {
-            return self.parse_ts_declaration();
-        }
         match self.current_token.tag() {
+            TokenTag::Declare
+            | TokenTag::Abstract
+            | TokenTag::Enum
+            | TokenTag::Type
+            | TokenTag::Interface
+            | TokenTag::Namespace
+            | TokenTag::Module
+            | TokenTag::Global
+                if self.lang.is_typescript() && self.is_start_of_ts_declaration_checked()? =>
+            {
+                self.parse_ts_declaration()
+            }
             TokenTag::Await => self.parse_await_using_or_expression(),
             TokenTag::Var => {
                 let start = self.current_token.start();
@@ -5842,6 +5851,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         {
             return Some(false);
         }
+        self.is_start_of_ts_declaration_checked()
+    }
+
+    fn is_start_of_ts_declaration_checked(&mut self) -> Option<bool> {
         let mut current = self.current_token;
         let mut peek = self.begin_peek();
         let mut has_declare = false;
