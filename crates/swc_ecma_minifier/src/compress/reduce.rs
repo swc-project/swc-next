@@ -64,6 +64,9 @@ pub(super) struct Reduction {
     pub(super) removed: IdSet<NodeId>,
     /// Names of the removed function declarations.
     pub(super) functions: IdSet<NodeId>,
+    /// Each function declaration of a function scope, by its name; see
+    /// `call_constant`.
+    function_declarations: FxHashMap<NodeId, Function>,
     /// Names of the removed class declarations. The traversal keeps their
     /// heritage.
     pub(super) classes: IdSet<NodeId>,
@@ -700,6 +703,11 @@ impl Reduction {
             );
             return reduction;
         }
+        reduction.function_declarations = declarations
+            .functions
+            .iter()
+            .filter_map(|(&name, &function)| Some((name, function?)))
+            .collect();
         for entry in context.semantic.iter_symbols() {
             let flags = entry.symbol.flags;
             // Strict code has no such binding in the enclosing function.
@@ -1859,7 +1867,16 @@ impl Reduction {
         if call.optional(ast) || noinline(ast, ast.span(call.node_id()).start) {
             return None;
         }
-        let (params, value) = iife::inlinable(ast, skip_parentheses(ast, call.callee(ast)))?;
+        let callee = skip_parentheses(ast, call.callee(ast));
+        let (params, value) = match ast.expr_data(callee) {
+            // A local function declaration, which `reduce_funcs` can move to
+            // the call. Its body is not evaluated in itself, which a
+            // recursive function would do.
+            ExprData::IdentifierReference(_) if outer.is_empty() => {
+                iife::function_value(ast, self.declared_function(context, callee)?)?
+            }
+            _ => iife::inlinable(ast, callee)?,
+        };
         if params.rest(ast).is_some() {
             return None;
         }
@@ -1898,6 +1915,35 @@ impl Reduction {
             values.insert(symbol, argument.unwrap_or(Value::Undefined));
         }
         self.constant_with(ast, context, value, &values)
+    }
+
+    /// The function that `callee` reads: a function declaration of a
+    /// function scope that only local code can see and that nothing assigns
+    /// or redeclares.
+    fn declared_function(&self, context: &Context<'_, '_>, callee: Expr) -> Option<Function> {
+        let semantic = context.semantic;
+        let reference = semantic.reference(semantic.reference_of(callee.node_id())?);
+        let NameResolution::Resolved(symbol) = reference.resolution() else {
+            return None;
+        };
+        let flags = semantic.symbol(symbol).flags;
+        let mut declarations = semantic.declarations(symbol);
+        let (Some(declaration), None) = (declarations.next(), declarations.next()) else {
+            return None;
+        };
+        if !flags.contains(SymbolFlags::FUNCTION)
+            || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+            || !context.in_function.contains(symbol)
+            || context.dynamic.contains(semantic, symbol)
+            || semantic.scope(declaration.scope).kind != ScopeKind::Function
+            || semantic
+                .uses(symbol)
+                .iter()
+                .any(|id| !semantic.reference(*id).flags.is_read_only())
+        {
+            return None;
+        }
+        self.function_declarations.get(&declaration.node).copied()
     }
 
     /// The value of an initializer, as the traversal would compute it.

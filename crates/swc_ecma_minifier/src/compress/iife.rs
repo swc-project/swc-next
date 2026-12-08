@@ -265,15 +265,8 @@ fn arrow_value(ast: &Ast<'_>, arrow: ArrowFunctionExpression) -> Option<Expr> {
 /// generator.
 pub(super) fn inlinable(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters, Expr)> {
     let inlinable = match ast.expr_data(callee) {
-        ExprData::Function(function) => {
-            if function.id(ast).is_some() || function.generator(ast) || function.r#async(ast) {
-                return None;
-            }
-            let value = returned_value(ast, function.body(ast))?;
-            if uses_function_context(ast, function) {
-                return None;
-            }
-            (function.params(ast), value)
+        ExprData::Function(function) if function.id(ast).is_none() => {
+            function_value(ast, function)?
         }
         ExprData::ArrowFunctionExpression(arrow) if !arrow.r#async(ast) => {
             (arrow.params(ast), arrow_value(ast, arrow)?)
@@ -286,6 +279,23 @@ pub(super) fn inlinable(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters
     let mut finder = Names { ast, found: false };
     callee.visit_with(&mut finder);
     (!finder.found).then_some(inlinable)
+}
+
+/// The parameters and the returned value of a function that is not async
+/// or a generator, that only returns a value, and that does not read
+/// `this`, `arguments`, `super`, or `new.target`.
+pub(super) fn function_value(
+    ast: &Ast<'_>,
+    function: Function,
+) -> Option<(FormalParameters, Expr)> {
+    if function.generator(ast) || function.r#async(ast) {
+        return None;
+    }
+    let value = returned_value(ast, function.body(ast))?;
+    if uses_function_context(ast, function) {
+        return None;
+    }
+    Some((function.params(ast), value))
 }
 
 fn uses_function_context(ast: &Ast<'_>, function: Function) -> bool {
