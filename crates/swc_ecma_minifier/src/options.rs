@@ -404,7 +404,8 @@ pub struct CompressOptions {
     /// `Object`, `Error` and its subclasses, and `RegExp` with a string
     /// pattern or string flags. A name is skipped when a binding, an
     /// assignment in the program, `eval`, or a `with` statement can change
-    /// it. Enabled by default.
+    /// it. It also lets `collapse_vars` move values past reads of standard
+    /// globals, such as `Object.assign`. Enabled by default.
     pub pristine_globals: bool,
     /// Shorten property names: `a["b"]` to `a.b`, and `{ "a": b }` to
     /// `{ a: b }`. Only ASCII names are converted. Enabled by default.
