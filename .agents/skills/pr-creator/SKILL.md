@@ -26,16 +26,7 @@ description: Use when asked to create a pull request for this repository. Follow
    - `release: v1.2.0`
    If the PR introduces a breaking change, add `!` before the colon, for example `feat(core)!: ...` or `feat!: ...`.
 
-5. Write the PR body in concise, clear English.
-   - In `Motivation`, explain the user-facing problem, maintenance goal, or compatibility constraint that makes the change necessary.
-   - In `Changes`, describe what the PR changes and how it addresses the motivation. Include implementation details only when they help reviewers assess the change.
-   - Prioritize high-signal information: public API changes, behavior changes, breaking changes, migration notes, and important compatibility implications.
-   - Keep each section short: one compact paragraph or a few bullets is usually enough.
-   - Include relevant verification results in `Changes` when they help reviewers assess correctness, along with material limitations. Avoid separate `Test plan` or `Validation` sections, exhaustive command lists, generated file lists, and obvious implementation details unless the repository template requires them.
-   - Good background examples:
-     - `This PR adds support for custom logger injection so CLI output can be isolated per instance.`
-     - `This PR fixes incorrect padding in URL labels to keep terminal output aligned across different label lengths.`
-     - `This PR updates the English docs to clarify how the extraction option works and when to enable it.`
+5. Write the PR body in concise, clear English following `Writing the PR description` below.
 
 6. Fill `Related Links` according to the reference policy below, or omit the section when no references are needed.
 
@@ -47,6 +38,42 @@ description: Use when asked to create a pull request for this repository. Follow
    - Repeat the dry run and obtain approval again if any of these fields or the breaking-change assessment change.
 
 8. After approval, re-check the branch name (never push the default branch), push the head branch, write the approved Markdown body to a temporary file, and run `gh pr create` (`--draft` by default unless ready-for-review was explicitly requested and approved) with explicit `--repo`, `--base`, `--head`, `--title`, and `--body-file` flags.
+
+## Writing the PR description
+
+Write for a human reviewer scanning the PR before reading the diff. Both humans and agents can read the diff directly — explain the problem, the behavior change, and key design decisions rather than narrating the code.
+
+- **`Motivation`**: 1–3 short sentences stating the concrete user-facing problem, compatibility constraint, or maintenance goal. Lead with the observable symptom before mentioning the high-level root cause.
+- **`Changes`**: 2–5 short, scannable bullets summarizing what changed at the behavior or design level. Prioritize public API changes, behavior changes, breaking changes, migration notes, and non-obvious trade-offs or limitations.
+- **Show small code examples when they clarify behavior**: For parser, transformer, minifier, formatter, or public API changes, include a minimal, self-contained snippet (typically <= 10 lines) showing the input and before/after output or API usage whenever it makes the change clearer than prose. Include only the options needed to reproduce the behavior.
+- **Leave out diff clutter**:
+  - Do not list file paths, internal struct/function/field names, or AST node inventories unless they are part of the public API or a non-obvious architectural boundary.
+  - Do not enumerate added test files or test cases.
+  - Do not list routine CI commands (`cargo fmt`, `cargo clippy`, `cargo test`). Only mention verification when it adds information CI does not convey — such as benchmark numbers, conformance pass-count deltas, or material limitations.
+  - Do not add extra sections (`Summary`, `Test plan`, `Validation`, etc.) unless the repository template requires them.
+
+Example:
+
+````markdown
+## Motivation
+
+With `isolatedModules`, re-exporting a value that is also shadowed by a local type alias was mistakenly stripped as type-only:
+
+```ts
+export { Foo } from "./foo";
+type Foo = number;
+```
+
+```js
+// Before: export stripped (empty output)
+// After:  export { Foo } from "./foo";
+```
+
+## Changes
+
+- Track value and type bindings separately during TypeScript import/export elision so a local type alias does not hide a value re-export.
+- Conformance: `ts_elision` passes `142/150` -> `143/150`.
+````
 
 ## Reference policy
 
