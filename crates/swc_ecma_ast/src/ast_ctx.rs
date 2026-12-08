@@ -5,19 +5,16 @@ use crate::{
     brand::{Brand, Guard},
 };
 
-/// Owns an AST behind an explicit unsafe access boundary.
+/// Owns an AST behind safe branded scopes and an unsafe raw boundary.
 ///
-/// Root handles and metadata can be read safely. Accessing node-specific data
-/// still requires an unsafe borrow of the underlying [`Ast`].
+/// Use [`with()`](Self::with), [`with_mut()`](Self::with_mut), or
+/// [`crate::brand::guard!`] with [`borrow()`](Self::borrow) /
+/// [`borrow_mut()`](Self::borrow_mut) for safe node access.
 ///
-/// Use [`ast()`](Self::ast) for custom inspection and
-/// [`ast_mut()`](Self::ast_mut) for custom edits. The safety requirements on
-/// [`Ast`] apply to every subsequent use of the returned AST and its handles,
-/// including calls to safe methods. A handle obtained before an edit may no
-/// longer be valid afterward.
-///
-/// This type does not provide interior mutability. Mutable access requires an
-/// exclusive borrow of the context.
+/// Use [`ast()`](Self::ast), [`ast_mut()`](Self::ast_mut), or
+/// [`into_ast()`](Self::into_ast) for raw unbranded access; the safety
+/// requirements on [`Ast`] apply to all subsequent uses, including later safe
+/// scopes. Mutable access requires `&mut self`.
 pub struct AstCtx<'a> {
     ast: Ast<'a>,
 }

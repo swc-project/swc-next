@@ -51,13 +51,29 @@ use swc_next_allocator::vec::multi_index_vec;
 
 use crate::strings::StringPool;
 
-/// AST context that stores everything about the flattening AST.
+/// Flat arena-backed AST parameterized by an invariant brand `B` (defaulting to
+/// [`brand::Brand<'static>`]).
 ///
-/// Parameterized by an invariant brand type `B` (defaulting to
-/// [`brand::Brand<'static>`]). Safe scopes via [`AstCtx::with`],
-/// [`AstCtx::with_mut`], and [`brand::guard!`] instantiate `B` with a fresh
-/// invariant [`brand::Brand<'id>`] so handles from different ASTs cannot be
-/// mixed at compile time.
+/// Safe scopes via [`AstCtx::with`], [`AstCtx::with_mut`], [`AstCtx::borrow`],
+/// and [`AstCtx::borrow_mut`] bind `B` to a fresh [`brand::Brand<'id>`] so
+/// handles from different ASTs cannot be mixed.
+///
+/// # Safety
+///
+/// Raw handles (`B = brand::Brand<'static>`) — [`NodeId`], typed nodes,
+/// [`ExtraDataId`], [`SubRange`], [`AstUtf8`], and [`AstWtf8`] — are unchecked
+/// indices. Accessing the raw [`Ast<'a>`] via [`AstCtx::ast`],
+/// [`AstCtx::ast_mut`], [`AstCtx::into_ast`], or [`Ast::new`] requires
+/// upholding these invariants for all subsequent uses (including later safe
+/// scopes), or UB may result:
+///
+/// - Handles belong to this AST and point to initialized, in-bounds storage.
+/// - Typed handles match the stored node kind, field/list type, and UTF-8/WTF-8
+///   encoding.
+/// - Mutations preserve these invariants for all retained handles and every
+///   edge reachable from the root (including across unwinds).
+/// - Handles invalidated by replacement or truncation are never reused, even if
+///   their indices are reallocated.
 pub struct Ast<'a, B = brand::Brand<'static>> {
     allocator: &'a Allocator,
 
