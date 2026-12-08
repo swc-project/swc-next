@@ -3159,24 +3159,23 @@ impl Compressor {
     /// if any.
     fn compress_expr(&mut self, ast: &mut Ast<'_>, node: Expr, context: Context) -> Option<Expr> {
         // A call that `collapse_vars` gives a function is compressed again
-        // here too.
+        // here too. The reference position mark of a call that stays is
+        // kept: substituting an outer call's argument can make the call
+        // inlinable when its ancestors are compressed again.
         if self.options.inline
             && let ExprData::CallExpression(call) = ast.expr_data(node)
+            && let Some(value) = self.inline_call(ast, call)
         {
-            if let Some(value) = self.inline_call(ast, call) {
-                // The value takes the place of the call, also for
-                // `collapse_vars`, which finds the reads that follow a value
-                // by their spans.
-                let span = node.span(ast);
-                value.set_span(ast, span);
-                // The value takes the context of the call, such as a test
-                // where only its truthiness is used. In a reference
-                // position, a reference becomes `(0, a.b)`.
-                let value = self.compress_moved(ast, value, context.flags());
-                return Some(self.kept_branch(ast, node, value));
-            }
-            // The mark stays: substituting an outer call's argument can make
-            // this call inlinable when its ancestors are compressed again.
+            // The value takes the place of the call, also for
+            // `collapse_vars`, which finds the reads that follow a value by
+            // their spans.
+            let span = node.span(ast);
+            value.set_span(ast, span);
+            // The value takes the context of the call, such as a test where
+            // only its truthiness is used. In a reference position, a
+            // reference becomes `(0, a.b)`.
+            let value = self.compress_moved(ast, value, context.flags());
+            return Some(self.kept_branch(ast, node, value));
         }
         match ast.expr_data(node) {
             ExprData::IdentifierReference(_) | ExprData::MemberExpression(_) => {
