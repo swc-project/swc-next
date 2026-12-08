@@ -479,15 +479,23 @@ impl CandidateTarget<'_> {
 
 struct InlineRange<'a> {
     end: usize,
-    // No single-dollar closer starts at or after this boundary within the range.
-    single_math_limit: &'a mut usize,
+    single_math: &'a mut Option<SingleMathLookahead>,
+}
+
+struct SingleMathLookahead {
+    /// No single-dollar closer starts at or after this boundary.
+    limit: usize,
+    /// From the first checked body offset to the next matching closer.
+    matched: std::ops::Range<usize>,
+    /// First possible label marker after the cached closer.
+    next_label_marker: Option<usize>,
 }
 
 impl InlineRange<'_> {
     fn reborrow(&mut self) -> InlineRange<'_> {
         InlineRange {
             end: self.end,
-            single_math_limit: self.single_math_limit,
+            single_math: self.single_math,
         }
     }
 }
@@ -586,10 +594,10 @@ impl<'a> Parser<'a> {
         let bytes = self.input.text.as_bytes();
         let starts = autolinks.starts();
         let mut openings = SmallVec::new();
-        let mut single_math_limit = end;
+        let mut single_math = None;
         let mut range = InlineRange {
             end,
-            single_math_limit: &mut single_math_limit,
+            single_math: &mut single_math,
         };
         let mut text_start = start;
         let mut p = start;
@@ -908,14 +916,29 @@ impl<'a> Parser<'a> {
     }
     fn math(&mut self, p: usize, width: usize, range: InlineRange<'_>) -> Option<usize> {
         let end = range.end;
-        let limit = if width == 1 {
-            *range.single_math_limit
+        let bytes = self.input.text.as_bytes();
+        let body = p + width;
+        if width > 2 || body >= end || width == 1 && bytes[body].is_ascii_whitespace() {
+            return None;
+        }
+        let mut single = (width == 1).then(|| {
+            range.single_math.get_or_insert(SingleMathLookahead {
+                limit: end,
+                matched: 0..0,
+                next_label_marker: None,
+            })
+        });
+        let limit = if let Some(scan) = &single {
+            // A later single-dollar opener inside the checked interval was
+            // already consumed as a run, an escape or a rejected closer.
+            if scan.matched.contains(&body) {
+                return Some(scan.matched.end + 1);
+            }
+            scan.limit
         } else {
             end
         };
-        let bytes = self.input.text.as_bytes();
-        let body = p + width;
-        if width > 2 || body >= limit || width == 1 && bytes[body].is_ascii_whitespace() {
+        if body >= limit {
             return None;
         }
         let mut i = body;
@@ -932,6 +955,10 @@ impl<'a> Parser<'a> {
                             || !bytes[i - 1].is_ascii_whitespace()
                                 && !bytes.get(after).is_some_and(u8::is_ascii_digit))
                     {
+                        if let Some(scan) = &mut single {
+                            scan.matched = body..i;
+                            scan.next_label_marker = None;
+                        }
                         return Some(after);
                     }
                     i = after;
@@ -941,8 +968,11 @@ impl<'a> Parser<'a> {
         }
         // A search from an earlier opener resumes at this body after consuming
         // the dollar as the end of a run or as an escaped byte.
-        if width == 1 && i >= limit && self.work != 0 {
-            *range.single_math_limit = body;
+        if let Some(scan) = single
+            && i >= limit
+            && self.work != 0
+        {
+            scan.limit = body;
         }
         None
     }
@@ -1236,6 +1266,23 @@ impl<'a> Parser<'a> {
                 self.scan_label_markers(pos, next, nested, &[], lookahead, &LABEL_MARKERS)?;
             if literal < next {
                 lookahead.crossed_closes.push(literal);
+                if matches!(
+                    kind,
+                    Some(InlineKind::Extension(InlineExtension::Math {
+                        display: false
+                    }))
+                ) && let Some(scan) = lookahead.range.single_math
+                {
+                    // Candidate labels can resume after the same math closer.
+                    // Share the plain run even when their label stacks differ.
+                    return Some(*scan.next_label_marker.get_or_insert_with(|| {
+                        let end = lookahead.range.end.min(next.saturating_add(self.work));
+                        let bytes = &self.input.text.as_bytes()[next..end];
+                        let plain = LABEL_WITH_ALL.find(bytes).unwrap_or(bytes.len());
+                        self.work -= plain;
+                        next + plain
+                    }));
+                }
             }
         }
         Some(next)

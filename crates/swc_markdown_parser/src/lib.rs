@@ -2130,6 +2130,32 @@ mod tests {
         ));
         assert_eq!(doc.text(last.span), "$x$");
 
+        let links = (1..=48)
+            .map(|n| format!("[Plan ${n}](/plans/{n})"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        for tail in [String::new(), " and further details".repeat(256)] {
+            let source = format!("{links}, then calculate $x$.{tail}");
+            let doc = parse_extended(&source);
+            let nodes = paragraph(&doc, &doc.blocks[0]);
+            assert_eq!(
+                nodes
+                    .iter()
+                    .filter(|node| matches!(node.kind, InlineKind::Link(_)))
+                    .count(),
+                48
+            );
+            assert!(nodes.iter().any(|node| matches!(
+                node.kind,
+                InlineKind::Extension(InlineExtension::Math { display: false })
+            ) && doc.text(node.span) == "$x$"));
+            assert!(
+                !nodes
+                    .iter()
+                    .any(|node| matches!(node.kind, InlineKind::Recovery(_)))
+            );
+        }
+
         let doc = parse_extended("[$5](/a) [$x[$y](/b)");
         let nodes = paragraph(&doc, &doc.blocks[0]);
         let InlineKind::Link(id) = nodes[2].kind else {
