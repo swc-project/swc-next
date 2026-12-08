@@ -324,7 +324,8 @@ pub struct CompressOptions {
     pub hoist_vars: bool,
     /// Shorten returns: `if (a) return b; return c` to `return a ? b : c`,
     /// and `return void 0` to `return`. Remove a `return;` that ends a
-    /// function and a `continue;` that ends a loop body, and move the
+    /// function, a `continue;` that ends a loop body, and a `break;` that ends
+    /// the last case of a `switch` statement, and move the
     /// statements after `if (a) return;` at the end of a function into
     /// `if (!a)`, and those after `if (a) { b(); continue; }` at the end of
     /// a loop body into its `else` branch. At the end of a function,

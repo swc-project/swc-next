@@ -437,3 +437,36 @@ fn jump_guard(ast: &Ast<'_>, statement: Stmt, jump: Jump) -> Option<(Expr, Vec<S
     body.pop();
     Some((branch.test(ast), body))
 }
+
+/// Removes a `break;` without a label that ends the last case of a switch
+/// statement, which leaves the statement either way.
+pub(super) fn trim_switch_break(ast: &mut Ast<'_>, node: Stmt) {
+    let StmtData::SwitchStatement(statement) = ast.stmt_data(node) else {
+        return;
+    };
+    let cases = statement.cases(ast);
+    let Some(case) = cases
+        .len()
+        .checked_sub(1)
+        .and_then(|last| cases.get_node(ast, last))
+    else {
+        return;
+    };
+    let consequent = case.consequent(ast);
+    let Some(last) = consequent.len().checked_sub(1) else {
+        return;
+    };
+    if !consequent.get_node(ast, last).is_some_and(|statement| {
+        matches!(ast.stmt_data(statement), StmtData::BreakStatement(statement)
+            if statement.label(ast).is_none())
+    }) {
+        return;
+    }
+    let kept: Vec<_> = consequent
+        .iter()
+        .take(last)
+        .map(|id| ast.get_node_in_sub_range(id))
+        .collect();
+    let kept = ast.add_sub_range(kept);
+    case.set_consequent(ast, kept);
+}

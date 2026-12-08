@@ -2185,6 +2185,7 @@ impl Compressor {
         }
         if self.options.if_return {
             self.compress_loop_tail(ast, node);
+            tails::trim_switch_break(ast, node);
         }
         if self.options.hoist_vars && self.hoisting_vars() {
             self.hoist_loop_head(ast, node);
