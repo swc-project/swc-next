@@ -1,19 +1,80 @@
 //! Rewrites of comparisons: `typeof` comparisons with `"undefined"`, strict
-//! equality between operands of the same type, negated comparisons, and
-//! operand order.
+//! equality between operands of the same type, negated comparisons, checks
+//! for both `null` and `undefined`, and operand order.
 
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
-    Ast, BinaryExpression, BinaryOperator, Expr, ExprData, GetSpan, SetSpan, Span, UnaryOperator,
+    Ast, BinaryExpression, BinaryOperator, Expr, ExprData, GetSpan, LogicalExpression,
+    LogicalOperator, SetSpan, Span, UnaryOperator,
 };
 
 use super::{
-    Compressor, TypeofRewrite, is_undefined_string,
+    Compressor, TypeofRewrite,
+    booleans::same_read,
+    is_undefined_string,
     types::{PrimitiveType, primitive_type},
     value::{Value, skip_parentheses},
 };
 
+/// The values that a comparison with `null` or `undefined` matches.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Nullish {
+    Null,
+    Undefined,
+    /// A loose comparison, which matches both.
+    Both,
+}
+
+/// A comparison of an operand with `null` or `undefined`.
+struct NullishComparison {
+    binary: BinaryExpression,
+    operand: Expr,
+    matches: Nullish,
+}
+
 impl Compressor {
+    /// Rewrites `a === null || a === void 0` as `a == null`, and
+    /// `a !== null && a !== void 0` as `a != null`, for a read `a` in
+    /// `local_references`, in either order and with either operand order.
+    /// A loose comparison with `null` or `undefined` matches both values,
+    /// so it can replace the pair. The second read of `a` is removed: it
+    /// cannot throw or run code after the first one.
+    pub(super) fn compress_nullish_check(
+        &self,
+        ast: &mut Ast<'_>,
+        logical: LogicalExpression,
+    ) -> Option<Expr> {
+        let (loose, strict) = match logical.operator(ast) {
+            LogicalOperator::Or => (BinaryOperator::Equal, BinaryOperator::StrictEqual),
+            LogicalOperator::And => (BinaryOperator::NotEqual, BinaryOperator::StrictNotEqual),
+            LogicalOperator::NullishCoalescing => return None,
+        };
+        let left = nullish_comparison(ast, logical.left(ast), loose, strict)?;
+        let right = nullish_comparison(ast, logical.right(ast), loose, strict)?;
+        if left.matches == right.matches && left.matches != Nullish::Both {
+            return None;
+        }
+        if !same_read(
+            ast,
+            &self.candidates.local_references,
+            left.operand,
+            right.operand,
+        ) {
+            return None;
+        }
+        let span = logical.span(ast);
+        let null = Expr::NullLiteral(ast.null_literal(span));
+        let binary = left.binary;
+        binary.set_left(ast, left.operand);
+        binary.set_right(ast, null);
+        binary.set_operator(ast, loose);
+        binary.set_span(ast, span);
+        self.removed_reads
+            .borrow_mut()
+            .push(skip_parentheses(ast, right.operand).node_id());
+        Some(Expr::BinaryExpression(binary))
+    }
+
     /// Rewrites `typeof a == "undefined"` as `"u" < typeof a`, and
     /// `typeof a != "undefined"` as `"u" > typeof a`, for strict and loose
     /// equality and either operand order.
@@ -244,5 +305,41 @@ fn negated_equality(operator: BinaryOperator) -> Option<BinaryOperator> {
         BinaryOperator::StrictEqual => BinaryOperator::StrictNotEqual,
         BinaryOperator::StrictNotEqual => BinaryOperator::StrictEqual,
         _ => return None,
+    })
+}
+
+/// Reads `a == null`, `a === void 0`, and the like, with either operand
+/// order, for the equality operators `loose` and `strict`.
+fn nullish_comparison(
+    ast: &Ast<'_>,
+    expr: Expr,
+    loose: BinaryOperator,
+    strict: BinaryOperator,
+) -> Option<NullishComparison> {
+    let ExprData::BinaryExpression(binary) = ast.expr_data(skip_parentheses(ast, expr)) else {
+        return None;
+    };
+    let operator = binary.operator(ast);
+    if operator != loose && operator != strict {
+        return None;
+    }
+    let (left, right) = (binary.left(ast), binary.right(ast));
+    let (value, operand) = match Value::of(ast, right) {
+        Some(value) => (value, left),
+        None => (Value::of(ast, left)?, right),
+    };
+    let matches = match value {
+        _ if operator == loose => Nullish::Both,
+        Value::Null => Nullish::Null,
+        Value::Undefined => Nullish::Undefined,
+        _ => return None,
+    };
+    if !matches!(value, Value::Null | Value::Undefined) {
+        return None;
+    }
+    Some(NullishComparison {
+        binary,
+        operand,
+        matches,
     })
 }

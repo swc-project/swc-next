@@ -385,7 +385,7 @@ pub(super) struct RemovedReads {
 }
 
 impl RemovedReads {
-    fn push(&mut self, read: NodeId) {
+    pub(super) fn push(&mut self, read: NodeId) {
         self.reads.insert(read);
         self.len += 1;
     }
@@ -456,7 +456,12 @@ fn read_branch(
 }
 
 /// Whether `left` and `right` are reads of the same local binding.
-fn same_read(ast: &Ast<'_>, local_references: &IdSet<NodeId>, left: Expr, right: Expr) -> bool {
+pub(super) fn same_read(
+    ast: &Ast<'_>,
+    local_references: &IdSet<NodeId>,
+    left: Expr,
+    right: Expr,
+) -> bool {
     let (left, right) = (skip_parentheses(ast, left), skip_parentheses(ast, right));
     local_references.contains(left.node_id())
         && local_references.contains(right.node_id())
