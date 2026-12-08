@@ -197,6 +197,9 @@ fn serialize_bool_or<S: Serializer, T: Serialize>(
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CompressOptions {
+    /// Shorten arrow functions whose body only returns a value, such as
+    /// `(a) => { return a.b; }` to `(a) => a.b`. Enabled by default.
+    pub arrows: bool,
     /// Remove empty statements, merge blocks that declare no block-scoped
     /// names into the enclosing statement list, and replace a block body,
     /// such as the body of an `if` or a loop, with its only statement. The
@@ -479,6 +482,7 @@ pub struct CompressOptions {
 impl Default for CompressOptions {
     fn default() -> Self {
         Self {
+            arrows: true,
             blocks: true,
             booleans: true,
             collapse_vars: true,
@@ -519,6 +523,7 @@ impl CompressOptions {
     /// Settings that compress nothing, for a traversal that only mangles.
     pub(crate) fn disabled() -> Self {
         Self {
+            arrows: false,
             blocks: false,
             booleans: false,
             collapse_vars: false,

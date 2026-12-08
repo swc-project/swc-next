@@ -9,7 +9,8 @@ declarations, unused names of function and class expressions, and computations
 whose values are unused and have no side effects. It rewrites `if` statements
 and returns as shorter expressions and shortens comparisons, such as `===` to
 `==` for operands of the same type, and property names, such as `a["b"]` to
-`a.b`. It calls global constructors whose result does not depend on `new`,
+`a.b`. Arrow functions that only return a value lose their block body, such
+as `() => { return a; }` to `() => a`. It calls global constructors whose result does not depend on `new`,
 such as `new Error(a)`, without `new`; this assumes that the program does not
 replace them. It shortens loops, such as `while (true)` to `for (;;)`, and
 moves a leading `if (a) break;` into the loop test. It moves the value of a

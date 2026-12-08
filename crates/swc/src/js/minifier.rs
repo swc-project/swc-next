@@ -59,6 +59,8 @@ impl From<JsMinifierConfig> for MinifierOptions {
 )]
 #[derive(Clone, Debug, Default)]
 pub struct JsCompressConfig {
+    /// Shorten arrow functions and object methods that only return a value.
+    pub arrows: Option<bool>,
     /// Remove empty statements and unnecessary blocks.
     pub blocks: Option<bool>,
     /// Shorten boolean literals.
@@ -146,6 +148,7 @@ impl From<JsCompressConfig> for CompressOptions {
     fn from(options: JsCompressConfig) -> Self {
         let defaults = Self::default();
         Self {
+            arrows: options.arrows.unwrap_or(defaults.arrows),
             blocks: options.blocks.unwrap_or(defaults.blocks),
             booleans: options.booleans.unwrap_or(defaults.booleans),
             collapse_vars: options.collapse_vars.unwrap_or(defaults.collapse_vars),
