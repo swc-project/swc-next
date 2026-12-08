@@ -178,6 +178,12 @@ fn list_items() {
         "- [ ] Install.\n- [x] Configure.\n"
     );
 
+    let source = "- [ ] The page is called\n{{ site.title\n| escape }} in the navigation.";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- [ ] The page is called\n      {{ site.title\n  | escape }} in the navigation.\n"
+    );
+
     for layout in [layout, wider] {
         let source = "- [x] read `a\n    b`\n  and more\n";
         assert_eq!(
