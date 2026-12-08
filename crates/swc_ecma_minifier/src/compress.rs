@@ -908,7 +908,8 @@ fn is_catch_param(ast: &Ast<'_>, semantic: &Semantic<'_>, symbol: SymbolId) -> b
 }
 
 /// Whether a `var` declaration in the `catch` clause of `scope` writes the
-/// name of its binding `symbol`, as in `catch (e) { var e = 1; }` and
+/// name of its binding `symbol`, as in `catch (e) { var e = 1; }`,
+/// `catch (e) { var { a: e } = b; }`, and
 /// `catch (e) { for (var e in a); }`. Such a declaration writes the binding
 /// of the clause, not the variable that it declares, so the binding is
 /// kept.
@@ -923,11 +924,32 @@ fn redeclares_catch_param(
         name: &'b [u8],
         found: bool,
     }
+    /// Finds a binding of the name, also in a pattern, as `{ a: e }`.
+    struct Binds<'a, 'b> {
+        ast: &'b Ast<'a>,
+        name: &'b [u8],
+        found: bool,
+    }
+    impl<'a> Visit<'a> for Binds<'a, '_> {
+        fn ast(&self) -> &Ast<'a> {
+            self.ast
+        }
+
+        fn enter_node(&mut self, node: NodeKindData) {
+            if let NodeKindData::BindingIdentifier(binding) = node {
+                self.found |= self.ast.get_utf8(binding.name(self.ast)).as_bytes() == self.name;
+            }
+        }
+    }
     impl Redeclaration<'_, '_> {
         fn declares(&self, declarator: VariableDeclarator) -> bool {
-            matches!(self.ast.binding_pattern_data(declarator.id(self.ast)),
-                BindingPatternData::BindingIdentifier(binding)
-                    if self.ast.get_utf8(binding.name(self.ast)).as_bytes() == self.name)
+            let mut binds = Binds {
+                ast: self.ast,
+                name: self.name,
+                found: false,
+            };
+            declarator.id(self.ast).visit_with(&mut binds);
+            binds.found
         }
 
         fn declares_in(&self, declaration: VariableDeclaration) -> bool {
