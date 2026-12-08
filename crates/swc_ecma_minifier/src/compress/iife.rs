@@ -221,7 +221,9 @@ fn arrow_value(ast: &Ast<'_>, arrow: ArrowFunctionExpression) -> Option<Expr> {
 /// generator, and that does not read `this`, `arguments`, `super`, or
 /// `new.target`, or an arrow function that is not async, which takes these
 /// from its surroundings. A function that reads `eval` stays, because a
-/// direct `eval` runs in its scope.
+/// direct `eval` runs in its scope, and so does one that reads the names
+/// `await` or `yield`, which are keywords in an async function or a
+/// generator.
 pub(super) fn inlinable(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters, Expr)> {
     let inlinable = match ast.expr_data(callee) {
         ExprData::Function(function) => {
@@ -239,8 +241,10 @@ pub(super) fn inlinable(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters
         }
         _ => return None,
     };
-    // A direct `eval` runs in the scope of the function.
-    let mut finder = Eval { ast, found: false };
+    // A direct `eval` runs in the scope of the function, and `await` and
+    // `yield` are keywords in a returned value in an async function or a
+    // generator.
+    let mut finder = Names { ast, found: false };
     callee.visit_with(&mut finder);
     (!finder.found).then_some(inlinable)
 }
@@ -430,20 +434,23 @@ impl<'a> Visit<'a> for Nested<'a, '_> {
     }
 }
 
-/// Finds reads of `eval`.
-struct Eval<'a, 'b> {
+/// Finds reads of `eval`, `await`, and `yield`.
+struct Names<'a, 'b> {
     ast: &'b Ast<'a>,
     found: bool,
 }
 
-impl<'a> Visit<'a> for Eval<'a, '_> {
+impl<'a> Visit<'a> for Names<'a, '_> {
     fn ast(&self) -> &Ast<'a> {
         self.ast
     }
 
     fn enter_node(&mut self, node: NodeKindData) {
         if let NodeKindData::IdentifierReference(reference) = node {
-            self.found |= self.ast.get_utf8(reference.name(self.ast)) == "eval";
+            self.found |= matches!(
+                self.ast.get_utf8(reference.name(self.ast)),
+                "eval" | "await" | "yield"
+            );
         }
     }
 }
