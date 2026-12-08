@@ -34,8 +34,9 @@ use swc_next_ecma_ast::{
     AstUtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class, CommentKind, DeclData,
     Expr, ExprData, ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, NodeId,
     NodeKindData, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
-    SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
-    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, YieldExpression,
+    SimpleAssignmentTarget, SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, SymbolId,
+    UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
+    YieldExpression,
 };
 use swc_next_ecma_semantic::{
     Declaration, NameResolution, Reference, Semantic, SymbolFlags, scope::ScopeKind,
@@ -275,12 +276,20 @@ impl Builder {
     /// write them.
     pub(super) fn finish(
         self,
+        ast: &Ast<'_>,
         semantic: &Semantic<'_>,
+        dynamic: &DynamicScopes,
         own_arguments: &IdSet<NodeId>,
         collapse: &mut Collapse,
     ) {
+        // A direct `eval` or a `with` statement can assign any global.
+        let written = if dynamic.is_empty() {
+            self.written_globals | patched_globals(ast, &self.global_reads)
+        } else {
+            u32::MAX
+        };
         for (node, index) in self.global_reads {
-            if self.written_globals & (1 << index) == 0 {
+            if written & (1 << index) == 0 {
                 collapse.stable.insert(node);
                 if index < STABLE_NAMESPACES {
                     collapse.namespaces.insert(node);
@@ -303,6 +312,63 @@ impl Builder {
             }
         }
     }
+}
+
+/// The indices of the `STABLE_GLOBALS` in `reads` whose static properties
+/// the program can change: it assigns, updates, or deletes a property, as in
+/// `Object.keys = a`, or passes the global to a call, as in
+/// `Object.defineProperty(Object, "keys", a)`.
+fn patched_globals(ast: &Ast<'_>, reads: &[(NodeId, usize)]) -> u32 {
+    let reads: FxHashMap<NodeId, usize> = reads.iter().copied().collect();
+    let global = |expr: Expr| reads.get(&skip_parentheses(ast, expr).node_id()).copied();
+    let member_of = |expr: Expr| match ast.expr_data(skip_parentheses(ast, expr)) {
+        ExprData::MemberExpression(member) => global(member.object(ast)),
+        _ => None,
+    };
+    let target_of = |target: SimpleAssignmentTarget| match ast.simple_assignment_target_data(target)
+    {
+        SimpleAssignmentTargetData::MemberExpression(member) => global(member.object(ast)),
+        _ => None,
+    };
+    let arguments_of = |arguments: SubRange<Argument>| {
+        arguments
+            .iter()
+            .filter_map(
+                |id| match ast.argument_data(ast.get_node_in_sub_range(id)) {
+                    ArgumentData::Expr(expr) => global(expr),
+                    ArgumentData::SpreadElement(_) => None,
+                },
+            )
+            .collect()
+    };
+    let mut patched = 0;
+    for index in 0..ast.node_count() {
+        let found: Vec<usize> = match ast.kind_data(NodeId::from_usize(index)) {
+            NodeKindData::AssignmentExpression(assignment) => {
+                match ast.assignment_target_data(assignment.left(ast)) {
+                    AssignmentTargetData::SimpleAssignmentTarget(target) => {
+                        target_of(target).into_iter().collect()
+                    }
+                    _ => Vec::new(),
+                }
+            }
+            NodeKindData::UpdateExpression(update) => {
+                target_of(update.argument(ast)).into_iter().collect()
+            }
+            NodeKindData::UnaryExpression(unary)
+                if unary.operator(ast) == UnaryOperator::Delete =>
+            {
+                member_of(unary.argument(ast)).into_iter().collect()
+            }
+            NodeKindData::CallExpression(call) => arguments_of(call.arguments(ast)),
+            NodeKindData::NewExpression(new) => arguments_of(new.arguments(ast)),
+            _ => Vec::new(),
+        };
+        for index in found {
+            patched |= 1 << index;
+        }
+    }
+    patched
 }
 
 /// Whether `scope` is in a function or a class static block that is nested

@@ -81,6 +81,11 @@ impl DynamicScopes {
         }
     }
 
+    /// Whether the program has no dynamic lookup.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.visible.is_empty()
+    }
+
     /// Whether dynamic lookup can see a binding of `symbol`.
     pub(crate) fn contains(&self, semantic: &Semantic<'_>, symbol: SymbolId) -> bool {
         !self.visible.is_empty()

@@ -392,7 +392,13 @@ impl Candidates {
             .constructors
             .retain(|_, index| written_constructors & (1 << *index) == 0);
         if let Some(collapse) = collapse {
-            collapse.finish(&semantic, &own_arguments, &mut candidates.collapse);
+            collapse.finish(
+                ast,
+                &semantic,
+                &dynamic,
+                &own_arguments,
+                &mut candidates.collapse,
+            );
         }
 
         if !defines.chains.is_empty() {
