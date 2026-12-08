@@ -9,13 +9,13 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
-    ArgumentData, AssignmentOperator, AssignmentTargetData, Ast, AstWtf8, BindingPatternData,
-    CallExpression, Class, ClassType, DeclData, Expr, ExprData, ForStatementInitData,
-    ForStatementLeft, ForStatementLeftData, FormalParameterItemData, FormalParameterPatternData,
-    Function, FunctionType, LogicalOperator, NodeId, NodeKind, NodeKindData,
-    ObjectPropertyKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Stmt, StmtData,
-    SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind,
-    Visit, VisitWith,
+    ArgumentData, AssignmentOperator, AssignmentTargetData, Ast, AstWtf8, BinaryOperator,
+    BindingPatternData, CallExpression, Class, ClassType, DeclData, Expr, ExprData,
+    ForStatementInitData, ForStatementLeft, ForStatementLeftData, FormalParameterItemData,
+    FormalParameterPatternData, Function, FunctionType, LogicalOperator, NodeId, NodeKind,
+    NodeKindData, ObjectPropertyKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData,
+    Stmt, StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator,
+    VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -138,6 +138,10 @@ pub(super) struct Reduction {
     ready: Vec<SymbolId>,
     /// Bindings that may be inlined, in tree order.
     inline_candidates: Vec<InlineCandidate>,
+    /// Reads that an equality comparison with a constant holds, as `a` in
+    /// `a === "b"`. Inlining a constant there folds the comparison, so such
+    /// a read costs nothing; see `inline`.
+    compared_reads: IdSet<NodeId>,
     /// Single-use functions that move to their use.
     pub(super) moved: MovedFunctions,
     /// Branches whose tests are constant, by the node of the `if`, `while`,
@@ -1578,6 +1582,34 @@ impl Reduction {
         // An initializer can read a binding inlined before it.
         self.inline_candidates
             .sort_unstable_by_key(|candidate| candidate.extent.start);
+        if context.options.evaluate {
+            for index in 0..ast.node_count() {
+                let node = NodeId::from_usize(index);
+                let NodeKindData::BinaryExpression(binary) = ast.kind_data(node) else {
+                    continue;
+                };
+                if !matches!(
+                    binary.operator(ast),
+                    BinaryOperator::Equal
+                        | BinaryOperator::NotEqual
+                        | BinaryOperator::StrictEqual
+                        | BinaryOperator::StrictNotEqual
+                ) {
+                    continue;
+                }
+                let (left, right) = (
+                    skip_parentheses(ast, binary.left(ast)),
+                    skip_parentheses(ast, binary.right(ast)),
+                );
+                for (read, other) in [(left, right), (right, left)] {
+                    if ast.node_kind(read.node_id()) == NodeKind::IdentifierReference
+                        && Value::of(ast, other).is_some()
+                    {
+                        self.compared_reads.insert(read.node_id());
+                    }
+                }
+            }
+        }
     }
 
     /// Inlines bindings that hold a constant for every read outside removed
@@ -1616,9 +1648,14 @@ impl Reduction {
             };
             let uses: Vec<_> = self.live_uses(semantic, symbol).collect();
             let name = (context.name_length)(ast, binding);
+            // A comparison with a constant folds, so its read costs nothing.
+            let printed = uses
+                .iter()
+                .filter(|id| !self.compared_reads.contains(semantic.reference(**id).node))
+                .count();
             // The declarator `a=value,` is removed.
             if uses.is_empty()
-                || uses.len() * cost > uses.len() * name + name + cost + 2
+                || printed * cost > uses.len() * name + name + cost + 2
                 || !reads_follow(ast, context, &self.moved, &uses, symbol, scope, extent)
             {
                 continue;

@@ -458,7 +458,10 @@ pub struct CompressOptions {
     /// Replace the reads of a local binding that is initialized with a
     /// constant and never assigned with the constant, when the reads run
     /// after the initialization and the output gets shorter, and remove
-    /// the declaration. Enabled by default.
+    /// the declaration. With `evaluate`, a read that an equality comparison
+    /// with a constant holds counts as free, because the comparison folds,
+    /// as in `let a = "production"; if (a === "test") b()`. Enabled by
+    /// default.
     pub reduce_vars: bool,
     /// Join adjacent expression statements with the comma operator, such as
     /// `a(); b()` to `a(), b()`, and move them into the leading expression of
