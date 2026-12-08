@@ -207,7 +207,9 @@ impl Candidates {
         } else {
             Default::default()
         };
-        let mut collapse = options.collapse_vars.then(collapse::Builder::default);
+        let mut collapse = options
+            .collapse_vars
+            .then(|| collapse::Builder::new(options.pristine_globals));
         let mut starts = ParameterStarts::new(&order);
         let mut local_vars = IdMap::default();
         let mut in_function = IdSet::default();
@@ -327,6 +329,7 @@ impl Candidates {
             }
             if let Some(collapse) = &mut collapse {
                 collapse.reference(
+                    ast,
                     &order,
                     &semantic,
                     &dynamic,

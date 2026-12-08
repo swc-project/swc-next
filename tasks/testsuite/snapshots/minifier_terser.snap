@@ -1,6 +1,6 @@
 minifier * terser
 ========================
-Positive Passed: 260/1577 (16.49%)
+Positive Passed: 261/1577 (16.55%)
 Negative Passed: 594/610 (97.38%)
 Panicked: 0/2187 (0.00%)
 Skipped: 353/2187 (16.14%)
@@ -123,7 +123,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/collapse_var
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/collapse_vars/switch_case_1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/collapse_vars/toplevel_single_reference/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/collapse_vars/undeclared/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/collapse_vars/unsafe_builtin/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/collapse_vars/unused_orig/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/collapse_vars/var_defs/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/collapse_vars/var_side_effects_1/input.js - output differs from reference output

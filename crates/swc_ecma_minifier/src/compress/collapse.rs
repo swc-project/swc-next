@@ -12,7 +12,8 @@
 //!
 //! A value with side effects or reads moves only to a read that runs first
 //! in the target, after constants and reads of variables that nothing
-//! writes. A value without side effects and reads, such as an array literal
+//! writes, and with `pristine_globals`, reads of standard globals that the
+//! program does not assign, such as `Object.assign`. A value without side effects and reads, such as an array literal
 //! or a function expression, can move to any read that the target always
 //! runs once. Reads in branches, in loops, and in functions are not
 //! targets. A value stays where it would nest more than 256 expressions
@@ -80,7 +81,24 @@ pub(super) struct Collapse {
     /// until the next write: not global object properties, function
     /// expression names, constants, or imports.
     assignable: IdSet<NodeId>,
+    /// Reads of the standard global objects in `STABLE_NAMESPACES`, whose
+    /// static properties, such as `Object.assign`, are data that no value
+    /// changes; see `CompressOptions::pristine_globals`.
+    namespaces: IdSet<NodeId>,
 }
+
+/// Standard globals whose reads are stable when the program does not assign
+/// them, with `pristine_globals`. The first `STABLE_NAMESPACES` names also
+/// have only data properties, unlike `RegExp`, whose legacy static
+/// properties such as `RegExp.$1` change when a regular expression runs.
+const STABLE_GLOBALS: [&[u8]; 18] = [
+    b"Object", b"Array", b"Math", b"JSON", b"Number", b"String", b"Symbol", b"Reflect", b"Promise",
+    b"Boolean", b"Date", b"Error", b"Map", b"Set", b"WeakMap", b"WeakSet", b"RegExp", b"BigInt",
+];
+
+/// The number of names at the start of `STABLE_GLOBALS` whose static
+/// properties are data.
+const STABLE_NAMESPACES: usize = 9;
 
 impl Collapse {
     /// Records the read of each binding whose initializer can move into it,
@@ -115,9 +133,22 @@ pub(super) struct Builder {
     /// Reads of initialized symbols, which are stable if nothing writes the
     /// symbol.
     reads: Vec<(NodeId, SymbolId, bool)>,
+    /// Whether reads of `STABLE_GLOBALS` can be stable.
+    pristine_globals: bool,
+    /// Reads of `STABLE_GLOBALS`, with the index of the name.
+    global_reads: Vec<(NodeId, usize)>,
+    /// The `STABLE_GLOBALS` names that the program assigns.
+    written_globals: u32,
 }
 
 impl Builder {
+    pub(super) fn new(pristine_globals: bool) -> Self {
+        Self {
+            pristine_globals,
+            ..Self::default()
+        }
+    }
+
     /// Classifies a symbol with a single declaration that dynamic lookup
     /// cannot see.
     pub(super) fn symbol(
@@ -189,6 +220,7 @@ impl Builder {
     /// Records a reference.
     pub(super) fn reference(
         &mut self,
+        ast: &Ast<'_>,
         order: &TreeOrder,
         semantic: &Semantic<'_>,
         dynamic: &DynamicScopes,
@@ -197,6 +229,23 @@ impl Builder {
     ) {
         if reference.flags.is_read() && dynamic.shadows(reference.scope) {
             collapse.dynamic.insert(reference.node);
+        }
+        if self.pristine_globals
+            && reference.resolution() == NameResolution::Unresolved
+            && let Some(index) = STABLE_GLOBALS
+                .iter()
+                .position(|name| *name == ast.get_utf8(reference.name).as_bytes())
+        {
+            if reference.flags.is_write() {
+                self.written_globals |= 1 << index;
+            } else if !dynamic.shadows(reference.scope)
+                && matches!(
+                    ast.kind_data(reference.node),
+                    NodeKindData::IdentifierReference(_)
+                )
+            {
+                self.global_reads.push((reference.node, index));
+            }
         }
         let NameResolution::Resolved(symbol) = reference.resolution() else {
             return;
@@ -230,6 +279,14 @@ impl Builder {
         own_arguments: &IdSet<NodeId>,
         collapse: &mut Collapse,
     ) {
+        for (node, index) in self.global_reads {
+            if self.written_globals & (1 << index) == 0 {
+                collapse.stable.insert(node);
+                if index < STABLE_NAMESPACES {
+                    collapse.namespaces.insert(node);
+                }
+            }
+        }
         for (node, symbol, captured) in self.reads {
             if self.written.contains(symbol) {
                 continue;
@@ -1350,6 +1407,17 @@ impl Compressor {
                     && let PropertyKeyData::Expr(key) = ast.property_key_data(member.property(ast))
                 {
                     visit!(key, new => member.set_property(ast, PropertyKey::Expr(new)));
+                }
+                // A static property of a standard global object, such as
+                // `Object.assign`, is data.
+                if !member.computed(ast)
+                    && self
+                        .candidates
+                        .collapse
+                        .namespaces
+                        .contains(skip_parentheses(ast, member.object(ast)).node_id())
+                {
+                    return Walk::Clean;
                 }
                 // A getter can run.
                 return Walk::Dirty;

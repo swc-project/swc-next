@@ -224,7 +224,10 @@ pub struct CompressOptions {
     /// value moves past statements and other code only when they cannot
     /// observe or change the move, such as declarations without
     /// initializers, function declarations, and reads of local variables
-    /// that nothing assigns. A value without side effects, such as an array
+    /// that nothing assigns. With `pristine_globals`, reads of standard
+    /// globals that the program does not assign, such as `Object` and `Math`,
+    /// and of the static properties of some of them, such as `Object.assign`,
+    /// count as such reads too. A value without side effects, such as an array
     /// literal or a function expression, can also move past other code,
     /// but not into a branch, a loop, or a function. An anonymous function
     /// or class that moves does not take its `name` from the variable. It
