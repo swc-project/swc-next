@@ -384,15 +384,26 @@ test("generateSync forwards generator options", () => {
   );
 });
 
-test("encoder invalidates stale JSX attribute raw text", () => {
-  const { program } = parseSync(
-    'const element = <div title="old" />;',
-    { lang: "tsx" },
-  );
-  const value = program.body[0].declarations[0].init.openingElement.attributes[0].value;
+test("encoder preserves JSX attribute entities and invalidates stale raw text", () => {
+  for (const lang of ["jsx", "tsx"]) {
+    const edited = parseSync('const element = <div title="old" />;', { lang }).program;
+    edited.body[0].declarations[0].init.openingElement.attributes[0].value.value = "new";
+    assert.equal(generateSync(edited).code, 'const element = <div title="new" />;\n');
 
-  value.value = "new";
-  assert.equal(generateSync(program).code, 'const element = <div title="new" />;\n');
+    const editedEntity = parseSync('<C title="Tom &amp; Jerry\n  Live" />;', { lang }).program;
+    editedEntity.body[0].expression.openingElement.attributes[0].value.value = "Tom & Jerry";
+    assert.equal(generateSync(editedEntity).code, '<C title={"Tom & Jerry"} />;\n');
+
+    for (const source of [
+      '<C title="Tom &amp; Jerry\n  Live" />;',
+      '<C title="Tom &#38; Jerry\n  Live" />;',
+      '<C title="&#xD800;" />;',
+    ]) {
+      const program = parseSync(source, { lang }).program;
+      assert.equal(generateSync(program).code, `${source}\n`);
+      assert.equal(generateSync(program, { minify: true }).code, source.replace(" />", "/>"));
+    }
+  }
 });
 
 test("encoder preserves JSX text entities and escapes modified or synthetic text", () => {
@@ -403,12 +414,27 @@ test("encoder preserves JSX text entities and escapes modified or synthetic text
     const escaped = parseSync("<p>&amp;lt;</p>", { lang }).program;
     assert.equal(generateSync(escaped).code, "<p>&amp;lt;</p>;\n");
 
+    const references = parseSync("<p>&nbsp;&frac12; &#8364; &#x1F600;</p>", { lang }).program;
+    assert.equal(generateSync(references).code, "<p>&nbsp;&frac12; &#8364; &#x1F600;</p>;\n");
+
     const literalAmp = parseSync("<p>a & b</p>", { lang }).program;
     assert.equal(generateSync(literalAmp).code, "<p>a & b</p>;\n");
 
     const edited = parseSync("<p>old</p>", { lang }).program;
     edited.body[0].expression.children[0].value = "a < b & {c} > d";
     assert.equal(generateSync(edited).code, "<p>a &lt; b &amp; &#123;c&#125; &gt; d</p>;\n");
+
+    const editedEntity = parseSync("<p>&copy; 2025</p>", { lang }).program;
+    editedEntity.body[0].expression.children[0].value = "© 2026";
+    assert.equal(generateSync(editedEntity).code, "<p>© 2026</p>;\n");
+
+    const replacedEntity = parseSync("<p>&copy;</p>", { lang }).program;
+    replacedEntity.body[0].expression.children[0].value = "®";
+    assert.equal(generateSync(replacedEntity).code, "<p>®</p>;\n");
+
+    const editedAmp = parseSync("<p>a & b</p>", { lang }).program;
+    editedAmp.body[0].expression.children[0].value = "a & c";
+    assert.equal(generateSync(editedAmp).code, "<p>a &amp; c</p>;\n");
 
     const synthetic = parseSync("<p></p>", { lang }).program;
     synthetic.body[0].expression.children.push({ type: "JSXText", value: "{x} & <y>" });

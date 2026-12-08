@@ -1,9 +1,11 @@
 use std::{
     collections::{HashMap, HashSet},
     fmt::Write,
+    fs,
 };
 
 use convert_case::{Case, Casing};
+use syn::{Expr, Item, Lit};
 
 use crate::{
     output::RawOutput,
@@ -13,6 +15,7 @@ use crate::{
 use super::estree::ENUMS;
 
 const OUTPUT_DIR: &str = "packages/protocol/ast";
+const JSX_ENTITIES_SOURCE: &str = "crates/swc_ecma_ast/src/syntax.rs";
 
 // Switch hit frequencies from the 25 codec benchmark fixtures, normalized per
 // fixture and combined across JS/TS. Unobserved cases follow the profiled cases.
@@ -161,17 +164,18 @@ const ESTREE_TYPE_ORDER: &[&str] = &[
 ];
 
 pub fn estree_encoder(schema: &Schema) -> Vec<RawOutput> {
+    let jsx_entities = jsx_entities();
     let mut outputs = Vec::new();
     for (is_ts, suffix, name) in [(false, "js", "encodeJs"), (true, "ts", "encodeTs")] {
         outputs.push(RawOutput {
             path: format!("{OUTPUT_DIR}/encode-{suffix}.js"),
-            content: encoder_source(schema, is_ts, name).into_bytes(),
+            content: encoder_source(schema, is_ts, name, &jsx_entities).into_bytes(),
         });
     }
     outputs
 }
 
-fn encoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
+fn encoder_source(schema: &Schema, is_ts: bool, name: &str, jsx_entities: &str) -> String {
     let encoder_enums: Vec<_> = ENUMS
         .iter()
         .copied()
@@ -185,7 +189,9 @@ fn encoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         writeln!(enums, "  [{}], // {name}", values.join(", ")).unwrap();
     }
     enums.push_str("]);\n");
-    let mut output = PREAMBLE.replace("__ENUMS__", &enums);
+    let mut output = PREAMBLE
+        .replace("__ENUMS__", &enums)
+        .replace("__JSX_ENTITIES__", jsx_entities);
     let mut helpers = String::from(HELPERS);
     let dispatch = EncoderDispatch::new(schema, is_ts);
     for (kind, ast) in schema
@@ -215,6 +221,55 @@ fn encoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
             &format!("enumValue({index},"),
         );
     }
+    output
+}
+
+/// Emits the parser's `XHTML_ENTITIES` table from `swc_next_ecma_ast::jsx` so
+/// the encoder decodes JSX text with the same character references.
+fn jsx_entities() -> String {
+    let content = fs::read_to_string(JSX_ENTITIES_SOURCE)
+        .unwrap_or_else(|_| panic!("Cannot find {JSX_ENTITIES_SOURCE}"));
+    let file = syn::parse_file(&content)
+        .unwrap_or_else(|error| panic!("cannot parse {JSX_ENTITIES_SOURCE}: {error}"));
+    let table = file
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Item::Mod(module) if module.ident == "jsx" => module.content.as_ref(),
+            _ => None,
+        })
+        .and_then(|(_, items)| {
+            items.iter().find_map(|item| match item {
+                Item::Const(item) if item.ident == "XHTML_ENTITIES" => Some(&*item.expr),
+                _ => None,
+            })
+        });
+    let Some(Expr::Reference(table)) = table else {
+        panic!("XHTML_ENTITIES not found in {JSX_ENTITIES_SOURCE}");
+    };
+    let Expr::Array(table) = &*table.expr else {
+        panic!("XHTML_ENTITIES must be an array literal");
+    };
+
+    let mut output = String::from("const JSX_ENTITIES = {\n  __proto__: null,");
+    for (index, entry) in table.elems.iter().enumerate() {
+        let Expr::Tuple(entry) = entry else {
+            panic!("XHTML_ENTITIES entries must be tuples");
+        };
+        let mut fields = entry.elems.iter();
+        let (Some(Expr::Lit(name)), Some(Expr::Lit(value)), None) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            panic!("XHTML_ENTITIES entries must be (&str, u16) literals");
+        };
+        let (Lit::Str(name), Lit::Int(value)) = (&name.lit, &value.lit) else {
+            panic!("XHTML_ENTITIES entries must be (&str, u16) literals");
+        };
+        let value: u16 = value.base10_parse().unwrap();
+        output.push_str(if index % 8 == 0 { "\n  " } else { " " });
+        write!(output, "{}: 0x{value:04X},", name.value()).unwrap();
+    }
+    output.push_str("\n};\n");
     output
 }
 
@@ -1240,7 +1295,7 @@ const isWellFormed = String.prototype.isWellFormed
     };
 
 __ENUMS__
-
+__JSX_ENTITIES__
 // Maximum combined capacity of the reusable data buffers.
 const MAX_ENCODER_CACHE_BYTES = 32 * 1024 * 1024;
 let reusableBuffers;
@@ -1579,10 +1634,9 @@ const HELPERS: &str = r#"  function clearState() {
     const raw = node.raw;
     if (typeof raw !== "string" || raw.length < 2) return "";
     const quote = raw[0];
-    return (quote === "\"" || quote === "'") &&
-      raw[raw.length - 1] === quote && raw.slice(1, -1) === node.value
-      ? raw
-      : "";
+    if ((quote !== "\"" && quote !== "'") || raw[raw.length - 1] !== quote) return "";
+    const inner = raw.slice(1, -1);
+    return inner === node.value || decodeJsxEntities(inner, true) === node.value ? raw : "";
   }
 
   function escapeJsxText(value) {
@@ -1598,11 +1652,54 @@ const HELPERS: &str = r#"  function clearState() {
     });
   }
 
+  // Decodes character references like `decode_jsx_entities_utf8` /
+  // `decode_jsx_entities_wtf8` in `swc_next_ecma_ast::jsx`.
+  function decodeJsxEntities(raw, allowSurrogates) {
+    let result = "";
+    let last = 0;
+    for (let amp = raw.indexOf("&"); amp >= 0; amp = raw.indexOf("&", amp + 1)) {
+      let end = amp + 1;
+      let code = -1;
+      if (raw.charCodeAt(end) === 0x23) {
+        const hex = raw.charCodeAt(++end) === 0x78;
+        if (hex) end++;
+        const digits = end;
+        let value = 0;
+        for (; end < raw.length && value <= 0x10ffff; end++) {
+          const ch = raw.charCodeAt(end);
+          const digit = hex ? hexDigit(ch) : ch >= 0x30 && ch <= 0x39 ? ch - 0x30 : -1;
+          if (digit < 0) break;
+          value = value * (hex ? 16 : 10) + digit;
+        }
+        if (end > digits && raw.charCodeAt(end) === 0x3b && value <= 0x10ffff) code = value;
+      } else {
+        while (end < raw.length) {
+          const ch = raw.charCodeAt(end);
+          if (
+            (ch >= 0x30 && ch <= 0x39) ||
+            (ch >= 0x41 && ch <= 0x5a) ||
+            (ch >= 0x61 && ch <= 0x7a)
+          ) {
+            end++;
+          } else {
+            break;
+          }
+        }
+        if (raw.charCodeAt(end) === 0x3b) code = JSX_ENTITIES[raw.slice(amp + 1, end)] ?? -1;
+      }
+      if (code < 0 || (!allowSurrogates && code >= 0xd800 && code <= 0xdfff)) continue;
+      result += raw.slice(last, amp) + String.fromCodePoint(code);
+      last = end + 1;
+      amp = end;
+    }
+    return last === 0 ? raw : result + raw.slice(last);
+  }
+
   function jsxTextValue(node) {
     const value = node.value;
     const raw = node.raw;
     if (typeof value !== "string") return typeof raw === "string" ? raw : "";
-    if (typeof raw === "string" && (raw === value || raw.includes("&"))) {
+    if (typeof raw === "string" && (raw === value || decodeJsxEntities(raw, false) === value)) {
       return raw;
     }
     return escapeJsxText(value);
