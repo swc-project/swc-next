@@ -429,6 +429,12 @@ fn footnotes() {
     let source = "[^n]: first\n    2. second\n";
     assert_eq!(format(source, layout, syntax), "[^n]: first 2. second\n");
 
+    let source = "[^café]: -\tItem\n      > Quote\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "[^café]: - Item\n\n    > Quote\n"
+    );
+
     let narrow = PrintOptions {
         line_width: 12,
         ..layout

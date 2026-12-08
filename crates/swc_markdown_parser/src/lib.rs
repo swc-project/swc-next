@@ -1676,6 +1676,16 @@ mod tests {
 
     #[test]
     fn footnote_paragraphs() {
+        fn footnote_blocks<'a>(doc: &'a Document<'_>, expected_label: &str) -> &'a [Block] {
+            let BlockKind::Extension(BlockExtension::Footnote { label, blocks }) =
+                &doc.blocks[0].kind
+            else {
+                panic!();
+            };
+            assert_eq!(doc.text(*label), expected_label);
+            blocks
+        }
+
         let doc = parse_extended("[^n]: first\ncontinued\n\noutside");
         let tree = doc.syntax();
         let note = tree.children()[0];
@@ -1689,6 +1699,39 @@ mod tests {
             doc.text(tree.children()[0].children()[2].span),
             "second\ncontinued"
         );
+
+        for dialect in [Dialect::Markdown, Dialect::Extended] {
+            let options = ParseOptions {
+                dialect,
+                ..Default::default()
+            };
+
+            let doc = parse_with_options("[^café]: -\tItem\n      > Quote", options);
+            let [list, quote] = footnote_blocks(&doc, "café") else {
+                panic!();
+            };
+            assert!(matches!(list.kind, BlockKind::List(_)));
+            assert!(matches!(quote.kind, BlockKind::BlockQuote(_)));
+
+            let doc = parse_with_options("[^café]: -\tItem\n       > Quote", options);
+            let [list] = footnote_blocks(&doc, "café") else {
+                panic!();
+            };
+            let BlockKind::List(list) = &list.kind else {
+                panic!();
+            };
+            assert!(matches!(
+                list.items[0].blocks[1].kind,
+                BlockKind::BlockQuote(_)
+            ));
+
+            let doc = parse_with_options("[^abc🙂]: -\tItem\n      > Quote", options);
+            let [list, quote] = footnote_blocks(&doc, "abc🙂") else {
+                panic!();
+            };
+            assert!(matches!(list.kind, BlockKind::List(_)));
+            assert!(matches!(quote.kind, BlockKind::BlockQuote(_)));
+        }
     }
 
     #[test]

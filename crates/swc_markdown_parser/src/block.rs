@@ -941,11 +941,11 @@ impl Parser<'_> {
                 .footnotes
                 .insert(link::identifier(label));
         }
+        let after = first.marker_with_columns(label.len() + 4, label.chars().count() + 4);
         let label = Span::new(
             first.content.start + 2,
             first.content.start + 2 + label.len(),
         );
-        let after = first.marker(label.len() + 4);
         Some(self.footnote(input, after, label, depth))
     }
 
