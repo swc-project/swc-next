@@ -12,7 +12,7 @@ use swc_next_ecma_ast::{
     ForStatementLeftData, FormalParameter, Function, FunctionBody, FunctionType, GetSpan,
     IdentifierReference, IfStatement, LogicalExpression, MemberExpression, MethodDefinition,
     NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey,
-    PropertyKeyData, PropertyKind, ScopeId, SimpleAssignmentTargetData, SourceType, Span,
+    PropertyKeyData, PropertyKind, ScopeId, SetSpan, SimpleAssignmentTargetData, SourceType, Span,
     StaticBlock, Stmt, StmtData, SubRange, SwitchCase, SymbolId, TaggedTemplateExpression,
     TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryExpression, UnaryOperator,
     VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, WhileStatement,
@@ -39,6 +39,7 @@ mod dead_code;
 mod declarations;
 mod defines;
 mod effects;
+mod iife;
 mod inline;
 mod loops;
 mod order;
@@ -120,6 +121,8 @@ struct Candidates {
     strict_bodies: IdSet<NodeId>,
     /// The bindings of `catch` clauses without uses, which are removed.
     unused_catch_params: IdSet<NodeId>,
+    /// Functions whose calls become their values; see `iife`.
+    inline: iife::Inline,
     renames: Renames,
     collapse: Collapse,
     property_renames: PropertyRenames,
@@ -146,6 +149,7 @@ impl Candidates {
             && !options.typeofs
             && !options.unused
             && !options.directives
+            && !options.inline
             && !options.drop_console
             && options.pure_funcs.is_empty()
             && options.defines.is_empty()
@@ -207,6 +211,7 @@ impl Candidates {
             || options.reduce_funcs
             || options.side_effects
             || options.iife_params
+            || options.inline
             || !options.keep_fargs;
         let (declarations, order) = if positions {
             Declarations::scan(ast)
@@ -488,6 +493,9 @@ impl Candidates {
             {
                 candidates.unused_catch_params.insert(declaration.node);
             }
+        }
+        if options.inline {
+            candidates.inline = iife::Inline::build(ast, &semantic, &dynamic, &reduction);
         }
         candidates.moved = std::mem::take(&mut reduction.moved);
         candidates.removed_functions = reduction.functions;
@@ -1144,7 +1152,9 @@ fn method_to_arrow(ast: &mut Ast<'_>, property: ObjectProperty) {
 }
 
 /// Finds reads of `this`, `arguments`, `super`, `new.target`, and `eval`,
-/// also in nested functions and classes, which is conservative.
+/// also in nested functions and classes, which is conservative. Also finds
+/// the names `await` and `yield`, which are keywords in an arrow function
+/// or a returned value in an async function or a generator.
 struct FunctionContext<'a, 'b> {
     ast: &'b Ast<'a>,
     found: bool,
@@ -1164,8 +1174,11 @@ impl<'a> Visit<'a> for FunctionContext<'a, '_> {
             NodeKindData::IdentifierReference(reference) => {
                 matches!(
                     self.ast.get_utf8(reference.name(self.ast)),
-                    "arguments" | "eval"
+                    "arguments" | "eval" | "await" | "yield"
                 )
+            }
+            NodeKindData::BindingIdentifier(binding) => {
+                matches!(self.ast.get_utf8(binding.name(self.ast)), "await" | "yield")
             }
             _ => false,
         };
@@ -1213,6 +1226,20 @@ fn binding_name(ast: &Ast<'_>, pattern: BindingPattern) -> Option<AstUtf8> {
         }
         BindingPatternData::AssignmentPattern(pattern) => binding_name(ast, pattern.left(ast)),
         _ => None,
+    }
+}
+
+/// Expands a shorthand property, as `{ a }`, whose value is no longer a
+/// read of its key's name.
+fn expand_shorthand(ast: &mut Ast<'_>, node: ObjectProperty) {
+    if node.shorthand(ast) {
+        let name = match ast.expr_data(node.value(ast)) {
+            ExprData::IdentifierReference(reference) => Some(reference.name(ast)),
+            _ => None,
+        };
+        if !key_is(ast, node.key(ast), name) {
+            node.set_shorthand(ast, false);
+        }
     }
 }
 
@@ -1603,6 +1630,8 @@ impl Compressor {
             ExprData::SequenceExpression(_) => {
                 self.options.side_effects || self.options.collapse_vars
             }
+            // A call that `inline` replaces with a reference.
+            ExprData::CallExpression(_) => self.options.inline,
             _ => false,
         };
         if marked {
@@ -1610,7 +1639,8 @@ impl Compressor {
         }
     }
 
-    /// Returns the branch that replaces a conditional or logical expression.
+    /// Returns the branch that replaces a conditional or logical expression,
+    /// or the value that replaces an inlined call.
     ///
     /// In a reference position, a reference becomes `(0, a.b)`, so the call
     /// receiver stays `undefined`, `delete` still sees a value, and `typeof`
@@ -2927,15 +2957,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         // The value may have been replaced or renamed.
         let ast = &mut *ctx.ast;
         self.rename_property(ast, node.key(ast));
-        if node.shorthand(ast) {
-            let name = match ast.expr_data(node.value(ast)) {
-                ExprData::IdentifierReference(reference) => Some(reference.name(ast)),
-                _ => None,
-            };
-            if !key_is(ast, node.key(ast), name) {
-                node.set_shorthand(ast, false);
-            }
-        }
+        expand_shorthand(ast, node);
         if self.options.properties {
             properties::object_property(ast, node);
         }
@@ -3136,6 +3158,25 @@ impl Compressor {
     /// is used as `context` says. Returns the expression that replaces it,
     /// if any.
     fn compress_expr(&mut self, ast: &mut Ast<'_>, node: Expr, context: Context) -> Option<Expr> {
+        // A call that `collapse_vars` gives a function is compressed again
+        // here too. The reference position mark of a call that stays is
+        // kept: substituting an outer call's argument can make the call
+        // inlinable when its ancestors are compressed again.
+        if self.options.inline
+            && let ExprData::CallExpression(call) = ast.expr_data(node)
+            && let Some(value) = self.inline_call(ast, call)
+        {
+            // The value takes the place of the call, also for
+            // `collapse_vars`, which finds the reads that follow a value by
+            // their spans.
+            let span = node.span(ast);
+            value.set_span(ast, span);
+            // The value takes the context of the call, such as a test where
+            // only its truthiness is used. In a reference position, a
+            // reference becomes `(0, a.b)`.
+            let value = self.compress_moved(ast, value, context.flags());
+            return Some(self.kept_branch(ast, node, value));
+        }
         match ast.expr_data(node) {
             ExprData::IdentifierReference(_) | ExprData::MemberExpression(_) => {
                 self.global(ast, node)
@@ -3508,6 +3549,9 @@ mod tests {
 
         let output = minify_with_comments("function f(){function g(){h()}/* note */g()}");
         assert_eq!(output, "function f(){/* note */!function(){h()}()}");
+
+        let output = minify_with_comments("function f(){return/*@__NOINLINE__*/(()=>1)()}");
+        assert_eq!(output, "function f(){return/*@__NOINLINE__*/(()=>1)()}");
     }
 
     #[test]

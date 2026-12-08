@@ -271,7 +271,10 @@ impl Compressor {
     /// read their context are marked.
     fn mark(&mut self, ast: &Ast<'_>, expr: Expr, flags: Flags) {
         let expr = skip_parentheses(ast, expr);
-        if reads_context(ast, expr) {
+        // A call can become the value of its function; see `iife`.
+        if reads_context(ast, expr)
+            || self.options.inline && matches!(ast.expr_data(expr), ExprData::CallExpression(_))
+        {
             *self.contexts.entry(expr.node_id()).or_default() |= flags;
         }
     }

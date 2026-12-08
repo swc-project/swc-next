@@ -55,6 +55,11 @@ pub(super) enum LiveUses {
 /// Single-use functions, and the moves decided for them.
 #[derive(Default)]
 pub(super) struct MovedFunctions {
+    /// The only uses of functions that do not move because the use is in a
+    /// nested function or class. `inline` keeps a call that would move such
+    /// a use out of its function, which only a second pass would move then;
+    /// see `iife`.
+    pub(super) nested_uses: IdSet<NodeId>,
     /// The function that replaces each moved reference.
     pub(super) uses: FxHashMap<NodeId, Expr>,
     /// The keys of `uses`, which the traversal tests for each reference.
@@ -118,6 +123,33 @@ impl MovedFunctions {
         }
     }
 
+    /// The function that a candidate variable read by `use_id` names, when
+    /// the variable holds it whenever the use runs: its declarator is at the
+    /// top level of its function, see `function_of`, and the use follows the
+    /// declarator outside nested functions and classes, which can run
+    /// earlier.
+    pub(super) fn candidate_function(
+        &self,
+        semantic: &Semantic<'_>,
+        use_id: ReferenceId,
+    ) -> Option<Expr> {
+        let candidate = self
+            .candidates
+            .iter()
+            .find(|candidate| candidate.use_id == use_id)?;
+        let declarator = candidate.declarator?;
+        let nested = candidate.between.iter().any(|&scope| {
+            matches!(
+                semantic.scope(scope).kind,
+                ScopeKind::Function
+                    | ScopeKind::FunctionBody
+                    | ScopeKind::Class
+                    | ScopeKind::StaticBlock
+            )
+        });
+        (declarator.end <= candidate.use_extent.start && !nested).then_some(candidate.function)
+    }
+
     /// Adds the functions whose bindings have one use left outside removed
     /// code as candidates. Uses are only ever removed, so such a binding
     /// keeps that use or loses it.
@@ -175,6 +207,10 @@ impl MovedFunctions {
                     false
                 }
                 Found::Never => false,
+                Found::Nested(use_node) => {
+                    self.nested_uses.insert(use_node);
+                    false
+                }
                 Found::NotYet => {
                     *waits = true;
                     true
@@ -901,6 +937,8 @@ enum Found {
     /// function does not move, also not to the initializer of an alias.
     Kept(Expr),
     Never,
+    /// The use, which is in a nested function or class.
+    Nested(NodeId),
     /// The binding is an alias of a function whose binding has more than
     /// one use left.
     NotYet,
@@ -985,7 +1023,7 @@ fn candidate(
     let Some(mut between) =
         scopes_between(ast, semantic, reference.scope, declaration.scope, boundary)
     else {
-        return Found::Never;
+        return Found::Nested(reference.node);
     };
     // `await` in the parameters of an arrow function is an operator when the
     // enclosing function is async.

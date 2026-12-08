@@ -355,6 +355,19 @@ pub struct CompressOptions {
     /// function's `length` is not observable unless it reads its own name or
     /// `arguments`, which keeps its parameters. Enabled by default.
     pub iife_params: bool,
+    /// Replace a call of a function expression, or of a local function that
+    /// `reduce_funcs` moves to the call, whose body only returns a value with
+    /// the value, as in `(function (a) { return a.b; })(c)` to `c.b`. Each
+    /// parameter must be read at most once, outside nested functions and
+    /// classes, or twice when a rewrite removes one read, as `a ? a : b` to
+    /// `a || b`. Its argument must be a constant or a read of a local
+    /// variable that nothing assigns, which cannot change when it moves. A
+    /// function that reads `this`,
+    /// `arguments`, `super`, or `new.target`, or is async or a generator,
+    /// stays, and so does a call annotated with `/*@__NOINLINE__*/` or
+    /// `/*#__NOINLINE__*/`. Reads of local variables that nothing assigns
+    /// are found by `collapse_vars`. Enabled by default.
+    pub inline: bool,
     /// Join adjacent `var`, `let`, or `const` declarations of the same kind,
     /// such as `var a; var b` to `var a, b`, and move `var` declarations into
     /// the initializer of a following `for` loop. In a function, also move
@@ -524,6 +537,7 @@ impl Default for CompressOptions {
             hoist_vars: false,
             if_return: true,
             iife_params: true,
+            inline: true,
             join_vars: true,
             keep_classnames: false,
             keep_fargs: true,
@@ -566,6 +580,7 @@ impl CompressOptions {
             hoist_vars: false,
             if_return: false,
             iife_params: false,
+            inline: false,
             join_vars: false,
             keep_classnames: false,
             keep_fargs: true,

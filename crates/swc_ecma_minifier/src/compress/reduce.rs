@@ -10,8 +10,9 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     ArgumentData, AssignmentOperator, AssignmentTargetData, Ast, AstWtf8, BindingPatternData,
-    Class, ClassType, DeclData, Expr, ExprData, ForStatementInitData, ForStatementLeft,
-    ForStatementLeftData, Function, FunctionType, LogicalOperator, NodeId, NodeKind, NodeKindData,
+    CallExpression, Class, ClassType, DeclData, Expr, ExprData, ForStatementInitData,
+    ForStatementLeft, ForStatementLeftData, FormalParameterItemData, FormalParameterPatternData,
+    Function, FunctionType, LogicalOperator, NodeId, NodeKind, NodeKindData,
     ObjectPropertyKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Stmt, StmtData,
     SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind,
     Visit, VisitWith,
@@ -25,6 +26,7 @@ use super::{
         class_members, heritage_runs_code, may_have_side_effects, may_have_side_effects_with,
         pure_arguments,
     },
+    iife,
     inline::{LiveUses, MovedFunctions, folded, noinline},
     order::{Extent, TreeOrder},
     parameters, parameters_end,
@@ -62,6 +64,9 @@ pub(super) struct Reduction {
     pub(super) removed: IdSet<NodeId>,
     /// Names of the removed function declarations.
     pub(super) functions: IdSet<NodeId>,
+    /// Each function declaration of a function scope, by its name; see
+    /// `call_constant`.
+    function_declarations: FxHashMap<NodeId, Function>,
     /// Names of the removed class declarations. The traversal keeps their
     /// heritage.
     pub(super) classes: IdSet<NodeId>,
@@ -87,6 +92,11 @@ pub(super) struct Reduction {
     /// binding. The second read can be the repeated read in `a ? a : b`,
     /// which the conditionals rewrite removes; see `booleans::read_branch`.
     pub(super) collapse_pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    /// Reads in functions and classes that would let `collapse_vars` move
+    /// a value into them if they were not nested. A call that becomes the
+    /// value of its function would leave such a read for a second pass, so
+    /// `inline` keeps the call; see `iife`.
+    pub(super) nested_collapse_reads: IdSet<NodeId>,
     /// The name references of writes that the traversal replaces with their
     /// values, because their bindings are removed; see `write_only`.
     pub(super) dropped_writes: IdSet<NodeId>,
@@ -693,6 +703,11 @@ impl Reduction {
             );
             return reduction;
         }
+        reduction.function_declarations = declarations
+            .functions
+            .iter()
+            .filter_map(|(&name, &function)| Some((name, function?)))
+            .collect();
         for entry in context.semantic.iter_symbols() {
             let flags = entry.symbol.flags;
             // Strict code has no such binding in the enclosing function.
@@ -978,6 +993,18 @@ impl Reduction {
             let (Some(declaration), None) = (iter.next(), iter.next()) else {
                 continue;
             };
+            let Some(declarator) = declarations.statement(declaration.node) else {
+                continue;
+            };
+            let Some(init) = declarator.init else {
+                continue;
+            };
+            for read in std::iter::once(read).chain(second) {
+                let reference = semantic.reference(read);
+                if in_nested_code(semantic, reference.scope, declaration.scope) {
+                    self.nested_collapse_reads.insert(reference.node);
+                }
+            }
             // A function that moves to its use leaves its declarator, and a
             // binding that keeps a function from moving stays.
             if self.moved.declarators.contains(declaration.node)
@@ -985,12 +1012,6 @@ impl Reduction {
             {
                 continue;
             }
-            let Some(declarator) = declarations.statement(declaration.node) else {
-                continue;
-            };
-            let Some(init) = declarator.init else {
-                continue;
-            };
             let kind = match declarator.kind {
                 VariableKind::Var => true,
                 VariableKind::Let | VariableKind::Const => {
@@ -1104,7 +1125,7 @@ impl Reduction {
     }
 
     /// The uses of `symbol` outside removed code.
-    fn live_uses<'s>(
+    pub(super) fn live_uses<'s>(
         &'s self,
         semantic: &'s Semantic<'_>,
         symbol: SymbolId,
@@ -1832,6 +1853,106 @@ impl Reduction {
         }
     }
 
+    /// The value of a call that `inline` can replace with the value that its
+    /// function returns, when the arguments are constants. The traversal
+    /// replaces the call, or removes it with its binding, so the value is
+    /// known before the traversal; see `iife`.
+    fn call_constant<'a>(
+        &self,
+        ast: &Ast<'a>,
+        context: &Context<'_, '_>,
+        call: CallExpression,
+        outer: &FxHashMap<SymbolId, Value<'a>>,
+    ) -> Option<Value<'a>> {
+        if call.optional(ast) || noinline(ast, ast.span(call.node_id()).start) {
+            return None;
+        }
+        let callee = skip_parentheses(ast, call.callee(ast));
+        let (params, value) = match ast.expr_data(callee) {
+            // A local function, which `reduce_funcs` can move to the call. Its
+            // body is not evaluated in itself, which a recursive function
+            // would do.
+            ExprData::IdentifierReference(_) if outer.is_empty() => {
+                match self.declared_function(context, callee) {
+                    Some(function) => iife::function_value(ast, function)?,
+                    None => {
+                        let semantic = context.semantic;
+                        let use_id = semantic.reference_of(callee.node_id())?;
+                        iife::inlinable(ast, self.moved.candidate_function(semantic, use_id)?)?
+                    }
+                }
+            }
+            _ => iife::inlinable(ast, callee)?,
+        };
+        if params.rest(ast).is_some() {
+            return None;
+        }
+        let items = params.items(ast);
+        let arguments = call.arguments(ast);
+        // A nested call also reads the parameters of the calls around it.
+        let mut values = outer.clone();
+        for index in 0..items.len().max(arguments.len()) {
+            let argument = match arguments
+                .get_node(ast, index)
+                .map(|id| ast.argument_data(id))
+            {
+                Some(ArgumentData::Expr(argument)) => {
+                    Some(self.constant_with(ast, context, argument, outer)?)
+                }
+                Some(ArgumentData::SpreadElement(_)) => return None,
+                None => None,
+            };
+            let Some(item) = items.get_node(ast, index) else {
+                continue;
+            };
+            let FormalParameterItemData::FormalParameter(parameter) =
+                ast.formal_parameter_item_data(item)
+            else {
+                return None;
+            };
+            let FormalParameterPatternData::BindingIdentifier(binding) =
+                ast.formal_parameter_pattern_data(parameter.pattern(ast))
+            else {
+                return None;
+            };
+            if parameter.initializer(ast).is_some() {
+                return None;
+            }
+            let symbol = context.semantic.symbol_of(binding.node_id())?;
+            values.insert(symbol, argument.unwrap_or(Value::Undefined));
+        }
+        self.constant_with(ast, context, value, &values)
+    }
+
+    /// The function that `callee` reads: a function declaration of a
+    /// function scope that only local code can see and that nothing assigns
+    /// or redeclares.
+    fn declared_function(&self, context: &Context<'_, '_>, callee: Expr) -> Option<Function> {
+        let semantic = context.semantic;
+        let reference = semantic.reference(semantic.reference_of(callee.node_id())?);
+        let NameResolution::Resolved(symbol) = reference.resolution() else {
+            return None;
+        };
+        let flags = semantic.symbol(symbol).flags;
+        let mut declarations = semantic.declarations(symbol);
+        let (Some(declaration), None) = (declarations.next(), declarations.next()) else {
+            return None;
+        };
+        if !flags.contains(SymbolFlags::FUNCTION)
+            || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+            || !context.in_function.contains(symbol)
+            || context.dynamic.contains(semantic, symbol)
+            || semantic.scope(declaration.scope).kind != ScopeKind::Function
+            || semantic
+                .uses(symbol)
+                .iter()
+                .any(|id| !semantic.reference(*id).flags.is_read_only())
+        {
+            return None;
+        }
+        self.function_declarations.get(&declaration.node).copied()
+    }
+
     /// The value of an initializer, as the traversal would compute it.
     fn constant<'a>(
         &self,
@@ -1839,12 +1960,31 @@ impl Reduction {
         context: &Context<'_, '_>,
         expr: Expr,
     ) -> Option<Value<'a>> {
+        self.constant_with(ast, context, expr, &FxHashMap::default())
+    }
+
+    /// The value of `expr`, where the reads of the symbols in `params` hold
+    /// their values: the arguments of a call that `inline` can replace.
+    fn constant_with<'a>(
+        &self,
+        ast: &Ast<'a>,
+        context: &Context<'_, '_>,
+        expr: Expr,
+        params: &FxHashMap<SymbolId, Value<'a>>,
+    ) -> Option<Value<'a>> {
         let options = context.options;
         match ast.expr_data(expr) {
             ExprData::ParenthesizedExpression(parenthesized) => {
-                self.constant(ast, context, parenthesized.expression(ast))
+                self.constant_with(ast, context, parenthesized.expression(ast), params)
             }
             ExprData::IdentifierReference(_) => {
+                let semantic = context.semantic;
+                if let Some(id) = semantic.reference_of(expr.node_id())
+                    && let NameResolution::Resolved(symbol) = semantic.reference(id).resolution()
+                    && let Some(&value) = params.get(&symbol)
+                {
+                    return Some(value);
+                }
                 if let Some(constant) = self.inlined.get(&expr.node_id()) {
                     return Some(constant.value(ast));
                 }
@@ -1854,40 +1994,43 @@ impl Reduction {
                 context.globals.get(&expr.node_id()).map(|c| c.value(ast))
             }
             ExprData::UnaryExpression(unary) if options.evaluate => {
-                let argument = self.constant(ast, context, unary.argument(ast))?;
+                let argument = self.constant_with(ast, context, unary.argument(ast), params)?;
                 Value::unary(unary.operator(ast), argument)
             }
             ExprData::BinaryExpression(binary) if options.evaluate => {
-                let left = self.constant(ast, context, binary.left(ast))?;
-                let right = self.constant(ast, context, binary.right(ast))?;
+                let left = self.constant_with(ast, context, binary.left(ast), params)?;
+                let right = self.constant_with(ast, context, binary.right(ast), params)?;
                 Value::binary(ast, binary.operator(ast), left, right)
             }
             ExprData::LogicalExpression(logical) if options.dead_code => {
-                let left = self.constant(ast, context, logical.left(ast))?;
+                let left = self.constant_with(ast, context, logical.left(ast), params)?;
                 if keeps_left(logical.operator(ast), left)? {
                     Some(left)
                 } else {
-                    self.constant(ast, context, logical.right(ast))
+                    self.constant_with(ast, context, logical.right(ast), params)
                 }
             }
             ExprData::ConditionalExpression(conditional) if options.dead_code => {
-                let test = self.constant(ast, context, conditional.test(ast))?;
+                let test = self.constant_with(ast, context, conditional.test(ast), params)?;
                 let kept = if test.to_boolean()? {
                     conditional.consequent(ast)
                 } else {
                     conditional.alternate(ast)
                 };
-                self.constant(ast, context, kept)
+                self.constant_with(ast, context, kept, params)
             }
             ExprData::CallExpression(_) | ExprData::ChainExpression(_)
                 if context.dropped_calls.contains(expr.node_id()) =>
             {
                 Some(Value::Undefined)
             }
+            ExprData::CallExpression(call) if options.inline => {
+                self.call_constant(ast, context, call, params)
+            }
             // A template that prints longer as a string is not inlined; see
             // `Compressor::compress_expr`.
             ExprData::TemplateLiteral(template) if options.evaluate => {
-                let value = |expr| self.constant(ast, context, expr);
+                let value = |expr| self.constant_with(ast, context, expr, params);
                 let cost = |value| super::substitution_length(value, options.booleans);
                 Value::template(ast, template, value, cost)
                     .filter(|(value, length)| {
@@ -1901,7 +2044,7 @@ impl Reduction {
                 if items.any(|id| may_have_side_effects(ast, ast.get_node_in_sub_range(id))) {
                     return None;
                 }
-                self.constant(ast, context, last)
+                self.constant_with(ast, context, last, params)
             }
             _ => Value::of(ast, expr),
         }

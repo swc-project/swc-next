@@ -1,6 +1,6 @@
 minifier * swc
 ========================
-Positive Passed: 149/864 (17.25%)
+Positive Passed: 167/864 (19.33%)
 Negative Passed: 102/104 (98.08%)
 Panicked: 0/968 (0.00%)
 Skipped: 57/968 (5.89%)
@@ -27,7 +27,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/10630/input.j
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/10700/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/10720/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/10721/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/10746/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/10807/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/10816/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/10824/input.js - output differs from reference output
@@ -119,7 +118,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12200/2/input
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12201/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12204/empty-controls/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12204/nullish-arguments/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12205/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12206/do-not-evaluate-later-test/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12206/hoist-var-from-retained-test/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12206/keep-trailing-test-after-default/input.js - output differs from reference output
@@ -145,7 +143,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12222/input.j
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12223/catch-return-no-finalizer-control/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12223/nested-function-control/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12224/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12226/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12227/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12229/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12296/input.js - output differs from reference output
@@ -228,7 +225,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/2614/1/input.
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/2779/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/2779/2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/2807/1/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/2923/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/2926/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/3126/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/3173/1/input.js - output differs from reference output
@@ -304,7 +300,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8271/input.js
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8284/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8324/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8465/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8567/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8643/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8670/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8706/input.js - output differs from reference output
@@ -472,7 +467,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/next/43208/static/ch
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/next/46887-2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/next/46887/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/next/54192/1/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/next/54192/2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/next/66237/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/next/66378/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/next/asmjs/1/input.js - output differs from reference output
@@ -551,18 +545,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/mootools/6/
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/mootools/7/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/mootools/8/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/next/archive-1/383.5942fafdbede773d29c7/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/next/archive-1/pages/about-9ff906d607f52933d473/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/next/archive-1/pages/hmr/about-f41723bb58a39accd7f5/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/next/archive-1/pages/hmr/about1-337f4553e7fa4c711971/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/next/archive-1/pages/hmr/about2-071e285e01649f2eba6d/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/next/archive-1/pages/hmr/about3-4799682b161140f8d8ca/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/next/archive-1/pages/hmr/about4-5b76801c16eeaea0c007/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/next/archive-1/pages/hmr/about5-701a8a2644b1f6251651/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/next/archive-1/pages/hmr/about6-25feb06f767ae1c20330/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/next/archive-1/pages/hmr/about7-9df961ea8fb5d2c5b7a2/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/next/archive-1/pages/hmr/contact-e0ce31ea2cdf538f0cad/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/next/archive-1/pages/hmr/style-752f74ed22a8a38573be/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/next/archive-1/pages/process-env-ea448cdafe7e87f74757/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/next/archive-3/pages/dynamic/chunkfilename-b114cf1d23876beaa712/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/next/archive-3/pages/dynamic/function-7fe8439c89afccb77983/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/next/archive-3/pages/dynamic/head-432fc3a9a66c90ce2ec2/input.js - output differs from reference output

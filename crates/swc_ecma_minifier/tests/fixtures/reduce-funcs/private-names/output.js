@@ -1,1 +1,1 @@
-class A{#a=1;f(r){function c(r){return r.#a}return class{#b=2;d(){return c(r)}}}}class B{f(r){return class{#a=2;d(){return function(r){return r.c}(r)}}}}class C{#a=1;f(r){function n(r){return function(r){return r.#a}(r)}return class{#b=2;d(){return n(r)}}}}
+class A{#a=1;f(r){function c(r){return r.#a}return class{#b=2;d(){return c(r)}}}}class B{f(r){return class{#a=2;d(){return r.c}}}}class C{#a=1;f(r){function n(r){return r.#a}return class{#b=2;d(){return n(r)}}}}

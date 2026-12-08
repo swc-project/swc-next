@@ -1,0 +1,13 @@
+export function a(b) { return (function (c) { return c.d; })(b); }
+export function e(b) { return ((c, f) => c + f)(b, 1); }
+export function g(b) { return (function (c) { return c === "h" ? 1 : 2; })("h"); }
+export function i(b) { return (function (c) { return c; })(); }
+export function j(b) { return (function (c) { return c.d; })(b.e); }
+export function k(b) { return (function (c) { return this.d + c; })(b); }
+export function l(b) { return (function (c) { return [c, c]; })(b); }
+export function m(b) { return (function (c) { return () => c; })(b); }
+export function n(b) { function o(c) { return c + 1; } return o(b); }
+export function p(b) { function q() { return !!(b.c && b.d); } if (q() && b.e) r(); }
+export function s() { return (function (t) { return (function () { return t + 1; })(); })(1); }
+export function u(v) { return (function (w) { return function () { if (w) v(); }; })(0); }
+export const v = (() => eval(""))();

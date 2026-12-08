@@ -2,7 +2,8 @@
   "source_type": "script",
   "minify": {
     "compress": {
-      "iife_params": false
+      "iife_params": false,
+      "inline": false
     }
   }
 }

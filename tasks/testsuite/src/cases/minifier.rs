@@ -140,6 +140,7 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
             // only through `keep_fargs`. SWC removes them with `unused` and
             // `reduce_vars`.
             iife_params: !terser && (option("unused") || option("reduce_vars")),
+            inline: option("inline"),
             join_vars: option("join_vars"),
             // Terser and SWC keep names only on request.
             keep_classnames: config.get("keep_classnames") == Some(&Value::Bool(true)),

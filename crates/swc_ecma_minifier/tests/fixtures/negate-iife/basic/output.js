@@ -1,1 +1,1 @@
-!function(){a()}(),function(){b()}.call(c),(()=>{d()})(),x=function(){return 1}();
+!function(){a()}(),function(){b()}.call(c),(()=>{d()})(),x=1;
