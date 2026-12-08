@@ -761,7 +761,12 @@ impl Reduction {
                     semantic: context.semantic,
                     found: Vec::new(),
                 };
-                dropped_parts(ast, call, &mut finder);
+                let mut reads = Vec::new();
+                let pure = |node| is_pure_local_read(ast, context, node);
+                dropped_parts(ast, call, &mut finder, &pure, &mut reads);
+                for read in reads {
+                    reduction.dropped_reads.insert(read);
+                }
                 for id in finder.found {
                     reduction.remove_reference(ast, context, id, &mut ready);
                 }
@@ -1245,7 +1250,14 @@ impl Reduction {
             };
             if may_have_side_effects_with(ast, write.value, &replaced) {
                 // The traversal keeps only the side effects of the value.
-                dropped_parts(ast, write.value, &mut finder);
+                let mut reads = Vec::new();
+                let pure = |node| {
+                    is_pure_local_read(ast, context, node) && !context.globals.contains_key(&node)
+                };
+                dropped_parts(ast, write.value, &mut finder, &pure, &mut reads);
+                for read in reads {
+                    self.dropped_reads.insert(read);
+                }
                 for id in finder.found {
                     self.remove_reference(ast, context, id, worklist);
                 }
@@ -1296,7 +1308,14 @@ impl Reduction {
             Container::Class(class) => class.body(ast).visit_with(&mut finder),
             Container::Effects(declarator) => {
                 if let Some(init) = declarator.init(ast) {
-                    dropped_parts(ast, init, &mut finder);
+                    // The traversal keeps the side effects of the
+                    // initializer, without the reads of local bindings.
+                    let mut reads = Vec::new();
+                    let pure = |node| is_pure_local_read(ast, context, node);
+                    dropped_parts(ast, init, &mut finder, &pure, &mut reads);
+                    for read in reads {
+                        self.dropped_reads.insert(read);
+                    }
                 }
             }
         }
@@ -1934,8 +1953,23 @@ pub(super) fn keeps_heritage(ast: &Ast<'_>, semantic: &Semantic<'_>, class: Clas
 /// the callees of calls with `/* #__PURE__ */` annotations, and such parts
 /// in arrays, objects, sequences, and the arguments of annotated calls. Reads and other code
 /// with side effects are kept.
-fn dropped_parts<'a>(ast: &Ast<'a>, expr: Expr, finder: &mut References<'a, '_>) {
+///
+/// With `pure`, the reads that it accepts are dropped too, and are added to
+/// `reads`, so the traversal removes them; see `is_pure_local_read`.
+fn dropped_parts<'a>(
+    ast: &Ast<'a>,
+    expr: Expr,
+    finder: &mut References<'a, '_>,
+    pure: &dyn Fn(NodeId) -> bool,
+    reads: &mut Vec<NodeId>,
+) {
     match ast.expr_data(expr) {
+        ExprData::IdentifierReference(_) if pure(expr.node_id()) => {
+            if let Some(id) = finder.semantic.reference_of(expr.node_id()) {
+                finder.found.push(id);
+                reads.push(expr.node_id());
+            }
+        }
         ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => expr.visit_with(finder),
         ExprData::Class(class)
             if !class_members(ast, class, &|expr| may_have_side_effects(ast, expr))
@@ -1943,15 +1977,15 @@ fn dropped_parts<'a>(ast: &Ast<'a>, expr: Expr, finder: &mut References<'a, '_>)
         {
             class.body(ast).visit_with(finder);
             if let Some(heritage) = class.super_class(ast) {
-                dropped_parts(ast, heritage, finder);
+                dropped_parts(ast, heritage, finder, pure, reads);
             }
         }
         ExprData::ParenthesizedExpression(parenthesized) => {
-            dropped_parts(ast, parenthesized.expression(ast), finder);
+            dropped_parts(ast, parenthesized.expression(ast), finder, pure, reads);
         }
         ExprData::SequenceExpression(sequence) => {
             for id in sequence.expressions(ast).iter() {
-                dropped_parts(ast, ast.get_node_in_sub_range(id), finder);
+                dropped_parts(ast, ast.get_node_in_sub_range(id), finder, pure, reads);
             }
         }
         ExprData::CallExpression(_) | ExprData::NewExpression(_) => {
@@ -1965,7 +1999,7 @@ fn dropped_parts<'a>(ast: &Ast<'a>, expr: Expr, finder: &mut References<'a, '_>)
             };
             callee.visit_with(finder);
             for argument in arguments {
-                dropped_parts(ast, argument, finder);
+                dropped_parts(ast, argument, finder, pure, reads);
             }
         }
         ExprData::ArrayExpression(array) => {
@@ -1980,7 +2014,7 @@ fn dropped_parts<'a>(ast: &Ast<'a>, expr: Expr, finder: &mut References<'a, '_>)
             {
                 for element in elements {
                     if let ArgumentData::Expr(element) = ast.argument_data(element) {
-                        dropped_parts(ast, element, finder);
+                        dropped_parts(ast, element, finder, pure, reads);
                     }
                 }
             }
@@ -2001,7 +2035,7 @@ fn dropped_parts<'a>(ast: &Ast<'a>, expr: Expr, finder: &mut References<'a, '_>)
                 values.push(property.value(ast));
             }
             for value in values {
-                dropped_parts(ast, value, finder);
+                dropped_parts(ast, value, finder, pure, reads);
             }
         }
         _ => {}
