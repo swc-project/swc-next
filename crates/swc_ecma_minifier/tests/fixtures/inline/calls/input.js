@@ -23,3 +23,4 @@ export function a5(b) { var c = d(b); return (function (e) { return e.f(1); })(c
 export function a6() { var b = (function () { return function (c) { return [c]; }; })(); return function (d) { return b(d); }; }
 export function a7() { const b = ((c) => ((d) => d * c)(3))(2); return b + b; }
 export function a8() { function b(c) { return c * c; } var d = b(3); return [d, d]; }
+export function a9() { return [((b) => [b])(true), ((c) => [c])(-1)]; }

@@ -430,7 +430,8 @@ impl Compressor {
     }
 }
 
-/// Whether `expr` is a primitive literal or `void` of one.
+/// Whether `expr` is a primitive literal, `void` or `!` of one, as the
+/// `!0` that `booleans` prints for `true`, or a negative number.
 fn is_constant(ast: &Ast<'_>, expr: Expr) -> bool {
     match ast.expr_data(skip_parentheses(ast, expr)) {
         ExprData::StringLiteral(_)
@@ -438,9 +439,16 @@ fn is_constant(ast: &Ast<'_>, expr: Expr) -> bool {
         | ExprData::BigIntLiteral(_)
         | ExprData::BooleanLiteral(_)
         | ExprData::NullLiteral(_) => true,
-        ExprData::UnaryExpression(unary) => {
-            unary.operator(ast) == UnaryOperator::Void && is_constant(ast, unary.argument(ast))
-        }
+        ExprData::UnaryExpression(unary) => match unary.operator(ast) {
+            UnaryOperator::Void | UnaryOperator::LogicalNot => {
+                is_constant(ast, unary.argument(ast))
+            }
+            UnaryOperator::Negate => matches!(
+                ast.expr_data(skip_parentheses(ast, unary.argument(ast))),
+                ExprData::NumericLiteral(_) | ExprData::BigIntLiteral(_)
+            ),
+            _ => false,
+        },
         _ => false,
     }
 }
