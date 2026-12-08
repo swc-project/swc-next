@@ -28,7 +28,9 @@ impl Default for MinifierOptions {
     }
 }
 
-/// Settings for name mangling.
+/// Settings for name mangling. Mangling also shortens the private names of
+/// classes, such as `#value` to `#a`, unless the program reads `eval`, which
+/// can read them.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct MangleOptions {
@@ -42,7 +44,8 @@ pub struct MangleOptions {
     /// Keep the names of function declarations and expressions, and of the
     /// bindings and property keys that give their names to anonymous
     /// functions and methods, as in `const a = () => {}`, `{ a: () => {} }`,
-    /// and `class { a() {} }`. A function's `name` property reads its name.
+    /// and `class { a() {} }`, also private names, as in `class { #a() {} }`.
+    /// A function's `name` property reads its name.
     /// Compression still removes the unused names of function expressions
     /// and the names of function declarations that move to their use, and
     /// moves anonymous functions out of the bindings that name them, unless

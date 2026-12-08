@@ -37,7 +37,8 @@ replaces initialized ones with assignments when that is shorter. Mangling
 shortens the names of local bindings, reuses names in inner scopes that do not
 reference the outer binding, and builds names from the characters the rest of
 the code uses most, which compresses better; top-level names are kept unless
-the mangle option `toplevel` is set, and exported names are always kept.
+the mangle option `toplevel` is set, and exported names are always kept. The
+private names of classes are shortened too, such as `#value` to `#a`.
 Opt-in property mangling renames property names, keeping the names of builtins
 and of properties of undeclared globals and imports; like terser's, it is only
 safe for code that never computes a mangled name, and the names of objects that
