@@ -1,6 +1,6 @@
 minifier * terser
 ========================
-Positive Passed: 275/1577 (17.44%)
+Positive Passed: 277/1577 (17.56%)
 Negative Passed: 594/610 (97.38%)
 Panicked: 0/2187 (0.00%)
 Skipped: 353/2187 (16.14%)
@@ -178,7 +178,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/const/issue_
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/collapse_vars_assignment/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/collapse_vars_lvalues_drop_assign/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/collapse_vars_misc1/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/dead_code_1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/dead_code_2_should_warn/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/dead_code_2_should_warn_strict/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/dead_code/dead_code_const_annotation/input.js - output differs from reference output
@@ -604,7 +603,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_t50/is
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_t50/issue_t50_const/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_t50/issue_t50_let/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/labels/labels_1/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/labels/labels_10/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/labels/labels_2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/labels/labels_4/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/labels/labels_9/input.js - output differs from reference output

@@ -697,6 +697,7 @@ impl Reduction {
             && !options.reduce_vars
             && !options.collapse_vars
             && !options.reduce_funcs
+            && !options.dead_code
         {
             reduction.parameters = parameters::trailing_parameters(
                 ast,

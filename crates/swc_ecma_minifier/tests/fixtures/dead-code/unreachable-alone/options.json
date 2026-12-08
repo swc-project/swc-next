@@ -1,0 +1,31 @@
+{
+  "minify": {
+    "compress": {
+      "arrows": false,
+      "booleans": false,
+      "collapse_vars": false,
+      "comparisons": false,
+      "conditionals": false,
+      "const_to_let": false,
+      "directives": false,
+      "evaluate": false,
+      "global_defs": false,
+      "hoist_funs": false,
+      "if_return": false,
+      "iife_params": false,
+      "join_vars": false,
+      "loops": false,
+      "negate_iife": false,
+      "pristine_globals": false,
+      "properties": false,
+      "reduce_funcs": false,
+      "reduce_vars": false,
+      "sequences": false,
+      "side_effects": false,
+      "typeofs": false,
+      "unused": false,
+      "inline": false
+    },
+    "mangle": false
+  }
+}
