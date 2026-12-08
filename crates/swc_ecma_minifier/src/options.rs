@@ -239,7 +239,9 @@ pub struct CompressOptions {
     /// `!(a == b)` to `a != b`. `!(a < b)` becomes `a >= b` only when both
     /// operands are strings. A check for both `null` and `undefined` of a
     /// local binding becomes one loose comparison, such as
-    /// `a === null || a === void 0` to `a == null`. A constant compared with a `typeof` result
+    /// `a === null || a === void 0` to `a == null`. Like terser and swc, this
+    /// assumes that the binding does not hold `document.all`, which is
+    /// loosely equal to `null`. A constant compared with a `typeof` result
     /// moves to the left, as in `"b" == typeof a`, which compresses better.
     /// Enabled by default.
     pub comparisons: bool,
