@@ -3213,7 +3213,15 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     #[inline(always)]
     fn parse_formal_parameter_pattern(&mut self) -> Option<FormalParameterPattern> {
-        if self.current_token.tag().is_identifier_like() {
+        let token = self.current_token;
+        if token.tag() == TokenTag::Identifier {
+            self.advance_without_escape_check()?;
+            let name = self.identifier_name(token);
+            return Some(FormalParameterPattern::BindingIdentifier(
+                self.ast.binding_identifier(token.span(), name),
+            ));
+        }
+        if token.tag().is_identifier_like() {
             return self
                 .parse_binding_identifier()
                 .map(FormalParameterPattern::BindingIdentifier);
