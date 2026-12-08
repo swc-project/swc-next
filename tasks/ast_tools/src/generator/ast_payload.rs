@@ -39,6 +39,44 @@ pub fn direct_payload_field(ty: &AstType, schema: &Schema) -> bool {
     }
 }
 
+/// Converts a branded direct-payload field expression to its unbranded (`'static`) storage form.
+pub fn direct_to_raw(ty: &AstType, expr: TokenStream) -> TokenStream {
+    match ty {
+        AstType::Struct(s) => {
+            let ident = format_ident!("{}", s.name);
+            quote!(#ident((#expr).0.into_raw()))
+        }
+        AstType::Enum(e) => {
+            let ident = format_ident!("{}", e.name);
+            quote!(#ident((#expr).0.into_raw()))
+        }
+        AstType::SubRange(_) => quote!((#expr).rebrand()),
+        AstType::Primitive(p) if matches!(p.name, "AstUtf8" | "AstWtf8") => {
+            quote!((#expr).rebrand())
+        }
+        _ => expr,
+    }
+}
+
+/// Converts an unbranded (`'static`) direct-payload storage expression back to its branded form.
+pub fn raw_to_direct(ty: &AstType, expr: TokenStream) -> TokenStream {
+    match ty {
+        AstType::Struct(s) => {
+            let ident = format_ident!("{}", s.name);
+            quote!(#ident(NodeId::new((#expr).0.raw())))
+        }
+        AstType::Enum(e) => {
+            let ident = format_ident!("{}", e.name);
+            quote!(#ident(NodeId::new((#expr).0.raw())))
+        }
+        AstType::SubRange(_) => quote!((#expr).rebrand()),
+        AstType::Primitive(p) if matches!(p.name, "AstUtf8" | "AstWtf8") => {
+            quote!((#expr).rebrand())
+        }
+        _ => expr,
+    }
+}
+
 pub fn ast_payload(schema: &Schema) -> RawOutput {
     let mut layouts = TokenStream::new();
     let mut members = TokenStream::new();

@@ -1,10 +1,10 @@
 use convert_case::{Case, Casing};
 use proc_macro2::TokenStream;
-use quote::{ToTokens, format_ident, quote};
+use quote::{format_ident, quote};
 
 use crate::{
     AST_CRATE_PATH,
-    generator::ast_payload::{direct_payload_field, payload_member},
+    generator::ast_payload::{direct_payload_field, direct_to_raw, payload_member},
     output::{RawOutput, RustOutput, output_path},
     schema::{AstEnum, AstStruct, AstType, Layout, LayoutMode, Schema},
     util::{
@@ -21,8 +21,9 @@ pub fn ast_builder(schema: &Schema) -> RawOutput {
                 build_functions.extend(generate_build_function_for_struct(ast_struct, schema))
             }
             AstType::Enum(ast_enum) => {
+                let enum_name = format_ident!("{}", ast_enum.name);
                 let mut context = RecursiveEnumContext {
-                    ret_ty: format_ident!("{}", ast_enum.name).to_token_stream(),
+                    ret_ty: quote!(#enum_name<B>),
                     ..Default::default()
                 };
                 build_functions.extend(generate_build_function_for_enum(
@@ -46,7 +47,7 @@ pub fn ast_builder(schema: &Schema) -> RawOutput {
             use crate::generated::ast_payload::*;
             use swc_next_allocator::Idx;
 
-            impl<'a> Ast<'a> {
+            impl<'a, B> Ast<'a, B> {
                 #build_functions
             }
     };
@@ -78,7 +79,7 @@ fn generate_build_function_inline(
     if ast.fields.is_empty() {
         return quote! {
             #[inline]
-            pub fn #fn_name(&mut self, span: Span) -> #ret_ty {
+            pub fn #fn_name(&mut self, span: Span) -> #ret_ty<B> {
                 #ret_ty(self.add_node(
                     span,
                     NodeKind::#ret_ty,
@@ -96,7 +97,7 @@ fn generate_build_function_inline(
             let payload = generate_payload_constructor(ast, schema, layout, None);
             quote! {
                 #[inline]
-                pub fn #fn_name(&mut self, span: Span, #fn_params) -> #ret_ty {
+                pub fn #fn_name(&mut self, span: Span, #fn_params) -> #ret_ty<B> {
                     #ret_ty(self.add_node(span, NodeKind::#ret_ty, #flags_expr, #payload))
                 }
             }
@@ -120,7 +121,7 @@ fn generate_build_function_inline(
 
             quote! {
                 #[inline]
-                pub fn #fn_name(&mut self, span: Span, #fn_params) -> #ret_ty {
+                pub fn #fn_name(&mut self, span: Span, #fn_params) -> #ret_ty<B> {
                     #add_extra_data
                     #ret_ty(self.add_node(span, NodeKind::#ret_ty, #flags_expr, #payload))
                 }
@@ -171,7 +172,7 @@ fn generate_payload_constructor(
         let field_name = safe_ident(&field.name);
         let field_ty = &schema.types[field.type_id];
         let value = if direct_payload_field(field_ty, schema) {
-            quote!(#field_name)
+            direct_to_raw(field_ty, quote!(#field_name))
         } else if size == 8 {
             generate_field_to_u64(field_ty, &field_name, schema)
         } else {
@@ -314,7 +315,7 @@ fn generate_fn_params_decl(ast: &AstStruct, schema: &Schema) -> TokenStream {
     let mut fields = Vec::default();
     for field in ast.fields.iter() {
         let field_name = format_ident!("{}", field.name);
-        let field_ty = schema.types[field.type_id].repr_ident(schema);
+        let field_ty = schema.types[field.type_id].branded_repr_ident(schema);
         fields.push(quote!(#field_name: #field_ty));
     }
 

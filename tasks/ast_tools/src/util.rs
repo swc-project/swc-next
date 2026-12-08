@@ -111,7 +111,7 @@ pub fn generate_u32_to_field(field_ty: &AstType, schema: &Schema) -> TokenStream
         AstType::Struct(_) | AstType::Enum(_) => {
             let field_inner_ty = field_ty.repr_ident(schema);
             quote! {
-                #field_inner_ty(NodeId::from_raw_unchecked(raw))
+                #field_inner_ty(NodeId::new(raw))
             }
         }
         AstType::Option(ast_option) => {
@@ -120,7 +120,7 @@ pub fn generate_u32_to_field(field_ty: &AstType, schema: &Schema) -> TokenStream
             match inner_ty {
                 AstType::Struct(_) | AstType::Enum(_) => quote! {
                     (raw != u32::MAX).then(|| {
-                        #field_inner_ident(NodeId::from_raw_unchecked(raw))
+                        #field_inner_ident(NodeId::new(raw))
                     })
                 },
                 AstType::Primitive(primitive)
@@ -215,9 +215,10 @@ pub fn generate_field_to_extra_data(
     schema: &Schema,
 ) -> TokenStream {
     let (member, value) = match field_ty {
-        AstType::Struct(_) | AstType::Enum(_) => {
-            (format_ident!("node_id"), quote!((#value).node_id()))
-        }
+        AstType::Struct(_) | AstType::Enum(_) => (
+            format_ident!("node_id"),
+            quote!((#value).node_id().into_raw()),
+        ),
         AstType::SubRange(_) => (
             format_ident!("sub_range"),
             quote!(SubRange::new((#value).start, (#value).end)),
@@ -232,7 +233,7 @@ pub fn generate_field_to_extra_data(
             AstType::Primitive(primitive) if primitive.name == "AstUtf8" => (
                 format_ident!("utf8"),
                 quote! {
-                    (#value).unwrap_or(AstUtf8 { start: u32::MAX, end: 0 })
+                    (#value).map_or(crate::AstUtf8::new(u32::MAX, 0), AstUtf8::rebrand)
                 },
             ),
             AstType::SubRange(_) => (
@@ -259,8 +260,8 @@ pub fn generate_field_to_extra_data(
             _ => unreachable!("Unexpected extra-data option: {}", field_ty.name()),
         },
         AstType::Primitive(primitive) => match primitive.name {
-            "AstUtf8" => (format_ident!("utf8"), value),
-            "AstWtf8" => (format_ident!("wtf8"), value),
+            "AstUtf8" => (format_ident!("utf8"), quote!((#value).rebrand())),
+            "AstWtf8" => (format_ident!("wtf8"), quote!((#value).rebrand())),
             "Span" => (format_ident!("span"), value),
             "f64" => (
                 format_ident!("units"),
@@ -292,7 +293,7 @@ pub fn generate_extra_data_to_field(
     match field_ty {
         AstType::Struct(_) | AstType::Enum(_) => {
             let ty = field_ty.repr_ident(schema);
-            quote!(#ty((#data).node_id))
+            quote!(#ty(NodeId::new((#data).node_id.raw())))
         }
         AstType::SubRange(_) => quote! {{
             let range = (#data).sub_range;
@@ -303,12 +304,13 @@ pub fn generate_extra_data_to_field(
                 let ty = schema.types[option.inner_type_id].repr_ident(schema);
                 quote! {{
                     let raw = (#data).optional_node_id;
-                    (raw != u32::MAX).then(|| #ty(NodeId::from_raw_unchecked(raw)))
+                    (raw != u32::MAX).then(|| #ty(NodeId::new(raw)))
                 }}
             }
             AstType::Primitive(primitive) if primitive.name == "AstUtf8" => quote! {{
                 let value = (#data).utf8;
-                (value.start != u32::MAX || value.end != 0).then_some(value)
+                (value.start != u32::MAX || value.end != 0)
+                    .then(|| AstUtf8::new(value.start, value.end))
             }},
             AstType::SubRange(_) => quote! {{
                 let range = (#data).sub_range;
@@ -326,8 +328,14 @@ pub fn generate_extra_data_to_field(
             _ => unreachable!("Unexpected extra-data option: {}", field_ty.name()),
         },
         AstType::Primitive(primitive) => match primitive.name {
-            "AstUtf8" => quote!((#data).utf8),
-            "AstWtf8" => quote!((#data).wtf8),
+            "AstUtf8" => quote! {{
+                let value = (#data).utf8;
+                AstUtf8::new(value.start, value.end)
+            }},
+            "AstWtf8" => quote! {{
+                let value = (#data).wtf8;
+                AstWtf8::new(value.start, value.end)
+            }},
             "Span" => quote!((#data).span),
             "f64" => quote! {{
                 let units = (#data).units;

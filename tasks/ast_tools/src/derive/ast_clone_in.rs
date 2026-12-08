@@ -27,8 +27,7 @@ pub fn ast_clone_in(schema: &Schema) -> RawOutput {
 
     let output = quote! {
         #![allow(unused, clippy::manual_map)]
-        use crate::{Ast, CloneIn, GetSpan, NodeKind};
-        use crate::{ast::*, node_id::*};
+        use crate::{Ast, CloneIn, GetSpan, NodeKind, ast::*, node_id::*};
 
         #impls
     };
@@ -57,11 +56,11 @@ fn generate_clone_in_for_struct(ast: &AstStruct, _schema: &Schema) -> TokenStrea
 
     let fn_name = safe_ident(&ast.name.to_case(Case::Snake));
     let clone_in = quote! {
-        impl<'a> CloneIn<'a> for #name {
-            type Cloned = #name;
+        impl<'a, B> CloneIn<'a, B> for #name<B> {
+            type Cloned = #name<B>;
 
             #[inline]
-            fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+            fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
                 #fields_clone_in
                 ast.#fn_name( #(#fields_params),* )
             }
@@ -138,12 +137,12 @@ fn generate_clone_in_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
     }
 
     let node_id_getter = quote! {
-        impl<'a> CloneIn<'a> for #name {
-            type Cloned = #name;
+        impl<'a, B> CloneIn<'a, B> for #name<B> {
+            type Cloned = #name<B>;
 
             #[inline]
-            fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-                let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+            fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+                let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
                 match kind {
                     #arms
                     _ => unsafe { std::hint::unreachable_unchecked() },

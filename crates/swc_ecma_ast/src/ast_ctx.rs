@@ -1,6 +1,9 @@
 use swc_next_allocator::Allocator;
 
-use crate::{Ast, Comment, Expr, Lang, Program, SourceType, Stmt};
+use crate::{
+    Ast, Comment, Expr, Lang, Program, SourceType, Stmt,
+    brand::{Brand, Guard},
+};
 
 /// Owns an AST behind an explicit unsafe access boundary.
 ///
@@ -140,10 +143,53 @@ impl<'a> AstCtx<'a> {
     pub unsafe fn into_ast(self) -> Ast<'a> {
         self.ast
     }
+
+    /// Runs `f` with a safely branded, immutable view of the AST.
+    #[inline]
+    pub fn with<R>(&self, f: impl for<'id> FnOnce(&Ast<'a, Brand<'id>>) -> R) -> R {
+        // SAFETY: `Ast<'a, B>` is `#[repr(C)]` with a zero-sized `PhantomData` brand,
+        // so `Ast<'a, Brand<'static>>` and `Ast<'a, Brand<'id>>` have identical layout;
+        // `'id` is fresh and invariant for this invocation.
+        let ast = unsafe { &*(&raw const self.ast).cast::<Ast<'a, Brand<'_>>>() };
+        f(ast)
+    }
+
+    /// Runs `f` with a safely branded, mutable view of the AST.
+    #[inline]
+    pub fn with_mut<R>(&mut self, f: impl for<'id> FnOnce(&mut Ast<'a, Brand<'id>>) -> R) -> R {
+        // SAFETY: `Ast<'a, B>` is `#[repr(C)]` with a zero-sized `PhantomData` brand,
+        // so `Ast<'a, Brand<'static>>` and `Ast<'a, Brand<'id>>` have identical layout;
+        // `'id` is fresh and invariant, and `&mut self` guarantees exclusive access.
+        let ast = unsafe { &mut *(&raw mut self.ast).cast::<Ast<'a, Brand<'_>>>() };
+        f(ast)
+    }
+
+    /// Borrows a safely branded, immutable view of the AST tied to `guard`.
+    #[inline]
+    pub fn borrow<'b, 'id>(&'b self, _guard: Guard<'id>) -> &'b Ast<'a, Brand<'id>> {
+        // SAFETY: `guard` is linearly consumed and pins a unique invariant `'id`;
+        // `Ast<'a, B>` is `#[repr(C)]`, so `Brand<'static>` and `Brand<'id>` have identical layout.
+        unsafe { &*(&raw const self.ast).cast::<Ast<'a, Brand<'id>>>() }
+    }
+
+    /// Mutably borrows a safely branded view of the AST tied to `guard`.
+    #[inline]
+    pub fn borrow_mut<'b, 'id>(&'b mut self, _guard: Guard<'id>) -> &'b mut Ast<'a, Brand<'id>> {
+        // SAFETY: `guard` is linearly consumed, pins a unique invariant `'id`,
+        // `&mut self` guarantees exclusive access, and `Ast<'a, B>` is `#[repr(C)]`.
+        unsafe { &mut *(&raw mut self.ast).cast::<Ast<'a, Brand<'id>>>() }
+    }
+
+    /// Converts this context into a safely branded owned AST tied to `guard`.
+    #[inline]
+    pub fn open<'id>(self, _guard: Guard<'id>) -> Ast<'a, Brand<'id>> {
+        self.ast.rebrand()
+    }
 }
 
-impl<'a> From<Ast<'a>> for AstCtx<'a> {
-    fn from(ast: Ast<'a>) -> Self {
-        Self { ast }
+impl<'a, B> From<Ast<'a, B>> for AstCtx<'a> {
+    #[inline]
+    fn from(ast: Ast<'a, B>) -> Self {
+        Self { ast: ast.rebrand() }
     }
 }

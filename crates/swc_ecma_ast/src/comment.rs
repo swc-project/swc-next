@@ -47,9 +47,6 @@ impl Comment {
             0
         };
 
-        AstUtf8 {
-            start: self.span.start + head,
-            end: self.span.end - tail,
-        }
+        AstUtf8::new(self.span.start + head, self.span.end - tail)
     }
 }

@@ -3,7 +3,7 @@ use crate::{
     FormalParameterKind, FunctionType, ImportOrExportKind, ImportPhase, LogicalOperator,
     MethodDefinitionKind, NodeId, PropertyKind, SourceType, Span, TsMappedTypeModifier,
     TsMethodSignatureKind, TsModuleDeclarationKind, TsTypeOperatorKind, UnaryOperator,
-    UpdateOperator, VariableKind, Visit, VisitMut, VisitMutWith, VisitWith,
+    UpdateOperator, VariableKind, Visit, VisitMut, VisitMutWith, VisitWith, brand::Brand,
 };
 
 /// Controls the current node's enter or exit phase.
@@ -45,25 +45,33 @@ impl<T> TraverseAction<T> {
 /// enum dispatch passes inner results through without re-tagging them. The
 /// public [`TraverseAction`] is restored only at the `traverse_mut_with`
 /// boundary.
-#[derive(Clone, Copy)]
-pub(crate) enum WalkMut {
+pub(crate) enum WalkMut<B> {
     /// All hooks ran, and no descendant stopped.
     Continue,
     /// A hook skipped the rest of the node.
     Skip,
     /// A hook stopped the traversal.
     Stop,
-    ReplaceContinue(NodeId),
-    ReplaceSkip(NodeId),
-    ReplaceStop(NodeId),
+    ReplaceContinue(NodeId<B>),
+    ReplaceSkip(NodeId<B>),
+    ReplaceStop(NodeId<B>),
     /// All hooks ran, and a descendant stopped the traversal.
     Stopped,
 }
 
-impl WalkMut {
+impl<B> Clone for WalkMut<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<B> Copy for WalkMut<B> {}
+
+impl<B> WalkMut<B> {
     /// Result of an enter hook that did not return `Continue`.
     #[inline]
-    pub(crate) fn enter<T: AstNode>(action: TraverseAction<T>) -> Self {
+    pub(crate) fn enter<T: AstNode<B>>(action: TraverseAction<T>) -> Self {
         match action {
             TraverseAction::Continue => Self::Continue,
             TraverseAction::Skip => Self::Skip,
@@ -78,7 +86,7 @@ impl WalkMut {
     /// `Stopped` when a descendant stopped the traversal. The stop is
     /// preserved, but the exit hook can still replace its node.
     #[inline]
-    pub(crate) fn exit<T: AstNode>(action: TraverseAction<T>, children: Self) -> Self {
+    pub(crate) fn exit<T: AstNode<B>>(action: TraverseAction<T>, children: Self) -> Self {
         let stopped = matches!(children, Self::Stopped);
         match action {
             TraverseAction::ReplaceContinue(node) | TraverseAction::ReplaceSkip(node)
@@ -94,7 +102,7 @@ impl WalkMut {
     /// Convert to the owning slot's action. A skip is consumed at the node
     /// boundary.
     #[inline]
-    pub(crate) fn into_action<T>(self, wrap: impl FnOnce(NodeId) -> T) -> TraverseAction<T> {
+    pub(crate) fn into_action<T>(self, wrap: impl FnOnce(NodeId<B>) -> T) -> TraverseAction<T> {
         match self {
             Self::Continue | Self::Skip => TraverseAction::Continue,
             Self::Stop | Self::Stopped => TraverseAction::Stop,
@@ -108,15 +116,15 @@ impl WalkMut {
 /// Attach replacements before visiting them, and consume local skips without
 /// propagating them to the owning node. Only a stop escapes the child slot.
 #[inline]
-pub(crate) fn traverse_mut_slot<'a, State, N, V>(
+pub(crate) fn traverse_mut_slot<'a, State, B, N, V>(
     mut node: N,
     traverser: &mut V,
-    ctx: &mut TraverseMutCtx<'_, 'a, State>,
-    mut attach: impl FnMut(&mut TraverseMutCtx<'_, 'a, State>, N),
+    ctx: &mut TraverseMutCtx<'_, 'a, State, B>,
+    mut attach: impl FnMut(&mut TraverseMutCtx<'_, 'a, State, B>, N),
 ) -> bool
 where
-    N: Copy + crate::TraverseMutWith<'a, State>,
-    V: ?Sized + crate::TraverseMut<'a, State>,
+    N: Copy + crate::TraverseMutWith<'a, State, B>,
+    V: ?Sized + crate::TraverseMut<'a, State, B>,
 {
     loop {
         match node.traverse_mut_with(traverser, ctx) {
@@ -141,34 +149,34 @@ where
 /// Shared AST and mutable user state passed to every [`crate::Traverse`] hook.
 ///
 /// AST mutation requires [`TraverseMutCtx`]:
-pub struct TraverseCtx<'traverse, 'ast, State = ()> {
+pub struct TraverseCtx<'traverse, 'ast, State = (), B = Brand<'static>> {
     pub state: State,
-    pub ast: &'traverse Ast<'ast>,
+    pub ast: &'traverse Ast<'ast, B>,
 }
 
-impl<'traverse, 'ast, State> TraverseCtx<'traverse, 'ast, State> {
+impl<'traverse, 'ast, State, B> TraverseCtx<'traverse, 'ast, State, B> {
     #[inline]
-    pub fn new(ast: &'traverse Ast<'ast>, state: State) -> Self {
+    pub fn new(ast: &'traverse Ast<'ast, B>, state: State) -> Self {
         Self { state, ast }
     }
 }
 
 /// Mutable AST state passed to every [`crate::TraverseMut`] hook.
-pub struct TraverseMutCtx<'traverse, 'ast, State = ()> {
+pub struct TraverseMutCtx<'traverse, 'ast, State = (), B = Brand<'static>> {
     pub state: State,
-    pub ast: &'traverse mut Ast<'ast>,
+    pub ast: &'traverse mut Ast<'ast, B>,
 }
 
-impl<'traverse, 'ast, State> TraverseMutCtx<'traverse, 'ast, State> {
+impl<'traverse, 'ast, State, B> TraverseMutCtx<'traverse, 'ast, State, B> {
     #[inline]
-    pub fn new(ast: &'traverse mut Ast<'ast>, state: State) -> Self {
+    pub fn new(ast: &'traverse mut Ast<'ast, B>, state: State) -> Self {
         Self { state, ast }
     }
 }
 
 macro_rules! dummy_visit_mut_impl {
     ($ty:ty) => {
-        impl<'a, V: ?Sized + Visit<'a>> VisitWith<'a, V> for $ty {
+        impl<'a, B, V: ?Sized + Visit<'a, B>> VisitWith<'a, V, B> for $ty {
             #[inline]
             fn visit_with(self, _visitor: &mut V) {}
 
@@ -176,7 +184,7 @@ macro_rules! dummy_visit_mut_impl {
             fn visit_children_with(self, _visitor: &mut V) {}
         }
 
-        impl<'a, V: ?Sized + VisitMut<'a>> VisitMutWith<'a, V> for $ty {
+        impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for $ty {
             #[inline]
             fn visit_mut_with(self, _visitor: &mut V) -> Option<Self> {
                 None
@@ -193,8 +201,8 @@ macro_rules! dummy_visit_mut_impl {
 dummy_visit_mut_impl!(bool);
 dummy_visit_mut_impl!(f64);
 dummy_visit_mut_impl!(Span);
-dummy_visit_mut_impl!(AstUtf8);
-dummy_visit_mut_impl!(AstWtf8);
+dummy_visit_mut_impl!(AstUtf8<B>);
+dummy_visit_mut_impl!(AstWtf8<B>);
 dummy_visit_mut_impl!(ImportPhase);
 dummy_visit_mut_impl!(SourceType);
 dummy_visit_mut_impl!(MethodDefinitionKind);

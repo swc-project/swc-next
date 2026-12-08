@@ -7,15 +7,15 @@
 use crate::generated::ast_payload::*;
 use crate::*;
 use swc_next_allocator::Idx;
-impl<'a> Ast<'a> {
+impl<'a, B> Ast<'a, B> {
     #[inline]
     pub fn program(
         &mut self,
         span: Span,
-        directives: SubRange<Directive>,
-        body: SubRange<Stmt>,
-        hashbang: Option<Hashbang>,
-    ) -> Program {
+        directives: SubRange<Directive<B>>,
+        body: SubRange<Stmt<B>>,
+        hashbang: Option<Hashbang<B>>,
+    ) -> Program<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((directives).start, (directives).end),
@@ -48,52 +48,60 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn stmt_block_statement(&mut self, span: Span, body: SubRange<Stmt>) -> Stmt {
+    pub fn stmt_block_statement(&mut self, span: Span, body: SubRange<Stmt<B>>) -> Stmt<B> {
         Stmt::BlockStatement(self.block_statement(span, body).into())
     }
     #[inline]
-    pub fn stmt_break_statement(&mut self, span: Span, label: Option<LabelIdentifier>) -> Stmt {
+    pub fn stmt_break_statement(
+        &mut self,
+        span: Span,
+        label: Option<LabelIdentifier<B>>,
+    ) -> Stmt<B> {
         Stmt::BreakStatement(self.break_statement(span, label).into())
     }
     #[inline]
-    pub fn stmt_continue_statement(&mut self, span: Span, label: Option<LabelIdentifier>) -> Stmt {
+    pub fn stmt_continue_statement(
+        &mut self,
+        span: Span,
+        label: Option<LabelIdentifier<B>>,
+    ) -> Stmt<B> {
         Stmt::ContinueStatement(self.continue_statement(span, label).into())
     }
     #[inline]
-    pub fn stmt_debugger_statement(&mut self, span: Span) -> Stmt {
+    pub fn stmt_debugger_statement(&mut self, span: Span) -> Stmt<B> {
         Stmt::DebuggerStatement(self.debugger_statement(span).into())
     }
     #[inline]
-    pub fn stmt_do_while_statement(&mut self, span: Span, body: Stmt, test: Expr) -> Stmt {
+    pub fn stmt_do_while_statement(&mut self, span: Span, body: Stmt<B>, test: Expr<B>) -> Stmt<B> {
         Stmt::DoWhileStatement(self.do_while_statement(span, body, test).into())
     }
     #[inline]
-    pub fn stmt_empty_statement(&mut self, span: Span) -> Stmt {
+    pub fn stmt_empty_statement(&mut self, span: Span) -> Stmt<B> {
         Stmt::EmptyStatement(self.empty_statement(span).into())
     }
     #[inline]
-    pub fn stmt_expression_statement(&mut self, span: Span, expression: Expr) -> Stmt {
+    pub fn stmt_expression_statement(&mut self, span: Span, expression: Expr<B>) -> Stmt<B> {
         Stmt::ExpressionStatement(self.expression_statement(span, expression).into())
     }
     #[inline]
     pub fn stmt_for_in_statement(
         &mut self,
         span: Span,
-        left: ForStatementLeft,
-        right: Expr,
-        body: Stmt,
-    ) -> Stmt {
+        left: ForStatementLeft<B>,
+        right: Expr<B>,
+        body: Stmt<B>,
+    ) -> Stmt<B> {
         Stmt::ForInStatement(self.for_in_statement(span, left, right, body).into())
     }
     #[inline]
     pub fn stmt_for_of_statement(
         &mut self,
         span: Span,
-        left: ForStatementLeft,
-        right: Expr,
-        body: Stmt,
+        left: ForStatementLeft<B>,
+        right: Expr<B>,
+        body: Stmt<B>,
         r#await: bool,
-    ) -> Stmt {
+    ) -> Stmt<B> {
         Stmt::ForOfStatement(
             self.for_of_statement(span, left, right, body, r#await)
                 .into(),
@@ -103,65 +111,65 @@ impl<'a> Ast<'a> {
     pub fn stmt_for_statement(
         &mut self,
         span: Span,
-        init: Option<ForStatementInit>,
-        test: Option<Expr>,
-        update: Option<Expr>,
-        body: Stmt,
-    ) -> Stmt {
+        init: Option<ForStatementInit<B>>,
+        test: Option<Expr<B>>,
+        update: Option<Expr<B>>,
+        body: Stmt<B>,
+    ) -> Stmt<B> {
         Stmt::ForStatement(self.for_statement(span, init, test, update, body).into())
     }
     #[inline]
     pub fn stmt_if_statement(
         &mut self,
         span: Span,
-        test: Expr,
-        consequent: Stmt,
-        alternate: Option<Stmt>,
-    ) -> Stmt {
+        test: Expr<B>,
+        consequent: Stmt<B>,
+        alternate: Option<Stmt<B>>,
+    ) -> Stmt<B> {
         Stmt::IfStatement(self.if_statement(span, test, consequent, alternate).into())
     }
     #[inline]
     pub fn stmt_labeled_statement(
         &mut self,
         span: Span,
-        label: LabelIdentifier,
-        body: Stmt,
-    ) -> Stmt {
+        label: LabelIdentifier<B>,
+        body: Stmt<B>,
+    ) -> Stmt<B> {
         Stmt::LabeledStatement(self.labeled_statement(span, label, body).into())
     }
     #[inline]
-    pub fn stmt_return_statement(&mut self, span: Span, argument: Option<Expr>) -> Stmt {
+    pub fn stmt_return_statement(&mut self, span: Span, argument: Option<Expr<B>>) -> Stmt<B> {
         Stmt::ReturnStatement(self.return_statement(span, argument).into())
     }
     #[inline]
     pub fn stmt_switch_statement(
         &mut self,
         span: Span,
-        discriminant: Expr,
-        cases: SubRange<SwitchCase>,
-    ) -> Stmt {
+        discriminant: Expr<B>,
+        cases: SubRange<SwitchCase<B>>,
+    ) -> Stmt<B> {
         Stmt::SwitchStatement(self.switch_statement(span, discriminant, cases).into())
     }
     #[inline]
-    pub fn stmt_throw_statement(&mut self, span: Span, argument: Expr) -> Stmt {
+    pub fn stmt_throw_statement(&mut self, span: Span, argument: Expr<B>) -> Stmt<B> {
         Stmt::ThrowStatement(self.throw_statement(span, argument).into())
     }
     #[inline]
     pub fn stmt_try_statement(
         &mut self,
         span: Span,
-        block: BlockStatement,
-        handler: Option<CatchClause>,
-        finalizer: Option<BlockStatement>,
-    ) -> Stmt {
+        block: BlockStatement<B>,
+        handler: Option<CatchClause<B>>,
+        finalizer: Option<BlockStatement<B>>,
+    ) -> Stmt<B> {
         Stmt::TryStatement(self.try_statement(span, block, handler, finalizer).into())
     }
     #[inline]
-    pub fn stmt_while_statement(&mut self, span: Span, test: Expr, body: Stmt) -> Stmt {
+    pub fn stmt_while_statement(&mut self, span: Span, test: Expr<B>, body: Stmt<B>) -> Stmt<B> {
         Stmt::WhileStatement(self.while_statement(span, test, body).into())
     }
     #[inline]
-    pub fn stmt_with_statement(&mut self, span: Span, object: Expr, body: Stmt) -> Stmt {
+    pub fn stmt_with_statement(&mut self, span: Span, object: Expr<B>, body: Stmt<B>) -> Stmt<B> {
         Stmt::WithStatement(self.with_statement(span, object, body).into())
     }
     #[inline]
@@ -169,9 +177,9 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         kind: VariableKind,
-        declarators: SubRange<VariableDeclarator>,
+        declarators: SubRange<VariableDeclarator<B>>,
         declare: bool,
-    ) -> Stmt {
+    ) -> Stmt<B> {
         Stmt::Declaration(Decl::VariableDeclaration(
             self.variable_declaration(span, kind, declarators, declare)
                 .into(),
@@ -182,15 +190,15 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         function_type: FunctionType,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: FunctionBody,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: FunctionBody<B>,
         generator: bool,
         r#async: bool,
-    ) -> Stmt {
+    ) -> Stmt<B> {
         Stmt::Declaration(Decl::Function(
             self.function(
                 span,
@@ -212,16 +220,16 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         class_type: ClassType,
-        decorators: SubRange<Decorator>,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        super_class: Option<Expr>,
-        super_type_arguments: Option<TsTypeParameterInstantiation>,
-        implements: SubRange<TsClassImplements>,
-        body: ClassBody,
+        decorators: SubRange<Decorator<B>>,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        super_class: Option<Expr<B>>,
+        super_type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        implements: SubRange<TsClassImplements<B>>,
+        body: ClassBody<B>,
         r#abstract: bool,
         declare: bool,
-    ) -> Stmt {
+    ) -> Stmt<B> {
         Stmt::Declaration(Decl::Class(
             self.class(
                 span,
@@ -243,15 +251,15 @@ impl<'a> Ast<'a> {
     pub fn stmt_decl_ts_function(
         &mut self,
         span: Span,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
         generator: bool,
         r#async: bool,
         declare: bool,
-    ) -> Stmt {
+    ) -> Stmt<B> {
         Stmt::Declaration(Decl::TsFunction(
             self.ts_function(
                 span,
@@ -271,11 +279,11 @@ impl<'a> Ast<'a> {
     pub fn stmt_decl_ts_type_alias_declaration(
         &mut self,
         span: Span,
-        id: BindingIdentifier,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        type_annotation: TsType,
+        id: BindingIdentifier<B>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        type_annotation: TsType<B>,
         declare: bool,
-    ) -> Stmt {
+    ) -> Stmt<B> {
         Stmt::Declaration(Decl::TsTypeAliasDeclaration(
             self.ts_type_alias_declaration(span, id, type_parameters, type_annotation, declare)
                 .into(),
@@ -285,12 +293,12 @@ impl<'a> Ast<'a> {
     pub fn stmt_decl_ts_interface_declaration(
         &mut self,
         span: Span,
-        id: BindingIdentifier,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        extends: SubRange<TsInterfaceHeritage>,
-        body: TsInterfaceBody,
+        id: BindingIdentifier<B>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        extends: SubRange<TsInterfaceHeritage<B>>,
+        body: TsInterfaceBody<B>,
         declare: bool,
-    ) -> Stmt {
+    ) -> Stmt<B> {
         Stmt::Declaration(Decl::TsInterfaceDeclaration(
             self.ts_interface_declaration(span, id, type_parameters, extends, body, declare)
                 .into(),
@@ -300,11 +308,11 @@ impl<'a> Ast<'a> {
     pub fn stmt_decl_ts_enum_declaration(
         &mut self,
         span: Span,
-        id: BindingIdentifier,
-        body: TsEnumBody,
+        id: BindingIdentifier<B>,
+        body: TsEnumBody<B>,
         is_const: bool,
         declare: bool,
-    ) -> Stmt {
+    ) -> Stmt<B> {
         Stmt::Declaration(Decl::TsEnumDeclaration(
             self.ts_enum_declaration(span, id, body, is_const, declare)
                 .into(),
@@ -314,12 +322,12 @@ impl<'a> Ast<'a> {
     pub fn stmt_decl_ts_module_declaration(
         &mut self,
         span: Span,
-        id: TsModuleName,
-        attributes: Option<TsTypeLiteral>,
-        body: Option<TsModuleBody>,
+        id: TsModuleName<B>,
+        attributes: Option<TsTypeLiteral<B>>,
+        body: Option<TsModuleBody<B>>,
         kind: TsModuleDeclarationKind,
         declare: bool,
-    ) -> Stmt {
+    ) -> Stmt<B> {
         Stmt::Declaration(Decl::TsModuleDeclaration(
             self.ts_module_declaration(span, id, attributes, body, kind, declare)
                 .into(),
@@ -329,10 +337,10 @@ impl<'a> Ast<'a> {
     pub fn stmt_decl_ts_global_declaration(
         &mut self,
         span: Span,
-        id: IdentifierName,
-        body: TsModuleBlock,
+        id: IdentifierName<B>,
+        body: TsModuleBlock<B>,
         declare: bool,
-    ) -> Stmt {
+    ) -> Stmt<B> {
         Stmt::Declaration(Decl::TsGlobalDeclaration(
             self.ts_global_declaration(span, id, body, declare).into(),
         ))
@@ -341,10 +349,10 @@ impl<'a> Ast<'a> {
     pub fn stmt_decl_ts_import_equals_declaration(
         &mut self,
         span: Span,
-        id: BindingIdentifier,
-        module_reference: TsModuleReference,
+        id: BindingIdentifier<B>,
+        module_reference: TsModuleReference<B>,
         import_kind: ImportOrExportKind,
-    ) -> Stmt {
+    ) -> Stmt<B> {
         Stmt::Declaration(Decl::TsImportEqualsDeclaration(
             self.ts_import_equals_declaration(span, id, module_reference, import_kind)
                 .into(),
@@ -354,12 +362,12 @@ impl<'a> Ast<'a> {
     pub fn stmt_import_declaration(
         &mut self,
         span: Span,
-        specifiers: SubRange<ImportDeclarationSpecifier>,
-        source: StringLiteral,
-        attributes: SubRange<ImportAttribute>,
+        specifiers: SubRange<ImportDeclarationSpecifier<B>>,
+        source: StringLiteral<B>,
+        attributes: SubRange<ImportAttribute<B>>,
         phase: Option<ImportPhase>,
         import_kind: ImportOrExportKind,
-    ) -> Stmt {
+    ) -> Stmt<B> {
         Stmt::ImportDeclaration(
             self.import_declaration(span, specifiers, source, attributes, phase, import_kind)
                 .into(),
@@ -369,12 +377,12 @@ impl<'a> Ast<'a> {
     pub fn stmt_export_named_declaration(
         &mut self,
         span: Span,
-        declaration: Option<Decl>,
-        specifiers: SubRange<ExportSpecifier>,
-        source: Option<StringLiteral>,
-        attributes: SubRange<ImportAttribute>,
+        declaration: Option<Decl<B>>,
+        specifiers: SubRange<ExportSpecifier<B>>,
+        source: Option<StringLiteral<B>>,
+        attributes: SubRange<ImportAttribute<B>>,
         export_kind: ImportOrExportKind,
-    ) -> Stmt {
+    ) -> Stmt<B> {
         Stmt::ExportNamedDeclaration(
             self.export_named_declaration(
                 span,
@@ -391,30 +399,34 @@ impl<'a> Ast<'a> {
     pub fn stmt_export_default_declaration(
         &mut self,
         span: Span,
-        declaration: ExportDefaultDeclarationKind,
-    ) -> Stmt {
+        declaration: ExportDefaultDeclarationKind<B>,
+    ) -> Stmt<B> {
         Stmt::ExportDefaultDeclaration(self.export_default_declaration(span, declaration).into())
     }
     #[inline]
     pub fn stmt_export_all_declaration(
         &mut self,
         span: Span,
-        exported: Option<ModuleExportName>,
-        source: StringLiteral,
-        attributes: SubRange<ImportAttribute>,
+        exported: Option<ModuleExportName<B>>,
+        source: StringLiteral<B>,
+        attributes: SubRange<ImportAttribute<B>>,
         export_kind: ImportOrExportKind,
-    ) -> Stmt {
+    ) -> Stmt<B> {
         Stmt::ExportAllDeclaration(
             self.export_all_declaration(span, exported, source, attributes, export_kind)
                 .into(),
         )
     }
     #[inline]
-    pub fn stmt_ts_export_assignment(&mut self, span: Span, expression: Expr) -> Stmt {
+    pub fn stmt_ts_export_assignment(&mut self, span: Span, expression: Expr<B>) -> Stmt<B> {
         Stmt::TsExportAssignment(self.ts_export_assignment(span, expression).into())
     }
     #[inline]
-    pub fn stmt_ts_namespace_export_declaration(&mut self, span: Span, id: IdentifierName) -> Stmt {
+    pub fn stmt_ts_namespace_export_declaration(
+        &mut self,
+        span: Span,
+        id: IdentifierName<B>,
+    ) -> Stmt<B> {
         Stmt::TsNamespaceExportDeclaration(self.ts_namespace_export_declaration(span, id).into())
     }
     #[inline]
@@ -422,9 +434,9 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         kind: VariableKind,
-        declarators: SubRange<VariableDeclarator>,
+        declarators: SubRange<VariableDeclarator<B>>,
         declare: bool,
-    ) -> Decl {
+    ) -> Decl<B> {
         Decl::VariableDeclaration(
             self.variable_declaration(span, kind, declarators, declare)
                 .into(),
@@ -435,15 +447,15 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         function_type: FunctionType,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: FunctionBody,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: FunctionBody<B>,
         generator: bool,
         r#async: bool,
-    ) -> Decl {
+    ) -> Decl<B> {
         Decl::Function(
             self.function(
                 span,
@@ -465,16 +477,16 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         class_type: ClassType,
-        decorators: SubRange<Decorator>,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        super_class: Option<Expr>,
-        super_type_arguments: Option<TsTypeParameterInstantiation>,
-        implements: SubRange<TsClassImplements>,
-        body: ClassBody,
+        decorators: SubRange<Decorator<B>>,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        super_class: Option<Expr<B>>,
+        super_type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        implements: SubRange<TsClassImplements<B>>,
+        body: ClassBody<B>,
         r#abstract: bool,
         declare: bool,
-    ) -> Decl {
+    ) -> Decl<B> {
         Decl::Class(
             self.class(
                 span,
@@ -496,15 +508,15 @@ impl<'a> Ast<'a> {
     pub fn decl_ts_function(
         &mut self,
         span: Span,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
         generator: bool,
         r#async: bool,
         declare: bool,
-    ) -> Decl {
+    ) -> Decl<B> {
         Decl::TsFunction(
             self.ts_function(
                 span,
@@ -524,11 +536,11 @@ impl<'a> Ast<'a> {
     pub fn decl_ts_type_alias_declaration(
         &mut self,
         span: Span,
-        id: BindingIdentifier,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        type_annotation: TsType,
+        id: BindingIdentifier<B>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        type_annotation: TsType<B>,
         declare: bool,
-    ) -> Decl {
+    ) -> Decl<B> {
         Decl::TsTypeAliasDeclaration(
             self.ts_type_alias_declaration(span, id, type_parameters, type_annotation, declare)
                 .into(),
@@ -538,12 +550,12 @@ impl<'a> Ast<'a> {
     pub fn decl_ts_interface_declaration(
         &mut self,
         span: Span,
-        id: BindingIdentifier,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        extends: SubRange<TsInterfaceHeritage>,
-        body: TsInterfaceBody,
+        id: BindingIdentifier<B>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        extends: SubRange<TsInterfaceHeritage<B>>,
+        body: TsInterfaceBody<B>,
         declare: bool,
-    ) -> Decl {
+    ) -> Decl<B> {
         Decl::TsInterfaceDeclaration(
             self.ts_interface_declaration(span, id, type_parameters, extends, body, declare)
                 .into(),
@@ -553,11 +565,11 @@ impl<'a> Ast<'a> {
     pub fn decl_ts_enum_declaration(
         &mut self,
         span: Span,
-        id: BindingIdentifier,
-        body: TsEnumBody,
+        id: BindingIdentifier<B>,
+        body: TsEnumBody<B>,
         is_const: bool,
         declare: bool,
-    ) -> Decl {
+    ) -> Decl<B> {
         Decl::TsEnumDeclaration(
             self.ts_enum_declaration(span, id, body, is_const, declare)
                 .into(),
@@ -567,12 +579,12 @@ impl<'a> Ast<'a> {
     pub fn decl_ts_module_declaration(
         &mut self,
         span: Span,
-        id: TsModuleName,
-        attributes: Option<TsTypeLiteral>,
-        body: Option<TsModuleBody>,
+        id: TsModuleName<B>,
+        attributes: Option<TsTypeLiteral<B>>,
+        body: Option<TsModuleBody<B>>,
         kind: TsModuleDeclarationKind,
         declare: bool,
-    ) -> Decl {
+    ) -> Decl<B> {
         Decl::TsModuleDeclaration(
             self.ts_module_declaration(span, id, attributes, body, kind, declare)
                 .into(),
@@ -582,116 +594,131 @@ impl<'a> Ast<'a> {
     pub fn decl_ts_global_declaration(
         &mut self,
         span: Span,
-        id: IdentifierName,
-        body: TsModuleBlock,
+        id: IdentifierName<B>,
+        body: TsModuleBlock<B>,
         declare: bool,
-    ) -> Decl {
+    ) -> Decl<B> {
         Decl::TsGlobalDeclaration(self.ts_global_declaration(span, id, body, declare).into())
     }
     #[inline]
     pub fn decl_ts_import_equals_declaration(
         &mut self,
         span: Span,
-        id: BindingIdentifier,
-        module_reference: TsModuleReference,
+        id: BindingIdentifier<B>,
+        module_reference: TsModuleReference<B>,
         import_kind: ImportOrExportKind,
-    ) -> Decl {
+    ) -> Decl<B> {
         Decl::TsImportEqualsDeclaration(
             self.ts_import_equals_declaration(span, id, module_reference, import_kind)
                 .into(),
         )
     }
     #[inline]
-    pub fn expr_identifier_reference(&mut self, span: Span, name: AstUtf8) -> Expr {
+    pub fn expr_identifier_reference(&mut self, span: Span, name: AstUtf8<B>) -> Expr<B> {
         Expr::IdentifierReference(self.identifier_reference(span, name).into())
     }
     #[inline]
-    pub fn expr_this_expression(&mut self, span: Span) -> Expr {
+    pub fn expr_this_expression(&mut self, span: Span) -> Expr<B> {
         Expr::ThisExpression(self.this_expression(span).into())
     }
     #[inline]
-    pub fn expr_super(&mut self, span: Span) -> Expr {
+    pub fn expr_super(&mut self, span: Span) -> Expr<B> {
         Expr::Super(self.super_(span).into())
     }
     #[inline]
     pub fn expr_meta_property(
         &mut self,
         span: Span,
-        meta: IdentifierName,
-        property: IdentifierName,
-    ) -> Expr {
+        meta: IdentifierName<B>,
+        property: IdentifierName<B>,
+    ) -> Expr<B> {
         Expr::MetaProperty(self.meta_property(span, meta, property).into())
     }
     #[inline]
-    pub fn expr_string_literal(&mut self, span: Span, value: AstWtf8, raw: AstUtf8) -> Expr {
+    pub fn expr_string_literal(
+        &mut self,
+        span: Span,
+        value: AstWtf8<B>,
+        raw: AstUtf8<B>,
+    ) -> Expr<B> {
         Expr::StringLiteral(self.string_literal(span, value, raw).into())
     }
     #[inline]
-    pub fn expr_numeric_literal(&mut self, span: Span, value: f64, raw: Option<AstUtf8>) -> Expr {
+    pub fn expr_numeric_literal(
+        &mut self,
+        span: Span,
+        value: f64,
+        raw: Option<AstUtf8<B>>,
+    ) -> Expr<B> {
         Expr::NumericLiteral(self.numeric_literal(span, value, raw).into())
     }
     #[inline]
-    pub fn expr_big_int_literal(&mut self, span: Span, raw: AstUtf8) -> Expr {
+    pub fn expr_big_int_literal(&mut self, span: Span, raw: AstUtf8<B>) -> Expr<B> {
         Expr::BigIntLiteral(self.big_int_literal(span, raw).into())
     }
     #[inline]
-    pub fn expr_boolean_literal(&mut self, span: Span, value: bool) -> Expr {
+    pub fn expr_boolean_literal(&mut self, span: Span, value: bool) -> Expr<B> {
         Expr::BooleanLiteral(self.boolean_literal(span, value).into())
     }
     #[inline]
-    pub fn expr_null_literal(&mut self, span: Span) -> Expr {
+    pub fn expr_null_literal(&mut self, span: Span) -> Expr<B> {
         Expr::NullLiteral(self.null_literal(span).into())
     }
     #[inline]
-    pub fn expr_reg_exp_literal(&mut self, span: Span, pattern: AstUtf8, flags: AstUtf8) -> Expr {
+    pub fn expr_reg_exp_literal(
+        &mut self,
+        span: Span,
+        pattern: AstUtf8<B>,
+        flags: AstUtf8<B>,
+    ) -> Expr<B> {
         Expr::RegExpLiteral(self.reg_exp_literal(span, pattern, flags).into())
     }
     #[inline]
     pub fn expr_template_literal(
         &mut self,
         span: Span,
-        quasis: SubRange<TemplateElement>,
-        expressions: SubRange<Expr>,
-    ) -> Expr {
+        quasis: SubRange<TemplateElement<B>>,
+        expressions: SubRange<Expr<B>>,
+    ) -> Expr<B> {
         Expr::TemplateLiteral(self.template_literal(span, quasis, expressions).into())
     }
     #[inline]
     pub fn expr_binary_expression(
         &mut self,
         span: Span,
-        left: Expr,
-        right: Expr,
+        left: Expr<B>,
+        right: Expr<B>,
         operator: BinaryOperator,
-    ) -> Expr {
+    ) -> Expr<B> {
         Expr::BinaryExpression(self.binary_expression(span, left, right, operator).into())
     }
     #[inline]
     pub fn expr_logical_expression(
         &mut self,
         span: Span,
-        left: Expr,
-        right: Expr,
+        left: Expr<B>,
+        right: Expr<B>,
         operator: LogicalOperator,
-    ) -> Expr {
+    ) -> Expr<B> {
         Expr::LogicalExpression(self.logical_expression(span, left, right, operator).into())
     }
     #[inline]
     pub fn expr_unary_expression(
         &mut self,
         span: Span,
-        argument: Expr,
+        argument: Expr<B>,
         operator: UnaryOperator,
-    ) -> Expr {
+    ) -> Expr<B> {
         Expr::UnaryExpression(self.unary_expression(span, argument, operator).into())
     }
     #[inline]
     pub fn expr_update_expression(
         &mut self,
         span: Span,
-        argument: SimpleAssignmentTarget,
+        argument: SimpleAssignmentTarget<B>,
         operator: UpdateOperator,
         prefix: bool,
-    ) -> Expr {
+    ) -> Expr<B> {
         Expr::UpdateExpression(
             self.update_expression(span, argument, operator, prefix)
                 .into(),
@@ -701,10 +728,10 @@ impl<'a> Ast<'a> {
     pub fn expr_assignment_expression(
         &mut self,
         span: Span,
-        left: AssignmentTarget,
-        right: Expr,
+        left: AssignmentTarget<B>,
+        right: Expr<B>,
         operator: AssignmentOperator,
-    ) -> Expr {
+    ) -> Expr<B> {
         Expr::AssignmentExpression(
             self.assignment_expression(span, left, right, operator)
                 .into(),
@@ -714,28 +741,32 @@ impl<'a> Ast<'a> {
     pub fn expr_conditional_expression(
         &mut self,
         span: Span,
-        test: Expr,
-        consequent: Expr,
-        alternate: Expr,
-    ) -> Expr {
+        test: Expr<B>,
+        consequent: Expr<B>,
+        alternate: Expr<B>,
+    ) -> Expr<B> {
         Expr::ConditionalExpression(
             self.conditional_expression(span, test, consequent, alternate)
                 .into(),
         )
     }
     #[inline]
-    pub fn expr_sequence_expression(&mut self, span: Span, expressions: SubRange<Expr>) -> Expr {
+    pub fn expr_sequence_expression(
+        &mut self,
+        span: Span,
+        expressions: SubRange<Expr<B>>,
+    ) -> Expr<B> {
         Expr::SequenceExpression(self.sequence_expression(span, expressions).into())
     }
     #[inline]
     pub fn expr_member_expression(
         &mut self,
         span: Span,
-        object: Expr,
-        property: PropertyKey,
+        object: Expr<B>,
+        property: PropertyKey<B>,
         computed: bool,
         optional: bool,
-    ) -> Expr {
+    ) -> Expr<B> {
         Expr::MemberExpression(
             self.member_expression(span, object, property, computed, optional)
                 .into(),
@@ -745,29 +776,29 @@ impl<'a> Ast<'a> {
     pub fn expr_call_expression(
         &mut self,
         span: Span,
-        callee: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        arguments: SubRange<Argument>,
+        callee: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        arguments: SubRange<Argument<B>>,
         optional: bool,
         pure: bool,
-    ) -> Expr {
+    ) -> Expr<B> {
         Expr::CallExpression(
             self.call_expression(span, callee, type_arguments, arguments, optional, pure)
                 .into(),
         )
     }
     #[inline]
-    pub fn expr_chain_expression(&mut self, span: Span, expression: Expr) -> Expr {
+    pub fn expr_chain_expression(&mut self, span: Span, expression: Expr<B>) -> Expr<B> {
         Expr::ChainExpression(self.chain_expression(span, expression).into())
     }
     #[inline]
     pub fn expr_new_expression(
         &mut self,
         span: Span,
-        callee: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        arguments: SubRange<Argument>,
-    ) -> Expr {
+        callee: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        arguments: SubRange<Argument<B>>,
+    ) -> Expr<B> {
         Expr::NewExpression(
             self.new_expression(span, callee, type_arguments, arguments)
                 .into(),
@@ -777,10 +808,10 @@ impl<'a> Ast<'a> {
     pub fn expr_tagged_template_expression(
         &mut self,
         span: Span,
-        tag: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        quasi: TemplateLiteral,
-    ) -> Expr {
+        tag: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        quasi: TemplateLiteral<B>,
+    ) -> Expr<B> {
         Expr::TaggedTemplateExpression(
             self.tagged_template_expression(span, tag, type_arguments, quasi)
                 .into(),
@@ -792,11 +823,11 @@ impl<'a> Ast<'a> {
         span: Span,
         expression: bool,
         r#async: bool,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: ArrowFunctionBody,
-    ) -> Expr {
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: ArrowFunctionBody<B>,
+    ) -> Expr<B> {
         Expr::ArrowFunctionExpression(
             self.arrow_function_expression(
                 span,
@@ -814,20 +845,20 @@ impl<'a> Ast<'a> {
     pub fn expr_array_expression(
         &mut self,
         span: Span,
-        elements: SubRange<Option<Argument>>,
-    ) -> Expr {
+        elements: SubRange<Option<Argument<B>>>,
+    ) -> Expr<B> {
         Expr::ArrayExpression(self.array_expression(span, elements).into())
     }
     #[inline]
     pub fn expr_object_expression(
         &mut self,
         span: Span,
-        properties: SubRange<ObjectPropertyKind>,
-    ) -> Expr {
+        properties: SubRange<ObjectPropertyKind<B>>,
+    ) -> Expr<B> {
         Expr::ObjectExpression(self.object_expression(span, properties).into())
     }
     #[inline]
-    pub fn expr_parenthesized_expression(&mut self, span: Span, expression: Expr) -> Expr {
+    pub fn expr_parenthesized_expression(&mut self, span: Span, expression: Expr<B>) -> Expr<B> {
         Expr::ParenthesizedExpression(self.parenthesized_expression(span, expression).into())
     }
     #[inline]
@@ -835,15 +866,15 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         function_type: FunctionType,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: FunctionBody,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: FunctionBody<B>,
         generator: bool,
         r#async: bool,
-    ) -> Expr {
+    ) -> Expr<B> {
         Expr::Function(
             self.function(
                 span,
@@ -865,16 +896,16 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         class_type: ClassType,
-        decorators: SubRange<Decorator>,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        super_class: Option<Expr>,
-        super_type_arguments: Option<TsTypeParameterInstantiation>,
-        implements: SubRange<TsClassImplements>,
-        body: ClassBody,
+        decorators: SubRange<Decorator<B>>,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        super_class: Option<Expr<B>>,
+        super_type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        implements: SubRange<TsClassImplements<B>>,
+        body: ClassBody<B>,
         r#abstract: bool,
         declare: bool,
-    ) -> Expr {
+    ) -> Expr<B> {
         Expr::Class(
             self.class(
                 span,
@@ -896,40 +927,40 @@ impl<'a> Ast<'a> {
     pub fn expr_import_expression(
         &mut self,
         span: Span,
-        source: Expr,
-        options: Option<Expr>,
+        source: Expr<B>,
+        options: Option<Expr<B>>,
         phase: Option<ImportPhase>,
         sync: bool,
-    ) -> Expr {
+    ) -> Expr<B> {
         Expr::ImportExpression(
             self.import_expression(span, source, options, phase, sync)
                 .into(),
         )
     }
     #[inline]
-    pub fn expr_await_expression(&mut self, span: Span, argument: Expr) -> Expr {
+    pub fn expr_await_expression(&mut self, span: Span, argument: Expr<B>) -> Expr<B> {
         Expr::AwaitExpression(self.await_expression(span, argument).into())
     }
     #[inline]
     pub fn expr_yield_expression(
         &mut self,
         span: Span,
-        argument: Option<Expr>,
+        argument: Option<Expr<B>>,
         delegate: bool,
-    ) -> Expr {
+    ) -> Expr<B> {
         Expr::YieldExpression(self.yield_expression(span, argument, delegate).into())
     }
     #[inline]
-    pub fn expr_private_identifier(&mut self, span: Span, name: AstUtf8) -> Expr {
+    pub fn expr_private_identifier(&mut self, span: Span, name: AstUtf8<B>) -> Expr<B> {
         Expr::PrivateIdentifier(self.private_identifier(span, name).into())
     }
     #[inline]
     pub fn expr_ts_as_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> Expr {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> Expr<B> {
         Expr::TsAsExpression(
             self.ts_as_expression(span, expression, type_annotation)
                 .into(),
@@ -939,9 +970,9 @@ impl<'a> Ast<'a> {
     pub fn expr_ts_satisfies_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> Expr {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> Expr<B> {
         Expr::TsSatisfiesExpression(
             self.ts_satisfies_expression(span, expression, type_annotation)
                 .into(),
@@ -951,25 +982,25 @@ impl<'a> Ast<'a> {
     pub fn expr_ts_type_assertion(
         &mut self,
         span: Span,
-        type_annotation: TsType,
-        expression: Expr,
-    ) -> Expr {
+        type_annotation: TsType<B>,
+        expression: Expr<B>,
+    ) -> Expr<B> {
         Expr::TsTypeAssertion(
             self.ts_type_assertion(span, type_annotation, expression)
                 .into(),
         )
     }
     #[inline]
-    pub fn expr_ts_non_null_expression(&mut self, span: Span, expression: Expr) -> Expr {
+    pub fn expr_ts_non_null_expression(&mut self, span: Span, expression: Expr<B>) -> Expr<B> {
         Expr::TsNonNullExpression(self.ts_non_null_expression(span, expression).into())
     }
     #[inline]
     pub fn expr_ts_instantiation_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_arguments: TsTypeParameterInstantiation,
-    ) -> Expr {
+        expression: Expr<B>,
+        type_arguments: TsTypeParameterInstantiation<B>,
+    ) -> Expr<B> {
         Expr::TsInstantiationExpression(
             self.ts_instantiation_expression(span, expression, type_arguments)
                 .into(),
@@ -979,10 +1010,10 @@ impl<'a> Ast<'a> {
     pub fn expr_jsx_element(
         &mut self,
         span: Span,
-        opening_element: JsxOpeningElement,
-        children: SubRange<JsxChild>,
-        closing_element: Option<JsxClosingElement>,
-    ) -> Expr {
+        opening_element: JsxOpeningElement<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_element: Option<JsxClosingElement<B>>,
+    ) -> Expr<B> {
         Expr::JsxElement(
             self.jsx_element(span, opening_element, children, closing_element)
                 .into(),
@@ -992,10 +1023,10 @@ impl<'a> Ast<'a> {
     pub fn expr_jsx_fragment(
         &mut self,
         span: Span,
-        opening_fragment: JsxOpeningFragment,
-        children: SubRange<JsxChild>,
-        closing_fragment: JsxClosingFragment,
-    ) -> Expr {
+        opening_fragment: JsxOpeningFragment<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_fragment: JsxClosingFragment<B>,
+    ) -> Expr<B> {
         Expr::JsxFragment(
             self.jsx_fragment(span, opening_fragment, children, closing_fragment)
                 .into(),
@@ -1005,16 +1036,16 @@ impl<'a> Ast<'a> {
     pub fn binding_pattern_binding_identifier(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> BindingPattern {
+        name: AstUtf8<B>,
+    ) -> BindingPattern<B> {
         BindingPattern::BindingIdentifier(self.binding_identifier(span, name).into())
     }
     #[inline]
     pub fn binding_pattern_simple_assignment_target_identifier_reference(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> BindingPattern {
+        name: AstUtf8<B>,
+    ) -> BindingPattern<B> {
         BindingPattern::SimpleAssignmentTarget(SimpleAssignmentTarget::IdentifierReference(
             self.identifier_reference(span, name).into(),
         ))
@@ -1023,11 +1054,11 @@ impl<'a> Ast<'a> {
     pub fn binding_pattern_simple_assignment_target_member_expression(
         &mut self,
         span: Span,
-        object: Expr,
-        property: PropertyKey,
+        object: Expr<B>,
+        property: PropertyKey<B>,
         computed: bool,
         optional: bool,
-    ) -> BindingPattern {
+    ) -> BindingPattern<B> {
         BindingPattern::SimpleAssignmentTarget(SimpleAssignmentTarget::MemberExpression(
             self.member_expression(span, object, property, computed, optional)
                 .into(),
@@ -1037,9 +1068,9 @@ impl<'a> Ast<'a> {
     pub fn binding_pattern_simple_assignment_target_ts_as_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> BindingPattern {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> BindingPattern<B> {
         BindingPattern::SimpleAssignmentTarget(SimpleAssignmentTarget::TsAsExpression(
             self.ts_as_expression(span, expression, type_annotation)
                 .into(),
@@ -1049,9 +1080,9 @@ impl<'a> Ast<'a> {
     pub fn binding_pattern_simple_assignment_target_ts_satisfies_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> BindingPattern {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> BindingPattern<B> {
         BindingPattern::SimpleAssignmentTarget(SimpleAssignmentTarget::TsSatisfiesExpression(
             self.ts_satisfies_expression(span, expression, type_annotation)
                 .into(),
@@ -1061,9 +1092,9 @@ impl<'a> Ast<'a> {
     pub fn binding_pattern_simple_assignment_target_ts_type_assertion(
         &mut self,
         span: Span,
-        type_annotation: TsType,
-        expression: Expr,
-    ) -> BindingPattern {
+        type_annotation: TsType<B>,
+        expression: Expr<B>,
+    ) -> BindingPattern<B> {
         BindingPattern::SimpleAssignmentTarget(SimpleAssignmentTarget::TsTypeAssertion(
             self.ts_type_assertion(span, type_annotation, expression)
                 .into(),
@@ -1073,8 +1104,8 @@ impl<'a> Ast<'a> {
     pub fn binding_pattern_simple_assignment_target_ts_non_null_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> BindingPattern {
+        expression: Expr<B>,
+    ) -> BindingPattern<B> {
         BindingPattern::SimpleAssignmentTarget(SimpleAssignmentTarget::TsNonNullExpression(
             self.ts_non_null_expression(span, expression).into(),
         ))
@@ -1083,43 +1114,43 @@ impl<'a> Ast<'a> {
     pub fn binding_pattern_assignment_pattern(
         &mut self,
         span: Span,
-        left: BindingPattern,
-        right: Expr,
-    ) -> BindingPattern {
+        left: BindingPattern<B>,
+        right: Expr<B>,
+    ) -> BindingPattern<B> {
         BindingPattern::AssignmentPattern(self.assignment_pattern(span, left, right).into())
     }
     #[inline]
     pub fn binding_pattern_binding_rest_element(
         &mut self,
         span: Span,
-        argument: BindingPattern,
-    ) -> BindingPattern {
+        argument: BindingPattern<B>,
+    ) -> BindingPattern<B> {
         BindingPattern::BindingRestElement(self.binding_rest_element(span, argument).into())
     }
     #[inline]
     pub fn binding_pattern_array_pattern(
         &mut self,
         span: Span,
-        elements: SubRange<Option<BindingPattern>>,
-        rest: Option<BindingRestElement>,
-    ) -> BindingPattern {
+        elements: SubRange<Option<BindingPattern<B>>>,
+        rest: Option<BindingRestElement<B>>,
+    ) -> BindingPattern<B> {
         BindingPattern::ArrayPattern(self.array_pattern(span, elements, rest).into())
     }
     #[inline]
     pub fn binding_pattern_object_pattern(
         &mut self,
         span: Span,
-        properties: SubRange<BindingProperty>,
-        rest: Option<BindingRestElement>,
-    ) -> BindingPattern {
+        properties: SubRange<BindingProperty<B>>,
+        rest: Option<BindingRestElement<B>>,
+    ) -> BindingPattern<B> {
         BindingPattern::ObjectPattern(self.object_pattern(span, properties, rest).into())
     }
     #[inline]
     pub fn assignment_target_simple_assignment_target_identifier_reference(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> AssignmentTarget {
+        name: AstUtf8<B>,
+    ) -> AssignmentTarget<B> {
         AssignmentTarget::SimpleAssignmentTarget(SimpleAssignmentTarget::IdentifierReference(
             self.identifier_reference(span, name).into(),
         ))
@@ -1128,11 +1159,11 @@ impl<'a> Ast<'a> {
     pub fn assignment_target_simple_assignment_target_member_expression(
         &mut self,
         span: Span,
-        object: Expr,
-        property: PropertyKey,
+        object: Expr<B>,
+        property: PropertyKey<B>,
         computed: bool,
         optional: bool,
-    ) -> AssignmentTarget {
+    ) -> AssignmentTarget<B> {
         AssignmentTarget::SimpleAssignmentTarget(SimpleAssignmentTarget::MemberExpression(
             self.member_expression(span, object, property, computed, optional)
                 .into(),
@@ -1142,9 +1173,9 @@ impl<'a> Ast<'a> {
     pub fn assignment_target_simple_assignment_target_ts_as_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> AssignmentTarget {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> AssignmentTarget<B> {
         AssignmentTarget::SimpleAssignmentTarget(SimpleAssignmentTarget::TsAsExpression(
             self.ts_as_expression(span, expression, type_annotation)
                 .into(),
@@ -1154,9 +1185,9 @@ impl<'a> Ast<'a> {
     pub fn assignment_target_simple_assignment_target_ts_satisfies_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> AssignmentTarget {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> AssignmentTarget<B> {
         AssignmentTarget::SimpleAssignmentTarget(SimpleAssignmentTarget::TsSatisfiesExpression(
             self.ts_satisfies_expression(span, expression, type_annotation)
                 .into(),
@@ -1166,9 +1197,9 @@ impl<'a> Ast<'a> {
     pub fn assignment_target_simple_assignment_target_ts_type_assertion(
         &mut self,
         span: Span,
-        type_annotation: TsType,
-        expression: Expr,
-    ) -> AssignmentTarget {
+        type_annotation: TsType<B>,
+        expression: Expr<B>,
+    ) -> AssignmentTarget<B> {
         AssignmentTarget::SimpleAssignmentTarget(SimpleAssignmentTarget::TsTypeAssertion(
             self.ts_type_assertion(span, type_annotation, expression)
                 .into(),
@@ -1178,8 +1209,8 @@ impl<'a> Ast<'a> {
     pub fn assignment_target_simple_assignment_target_ts_non_null_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> AssignmentTarget {
+        expression: Expr<B>,
+    ) -> AssignmentTarget<B> {
         AssignmentTarget::SimpleAssignmentTarget(SimpleAssignmentTarget::TsNonNullExpression(
             self.ts_non_null_expression(span, expression).into(),
         ))
@@ -1188,37 +1219,37 @@ impl<'a> Ast<'a> {
     pub fn assignment_target_array_pattern(
         &mut self,
         span: Span,
-        elements: SubRange<Option<BindingPattern>>,
-        rest: Option<BindingRestElement>,
-    ) -> AssignmentTarget {
+        elements: SubRange<Option<BindingPattern<B>>>,
+        rest: Option<BindingRestElement<B>>,
+    ) -> AssignmentTarget<B> {
         AssignmentTarget::ArrayAssignmentTarget(self.array_pattern(span, elements, rest).into())
     }
     #[inline]
     pub fn assignment_target_object_pattern(
         &mut self,
         span: Span,
-        properties: SubRange<BindingProperty>,
-        rest: Option<BindingRestElement>,
-    ) -> AssignmentTarget {
+        properties: SubRange<BindingProperty<B>>,
+        rest: Option<BindingRestElement<B>>,
+    ) -> AssignmentTarget<B> {
         AssignmentTarget::ObjectAssignmentTarget(self.object_pattern(span, properties, rest).into())
     }
     #[inline]
     pub fn simple_assignment_target_identifier_reference(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> SimpleAssignmentTarget {
+        name: AstUtf8<B>,
+    ) -> SimpleAssignmentTarget<B> {
         SimpleAssignmentTarget::IdentifierReference(self.identifier_reference(span, name).into())
     }
     #[inline]
     pub fn simple_assignment_target_member_expression(
         &mut self,
         span: Span,
-        object: Expr,
-        property: PropertyKey,
+        object: Expr<B>,
+        property: PropertyKey<B>,
         computed: bool,
         optional: bool,
-    ) -> SimpleAssignmentTarget {
+    ) -> SimpleAssignmentTarget<B> {
         SimpleAssignmentTarget::MemberExpression(
             self.member_expression(span, object, property, computed, optional)
                 .into(),
@@ -1228,9 +1259,9 @@ impl<'a> Ast<'a> {
     pub fn simple_assignment_target_ts_as_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> SimpleAssignmentTarget {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> SimpleAssignmentTarget<B> {
         SimpleAssignmentTarget::TsAsExpression(
             self.ts_as_expression(span, expression, type_annotation)
                 .into(),
@@ -1240,9 +1271,9 @@ impl<'a> Ast<'a> {
     pub fn simple_assignment_target_ts_satisfies_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> SimpleAssignmentTarget {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> SimpleAssignmentTarget<B> {
         SimpleAssignmentTarget::TsSatisfiesExpression(
             self.ts_satisfies_expression(span, expression, type_annotation)
                 .into(),
@@ -1252,9 +1283,9 @@ impl<'a> Ast<'a> {
     pub fn simple_assignment_target_ts_type_assertion(
         &mut self,
         span: Span,
-        type_annotation: TsType,
-        expression: Expr,
-    ) -> SimpleAssignmentTarget {
+        type_annotation: TsType<B>,
+        expression: Expr<B>,
+    ) -> SimpleAssignmentTarget<B> {
         SimpleAssignmentTarget::TsTypeAssertion(
             self.ts_type_assertion(span, type_annotation, expression)
                 .into(),
@@ -1264,41 +1295,41 @@ impl<'a> Ast<'a> {
     pub fn simple_assignment_target_ts_non_null_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> SimpleAssignmentTarget {
+        expression: Expr<B>,
+    ) -> SimpleAssignmentTarget<B> {
         SimpleAssignmentTarget::TsNonNullExpression(
             self.ts_non_null_expression(span, expression).into(),
         )
     }
     #[inline]
-    pub fn property_key_identifier_name(&mut self, span: Span, name: AstUtf8) -> PropertyKey {
+    pub fn property_key_identifier_name(&mut self, span: Span, name: AstUtf8<B>) -> PropertyKey<B> {
         PropertyKey::IdentifierName(self.identifier_name(span, name).into())
     }
     #[inline]
     pub fn property_key_expr_identifier_reference(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> PropertyKey {
+        name: AstUtf8<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::IdentifierReference(
             self.identifier_reference(span, name).into(),
         ))
     }
     #[inline]
-    pub fn property_key_expr_this_expression(&mut self, span: Span) -> PropertyKey {
+    pub fn property_key_expr_this_expression(&mut self, span: Span) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::ThisExpression(self.this_expression(span).into()))
     }
     #[inline]
-    pub fn property_key_expr_super(&mut self, span: Span) -> PropertyKey {
+    pub fn property_key_expr_super(&mut self, span: Span) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::Super(self.super_(span).into()))
     }
     #[inline]
     pub fn property_key_expr_meta_property(
         &mut self,
         span: Span,
-        meta: IdentifierName,
-        property: IdentifierName,
-    ) -> PropertyKey {
+        meta: IdentifierName<B>,
+        property: IdentifierName<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::MetaProperty(
             self.meta_property(span, meta, property).into(),
         ))
@@ -1307,9 +1338,9 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_string_literal(
         &mut self,
         span: Span,
-        value: AstWtf8,
-        raw: AstUtf8,
-    ) -> PropertyKey {
+        value: AstWtf8<B>,
+        raw: AstUtf8<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::StringLiteral(
             self.string_literal(span, value, raw).into(),
         ))
@@ -1319,33 +1350,37 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         value: f64,
-        raw: Option<AstUtf8>,
-    ) -> PropertyKey {
+        raw: Option<AstUtf8<B>>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::NumericLiteral(
             self.numeric_literal(span, value, raw).into(),
         ))
     }
     #[inline]
-    pub fn property_key_expr_big_int_literal(&mut self, span: Span, raw: AstUtf8) -> PropertyKey {
+    pub fn property_key_expr_big_int_literal(
+        &mut self,
+        span: Span,
+        raw: AstUtf8<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::BigIntLiteral(self.big_int_literal(span, raw).into()))
     }
     #[inline]
-    pub fn property_key_expr_boolean_literal(&mut self, span: Span, value: bool) -> PropertyKey {
+    pub fn property_key_expr_boolean_literal(&mut self, span: Span, value: bool) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::BooleanLiteral(
             self.boolean_literal(span, value).into(),
         ))
     }
     #[inline]
-    pub fn property_key_expr_null_literal(&mut self, span: Span) -> PropertyKey {
+    pub fn property_key_expr_null_literal(&mut self, span: Span) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::NullLiteral(self.null_literal(span).into()))
     }
     #[inline]
     pub fn property_key_expr_reg_exp_literal(
         &mut self,
         span: Span,
-        pattern: AstUtf8,
-        flags: AstUtf8,
-    ) -> PropertyKey {
+        pattern: AstUtf8<B>,
+        flags: AstUtf8<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::RegExpLiteral(
             self.reg_exp_literal(span, pattern, flags).into(),
         ))
@@ -1354,9 +1389,9 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_template_literal(
         &mut self,
         span: Span,
-        quasis: SubRange<TemplateElement>,
-        expressions: SubRange<Expr>,
-    ) -> PropertyKey {
+        quasis: SubRange<TemplateElement<B>>,
+        expressions: SubRange<Expr<B>>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::TemplateLiteral(
             self.template_literal(span, quasis, expressions).into(),
         ))
@@ -1365,10 +1400,10 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_binary_expression(
         &mut self,
         span: Span,
-        left: Expr,
-        right: Expr,
+        left: Expr<B>,
+        right: Expr<B>,
         operator: BinaryOperator,
-    ) -> PropertyKey {
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::BinaryExpression(
             self.binary_expression(span, left, right, operator).into(),
         ))
@@ -1377,10 +1412,10 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_logical_expression(
         &mut self,
         span: Span,
-        left: Expr,
-        right: Expr,
+        left: Expr<B>,
+        right: Expr<B>,
         operator: LogicalOperator,
-    ) -> PropertyKey {
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::LogicalExpression(
             self.logical_expression(span, left, right, operator).into(),
         ))
@@ -1389,9 +1424,9 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_unary_expression(
         &mut self,
         span: Span,
-        argument: Expr,
+        argument: Expr<B>,
         operator: UnaryOperator,
-    ) -> PropertyKey {
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::UnaryExpression(
             self.unary_expression(span, argument, operator).into(),
         ))
@@ -1400,10 +1435,10 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_update_expression(
         &mut self,
         span: Span,
-        argument: SimpleAssignmentTarget,
+        argument: SimpleAssignmentTarget<B>,
         operator: UpdateOperator,
         prefix: bool,
-    ) -> PropertyKey {
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::UpdateExpression(
             self.update_expression(span, argument, operator, prefix)
                 .into(),
@@ -1413,10 +1448,10 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_assignment_expression(
         &mut self,
         span: Span,
-        left: AssignmentTarget,
-        right: Expr,
+        left: AssignmentTarget<B>,
+        right: Expr<B>,
         operator: AssignmentOperator,
-    ) -> PropertyKey {
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::AssignmentExpression(
             self.assignment_expression(span, left, right, operator)
                 .into(),
@@ -1426,10 +1461,10 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_conditional_expression(
         &mut self,
         span: Span,
-        test: Expr,
-        consequent: Expr,
-        alternate: Expr,
-    ) -> PropertyKey {
+        test: Expr<B>,
+        consequent: Expr<B>,
+        alternate: Expr<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::ConditionalExpression(
             self.conditional_expression(span, test, consequent, alternate)
                 .into(),
@@ -1439,8 +1474,8 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_sequence_expression(
         &mut self,
         span: Span,
-        expressions: SubRange<Expr>,
-    ) -> PropertyKey {
+        expressions: SubRange<Expr<B>>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::SequenceExpression(
             self.sequence_expression(span, expressions).into(),
         ))
@@ -1449,11 +1484,11 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_member_expression(
         &mut self,
         span: Span,
-        object: Expr,
-        property: PropertyKey,
+        object: Expr<B>,
+        property: PropertyKey<B>,
         computed: bool,
         optional: bool,
-    ) -> PropertyKey {
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::MemberExpression(
             self.member_expression(span, object, property, computed, optional)
                 .into(),
@@ -1463,12 +1498,12 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_call_expression(
         &mut self,
         span: Span,
-        callee: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        arguments: SubRange<Argument>,
+        callee: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        arguments: SubRange<Argument<B>>,
         optional: bool,
         pure: bool,
-    ) -> PropertyKey {
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::CallExpression(
             self.call_expression(span, callee, type_arguments, arguments, optional, pure)
                 .into(),
@@ -1478,8 +1513,8 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_chain_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> PropertyKey {
+        expression: Expr<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::ChainExpression(
             self.chain_expression(span, expression).into(),
         ))
@@ -1488,10 +1523,10 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_new_expression(
         &mut self,
         span: Span,
-        callee: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        arguments: SubRange<Argument>,
-    ) -> PropertyKey {
+        callee: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        arguments: SubRange<Argument<B>>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::NewExpression(
             self.new_expression(span, callee, type_arguments, arguments)
                 .into(),
@@ -1501,10 +1536,10 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_tagged_template_expression(
         &mut self,
         span: Span,
-        tag: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        quasi: TemplateLiteral,
-    ) -> PropertyKey {
+        tag: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        quasi: TemplateLiteral<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::TaggedTemplateExpression(
             self.tagged_template_expression(span, tag, type_arguments, quasi)
                 .into(),
@@ -1516,11 +1551,11 @@ impl<'a> Ast<'a> {
         span: Span,
         expression: bool,
         r#async: bool,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: ArrowFunctionBody,
-    ) -> PropertyKey {
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: ArrowFunctionBody<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::ArrowFunctionExpression(
             self.arrow_function_expression(
                 span,
@@ -1538,8 +1573,8 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_array_expression(
         &mut self,
         span: Span,
-        elements: SubRange<Option<Argument>>,
-    ) -> PropertyKey {
+        elements: SubRange<Option<Argument<B>>>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::ArrayExpression(
             self.array_expression(span, elements).into(),
         ))
@@ -1548,8 +1583,8 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_object_expression(
         &mut self,
         span: Span,
-        properties: SubRange<ObjectPropertyKind>,
-    ) -> PropertyKey {
+        properties: SubRange<ObjectPropertyKind<B>>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::ObjectExpression(
             self.object_expression(span, properties).into(),
         ))
@@ -1558,8 +1593,8 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_parenthesized_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> PropertyKey {
+        expression: Expr<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::ParenthesizedExpression(
             self.parenthesized_expression(span, expression).into(),
         ))
@@ -1569,15 +1604,15 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         function_type: FunctionType,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: FunctionBody,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: FunctionBody<B>,
         generator: bool,
         r#async: bool,
-    ) -> PropertyKey {
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::Function(
             self.function(
                 span,
@@ -1599,16 +1634,16 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         class_type: ClassType,
-        decorators: SubRange<Decorator>,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        super_class: Option<Expr>,
-        super_type_arguments: Option<TsTypeParameterInstantiation>,
-        implements: SubRange<TsClassImplements>,
-        body: ClassBody,
+        decorators: SubRange<Decorator<B>>,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        super_class: Option<Expr<B>>,
+        super_type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        implements: SubRange<TsClassImplements<B>>,
+        body: ClassBody<B>,
         r#abstract: bool,
         declare: bool,
-    ) -> PropertyKey {
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::Class(
             self.class(
                 span,
@@ -1630,11 +1665,11 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_import_expression(
         &mut self,
         span: Span,
-        source: Expr,
-        options: Option<Expr>,
+        source: Expr<B>,
+        options: Option<Expr<B>>,
         phase: Option<ImportPhase>,
         sync: bool,
-    ) -> PropertyKey {
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::ImportExpression(
             self.import_expression(span, source, options, phase, sync)
                 .into(),
@@ -1644,8 +1679,8 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_await_expression(
         &mut self,
         span: Span,
-        argument: Expr,
-    ) -> PropertyKey {
+        argument: Expr<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::AwaitExpression(
             self.await_expression(span, argument).into(),
         ))
@@ -1654,9 +1689,9 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_yield_expression(
         &mut self,
         span: Span,
-        argument: Option<Expr>,
+        argument: Option<Expr<B>>,
         delegate: bool,
-    ) -> PropertyKey {
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::YieldExpression(
             self.yield_expression(span, argument, delegate).into(),
         ))
@@ -1665,8 +1700,8 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_private_identifier(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> PropertyKey {
+        name: AstUtf8<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::PrivateIdentifier(
             self.private_identifier(span, name).into(),
         ))
@@ -1675,9 +1710,9 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_ts_as_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> PropertyKey {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::TsAsExpression(
             self.ts_as_expression(span, expression, type_annotation)
                 .into(),
@@ -1687,9 +1722,9 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_ts_satisfies_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> PropertyKey {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::TsSatisfiesExpression(
             self.ts_satisfies_expression(span, expression, type_annotation)
                 .into(),
@@ -1699,9 +1734,9 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_ts_type_assertion(
         &mut self,
         span: Span,
-        type_annotation: TsType,
-        expression: Expr,
-    ) -> PropertyKey {
+        type_annotation: TsType<B>,
+        expression: Expr<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::TsTypeAssertion(
             self.ts_type_assertion(span, type_annotation, expression)
                 .into(),
@@ -1711,8 +1746,8 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_ts_non_null_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> PropertyKey {
+        expression: Expr<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::TsNonNullExpression(
             self.ts_non_null_expression(span, expression).into(),
         ))
@@ -1721,9 +1756,9 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_ts_instantiation_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_arguments: TsTypeParameterInstantiation,
-    ) -> PropertyKey {
+        expression: Expr<B>,
+        type_arguments: TsTypeParameterInstantiation<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::TsInstantiationExpression(
             self.ts_instantiation_expression(span, expression, type_arguments)
                 .into(),
@@ -1733,10 +1768,10 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_jsx_element(
         &mut self,
         span: Span,
-        opening_element: JsxOpeningElement,
-        children: SubRange<JsxChild>,
-        closing_element: Option<JsxClosingElement>,
-    ) -> PropertyKey {
+        opening_element: JsxOpeningElement<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_element: Option<JsxClosingElement<B>>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::JsxElement(
             self.jsx_element(span, opening_element, children, closing_element)
                 .into(),
@@ -1746,10 +1781,10 @@ impl<'a> Ast<'a> {
     pub fn property_key_expr_jsx_fragment(
         &mut self,
         span: Span,
-        opening_fragment: JsxOpeningFragment,
-        children: SubRange<JsxChild>,
-        closing_fragment: JsxClosingFragment,
-    ) -> PropertyKey {
+        opening_fragment: JsxOpeningFragment<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_fragment: JsxClosingFragment<B>,
+    ) -> PropertyKey<B> {
         PropertyKey::Expr(Expr::JsxFragment(
             self.jsx_fragment(span, opening_fragment, children, closing_fragment)
                 .into(),
@@ -1759,40 +1794,44 @@ impl<'a> Ast<'a> {
     pub fn module_export_name_identifier_name(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> ModuleExportName {
+        name: AstUtf8<B>,
+    ) -> ModuleExportName<B> {
         ModuleExportName::IdentifierName(self.identifier_name(span, name).into())
     }
     #[inline]
     pub fn module_export_name_string_literal(
         &mut self,
         span: Span,
-        value: AstWtf8,
-        raw: AstUtf8,
-    ) -> ModuleExportName {
+        value: AstWtf8<B>,
+        raw: AstUtf8<B>,
+    ) -> ModuleExportName<B> {
         ModuleExportName::StringLiteral(self.string_literal(span, value, raw).into())
     }
     #[inline]
-    pub fn argument_expr_identifier_reference(&mut self, span: Span, name: AstUtf8) -> Argument {
+    pub fn argument_expr_identifier_reference(
+        &mut self,
+        span: Span,
+        name: AstUtf8<B>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::IdentifierReference(
             self.identifier_reference(span, name).into(),
         ))
     }
     #[inline]
-    pub fn argument_expr_this_expression(&mut self, span: Span) -> Argument {
+    pub fn argument_expr_this_expression(&mut self, span: Span) -> Argument<B> {
         Argument::Expr(Expr::ThisExpression(self.this_expression(span).into()))
     }
     #[inline]
-    pub fn argument_expr_super(&mut self, span: Span) -> Argument {
+    pub fn argument_expr_super(&mut self, span: Span) -> Argument<B> {
         Argument::Expr(Expr::Super(self.super_(span).into()))
     }
     #[inline]
     pub fn argument_expr_meta_property(
         &mut self,
         span: Span,
-        meta: IdentifierName,
-        property: IdentifierName,
-    ) -> Argument {
+        meta: IdentifierName<B>,
+        property: IdentifierName<B>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::MetaProperty(
             self.meta_property(span, meta, property).into(),
         ))
@@ -1801,9 +1840,9 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_string_literal(
         &mut self,
         span: Span,
-        value: AstWtf8,
-        raw: AstUtf8,
-    ) -> Argument {
+        value: AstWtf8<B>,
+        raw: AstUtf8<B>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::StringLiteral(
             self.string_literal(span, value, raw).into(),
         ))
@@ -1813,33 +1852,33 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         value: f64,
-        raw: Option<AstUtf8>,
-    ) -> Argument {
+        raw: Option<AstUtf8<B>>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::NumericLiteral(
             self.numeric_literal(span, value, raw).into(),
         ))
     }
     #[inline]
-    pub fn argument_expr_big_int_literal(&mut self, span: Span, raw: AstUtf8) -> Argument {
+    pub fn argument_expr_big_int_literal(&mut self, span: Span, raw: AstUtf8<B>) -> Argument<B> {
         Argument::Expr(Expr::BigIntLiteral(self.big_int_literal(span, raw).into()))
     }
     #[inline]
-    pub fn argument_expr_boolean_literal(&mut self, span: Span, value: bool) -> Argument {
+    pub fn argument_expr_boolean_literal(&mut self, span: Span, value: bool) -> Argument<B> {
         Argument::Expr(Expr::BooleanLiteral(
             self.boolean_literal(span, value).into(),
         ))
     }
     #[inline]
-    pub fn argument_expr_null_literal(&mut self, span: Span) -> Argument {
+    pub fn argument_expr_null_literal(&mut self, span: Span) -> Argument<B> {
         Argument::Expr(Expr::NullLiteral(self.null_literal(span).into()))
     }
     #[inline]
     pub fn argument_expr_reg_exp_literal(
         &mut self,
         span: Span,
-        pattern: AstUtf8,
-        flags: AstUtf8,
-    ) -> Argument {
+        pattern: AstUtf8<B>,
+        flags: AstUtf8<B>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::RegExpLiteral(
             self.reg_exp_literal(span, pattern, flags).into(),
         ))
@@ -1848,9 +1887,9 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_template_literal(
         &mut self,
         span: Span,
-        quasis: SubRange<TemplateElement>,
-        expressions: SubRange<Expr>,
-    ) -> Argument {
+        quasis: SubRange<TemplateElement<B>>,
+        expressions: SubRange<Expr<B>>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::TemplateLiteral(
             self.template_literal(span, quasis, expressions).into(),
         ))
@@ -1859,10 +1898,10 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_binary_expression(
         &mut self,
         span: Span,
-        left: Expr,
-        right: Expr,
+        left: Expr<B>,
+        right: Expr<B>,
         operator: BinaryOperator,
-    ) -> Argument {
+    ) -> Argument<B> {
         Argument::Expr(Expr::BinaryExpression(
             self.binary_expression(span, left, right, operator).into(),
         ))
@@ -1871,10 +1910,10 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_logical_expression(
         &mut self,
         span: Span,
-        left: Expr,
-        right: Expr,
+        left: Expr<B>,
+        right: Expr<B>,
         operator: LogicalOperator,
-    ) -> Argument {
+    ) -> Argument<B> {
         Argument::Expr(Expr::LogicalExpression(
             self.logical_expression(span, left, right, operator).into(),
         ))
@@ -1883,9 +1922,9 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_unary_expression(
         &mut self,
         span: Span,
-        argument: Expr,
+        argument: Expr<B>,
         operator: UnaryOperator,
-    ) -> Argument {
+    ) -> Argument<B> {
         Argument::Expr(Expr::UnaryExpression(
             self.unary_expression(span, argument, operator).into(),
         ))
@@ -1894,10 +1933,10 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_update_expression(
         &mut self,
         span: Span,
-        argument: SimpleAssignmentTarget,
+        argument: SimpleAssignmentTarget<B>,
         operator: UpdateOperator,
         prefix: bool,
-    ) -> Argument {
+    ) -> Argument<B> {
         Argument::Expr(Expr::UpdateExpression(
             self.update_expression(span, argument, operator, prefix)
                 .into(),
@@ -1907,10 +1946,10 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_assignment_expression(
         &mut self,
         span: Span,
-        left: AssignmentTarget,
-        right: Expr,
+        left: AssignmentTarget<B>,
+        right: Expr<B>,
         operator: AssignmentOperator,
-    ) -> Argument {
+    ) -> Argument<B> {
         Argument::Expr(Expr::AssignmentExpression(
             self.assignment_expression(span, left, right, operator)
                 .into(),
@@ -1920,10 +1959,10 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_conditional_expression(
         &mut self,
         span: Span,
-        test: Expr,
-        consequent: Expr,
-        alternate: Expr,
-    ) -> Argument {
+        test: Expr<B>,
+        consequent: Expr<B>,
+        alternate: Expr<B>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::ConditionalExpression(
             self.conditional_expression(span, test, consequent, alternate)
                 .into(),
@@ -1933,8 +1972,8 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_sequence_expression(
         &mut self,
         span: Span,
-        expressions: SubRange<Expr>,
-    ) -> Argument {
+        expressions: SubRange<Expr<B>>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::SequenceExpression(
             self.sequence_expression(span, expressions).into(),
         ))
@@ -1943,11 +1982,11 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_member_expression(
         &mut self,
         span: Span,
-        object: Expr,
-        property: PropertyKey,
+        object: Expr<B>,
+        property: PropertyKey<B>,
         computed: bool,
         optional: bool,
-    ) -> Argument {
+    ) -> Argument<B> {
         Argument::Expr(Expr::MemberExpression(
             self.member_expression(span, object, property, computed, optional)
                 .into(),
@@ -1957,19 +1996,23 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_call_expression(
         &mut self,
         span: Span,
-        callee: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        arguments: SubRange<Argument>,
+        callee: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        arguments: SubRange<Argument<B>>,
         optional: bool,
         pure: bool,
-    ) -> Argument {
+    ) -> Argument<B> {
         Argument::Expr(Expr::CallExpression(
             self.call_expression(span, callee, type_arguments, arguments, optional, pure)
                 .into(),
         ))
     }
     #[inline]
-    pub fn argument_expr_chain_expression(&mut self, span: Span, expression: Expr) -> Argument {
+    pub fn argument_expr_chain_expression(
+        &mut self,
+        span: Span,
+        expression: Expr<B>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::ChainExpression(
             self.chain_expression(span, expression).into(),
         ))
@@ -1978,10 +2021,10 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_new_expression(
         &mut self,
         span: Span,
-        callee: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        arguments: SubRange<Argument>,
-    ) -> Argument {
+        callee: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        arguments: SubRange<Argument<B>>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::NewExpression(
             self.new_expression(span, callee, type_arguments, arguments)
                 .into(),
@@ -1991,10 +2034,10 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_tagged_template_expression(
         &mut self,
         span: Span,
-        tag: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        quasi: TemplateLiteral,
-    ) -> Argument {
+        tag: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        quasi: TemplateLiteral<B>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::TaggedTemplateExpression(
             self.tagged_template_expression(span, tag, type_arguments, quasi)
                 .into(),
@@ -2006,11 +2049,11 @@ impl<'a> Ast<'a> {
         span: Span,
         expression: bool,
         r#async: bool,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: ArrowFunctionBody,
-    ) -> Argument {
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: ArrowFunctionBody<B>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::ArrowFunctionExpression(
             self.arrow_function_expression(
                 span,
@@ -2028,8 +2071,8 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_array_expression(
         &mut self,
         span: Span,
-        elements: SubRange<Option<Argument>>,
-    ) -> Argument {
+        elements: SubRange<Option<Argument<B>>>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::ArrayExpression(
             self.array_expression(span, elements).into(),
         ))
@@ -2038,8 +2081,8 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_object_expression(
         &mut self,
         span: Span,
-        properties: SubRange<ObjectPropertyKind>,
-    ) -> Argument {
+        properties: SubRange<ObjectPropertyKind<B>>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::ObjectExpression(
             self.object_expression(span, properties).into(),
         ))
@@ -2048,8 +2091,8 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_parenthesized_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> Argument {
+        expression: Expr<B>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::ParenthesizedExpression(
             self.parenthesized_expression(span, expression).into(),
         ))
@@ -2059,15 +2102,15 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         function_type: FunctionType,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: FunctionBody,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: FunctionBody<B>,
         generator: bool,
         r#async: bool,
-    ) -> Argument {
+    ) -> Argument<B> {
         Argument::Expr(Expr::Function(
             self.function(
                 span,
@@ -2089,16 +2132,16 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         class_type: ClassType,
-        decorators: SubRange<Decorator>,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        super_class: Option<Expr>,
-        super_type_arguments: Option<TsTypeParameterInstantiation>,
-        implements: SubRange<TsClassImplements>,
-        body: ClassBody,
+        decorators: SubRange<Decorator<B>>,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        super_class: Option<Expr<B>>,
+        super_type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        implements: SubRange<TsClassImplements<B>>,
+        body: ClassBody<B>,
         r#abstract: bool,
         declare: bool,
-    ) -> Argument {
+    ) -> Argument<B> {
         Argument::Expr(Expr::Class(
             self.class(
                 span,
@@ -2120,18 +2163,18 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_import_expression(
         &mut self,
         span: Span,
-        source: Expr,
-        options: Option<Expr>,
+        source: Expr<B>,
+        options: Option<Expr<B>>,
         phase: Option<ImportPhase>,
         sync: bool,
-    ) -> Argument {
+    ) -> Argument<B> {
         Argument::Expr(Expr::ImportExpression(
             self.import_expression(span, source, options, phase, sync)
                 .into(),
         ))
     }
     #[inline]
-    pub fn argument_expr_await_expression(&mut self, span: Span, argument: Expr) -> Argument {
+    pub fn argument_expr_await_expression(&mut self, span: Span, argument: Expr<B>) -> Argument<B> {
         Argument::Expr(Expr::AwaitExpression(
             self.await_expression(span, argument).into(),
         ))
@@ -2140,15 +2183,19 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_yield_expression(
         &mut self,
         span: Span,
-        argument: Option<Expr>,
+        argument: Option<Expr<B>>,
         delegate: bool,
-    ) -> Argument {
+    ) -> Argument<B> {
         Argument::Expr(Expr::YieldExpression(
             self.yield_expression(span, argument, delegate).into(),
         ))
     }
     #[inline]
-    pub fn argument_expr_private_identifier(&mut self, span: Span, name: AstUtf8) -> Argument {
+    pub fn argument_expr_private_identifier(
+        &mut self,
+        span: Span,
+        name: AstUtf8<B>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::PrivateIdentifier(
             self.private_identifier(span, name).into(),
         ))
@@ -2157,9 +2204,9 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_ts_as_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> Argument {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::TsAsExpression(
             self.ts_as_expression(span, expression, type_annotation)
                 .into(),
@@ -2169,9 +2216,9 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_ts_satisfies_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> Argument {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::TsSatisfiesExpression(
             self.ts_satisfies_expression(span, expression, type_annotation)
                 .into(),
@@ -2181,9 +2228,9 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_ts_type_assertion(
         &mut self,
         span: Span,
-        type_annotation: TsType,
-        expression: Expr,
-    ) -> Argument {
+        type_annotation: TsType<B>,
+        expression: Expr<B>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::TsTypeAssertion(
             self.ts_type_assertion(span, type_annotation, expression)
                 .into(),
@@ -2193,8 +2240,8 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_ts_non_null_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> Argument {
+        expression: Expr<B>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::TsNonNullExpression(
             self.ts_non_null_expression(span, expression).into(),
         ))
@@ -2203,9 +2250,9 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_ts_instantiation_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_arguments: TsTypeParameterInstantiation,
-    ) -> Argument {
+        expression: Expr<B>,
+        type_arguments: TsTypeParameterInstantiation<B>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::TsInstantiationExpression(
             self.ts_instantiation_expression(span, expression, type_arguments)
                 .into(),
@@ -2215,10 +2262,10 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_jsx_element(
         &mut self,
         span: Span,
-        opening_element: JsxOpeningElement,
-        children: SubRange<JsxChild>,
-        closing_element: Option<JsxClosingElement>,
-    ) -> Argument {
+        opening_element: JsxOpeningElement<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_element: Option<JsxClosingElement<B>>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::JsxElement(
             self.jsx_element(span, opening_element, children, closing_element)
                 .into(),
@@ -2228,30 +2275,30 @@ impl<'a> Ast<'a> {
     pub fn argument_expr_jsx_fragment(
         &mut self,
         span: Span,
-        opening_fragment: JsxOpeningFragment,
-        children: SubRange<JsxChild>,
-        closing_fragment: JsxClosingFragment,
-    ) -> Argument {
+        opening_fragment: JsxOpeningFragment<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_fragment: JsxClosingFragment<B>,
+    ) -> Argument<B> {
         Argument::Expr(Expr::JsxFragment(
             self.jsx_fragment(span, opening_fragment, children, closing_fragment)
                 .into(),
         ))
     }
     #[inline]
-    pub fn argument_spread_element(&mut self, span: Span, argument: Expr) -> Argument {
+    pub fn argument_spread_element(&mut self, span: Span, argument: Expr<B>) -> Argument<B> {
         Argument::SpreadElement(self.spread_element(span, argument).into())
     }
     #[inline]
     pub fn object_property_kind_object_property(
         &mut self,
         span: Span,
-        key: PropertyKey,
-        value: Expr,
+        key: PropertyKey<B>,
+        value: Expr<B>,
         kind: PropertyKind,
         method: bool,
         shorthand: bool,
         computed: bool,
-    ) -> ObjectPropertyKind {
+    ) -> ObjectPropertyKind<B> {
         ObjectPropertyKind::ObjectProperty(
             self.object_property(span, key, value, kind, method, shorthand, computed)
                 .into(),
@@ -2261,8 +2308,8 @@ impl<'a> Ast<'a> {
     pub fn object_property_kind_spread_element(
         &mut self,
         span: Span,
-        argument: Expr,
-    ) -> ObjectPropertyKind {
+        argument: Expr<B>,
+    ) -> ObjectPropertyKind<B> {
         ObjectPropertyKind::SpreadElement(self.spread_element(span, argument).into())
     }
     #[inline]
@@ -2270,9 +2317,9 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         kind: VariableKind,
-        declarators: SubRange<VariableDeclarator>,
+        declarators: SubRange<VariableDeclarator<B>>,
         declare: bool,
-    ) -> ForStatementInit {
+    ) -> ForStatementInit<B> {
         ForStatementInit::VariableDeclaration(
             self.variable_declaration(span, kind, declarators, declare)
                 .into(),
@@ -2282,27 +2329,27 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_identifier_reference(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> ForStatementInit {
+        name: AstUtf8<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::IdentifierReference(
             self.identifier_reference(span, name).into(),
         ))
     }
     #[inline]
-    pub fn for_statement_init_expr_this_expression(&mut self, span: Span) -> ForStatementInit {
+    pub fn for_statement_init_expr_this_expression(&mut self, span: Span) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::ThisExpression(self.this_expression(span).into()))
     }
     #[inline]
-    pub fn for_statement_init_expr_super(&mut self, span: Span) -> ForStatementInit {
+    pub fn for_statement_init_expr_super(&mut self, span: Span) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::Super(self.super_(span).into()))
     }
     #[inline]
     pub fn for_statement_init_expr_meta_property(
         &mut self,
         span: Span,
-        meta: IdentifierName,
-        property: IdentifierName,
-    ) -> ForStatementInit {
+        meta: IdentifierName<B>,
+        property: IdentifierName<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::MetaProperty(
             self.meta_property(span, meta, property).into(),
         ))
@@ -2311,9 +2358,9 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_string_literal(
         &mut self,
         span: Span,
-        value: AstWtf8,
-        raw: AstUtf8,
-    ) -> ForStatementInit {
+        value: AstWtf8<B>,
+        raw: AstUtf8<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::StringLiteral(
             self.string_literal(span, value, raw).into(),
         ))
@@ -2323,8 +2370,8 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         value: f64,
-        raw: Option<AstUtf8>,
-    ) -> ForStatementInit {
+        raw: Option<AstUtf8<B>>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::NumericLiteral(
             self.numeric_literal(span, value, raw).into(),
         ))
@@ -2333,8 +2380,8 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_big_int_literal(
         &mut self,
         span: Span,
-        raw: AstUtf8,
-    ) -> ForStatementInit {
+        raw: AstUtf8<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::BigIntLiteral(self.big_int_literal(span, raw).into()))
     }
     #[inline]
@@ -2342,22 +2389,22 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         value: bool,
-    ) -> ForStatementInit {
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::BooleanLiteral(
             self.boolean_literal(span, value).into(),
         ))
     }
     #[inline]
-    pub fn for_statement_init_expr_null_literal(&mut self, span: Span) -> ForStatementInit {
+    pub fn for_statement_init_expr_null_literal(&mut self, span: Span) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::NullLiteral(self.null_literal(span).into()))
     }
     #[inline]
     pub fn for_statement_init_expr_reg_exp_literal(
         &mut self,
         span: Span,
-        pattern: AstUtf8,
-        flags: AstUtf8,
-    ) -> ForStatementInit {
+        pattern: AstUtf8<B>,
+        flags: AstUtf8<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::RegExpLiteral(
             self.reg_exp_literal(span, pattern, flags).into(),
         ))
@@ -2366,9 +2413,9 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_template_literal(
         &mut self,
         span: Span,
-        quasis: SubRange<TemplateElement>,
-        expressions: SubRange<Expr>,
-    ) -> ForStatementInit {
+        quasis: SubRange<TemplateElement<B>>,
+        expressions: SubRange<Expr<B>>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::TemplateLiteral(
             self.template_literal(span, quasis, expressions).into(),
         ))
@@ -2377,10 +2424,10 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_binary_expression(
         &mut self,
         span: Span,
-        left: Expr,
-        right: Expr,
+        left: Expr<B>,
+        right: Expr<B>,
         operator: BinaryOperator,
-    ) -> ForStatementInit {
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::BinaryExpression(
             self.binary_expression(span, left, right, operator).into(),
         ))
@@ -2389,10 +2436,10 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_logical_expression(
         &mut self,
         span: Span,
-        left: Expr,
-        right: Expr,
+        left: Expr<B>,
+        right: Expr<B>,
         operator: LogicalOperator,
-    ) -> ForStatementInit {
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::LogicalExpression(
             self.logical_expression(span, left, right, operator).into(),
         ))
@@ -2401,9 +2448,9 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_unary_expression(
         &mut self,
         span: Span,
-        argument: Expr,
+        argument: Expr<B>,
         operator: UnaryOperator,
-    ) -> ForStatementInit {
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::UnaryExpression(
             self.unary_expression(span, argument, operator).into(),
         ))
@@ -2412,10 +2459,10 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_update_expression(
         &mut self,
         span: Span,
-        argument: SimpleAssignmentTarget,
+        argument: SimpleAssignmentTarget<B>,
         operator: UpdateOperator,
         prefix: bool,
-    ) -> ForStatementInit {
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::UpdateExpression(
             self.update_expression(span, argument, operator, prefix)
                 .into(),
@@ -2425,10 +2472,10 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_assignment_expression(
         &mut self,
         span: Span,
-        left: AssignmentTarget,
-        right: Expr,
+        left: AssignmentTarget<B>,
+        right: Expr<B>,
         operator: AssignmentOperator,
-    ) -> ForStatementInit {
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::AssignmentExpression(
             self.assignment_expression(span, left, right, operator)
                 .into(),
@@ -2438,10 +2485,10 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_conditional_expression(
         &mut self,
         span: Span,
-        test: Expr,
-        consequent: Expr,
-        alternate: Expr,
-    ) -> ForStatementInit {
+        test: Expr<B>,
+        consequent: Expr<B>,
+        alternate: Expr<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::ConditionalExpression(
             self.conditional_expression(span, test, consequent, alternate)
                 .into(),
@@ -2451,8 +2498,8 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_sequence_expression(
         &mut self,
         span: Span,
-        expressions: SubRange<Expr>,
-    ) -> ForStatementInit {
+        expressions: SubRange<Expr<B>>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::SequenceExpression(
             self.sequence_expression(span, expressions).into(),
         ))
@@ -2461,11 +2508,11 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_member_expression(
         &mut self,
         span: Span,
-        object: Expr,
-        property: PropertyKey,
+        object: Expr<B>,
+        property: PropertyKey<B>,
         computed: bool,
         optional: bool,
-    ) -> ForStatementInit {
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::MemberExpression(
             self.member_expression(span, object, property, computed, optional)
                 .into(),
@@ -2475,12 +2522,12 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_call_expression(
         &mut self,
         span: Span,
-        callee: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        arguments: SubRange<Argument>,
+        callee: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        arguments: SubRange<Argument<B>>,
         optional: bool,
         pure: bool,
-    ) -> ForStatementInit {
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::CallExpression(
             self.call_expression(span, callee, type_arguments, arguments, optional, pure)
                 .into(),
@@ -2490,8 +2537,8 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_chain_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> ForStatementInit {
+        expression: Expr<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::ChainExpression(
             self.chain_expression(span, expression).into(),
         ))
@@ -2500,10 +2547,10 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_new_expression(
         &mut self,
         span: Span,
-        callee: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        arguments: SubRange<Argument>,
-    ) -> ForStatementInit {
+        callee: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        arguments: SubRange<Argument<B>>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::NewExpression(
             self.new_expression(span, callee, type_arguments, arguments)
                 .into(),
@@ -2513,10 +2560,10 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_tagged_template_expression(
         &mut self,
         span: Span,
-        tag: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        quasi: TemplateLiteral,
-    ) -> ForStatementInit {
+        tag: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        quasi: TemplateLiteral<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::TaggedTemplateExpression(
             self.tagged_template_expression(span, tag, type_arguments, quasi)
                 .into(),
@@ -2528,11 +2575,11 @@ impl<'a> Ast<'a> {
         span: Span,
         expression: bool,
         r#async: bool,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: ArrowFunctionBody,
-    ) -> ForStatementInit {
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: ArrowFunctionBody<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::ArrowFunctionExpression(
             self.arrow_function_expression(
                 span,
@@ -2550,8 +2597,8 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_array_expression(
         &mut self,
         span: Span,
-        elements: SubRange<Option<Argument>>,
-    ) -> ForStatementInit {
+        elements: SubRange<Option<Argument<B>>>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::ArrayExpression(
             self.array_expression(span, elements).into(),
         ))
@@ -2560,8 +2607,8 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_object_expression(
         &mut self,
         span: Span,
-        properties: SubRange<ObjectPropertyKind>,
-    ) -> ForStatementInit {
+        properties: SubRange<ObjectPropertyKind<B>>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::ObjectExpression(
             self.object_expression(span, properties).into(),
         ))
@@ -2570,8 +2617,8 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_parenthesized_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> ForStatementInit {
+        expression: Expr<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::ParenthesizedExpression(
             self.parenthesized_expression(span, expression).into(),
         ))
@@ -2581,15 +2628,15 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         function_type: FunctionType,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: FunctionBody,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: FunctionBody<B>,
         generator: bool,
         r#async: bool,
-    ) -> ForStatementInit {
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::Function(
             self.function(
                 span,
@@ -2611,16 +2658,16 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         class_type: ClassType,
-        decorators: SubRange<Decorator>,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        super_class: Option<Expr>,
-        super_type_arguments: Option<TsTypeParameterInstantiation>,
-        implements: SubRange<TsClassImplements>,
-        body: ClassBody,
+        decorators: SubRange<Decorator<B>>,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        super_class: Option<Expr<B>>,
+        super_type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        implements: SubRange<TsClassImplements<B>>,
+        body: ClassBody<B>,
         r#abstract: bool,
         declare: bool,
-    ) -> ForStatementInit {
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::Class(
             self.class(
                 span,
@@ -2642,11 +2689,11 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_import_expression(
         &mut self,
         span: Span,
-        source: Expr,
-        options: Option<Expr>,
+        source: Expr<B>,
+        options: Option<Expr<B>>,
         phase: Option<ImportPhase>,
         sync: bool,
-    ) -> ForStatementInit {
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::ImportExpression(
             self.import_expression(span, source, options, phase, sync)
                 .into(),
@@ -2656,8 +2703,8 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_await_expression(
         &mut self,
         span: Span,
-        argument: Expr,
-    ) -> ForStatementInit {
+        argument: Expr<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::AwaitExpression(
             self.await_expression(span, argument).into(),
         ))
@@ -2666,9 +2713,9 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_yield_expression(
         &mut self,
         span: Span,
-        argument: Option<Expr>,
+        argument: Option<Expr<B>>,
         delegate: bool,
-    ) -> ForStatementInit {
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::YieldExpression(
             self.yield_expression(span, argument, delegate).into(),
         ))
@@ -2677,8 +2724,8 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_private_identifier(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> ForStatementInit {
+        name: AstUtf8<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::PrivateIdentifier(
             self.private_identifier(span, name).into(),
         ))
@@ -2687,9 +2734,9 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_ts_as_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> ForStatementInit {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::TsAsExpression(
             self.ts_as_expression(span, expression, type_annotation)
                 .into(),
@@ -2699,9 +2746,9 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_ts_satisfies_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> ForStatementInit {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::TsSatisfiesExpression(
             self.ts_satisfies_expression(span, expression, type_annotation)
                 .into(),
@@ -2711,9 +2758,9 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_ts_type_assertion(
         &mut self,
         span: Span,
-        type_annotation: TsType,
-        expression: Expr,
-    ) -> ForStatementInit {
+        type_annotation: TsType<B>,
+        expression: Expr<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::TsTypeAssertion(
             self.ts_type_assertion(span, type_annotation, expression)
                 .into(),
@@ -2723,8 +2770,8 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_ts_non_null_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> ForStatementInit {
+        expression: Expr<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::TsNonNullExpression(
             self.ts_non_null_expression(span, expression).into(),
         ))
@@ -2733,9 +2780,9 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_ts_instantiation_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_arguments: TsTypeParameterInstantiation,
-    ) -> ForStatementInit {
+        expression: Expr<B>,
+        type_arguments: TsTypeParameterInstantiation<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::TsInstantiationExpression(
             self.ts_instantiation_expression(span, expression, type_arguments)
                 .into(),
@@ -2745,10 +2792,10 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_jsx_element(
         &mut self,
         span: Span,
-        opening_element: JsxOpeningElement,
-        children: SubRange<JsxChild>,
-        closing_element: Option<JsxClosingElement>,
-    ) -> ForStatementInit {
+        opening_element: JsxOpeningElement<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_element: Option<JsxClosingElement<B>>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::JsxElement(
             self.jsx_element(span, opening_element, children, closing_element)
                 .into(),
@@ -2758,10 +2805,10 @@ impl<'a> Ast<'a> {
     pub fn for_statement_init_expr_jsx_fragment(
         &mut self,
         span: Span,
-        opening_fragment: JsxOpeningFragment,
-        children: SubRange<JsxChild>,
-        closing_fragment: JsxClosingFragment,
-    ) -> ForStatementInit {
+        opening_fragment: JsxOpeningFragment<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_fragment: JsxClosingFragment<B>,
+    ) -> ForStatementInit<B> {
         ForStatementInit::Expr(Expr::JsxFragment(
             self.jsx_fragment(span, opening_fragment, children, closing_fragment)
                 .into(),
@@ -2772,9 +2819,9 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         kind: VariableKind,
-        declarators: SubRange<VariableDeclarator>,
+        declarators: SubRange<VariableDeclarator<B>>,
         declare: bool,
-    ) -> ForStatementLeft {
+    ) -> ForStatementLeft<B> {
         ForStatementLeft::VariableDeclaration(
             self.variable_declaration(span, kind, declarators, declare)
                 .into(),
@@ -2784,8 +2831,8 @@ impl<'a> Ast<'a> {
     pub fn for_statement_left_assignment_target_simple_assignment_target_identifier_reference(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> ForStatementLeft {
+        name: AstUtf8<B>,
+    ) -> ForStatementLeft<B> {
         ForStatementLeft::AssignmentTarget(AssignmentTarget::SimpleAssignmentTarget(
             SimpleAssignmentTarget::IdentifierReference(
                 self.identifier_reference(span, name).into(),
@@ -2796,11 +2843,11 @@ impl<'a> Ast<'a> {
     pub fn for_statement_left_assignment_target_simple_assignment_target_member_expression(
         &mut self,
         span: Span,
-        object: Expr,
-        property: PropertyKey,
+        object: Expr<B>,
+        property: PropertyKey<B>,
         computed: bool,
         optional: bool,
-    ) -> ForStatementLeft {
+    ) -> ForStatementLeft<B> {
         ForStatementLeft::AssignmentTarget(AssignmentTarget::SimpleAssignmentTarget(
             SimpleAssignmentTarget::MemberExpression(
                 self.member_expression(span, object, property, computed, optional)
@@ -2812,9 +2859,9 @@ impl<'a> Ast<'a> {
     pub fn for_statement_left_assignment_target_simple_assignment_target_ts_as_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> ForStatementLeft {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> ForStatementLeft<B> {
         ForStatementLeft::AssignmentTarget(AssignmentTarget::SimpleAssignmentTarget(
             SimpleAssignmentTarget::TsAsExpression(
                 self.ts_as_expression(span, expression, type_annotation)
@@ -2826,9 +2873,9 @@ impl<'a> Ast<'a> {
     pub fn for_statement_left_assignment_target_simple_assignment_target_ts_satisfies_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> ForStatementLeft {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> ForStatementLeft<B> {
         ForStatementLeft::AssignmentTarget(AssignmentTarget::SimpleAssignmentTarget(
             SimpleAssignmentTarget::TsSatisfiesExpression(
                 self.ts_satisfies_expression(span, expression, type_annotation)
@@ -2840,9 +2887,9 @@ impl<'a> Ast<'a> {
     pub fn for_statement_left_assignment_target_simple_assignment_target_ts_type_assertion(
         &mut self,
         span: Span,
-        type_annotation: TsType,
-        expression: Expr,
-    ) -> ForStatementLeft {
+        type_annotation: TsType<B>,
+        expression: Expr<B>,
+    ) -> ForStatementLeft<B> {
         ForStatementLeft::AssignmentTarget(AssignmentTarget::SimpleAssignmentTarget(
             SimpleAssignmentTarget::TsTypeAssertion(
                 self.ts_type_assertion(span, type_annotation, expression)
@@ -2854,8 +2901,8 @@ impl<'a> Ast<'a> {
     pub fn for_statement_left_assignment_target_simple_assignment_target_ts_non_null_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> ForStatementLeft {
+        expression: Expr<B>,
+    ) -> ForStatementLeft<B> {
         ForStatementLeft::AssignmentTarget(AssignmentTarget::SimpleAssignmentTarget(
             SimpleAssignmentTarget::TsNonNullExpression(
                 self.ts_non_null_expression(span, expression).into(),
@@ -2866,9 +2913,9 @@ impl<'a> Ast<'a> {
     pub fn for_statement_left_assignment_target_array_pattern(
         &mut self,
         span: Span,
-        elements: SubRange<Option<BindingPattern>>,
-        rest: Option<BindingRestElement>,
-    ) -> ForStatementLeft {
+        elements: SubRange<Option<BindingPattern<B>>>,
+        rest: Option<BindingRestElement<B>>,
+    ) -> ForStatementLeft<B> {
         ForStatementLeft::AssignmentTarget(AssignmentTarget::ArrayAssignmentTarget(
             self.array_pattern(span, elements, rest).into(),
         ))
@@ -2877,9 +2924,9 @@ impl<'a> Ast<'a> {
     pub fn for_statement_left_assignment_target_object_pattern(
         &mut self,
         span: Span,
-        properties: SubRange<BindingProperty>,
-        rest: Option<BindingRestElement>,
-    ) -> ForStatementLeft {
+        properties: SubRange<BindingProperty<B>>,
+        rest: Option<BindingRestElement<B>>,
+    ) -> ForStatementLeft<B> {
         ForStatementLeft::AssignmentTarget(AssignmentTarget::ObjectAssignmentTarget(
             self.object_pattern(span, properties, rest).into(),
         ))
@@ -2888,36 +2935,36 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_function_body(
         &mut self,
         span: Span,
-        directives: SubRange<Directive>,
-        body: SubRange<Stmt>,
-    ) -> ArrowFunctionBody {
+        directives: SubRange<Directive<B>>,
+        body: SubRange<Stmt<B>>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::FunctionBody(self.function_body(span, directives, body).into())
     }
     #[inline]
     pub fn arrow_function_body_expr_identifier_reference(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> ArrowFunctionBody {
+        name: AstUtf8<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::IdentifierReference(
             self.identifier_reference(span, name).into(),
         ))
     }
     #[inline]
-    pub fn arrow_function_body_expr_this_expression(&mut self, span: Span) -> ArrowFunctionBody {
+    pub fn arrow_function_body_expr_this_expression(&mut self, span: Span) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::ThisExpression(self.this_expression(span).into()))
     }
     #[inline]
-    pub fn arrow_function_body_expr_super(&mut self, span: Span) -> ArrowFunctionBody {
+    pub fn arrow_function_body_expr_super(&mut self, span: Span) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::Super(self.super_(span).into()))
     }
     #[inline]
     pub fn arrow_function_body_expr_meta_property(
         &mut self,
         span: Span,
-        meta: IdentifierName,
-        property: IdentifierName,
-    ) -> ArrowFunctionBody {
+        meta: IdentifierName<B>,
+        property: IdentifierName<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::MetaProperty(
             self.meta_property(span, meta, property).into(),
         ))
@@ -2926,9 +2973,9 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_string_literal(
         &mut self,
         span: Span,
-        value: AstWtf8,
-        raw: AstUtf8,
-    ) -> ArrowFunctionBody {
+        value: AstWtf8<B>,
+        raw: AstUtf8<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::StringLiteral(
             self.string_literal(span, value, raw).into(),
         ))
@@ -2938,8 +2985,8 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         value: f64,
-        raw: Option<AstUtf8>,
-    ) -> ArrowFunctionBody {
+        raw: Option<AstUtf8<B>>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::NumericLiteral(
             self.numeric_literal(span, value, raw).into(),
         ))
@@ -2948,8 +2995,8 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_big_int_literal(
         &mut self,
         span: Span,
-        raw: AstUtf8,
-    ) -> ArrowFunctionBody {
+        raw: AstUtf8<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::BigIntLiteral(self.big_int_literal(span, raw).into()))
     }
     #[inline]
@@ -2957,22 +3004,22 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         value: bool,
-    ) -> ArrowFunctionBody {
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::BooleanLiteral(
             self.boolean_literal(span, value).into(),
         ))
     }
     #[inline]
-    pub fn arrow_function_body_expr_null_literal(&mut self, span: Span) -> ArrowFunctionBody {
+    pub fn arrow_function_body_expr_null_literal(&mut self, span: Span) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::NullLiteral(self.null_literal(span).into()))
     }
     #[inline]
     pub fn arrow_function_body_expr_reg_exp_literal(
         &mut self,
         span: Span,
-        pattern: AstUtf8,
-        flags: AstUtf8,
-    ) -> ArrowFunctionBody {
+        pattern: AstUtf8<B>,
+        flags: AstUtf8<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::RegExpLiteral(
             self.reg_exp_literal(span, pattern, flags).into(),
         ))
@@ -2981,9 +3028,9 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_template_literal(
         &mut self,
         span: Span,
-        quasis: SubRange<TemplateElement>,
-        expressions: SubRange<Expr>,
-    ) -> ArrowFunctionBody {
+        quasis: SubRange<TemplateElement<B>>,
+        expressions: SubRange<Expr<B>>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::TemplateLiteral(
             self.template_literal(span, quasis, expressions).into(),
         ))
@@ -2992,10 +3039,10 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_binary_expression(
         &mut self,
         span: Span,
-        left: Expr,
-        right: Expr,
+        left: Expr<B>,
+        right: Expr<B>,
         operator: BinaryOperator,
-    ) -> ArrowFunctionBody {
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::BinaryExpression(
             self.binary_expression(span, left, right, operator).into(),
         ))
@@ -3004,10 +3051,10 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_logical_expression(
         &mut self,
         span: Span,
-        left: Expr,
-        right: Expr,
+        left: Expr<B>,
+        right: Expr<B>,
         operator: LogicalOperator,
-    ) -> ArrowFunctionBody {
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::LogicalExpression(
             self.logical_expression(span, left, right, operator).into(),
         ))
@@ -3016,9 +3063,9 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_unary_expression(
         &mut self,
         span: Span,
-        argument: Expr,
+        argument: Expr<B>,
         operator: UnaryOperator,
-    ) -> ArrowFunctionBody {
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::UnaryExpression(
             self.unary_expression(span, argument, operator).into(),
         ))
@@ -3027,10 +3074,10 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_update_expression(
         &mut self,
         span: Span,
-        argument: SimpleAssignmentTarget,
+        argument: SimpleAssignmentTarget<B>,
         operator: UpdateOperator,
         prefix: bool,
-    ) -> ArrowFunctionBody {
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::UpdateExpression(
             self.update_expression(span, argument, operator, prefix)
                 .into(),
@@ -3040,10 +3087,10 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_assignment_expression(
         &mut self,
         span: Span,
-        left: AssignmentTarget,
-        right: Expr,
+        left: AssignmentTarget<B>,
+        right: Expr<B>,
         operator: AssignmentOperator,
-    ) -> ArrowFunctionBody {
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::AssignmentExpression(
             self.assignment_expression(span, left, right, operator)
                 .into(),
@@ -3053,10 +3100,10 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_conditional_expression(
         &mut self,
         span: Span,
-        test: Expr,
-        consequent: Expr,
-        alternate: Expr,
-    ) -> ArrowFunctionBody {
+        test: Expr<B>,
+        consequent: Expr<B>,
+        alternate: Expr<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::ConditionalExpression(
             self.conditional_expression(span, test, consequent, alternate)
                 .into(),
@@ -3066,8 +3113,8 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_sequence_expression(
         &mut self,
         span: Span,
-        expressions: SubRange<Expr>,
-    ) -> ArrowFunctionBody {
+        expressions: SubRange<Expr<B>>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::SequenceExpression(
             self.sequence_expression(span, expressions).into(),
         ))
@@ -3076,11 +3123,11 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_member_expression(
         &mut self,
         span: Span,
-        object: Expr,
-        property: PropertyKey,
+        object: Expr<B>,
+        property: PropertyKey<B>,
         computed: bool,
         optional: bool,
-    ) -> ArrowFunctionBody {
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::MemberExpression(
             self.member_expression(span, object, property, computed, optional)
                 .into(),
@@ -3090,12 +3137,12 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_call_expression(
         &mut self,
         span: Span,
-        callee: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        arguments: SubRange<Argument>,
+        callee: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        arguments: SubRange<Argument<B>>,
         optional: bool,
         pure: bool,
-    ) -> ArrowFunctionBody {
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::CallExpression(
             self.call_expression(span, callee, type_arguments, arguments, optional, pure)
                 .into(),
@@ -3105,8 +3152,8 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_chain_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> ArrowFunctionBody {
+        expression: Expr<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::ChainExpression(
             self.chain_expression(span, expression).into(),
         ))
@@ -3115,10 +3162,10 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_new_expression(
         &mut self,
         span: Span,
-        callee: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        arguments: SubRange<Argument>,
-    ) -> ArrowFunctionBody {
+        callee: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        arguments: SubRange<Argument<B>>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::NewExpression(
             self.new_expression(span, callee, type_arguments, arguments)
                 .into(),
@@ -3128,10 +3175,10 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_tagged_template_expression(
         &mut self,
         span: Span,
-        tag: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        quasi: TemplateLiteral,
-    ) -> ArrowFunctionBody {
+        tag: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        quasi: TemplateLiteral<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::TaggedTemplateExpression(
             self.tagged_template_expression(span, tag, type_arguments, quasi)
                 .into(),
@@ -3143,11 +3190,11 @@ impl<'a> Ast<'a> {
         span: Span,
         expression: bool,
         r#async: bool,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: ArrowFunctionBody,
-    ) -> ArrowFunctionBody {
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: ArrowFunctionBody<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::ArrowFunctionExpression(
             self.arrow_function_expression(
                 span,
@@ -3165,8 +3212,8 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_array_expression(
         &mut self,
         span: Span,
-        elements: SubRange<Option<Argument>>,
-    ) -> ArrowFunctionBody {
+        elements: SubRange<Option<Argument<B>>>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::ArrayExpression(
             self.array_expression(span, elements).into(),
         ))
@@ -3175,8 +3222,8 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_object_expression(
         &mut self,
         span: Span,
-        properties: SubRange<ObjectPropertyKind>,
-    ) -> ArrowFunctionBody {
+        properties: SubRange<ObjectPropertyKind<B>>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::ObjectExpression(
             self.object_expression(span, properties).into(),
         ))
@@ -3185,8 +3232,8 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_parenthesized_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> ArrowFunctionBody {
+        expression: Expr<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::ParenthesizedExpression(
             self.parenthesized_expression(span, expression).into(),
         ))
@@ -3196,15 +3243,15 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         function_type: FunctionType,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: FunctionBody,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: FunctionBody<B>,
         generator: bool,
         r#async: bool,
-    ) -> ArrowFunctionBody {
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::Function(
             self.function(
                 span,
@@ -3226,16 +3273,16 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         class_type: ClassType,
-        decorators: SubRange<Decorator>,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        super_class: Option<Expr>,
-        super_type_arguments: Option<TsTypeParameterInstantiation>,
-        implements: SubRange<TsClassImplements>,
-        body: ClassBody,
+        decorators: SubRange<Decorator<B>>,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        super_class: Option<Expr<B>>,
+        super_type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        implements: SubRange<TsClassImplements<B>>,
+        body: ClassBody<B>,
         r#abstract: bool,
         declare: bool,
-    ) -> ArrowFunctionBody {
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::Class(
             self.class(
                 span,
@@ -3257,11 +3304,11 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_import_expression(
         &mut self,
         span: Span,
-        source: Expr,
-        options: Option<Expr>,
+        source: Expr<B>,
+        options: Option<Expr<B>>,
         phase: Option<ImportPhase>,
         sync: bool,
-    ) -> ArrowFunctionBody {
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::ImportExpression(
             self.import_expression(span, source, options, phase, sync)
                 .into(),
@@ -3271,8 +3318,8 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_await_expression(
         &mut self,
         span: Span,
-        argument: Expr,
-    ) -> ArrowFunctionBody {
+        argument: Expr<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::AwaitExpression(
             self.await_expression(span, argument).into(),
         ))
@@ -3281,9 +3328,9 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_yield_expression(
         &mut self,
         span: Span,
-        argument: Option<Expr>,
+        argument: Option<Expr<B>>,
         delegate: bool,
-    ) -> ArrowFunctionBody {
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::YieldExpression(
             self.yield_expression(span, argument, delegate).into(),
         ))
@@ -3292,8 +3339,8 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_private_identifier(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> ArrowFunctionBody {
+        name: AstUtf8<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::PrivateIdentifier(
             self.private_identifier(span, name).into(),
         ))
@@ -3302,9 +3349,9 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_ts_as_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> ArrowFunctionBody {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::TsAsExpression(
             self.ts_as_expression(span, expression, type_annotation)
                 .into(),
@@ -3314,9 +3361,9 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_ts_satisfies_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> ArrowFunctionBody {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::TsSatisfiesExpression(
             self.ts_satisfies_expression(span, expression, type_annotation)
                 .into(),
@@ -3326,9 +3373,9 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_ts_type_assertion(
         &mut self,
         span: Span,
-        type_annotation: TsType,
-        expression: Expr,
-    ) -> ArrowFunctionBody {
+        type_annotation: TsType<B>,
+        expression: Expr<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::TsTypeAssertion(
             self.ts_type_assertion(span, type_annotation, expression)
                 .into(),
@@ -3338,8 +3385,8 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_ts_non_null_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> ArrowFunctionBody {
+        expression: Expr<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::TsNonNullExpression(
             self.ts_non_null_expression(span, expression).into(),
         ))
@@ -3348,9 +3395,9 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_ts_instantiation_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_arguments: TsTypeParameterInstantiation,
-    ) -> ArrowFunctionBody {
+        expression: Expr<B>,
+        type_arguments: TsTypeParameterInstantiation<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::TsInstantiationExpression(
             self.ts_instantiation_expression(span, expression, type_arguments)
                 .into(),
@@ -3360,10 +3407,10 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_jsx_element(
         &mut self,
         span: Span,
-        opening_element: JsxOpeningElement,
-        children: SubRange<JsxChild>,
-        closing_element: Option<JsxClosingElement>,
-    ) -> ArrowFunctionBody {
+        opening_element: JsxOpeningElement<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_element: Option<JsxClosingElement<B>>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::JsxElement(
             self.jsx_element(span, opening_element, children, closing_element)
                 .into(),
@@ -3373,10 +3420,10 @@ impl<'a> Ast<'a> {
     pub fn arrow_function_body_expr_jsx_fragment(
         &mut self,
         span: Span,
-        opening_fragment: JsxOpeningFragment,
-        children: SubRange<JsxChild>,
-        closing_fragment: JsxClosingFragment,
-    ) -> ArrowFunctionBody {
+        opening_fragment: JsxOpeningFragment<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_fragment: JsxClosingFragment<B>,
+    ) -> ArrowFunctionBody<B> {
         ArrowFunctionBody::Expr(Expr::JsxFragment(
             self.jsx_fragment(span, opening_fragment, children, closing_fragment)
                 .into(),
@@ -3386,12 +3433,12 @@ impl<'a> Ast<'a> {
     pub fn formal_parameter_item_formal_parameter(
         &mut self,
         span: Span,
-        decorators: SubRange<Decorator>,
-        pattern: FormalParameterPattern,
-        type_annotation: Option<TsTypeAnnotation>,
-        initializer: Option<Expr>,
+        decorators: SubRange<Decorator<B>>,
+        pattern: FormalParameterPattern<B>,
+        type_annotation: Option<TsTypeAnnotation<B>>,
+        initializer: Option<Expr<B>>,
         optional: bool,
-    ) -> FormalParameterItem {
+    ) -> FormalParameterItem<B> {
         FormalParameterItem::FormalParameter(
             self.formal_parameter(
                 span,
@@ -3408,12 +3455,12 @@ impl<'a> Ast<'a> {
     pub fn formal_parameter_item_ts_parameter_property(
         &mut self,
         span: Span,
-        decorators: SubRange<Decorator>,
-        parameter: FormalParameter,
+        decorators: SubRange<Decorator<B>>,
+        parameter: FormalParameter<B>,
         r#override: bool,
         readonly: bool,
         accessibility: Accessibility,
-    ) -> FormalParameterItem {
+    ) -> FormalParameterItem<B> {
         FormalParameterItem::TsParameterProperty(
             self.ts_parameter_property(
                 span,
@@ -3430,35 +3477,35 @@ impl<'a> Ast<'a> {
     pub fn formal_parameter_pattern_binding_identifier(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> FormalParameterPattern {
+        name: AstUtf8<B>,
+    ) -> FormalParameterPattern<B> {
         FormalParameterPattern::BindingIdentifier(self.binding_identifier(span, name).into())
     }
     #[inline]
     pub fn formal_parameter_pattern_array_pattern(
         &mut self,
         span: Span,
-        elements: SubRange<Option<BindingPattern>>,
-        rest: Option<BindingRestElement>,
-    ) -> FormalParameterPattern {
+        elements: SubRange<Option<BindingPattern<B>>>,
+        rest: Option<BindingRestElement<B>>,
+    ) -> FormalParameterPattern<B> {
         FormalParameterPattern::ArrayPattern(self.array_pattern(span, elements, rest).into())
     }
     #[inline]
     pub fn formal_parameter_pattern_object_pattern(
         &mut self,
         span: Span,
-        properties: SubRange<BindingProperty>,
-        rest: Option<BindingRestElement>,
-    ) -> FormalParameterPattern {
+        properties: SubRange<BindingProperty<B>>,
+        rest: Option<BindingRestElement<B>>,
+    ) -> FormalParameterPattern<B> {
         FormalParameterPattern::ObjectPattern(self.object_pattern(span, properties, rest).into())
     }
     #[inline]
     pub fn class_element_method_definition(
         &mut self,
         span: Span,
-        decorators: SubRange<Decorator>,
-        key: PropertyKey,
-        value: Function,
+        decorators: SubRange<Decorator<B>>,
+        key: PropertyKey<B>,
+        value: Function<B>,
         kind: MethodDefinitionKind,
         computed: bool,
         r#static: bool,
@@ -3466,7 +3513,7 @@ impl<'a> Ast<'a> {
         optional: bool,
         r#abstract: bool,
         accessibility: Accessibility,
-    ) -> ClassElement {
+    ) -> ClassElement<B> {
         ClassElement::MethodDefinition(
             self.method_definition(
                 span,
@@ -3488,10 +3535,10 @@ impl<'a> Ast<'a> {
     pub fn class_element_property_definition(
         &mut self,
         span: Span,
-        decorators: SubRange<Decorator>,
-        key: PropertyKey,
-        type_annotation: Option<TsTypeAnnotation>,
-        value: Option<Expr>,
+        decorators: SubRange<Decorator<B>>,
+        key: PropertyKey<B>,
+        type_annotation: Option<TsTypeAnnotation<B>>,
+        value: Option<Expr<B>>,
         computed: bool,
         r#static: bool,
         accessor: bool,
@@ -3502,7 +3549,7 @@ impl<'a> Ast<'a> {
         readonly: bool,
         r#abstract: bool,
         accessibility: Accessibility,
-    ) -> ClassElement {
+    ) -> ClassElement<B> {
         ClassElement::PropertyDefinition(
             self.property_definition(
                 span,
@@ -3525,16 +3572,20 @@ impl<'a> Ast<'a> {
         )
     }
     #[inline]
-    pub fn class_element_static_block(&mut self, span: Span, body: SubRange<Stmt>) -> ClassElement {
+    pub fn class_element_static_block(
+        &mut self,
+        span: Span,
+        body: SubRange<Stmt<B>>,
+    ) -> ClassElement<B> {
         ClassElement::StaticBlock(self.static_block(span, body).into())
     }
     #[inline]
     pub fn class_element_ts_method_definition(
         &mut self,
         span: Span,
-        decorators: SubRange<Decorator>,
-        key: PropertyKey,
-        value: TsFunction,
+        decorators: SubRange<Decorator<B>>,
+        key: PropertyKey<B>,
+        value: TsFunction<B>,
         kind: MethodDefinitionKind,
         computed: bool,
         r#static: bool,
@@ -3542,7 +3593,7 @@ impl<'a> Ast<'a> {
         optional: bool,
         r#abstract: bool,
         accessibility: Accessibility,
-    ) -> ClassElement {
+    ) -> ClassElement<B> {
         ClassElement::TsMethodDefinition(
             self.ts_method_definition(
                 span,
@@ -3564,11 +3615,11 @@ impl<'a> Ast<'a> {
     pub fn class_element_ts_index_signature(
         &mut self,
         span: Span,
-        parameters: SubRange<TsIndexSignatureParameter>,
-        type_annotation: TsTypeAnnotation,
+        parameters: SubRange<TsIndexSignatureParameter<B>>,
+        type_annotation: TsTypeAnnotation<B>,
         readonly: bool,
         r#static: bool,
-    ) -> ClassElement {
+    ) -> ClassElement<B> {
         ClassElement::TsIndexSignature(
             self.ts_index_signature(span, parameters, type_annotation, readonly, r#static)
                 .into(),
@@ -3578,10 +3629,10 @@ impl<'a> Ast<'a> {
     pub fn import_declaration_specifier_import_specifier(
         &mut self,
         span: Span,
-        imported: ModuleExportName,
-        local: BindingIdentifier,
+        imported: ModuleExportName<B>,
+        local: BindingIdentifier<B>,
         import_kind: ImportOrExportKind,
-    ) -> ImportDeclarationSpecifier {
+    ) -> ImportDeclarationSpecifier<B> {
         ImportDeclarationSpecifier::ImportSpecifier(
             self.import_specifier(span, imported, local, import_kind)
                 .into(),
@@ -3591,8 +3642,8 @@ impl<'a> Ast<'a> {
     pub fn import_declaration_specifier_import_default_specifier(
         &mut self,
         span: Span,
-        local: BindingIdentifier,
-    ) -> ImportDeclarationSpecifier {
+        local: BindingIdentifier<B>,
+    ) -> ImportDeclarationSpecifier<B> {
         ImportDeclarationSpecifier::ImportDefaultSpecifier(
             self.import_default_specifier(span, local).into(),
         )
@@ -3601,8 +3652,8 @@ impl<'a> Ast<'a> {
     pub fn import_declaration_specifier_import_namespace_specifier(
         &mut self,
         span: Span,
-        local: BindingIdentifier,
-    ) -> ImportDeclarationSpecifier {
+        local: BindingIdentifier<B>,
+    ) -> ImportDeclarationSpecifier<B> {
         ImportDeclarationSpecifier::ImportNamespaceSpecifier(
             self.import_namespace_specifier(span, local).into(),
         )
@@ -3611,8 +3662,8 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_identifier_reference(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> ExportDefaultDeclarationKind {
+        name: AstUtf8<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::IdentifierReference(
             self.identifier_reference(span, name).into(),
         ))
@@ -3621,23 +3672,23 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_this_expression(
         &mut self,
         span: Span,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::ThisExpression(self.this_expression(span).into()))
     }
     #[inline]
     pub fn export_default_declaration_kind_expr_super(
         &mut self,
         span: Span,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::Super(self.super_(span).into()))
     }
     #[inline]
     pub fn export_default_declaration_kind_expr_meta_property(
         &mut self,
         span: Span,
-        meta: IdentifierName,
-        property: IdentifierName,
-    ) -> ExportDefaultDeclarationKind {
+        meta: IdentifierName<B>,
+        property: IdentifierName<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::MetaProperty(
             self.meta_property(span, meta, property).into(),
         ))
@@ -3646,9 +3697,9 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_string_literal(
         &mut self,
         span: Span,
-        value: AstWtf8,
-        raw: AstUtf8,
-    ) -> ExportDefaultDeclarationKind {
+        value: AstWtf8<B>,
+        raw: AstUtf8<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::StringLiteral(
             self.string_literal(span, value, raw).into(),
         ))
@@ -3658,8 +3709,8 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         value: f64,
-        raw: Option<AstUtf8>,
-    ) -> ExportDefaultDeclarationKind {
+        raw: Option<AstUtf8<B>>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::NumericLiteral(
             self.numeric_literal(span, value, raw).into(),
         ))
@@ -3668,8 +3719,8 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_big_int_literal(
         &mut self,
         span: Span,
-        raw: AstUtf8,
-    ) -> ExportDefaultDeclarationKind {
+        raw: AstUtf8<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::BigIntLiteral(
             self.big_int_literal(span, raw).into(),
         ))
@@ -3679,7 +3730,7 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         value: bool,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::BooleanLiteral(
             self.boolean_literal(span, value).into(),
         ))
@@ -3688,16 +3739,16 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_null_literal(
         &mut self,
         span: Span,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::NullLiteral(self.null_literal(span).into()))
     }
     #[inline]
     pub fn export_default_declaration_kind_expr_reg_exp_literal(
         &mut self,
         span: Span,
-        pattern: AstUtf8,
-        flags: AstUtf8,
-    ) -> ExportDefaultDeclarationKind {
+        pattern: AstUtf8<B>,
+        flags: AstUtf8<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::RegExpLiteral(
             self.reg_exp_literal(span, pattern, flags).into(),
         ))
@@ -3706,9 +3757,9 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_template_literal(
         &mut self,
         span: Span,
-        quasis: SubRange<TemplateElement>,
-        expressions: SubRange<Expr>,
-    ) -> ExportDefaultDeclarationKind {
+        quasis: SubRange<TemplateElement<B>>,
+        expressions: SubRange<Expr<B>>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::TemplateLiteral(
             self.template_literal(span, quasis, expressions).into(),
         ))
@@ -3717,10 +3768,10 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_binary_expression(
         &mut self,
         span: Span,
-        left: Expr,
-        right: Expr,
+        left: Expr<B>,
+        right: Expr<B>,
         operator: BinaryOperator,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::BinaryExpression(
             self.binary_expression(span, left, right, operator).into(),
         ))
@@ -3729,10 +3780,10 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_logical_expression(
         &mut self,
         span: Span,
-        left: Expr,
-        right: Expr,
+        left: Expr<B>,
+        right: Expr<B>,
         operator: LogicalOperator,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::LogicalExpression(
             self.logical_expression(span, left, right, operator).into(),
         ))
@@ -3741,9 +3792,9 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_unary_expression(
         &mut self,
         span: Span,
-        argument: Expr,
+        argument: Expr<B>,
         operator: UnaryOperator,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::UnaryExpression(
             self.unary_expression(span, argument, operator).into(),
         ))
@@ -3752,10 +3803,10 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_update_expression(
         &mut self,
         span: Span,
-        argument: SimpleAssignmentTarget,
+        argument: SimpleAssignmentTarget<B>,
         operator: UpdateOperator,
         prefix: bool,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::UpdateExpression(
             self.update_expression(span, argument, operator, prefix)
                 .into(),
@@ -3765,10 +3816,10 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_assignment_expression(
         &mut self,
         span: Span,
-        left: AssignmentTarget,
-        right: Expr,
+        left: AssignmentTarget<B>,
+        right: Expr<B>,
         operator: AssignmentOperator,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::AssignmentExpression(
             self.assignment_expression(span, left, right, operator)
                 .into(),
@@ -3778,10 +3829,10 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_conditional_expression(
         &mut self,
         span: Span,
-        test: Expr,
-        consequent: Expr,
-        alternate: Expr,
-    ) -> ExportDefaultDeclarationKind {
+        test: Expr<B>,
+        consequent: Expr<B>,
+        alternate: Expr<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::ConditionalExpression(
             self.conditional_expression(span, test, consequent, alternate)
                 .into(),
@@ -3791,8 +3842,8 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_sequence_expression(
         &mut self,
         span: Span,
-        expressions: SubRange<Expr>,
-    ) -> ExportDefaultDeclarationKind {
+        expressions: SubRange<Expr<B>>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::SequenceExpression(
             self.sequence_expression(span, expressions).into(),
         ))
@@ -3801,11 +3852,11 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_member_expression(
         &mut self,
         span: Span,
-        object: Expr,
-        property: PropertyKey,
+        object: Expr<B>,
+        property: PropertyKey<B>,
         computed: bool,
         optional: bool,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::MemberExpression(
             self.member_expression(span, object, property, computed, optional)
                 .into(),
@@ -3815,12 +3866,12 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_call_expression(
         &mut self,
         span: Span,
-        callee: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        arguments: SubRange<Argument>,
+        callee: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        arguments: SubRange<Argument<B>>,
         optional: bool,
         pure: bool,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::CallExpression(
             self.call_expression(span, callee, type_arguments, arguments, optional, pure)
                 .into(),
@@ -3830,8 +3881,8 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_chain_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> ExportDefaultDeclarationKind {
+        expression: Expr<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::ChainExpression(
             self.chain_expression(span, expression).into(),
         ))
@@ -3840,10 +3891,10 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_new_expression(
         &mut self,
         span: Span,
-        callee: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        arguments: SubRange<Argument>,
-    ) -> ExportDefaultDeclarationKind {
+        callee: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        arguments: SubRange<Argument<B>>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::NewExpression(
             self.new_expression(span, callee, type_arguments, arguments)
                 .into(),
@@ -3853,10 +3904,10 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_tagged_template_expression(
         &mut self,
         span: Span,
-        tag: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        quasi: TemplateLiteral,
-    ) -> ExportDefaultDeclarationKind {
+        tag: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        quasi: TemplateLiteral<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::TaggedTemplateExpression(
             self.tagged_template_expression(span, tag, type_arguments, quasi)
                 .into(),
@@ -3868,11 +3919,11 @@ impl<'a> Ast<'a> {
         span: Span,
         expression: bool,
         r#async: bool,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: ArrowFunctionBody,
-    ) -> ExportDefaultDeclarationKind {
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: ArrowFunctionBody<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::ArrowFunctionExpression(
             self.arrow_function_expression(
                 span,
@@ -3890,8 +3941,8 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_array_expression(
         &mut self,
         span: Span,
-        elements: SubRange<Option<Argument>>,
-    ) -> ExportDefaultDeclarationKind {
+        elements: SubRange<Option<Argument<B>>>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::ArrayExpression(
             self.array_expression(span, elements).into(),
         ))
@@ -3900,8 +3951,8 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_object_expression(
         &mut self,
         span: Span,
-        properties: SubRange<ObjectPropertyKind>,
-    ) -> ExportDefaultDeclarationKind {
+        properties: SubRange<ObjectPropertyKind<B>>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::ObjectExpression(
             self.object_expression(span, properties).into(),
         ))
@@ -3910,8 +3961,8 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_parenthesized_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> ExportDefaultDeclarationKind {
+        expression: Expr<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::ParenthesizedExpression(
             self.parenthesized_expression(span, expression).into(),
         ))
@@ -3921,15 +3972,15 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         function_type: FunctionType,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: FunctionBody,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: FunctionBody<B>,
         generator: bool,
         r#async: bool,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::Function(
             self.function(
                 span,
@@ -3951,16 +4002,16 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         class_type: ClassType,
-        decorators: SubRange<Decorator>,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        super_class: Option<Expr>,
-        super_type_arguments: Option<TsTypeParameterInstantiation>,
-        implements: SubRange<TsClassImplements>,
-        body: ClassBody,
+        decorators: SubRange<Decorator<B>>,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        super_class: Option<Expr<B>>,
+        super_type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        implements: SubRange<TsClassImplements<B>>,
+        body: ClassBody<B>,
         r#abstract: bool,
         declare: bool,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::Class(
             self.class(
                 span,
@@ -3982,11 +4033,11 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_import_expression(
         &mut self,
         span: Span,
-        source: Expr,
-        options: Option<Expr>,
+        source: Expr<B>,
+        options: Option<Expr<B>>,
         phase: Option<ImportPhase>,
         sync: bool,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::ImportExpression(
             self.import_expression(span, source, options, phase, sync)
                 .into(),
@@ -3996,8 +4047,8 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_await_expression(
         &mut self,
         span: Span,
-        argument: Expr,
-    ) -> ExportDefaultDeclarationKind {
+        argument: Expr<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::AwaitExpression(
             self.await_expression(span, argument).into(),
         ))
@@ -4006,9 +4057,9 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_yield_expression(
         &mut self,
         span: Span,
-        argument: Option<Expr>,
+        argument: Option<Expr<B>>,
         delegate: bool,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::YieldExpression(
             self.yield_expression(span, argument, delegate).into(),
         ))
@@ -4017,8 +4068,8 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_private_identifier(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> ExportDefaultDeclarationKind {
+        name: AstUtf8<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::PrivateIdentifier(
             self.private_identifier(span, name).into(),
         ))
@@ -4027,9 +4078,9 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_ts_as_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> ExportDefaultDeclarationKind {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::TsAsExpression(
             self.ts_as_expression(span, expression, type_annotation)
                 .into(),
@@ -4039,9 +4090,9 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_ts_satisfies_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> ExportDefaultDeclarationKind {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::TsSatisfiesExpression(
             self.ts_satisfies_expression(span, expression, type_annotation)
                 .into(),
@@ -4051,9 +4102,9 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_ts_type_assertion(
         &mut self,
         span: Span,
-        type_annotation: TsType,
-        expression: Expr,
-    ) -> ExportDefaultDeclarationKind {
+        type_annotation: TsType<B>,
+        expression: Expr<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::TsTypeAssertion(
             self.ts_type_assertion(span, type_annotation, expression)
                 .into(),
@@ -4063,8 +4114,8 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_ts_non_null_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> ExportDefaultDeclarationKind {
+        expression: Expr<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::TsNonNullExpression(
             self.ts_non_null_expression(span, expression).into(),
         ))
@@ -4073,9 +4124,9 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_ts_instantiation_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_arguments: TsTypeParameterInstantiation,
-    ) -> ExportDefaultDeclarationKind {
+        expression: Expr<B>,
+        type_arguments: TsTypeParameterInstantiation<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::TsInstantiationExpression(
             self.ts_instantiation_expression(span, expression, type_arguments)
                 .into(),
@@ -4085,10 +4136,10 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_jsx_element(
         &mut self,
         span: Span,
-        opening_element: JsxOpeningElement,
-        children: SubRange<JsxChild>,
-        closing_element: Option<JsxClosingElement>,
-    ) -> ExportDefaultDeclarationKind {
+        opening_element: JsxOpeningElement<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_element: Option<JsxClosingElement<B>>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::JsxElement(
             self.jsx_element(span, opening_element, children, closing_element)
                 .into(),
@@ -4098,10 +4149,10 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_expr_jsx_fragment(
         &mut self,
         span: Span,
-        opening_fragment: JsxOpeningFragment,
-        children: SubRange<JsxChild>,
-        closing_fragment: JsxClosingFragment,
-    ) -> ExportDefaultDeclarationKind {
+        opening_fragment: JsxOpeningFragment<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_fragment: JsxClosingFragment<B>,
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Expr(Expr::JsxFragment(
             self.jsx_fragment(span, opening_fragment, children, closing_fragment)
                 .into(),
@@ -4112,15 +4163,15 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         function_type: FunctionType,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: FunctionBody,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: FunctionBody<B>,
         generator: bool,
         r#async: bool,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Function(
             self.function(
                 span,
@@ -4142,16 +4193,16 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         class_type: ClassType,
-        decorators: SubRange<Decorator>,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        super_class: Option<Expr>,
-        super_type_arguments: Option<TsTypeParameterInstantiation>,
-        implements: SubRange<TsClassImplements>,
-        body: ClassBody,
+        decorators: SubRange<Decorator<B>>,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        super_class: Option<Expr<B>>,
+        super_type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        implements: SubRange<TsClassImplements<B>>,
+        body: ClassBody<B>,
         r#abstract: bool,
         declare: bool,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::Class(
             self.class(
                 span,
@@ -4173,15 +4224,15 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_ts_function(
         &mut self,
         span: Span,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
         generator: bool,
         r#async: bool,
         declare: bool,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::TsFunction(
             self.ts_function(
                 span,
@@ -4201,23 +4252,23 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration_kind_ts_interface_declaration(
         &mut self,
         span: Span,
-        id: BindingIdentifier,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        extends: SubRange<TsInterfaceHeritage>,
-        body: TsInterfaceBody,
+        id: BindingIdentifier<B>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        extends: SubRange<TsInterfaceHeritage<B>>,
+        body: TsInterfaceBody<B>,
         declare: bool,
-    ) -> ExportDefaultDeclarationKind {
+    ) -> ExportDefaultDeclarationKind<B> {
         ExportDefaultDeclarationKind::TsInterfaceDeclaration(
             self.ts_interface_declaration(span, id, type_parameters, extends, body, declare)
                 .into(),
         )
     }
     #[inline]
-    pub fn super_(&mut self, span: Span) -> Super {
+    pub fn super_(&mut self, span: Span) -> Super<B> {
         Super(self.add_node(span, NodeKind::Super, 0, NodePayload { raw: [0; 8] }))
     }
     #[inline]
-    pub fn this_expression(&mut self, span: Span) -> ThisExpression {
+    pub fn this_expression(&mut self, span: Span) -> ThisExpression<B> {
         ThisExpression(self.add_node(
             span,
             NodeKind::ThisExpression,
@@ -4226,9 +4277,24 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn string_literal(&mut self, span: Span, value: AstWtf8, raw: AstUtf8) -> StringLiteral {
-        let _extra_field0 = unsafe { (ExtraData { wtf8: value }).units };
-        let _extra_field1 = unsafe { (ExtraData { utf8: raw }).units };
+    pub fn string_literal(
+        &mut self,
+        span: Span,
+        value: AstWtf8<B>,
+        raw: AstUtf8<B>,
+    ) -> StringLiteral<B> {
+        let _extra_field0 = unsafe {
+            (ExtraData {
+                wtf8: (value).rebrand(),
+            })
+            .units
+        };
+        let _extra_field1 = unsafe {
+            (ExtraData {
+                utf8: (raw).rebrand(),
+            })
+            .units
+        };
         let _extra_data = [
             _extra_field0[0],
             _extra_field0[1],
@@ -4253,8 +4319,8 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         value: f64,
-        raw: Option<AstUtf8>,
-    ) -> NumericLiteral {
+        raw: Option<AstUtf8<B>>,
+    ) -> NumericLiteral<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 units: {
@@ -4271,10 +4337,7 @@ impl<'a> Ast<'a> {
         };
         let _extra_field1 = unsafe {
             (ExtraData {
-                utf8: (raw).unwrap_or(AstUtf8 {
-                    start: u32::MAX,
-                    end: 0,
-                }),
+                utf8: (raw).map_or(crate::AstUtf8::new(u32::MAX, 0), AstUtf8::rebrand),
             })
             .units
         };
@@ -4298,18 +4361,20 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn big_int_literal(&mut self, span: Span, raw: AstUtf8) -> BigIntLiteral {
+    pub fn big_int_literal(&mut self, span: Span, raw: AstUtf8<B>) -> BigIntLiteral<B> {
         BigIntLiteral(self.add_node(
             span,
             NodeKind::BigIntLiteral,
             0,
             NodePayload {
-                big_int_literal: BigIntLiteralPayload { raw },
+                big_int_literal: BigIntLiteralPayload {
+                    raw: (raw).rebrand(),
+                },
             },
         ))
     }
     #[inline]
-    pub fn boolean_literal(&mut self, span: Span, value: bool) -> BooleanLiteral {
+    pub fn boolean_literal(&mut self, span: Span, value: bool) -> BooleanLiteral<B> {
         BooleanLiteral(self.add_node(
             span,
             NodeKind::BooleanLiteral,
@@ -4320,18 +4385,28 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn null_literal(&mut self, span: Span) -> NullLiteral {
+    pub fn null_literal(&mut self, span: Span) -> NullLiteral<B> {
         NullLiteral(self.add_node(span, NodeKind::NullLiteral, 0, NodePayload { raw: [0; 8] }))
     }
     #[inline]
     pub fn reg_exp_literal(
         &mut self,
         span: Span,
-        pattern: AstUtf8,
-        flags: AstUtf8,
-    ) -> RegExpLiteral {
-        let _extra_field0 = unsafe { (ExtraData { utf8: pattern }).units };
-        let _extra_field1 = unsafe { (ExtraData { utf8: flags }).units };
+        pattern: AstUtf8<B>,
+        flags: AstUtf8<B>,
+    ) -> RegExpLiteral<B> {
+        let _extra_field0 = unsafe {
+            (ExtraData {
+                utf8: (pattern).rebrand(),
+            })
+            .units
+        };
+        let _extra_field1 = unsafe {
+            (ExtraData {
+                utf8: (flags).rebrand(),
+            })
+            .units
+        };
         let _extra_data = [
             _extra_field0[0],
             _extra_field0[1],
@@ -4355,9 +4430,9 @@ impl<'a> Ast<'a> {
     pub fn template_literal(
         &mut self,
         span: Span,
-        quasis: SubRange<TemplateElement>,
-        expressions: SubRange<Expr>,
-    ) -> TemplateLiteral {
+        quasis: SubRange<TemplateElement<B>>,
+        expressions: SubRange<Expr<B>>,
+    ) -> TemplateLiteral<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((quasis).start, (quasis).end),
@@ -4393,13 +4468,23 @@ impl<'a> Ast<'a> {
     pub fn template_element(
         &mut self,
         span: Span,
-        cooked: AstWtf8,
-        raw: AstUtf8,
+        cooked: AstWtf8<B>,
+        raw: AstUtf8<B>,
         tail: bool,
         is_cooked_undefined: bool,
-    ) -> TemplateElement {
-        let _extra_field0 = unsafe { (ExtraData { wtf8: cooked }).units };
-        let _extra_field1 = unsafe { (ExtraData { utf8: raw }).units };
+    ) -> TemplateElement<B> {
+        let _extra_field0 = unsafe {
+            (ExtraData {
+                wtf8: (cooked).rebrand(),
+            })
+            .units
+        };
+        let _extra_field1 = unsafe {
+            (ExtraData {
+                utf8: (raw).rebrand(),
+            })
+            .units
+        };
         let _extra_data = [
             _extra_field0[0],
             _extra_field0[1],
@@ -4420,57 +4505,67 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn identifier_reference(&mut self, span: Span, name: AstUtf8) -> IdentifierReference {
+    pub fn identifier_reference(&mut self, span: Span, name: AstUtf8<B>) -> IdentifierReference<B> {
         IdentifierReference(self.add_node(
             span,
             NodeKind::IdentifierReference,
             0,
             NodePayload {
-                identifier_reference: IdentifierReferencePayload { name },
+                identifier_reference: IdentifierReferencePayload {
+                    name: (name).rebrand(),
+                },
             },
         ))
     }
     #[inline]
-    pub fn private_identifier(&mut self, span: Span, name: AstUtf8) -> PrivateIdentifier {
+    pub fn private_identifier(&mut self, span: Span, name: AstUtf8<B>) -> PrivateIdentifier<B> {
         PrivateIdentifier(self.add_node(
             span,
             NodeKind::PrivateIdentifier,
             0,
             NodePayload {
-                private_identifier: PrivateIdentifierPayload { name },
+                private_identifier: PrivateIdentifierPayload {
+                    name: (name).rebrand(),
+                },
             },
         ))
     }
     #[inline]
-    pub fn binding_identifier(&mut self, span: Span, name: AstUtf8) -> BindingIdentifier {
+    pub fn binding_identifier(&mut self, span: Span, name: AstUtf8<B>) -> BindingIdentifier<B> {
         BindingIdentifier(self.add_node(
             span,
             NodeKind::BindingIdentifier,
             0,
             NodePayload {
-                binding_identifier: BindingIdentifierPayload { name },
+                binding_identifier: BindingIdentifierPayload {
+                    name: (name).rebrand(),
+                },
             },
         ))
     }
     #[inline]
-    pub fn identifier_name(&mut self, span: Span, name: AstUtf8) -> IdentifierName {
+    pub fn identifier_name(&mut self, span: Span, name: AstUtf8<B>) -> IdentifierName<B> {
         IdentifierName(self.add_node(
             span,
             NodeKind::IdentifierName,
             0,
             NodePayload {
-                identifier_name: IdentifierNamePayload { name },
+                identifier_name: IdentifierNamePayload {
+                    name: (name).rebrand(),
+                },
             },
         ))
     }
     #[inline]
-    pub fn label_identifier(&mut self, span: Span, name: AstUtf8) -> LabelIdentifier {
+    pub fn label_identifier(&mut self, span: Span, name: AstUtf8<B>) -> LabelIdentifier<B> {
         LabelIdentifier(self.add_node(
             span,
             NodeKind::LabelIdentifier,
             0,
             NodePayload {
-                label_identifier: LabelIdentifierPayload { name },
+                label_identifier: LabelIdentifierPayload {
+                    name: (name).rebrand(),
+                },
             },
         ))
     }
@@ -4478,15 +4573,18 @@ impl<'a> Ast<'a> {
     pub fn assignment_pattern(
         &mut self,
         span: Span,
-        left: BindingPattern,
-        right: Expr,
-    ) -> AssignmentPattern {
+        left: BindingPattern<B>,
+        right: Expr<B>,
+    ) -> AssignmentPattern<B> {
         AssignmentPattern(self.add_node(
             span,
             NodeKind::AssignmentPattern,
             0,
             NodePayload {
-                assignment_pattern: AssignmentPatternPayload { left, right },
+                assignment_pattern: AssignmentPatternPayload {
+                    left: BindingPattern((left).0.into_raw()),
+                    right: Expr((right).0.into_raw()),
+                },
             },
         ))
     }
@@ -4494,15 +4592,15 @@ impl<'a> Ast<'a> {
     pub fn binding_rest_element(
         &mut self,
         span: Span,
-        argument: BindingPattern,
-    ) -> BindingRestElement {
+        argument: BindingPattern<B>,
+    ) -> BindingRestElement<B> {
         BindingRestElement(self.add_node(
             span,
             NodeKind::BindingRestElement,
             0,
             NodePayload {
                 binding_rest_element: BindingRestElementPayload {
-                    argument,
+                    argument: BindingPattern((argument).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -4512,9 +4610,9 @@ impl<'a> Ast<'a> {
     pub fn array_pattern(
         &mut self,
         span: Span,
-        elements: SubRange<Option<BindingPattern>>,
-        rest: Option<BindingRestElement>,
-    ) -> ArrayPattern {
+        elements: SubRange<Option<BindingPattern<B>>>,
+        rest: Option<BindingRestElement<B>>,
+    ) -> ArrayPattern<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((elements).start, (elements).end),
@@ -4539,9 +4637,9 @@ impl<'a> Ast<'a> {
     pub fn object_pattern(
         &mut self,
         span: Span,
-        properties: SubRange<BindingProperty>,
-        rest: Option<BindingRestElement>,
-    ) -> ObjectPattern {
+        properties: SubRange<BindingProperty<B>>,
+        rest: Option<BindingRestElement<B>>,
+    ) -> ObjectPattern<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((properties).start, (properties).end),
@@ -4566,17 +4664,20 @@ impl<'a> Ast<'a> {
     pub fn binding_property(
         &mut self,
         span: Span,
-        key: PropertyKey,
-        value: BindingPattern,
+        key: PropertyKey<B>,
+        value: BindingPattern<B>,
         shorthand: bool,
         computed: bool,
-    ) -> BindingProperty {
+    ) -> BindingProperty<B> {
         BindingProperty(self.add_node(
             span,
             NodeKind::BindingProperty,
             (shorthand as u8) | ((computed as u8) << 1u8),
             NodePayload {
-                binding_property: BindingPropertyPayload { key, value },
+                binding_property: BindingPropertyPayload {
+                    key: PropertyKey((key).0.into_raw()),
+                    value: BindingPattern((value).0.into_raw()),
+                },
             },
         ))
     }
@@ -4584,16 +4685,19 @@ impl<'a> Ast<'a> {
     pub fn binary_expression(
         &mut self,
         span: Span,
-        left: Expr,
-        right: Expr,
+        left: Expr<B>,
+        right: Expr<B>,
         operator: BinaryOperator,
-    ) -> BinaryExpression {
+    ) -> BinaryExpression<B> {
         BinaryExpression(self.add_node(
             span,
             NodeKind::BinaryExpression,
             (operator as u8),
             NodePayload {
-                binary_expression: BinaryExpressionPayload { left, right },
+                binary_expression: BinaryExpressionPayload {
+                    left: Expr((left).0.into_raw()),
+                    right: Expr((right).0.into_raw()),
+                },
             },
         ))
     }
@@ -4601,16 +4705,19 @@ impl<'a> Ast<'a> {
     pub fn logical_expression(
         &mut self,
         span: Span,
-        left: Expr,
-        right: Expr,
+        left: Expr<B>,
+        right: Expr<B>,
         operator: LogicalOperator,
-    ) -> LogicalExpression {
+    ) -> LogicalExpression<B> {
         LogicalExpression(self.add_node(
             span,
             NodeKind::LogicalExpression,
             (operator as u8),
             NodePayload {
-                logical_expression: LogicalExpressionPayload { left, right },
+                logical_expression: LogicalExpressionPayload {
+                    left: Expr((left).0.into_raw()),
+                    right: Expr((right).0.into_raw()),
+                },
             },
         ))
     }
@@ -4618,16 +4725,16 @@ impl<'a> Ast<'a> {
     pub fn conditional_expression(
         &mut self,
         span: Span,
-        test: Expr,
-        consequent: Expr,
-        alternate: Expr,
-    ) -> ConditionalExpression {
+        test: Expr<B>,
+        consequent: Expr<B>,
+        alternate: Expr<B>,
+    ) -> ConditionalExpression<B> {
         let _extra_data = [
             ExtraDataUnit {
-                node_id: (consequent).node_id(),
+                node_id: (consequent).node_id().into_raw(),
             },
             ExtraDataUnit {
-                node_id: (alternate).node_id(),
+                node_id: (alternate).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -4637,7 +4744,7 @@ impl<'a> Ast<'a> {
             0,
             NodePayload {
                 conditional_expression: ConditionalExpressionPayload {
-                    test,
+                    test: Expr((test).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -4647,16 +4754,16 @@ impl<'a> Ast<'a> {
     pub fn unary_expression(
         &mut self,
         span: Span,
-        argument: Expr,
+        argument: Expr<B>,
         operator: UnaryOperator,
-    ) -> UnaryExpression {
+    ) -> UnaryExpression<B> {
         UnaryExpression(self.add_node(
             span,
             NodeKind::UnaryExpression,
             (operator as u8),
             NodePayload {
                 unary_expression: UnaryExpressionPayload {
-                    argument,
+                    argument: Expr((argument).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -4666,17 +4773,17 @@ impl<'a> Ast<'a> {
     pub fn update_expression(
         &mut self,
         span: Span,
-        argument: SimpleAssignmentTarget,
+        argument: SimpleAssignmentTarget<B>,
         operator: UpdateOperator,
         prefix: bool,
-    ) -> UpdateExpression {
+    ) -> UpdateExpression<B> {
         UpdateExpression(self.add_node(
             span,
             NodeKind::UpdateExpression,
             (operator as u8) | ((prefix as u8) << 1u8),
             NodePayload {
                 update_expression: UpdateExpressionPayload {
-                    argument,
+                    argument: SimpleAssignmentTarget((argument).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -4686,16 +4793,19 @@ impl<'a> Ast<'a> {
     pub fn assignment_expression(
         &mut self,
         span: Span,
-        left: AssignmentTarget,
-        right: Expr,
+        left: AssignmentTarget<B>,
+        right: Expr<B>,
         operator: AssignmentOperator,
-    ) -> AssignmentExpression {
+    ) -> AssignmentExpression<B> {
         AssignmentExpression(self.add_node(
             span,
             NodeKind::AssignmentExpression,
             (operator as u8),
             NodePayload {
-                assignment_expression: AssignmentExpressionPayload { left, right },
+                assignment_expression: AssignmentExpressionPayload {
+                    left: AssignmentTarget((left).0.into_raw()),
+                    right: Expr((right).0.into_raw()),
+                },
             },
         ))
     }
@@ -4704,15 +4814,17 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         kind: VariableKind,
-        declarators: SubRange<VariableDeclarator>,
+        declarators: SubRange<VariableDeclarator<B>>,
         declare: bool,
-    ) -> VariableDeclaration {
+    ) -> VariableDeclaration<B> {
         VariableDeclaration(self.add_node(
             span,
             NodeKind::VariableDeclaration,
             (kind as u8) | ((declare as u8) << 3u8),
             NodePayload {
-                variable_declaration: VariableDeclarationPayload { declarators },
+                variable_declaration: VariableDeclarationPayload {
+                    declarators: (declarators).rebrand(),
+                },
             },
         ))
     }
@@ -4720,11 +4832,11 @@ impl<'a> Ast<'a> {
     pub fn variable_declarator(
         &mut self,
         span: Span,
-        id: BindingPattern,
-        type_annotation: Option<TsTypeAnnotation>,
-        init: Option<Expr>,
+        id: BindingPattern<B>,
+        type_annotation: Option<TsTypeAnnotation<B>>,
+        init: Option<Expr<B>>,
         definite: bool,
-    ) -> VariableDeclarator {
+    ) -> VariableDeclarator<B> {
         let _extra_data = [
             ExtraDataUnit {
                 optional_node_id: (type_annotation)
@@ -4741,7 +4853,7 @@ impl<'a> Ast<'a> {
             (definite as u8),
             NodePayload {
                 variable_declarator: VariableDeclaratorPayload {
-                    id,
+                    id: BindingPattern((id).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -4751,13 +4863,13 @@ impl<'a> Ast<'a> {
     pub fn if_statement(
         &mut self,
         span: Span,
-        test: Expr,
-        consequent: Stmt,
-        alternate: Option<Stmt>,
-    ) -> IfStatement {
+        test: Expr<B>,
+        consequent: Stmt<B>,
+        alternate: Option<Stmt<B>>,
+    ) -> IfStatement<B> {
         let _extra_data = [
             ExtraDataUnit {
-                node_id: (consequent).node_id(),
+                node_id: (consequent).node_id().into_raw(),
             },
             ExtraDataUnit {
                 optional_node_id: (alternate)
@@ -4771,7 +4883,7 @@ impl<'a> Ast<'a> {
             0,
             NodePayload {
                 if_statement: IfStatementPayload {
-                    test,
+                    test: Expr((test).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -4781,9 +4893,9 @@ impl<'a> Ast<'a> {
     pub fn switch_statement(
         &mut self,
         span: Span,
-        discriminant: Expr,
-        cases: SubRange<SwitchCase>,
-    ) -> SwitchStatement {
+        discriminant: Expr<B>,
+        cases: SubRange<SwitchCase<B>>,
+    ) -> SwitchStatement<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((cases).start, (cases).end),
@@ -4798,7 +4910,7 @@ impl<'a> Ast<'a> {
             0,
             NodePayload {
                 switch_statement: SwitchStatementPayload {
-                    discriminant,
+                    discriminant: Expr((discriminant).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -4808,9 +4920,9 @@ impl<'a> Ast<'a> {
     pub fn switch_case(
         &mut self,
         span: Span,
-        test: Option<Expr>,
-        consequent: SubRange<Stmt>,
-    ) -> SwitchCase {
+        test: Option<Expr<B>>,
+        consequent: SubRange<Stmt<B>>,
+    ) -> SwitchCase<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((consequent).start, (consequent).end),
@@ -4835,11 +4947,11 @@ impl<'a> Ast<'a> {
     pub fn for_statement(
         &mut self,
         span: Span,
-        init: Option<ForStatementInit>,
-        test: Option<Expr>,
-        update: Option<Expr>,
-        body: Stmt,
-    ) -> ForStatement {
+        init: Option<ForStatementInit<B>>,
+        test: Option<Expr<B>>,
+        update: Option<Expr<B>>,
+        body: Stmt<B>,
+    ) -> ForStatement<B> {
         let _extra_data = [
             ExtraDataUnit {
                 optional_node_id: (test).map_or(u32::MAX, |node| node.node_id().index() as u32),
@@ -4848,7 +4960,7 @@ impl<'a> Ast<'a> {
                 optional_node_id: (update).map_or(u32::MAX, |node| node.node_id().index() as u32),
             },
             ExtraDataUnit {
-                node_id: (body).node_id(),
+                node_id: (body).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -4868,16 +4980,16 @@ impl<'a> Ast<'a> {
     pub fn for_in_statement(
         &mut self,
         span: Span,
-        left: ForStatementLeft,
-        right: Expr,
-        body: Stmt,
-    ) -> ForInStatement {
+        left: ForStatementLeft<B>,
+        right: Expr<B>,
+        body: Stmt<B>,
+    ) -> ForInStatement<B> {
         let _extra_data = [
             ExtraDataUnit {
-                node_id: (right).node_id(),
+                node_id: (right).node_id().into_raw(),
             },
             ExtraDataUnit {
-                node_id: (body).node_id(),
+                node_id: (body).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -4887,7 +4999,7 @@ impl<'a> Ast<'a> {
             0,
             NodePayload {
                 for_in_statement: ForInStatementPayload {
-                    left,
+                    left: ForStatementLeft((left).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -4897,17 +5009,17 @@ impl<'a> Ast<'a> {
     pub fn for_of_statement(
         &mut self,
         span: Span,
-        left: ForStatementLeft,
-        right: Expr,
-        body: Stmt,
+        left: ForStatementLeft<B>,
+        right: Expr<B>,
+        body: Stmt<B>,
         r#await: bool,
-    ) -> ForOfStatement {
+    ) -> ForOfStatement<B> {
         let _extra_data = [
             ExtraDataUnit {
-                node_id: (right).node_id(),
+                node_id: (right).node_id().into_raw(),
             },
             ExtraDataUnit {
-                node_id: (body).node_id(),
+                node_id: (body).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -4917,7 +5029,7 @@ impl<'a> Ast<'a> {
             (r#await as u8),
             NodePayload {
                 for_of_statement: ForOfStatementPayload {
-                    left,
+                    left: ForStatementLeft((left).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -4927,10 +5039,10 @@ impl<'a> Ast<'a> {
     pub fn try_statement(
         &mut self,
         span: Span,
-        block: BlockStatement,
-        handler: Option<CatchClause>,
-        finalizer: Option<BlockStatement>,
-    ) -> TryStatement {
+        block: BlockStatement<B>,
+        handler: Option<CatchClause<B>>,
+        finalizer: Option<BlockStatement<B>>,
+    ) -> TryStatement<B> {
         let _extra_data = [
             ExtraDataUnit {
                 optional_node_id: (handler).map_or(u32::MAX, |node| node.node_id().index() as u32),
@@ -4947,7 +5059,7 @@ impl<'a> Ast<'a> {
             0,
             NodePayload {
                 try_statement: TryStatementPayload {
-                    block,
+                    block: BlockStatement((block).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -4957,17 +5069,17 @@ impl<'a> Ast<'a> {
     pub fn catch_clause(
         &mut self,
         span: Span,
-        param: Option<BindingPattern>,
-        type_annotation: Option<TsTypeAnnotation>,
-        body: BlockStatement,
-    ) -> CatchClause {
+        param: Option<BindingPattern<B>>,
+        type_annotation: Option<TsTypeAnnotation<B>>,
+        body: BlockStatement<B>,
+    ) -> CatchClause<B> {
         let _extra_data = [
             ExtraDataUnit {
                 optional_node_id: (type_annotation)
                     .map_or(u32::MAX, |node| node.node_id().index() as u32),
             },
             ExtraDataUnit {
-                node_id: (body).node_id(),
+                node_id: (body).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -4987,8 +5099,8 @@ impl<'a> Ast<'a> {
     pub fn break_statement(
         &mut self,
         span: Span,
-        label: Option<LabelIdentifier>,
-    ) -> BreakStatement {
+        label: Option<LabelIdentifier<B>>,
+    ) -> BreakStatement<B> {
         BreakStatement(self.add_node(
             span,
             NodeKind::BreakStatement,
@@ -5005,8 +5117,8 @@ impl<'a> Ast<'a> {
     pub fn continue_statement(
         &mut self,
         span: Span,
-        label: Option<LabelIdentifier>,
-    ) -> ContinueStatement {
+        label: Option<LabelIdentifier<B>>,
+    ) -> ContinueStatement<B> {
         ContinueStatement(self.add_node(
             span,
             NodeKind::ContinueStatement,
@@ -5023,34 +5135,45 @@ impl<'a> Ast<'a> {
     pub fn labeled_statement(
         &mut self,
         span: Span,
-        label: LabelIdentifier,
-        body: Stmt,
-    ) -> LabeledStatement {
+        label: LabelIdentifier<B>,
+        body: Stmt<B>,
+    ) -> LabeledStatement<B> {
         LabeledStatement(self.add_node(
             span,
             NodeKind::LabeledStatement,
             0,
             NodePayload {
-                labeled_statement: LabeledStatementPayload { label, body },
+                labeled_statement: LabeledStatementPayload {
+                    label: LabelIdentifier((label).0.into_raw()),
+                    body: Stmt((body).0.into_raw()),
+                },
             },
         ))
     }
     #[inline]
-    pub fn expression_statement(&mut self, span: Span, expression: Expr) -> ExpressionStatement {
+    pub fn expression_statement(
+        &mut self,
+        span: Span,
+        expression: Expr<B>,
+    ) -> ExpressionStatement<B> {
         ExpressionStatement(self.add_node(
             span,
             NodeKind::ExpressionStatement,
             0,
             NodePayload {
                 expression_statement: ExpressionStatementPayload {
-                    expression,
+                    expression: Expr((expression).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
         ))
     }
     #[inline]
-    pub fn return_statement(&mut self, span: Span, argument: Option<Expr>) -> ReturnStatement {
+    pub fn return_statement(
+        &mut self,
+        span: Span,
+        argument: Option<Expr<B>>,
+    ) -> ReturnStatement<B> {
         ReturnStatement(self.add_node(
             span,
             NodeKind::ReturnStatement,
@@ -5064,21 +5187,21 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn throw_statement(&mut self, span: Span, argument: Expr) -> ThrowStatement {
+    pub fn throw_statement(&mut self, span: Span, argument: Expr<B>) -> ThrowStatement<B> {
         ThrowStatement(self.add_node(
             span,
             NodeKind::ThrowStatement,
             0,
             NodePayload {
                 throw_statement: ThrowStatementPayload {
-                    argument,
+                    argument: Expr((argument).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
         ))
     }
     #[inline]
-    pub fn debugger_statement(&mut self, span: Span) -> DebuggerStatement {
+    pub fn debugger_statement(&mut self, span: Span) -> DebuggerStatement<B> {
         DebuggerStatement(self.add_node(
             span,
             NodeKind::DebuggerStatement,
@@ -5087,7 +5210,7 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn empty_statement(&mut self, span: Span) -> EmptyStatement {
+    pub fn empty_statement(&mut self, span: Span) -> EmptyStatement<B> {
         EmptyStatement(self.add_node(
             span,
             NodeKind::EmptyStatement,
@@ -5099,10 +5222,15 @@ impl<'a> Ast<'a> {
     pub fn directive(
         &mut self,
         span: Span,
-        expression: StringLiteral,
-        value: AstUtf8,
-    ) -> Directive {
-        let _extra_field0 = unsafe { (ExtraData { utf8: value }).units };
+        expression: StringLiteral<B>,
+        value: AstUtf8<B>,
+    ) -> Directive<B> {
+        let _extra_field0 = unsafe {
+            (ExtraData {
+                utf8: (value).rebrand(),
+            })
+            .units
+        };
         let _extra_data = [_extra_field0[0], _extra_field0[1]];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
         Directive(self.add_node(
@@ -5111,21 +5239,21 @@ impl<'a> Ast<'a> {
             0,
             NodePayload {
                 directive: DirectivePayload {
-                    expression,
+                    expression: StringLiteral((expression).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
         ))
     }
     #[inline]
-    pub fn decorator(&mut self, span: Span, expression: Expr) -> Decorator {
+    pub fn decorator(&mut self, span: Span, expression: Expr<B>) -> Decorator<B> {
         Decorator(self.add_node(
             span,
             NodeKind::Decorator,
             0,
             NodePayload {
                 decorator: DecoratorPayload {
-                    expression,
+                    expression: Expr((expression).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -5136,16 +5264,16 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         class_type: ClassType,
-        decorators: SubRange<Decorator>,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        super_class: Option<Expr>,
-        super_type_arguments: Option<TsTypeParameterInstantiation>,
-        implements: SubRange<TsClassImplements>,
-        body: ClassBody,
+        decorators: SubRange<Decorator<B>>,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        super_class: Option<Expr<B>>,
+        super_type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        implements: SubRange<TsClassImplements<B>>,
+        body: ClassBody<B>,
         r#abstract: bool,
         declare: bool,
-    ) -> Class {
+    ) -> Class<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((decorators).start, (decorators).end),
@@ -5176,7 +5304,7 @@ impl<'a> Ast<'a> {
             _extra_field4[0],
             _extra_field4[1],
             ExtraDataUnit {
-                node_id: (body).node_id(),
+                node_id: (body).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -5193,13 +5321,15 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn class_body(&mut self, span: Span, body: SubRange<ClassElement>) -> ClassBody {
+    pub fn class_body(&mut self, span: Span, body: SubRange<ClassElement<B>>) -> ClassBody<B> {
         ClassBody(self.add_node(
             span,
             NodeKind::ClassBody,
             0,
             NodePayload {
-                class_body: ClassBodyPayload { body },
+                class_body: ClassBodyPayload {
+                    body: (body).rebrand(),
+                },
             },
         ))
     }
@@ -5207,9 +5337,9 @@ impl<'a> Ast<'a> {
     pub fn method_definition(
         &mut self,
         span: Span,
-        decorators: SubRange<Decorator>,
-        key: PropertyKey,
-        value: Function,
+        decorators: SubRange<Decorator<B>>,
+        key: PropertyKey<B>,
+        value: Function<B>,
         kind: MethodDefinitionKind,
         computed: bool,
         r#static: bool,
@@ -5217,7 +5347,7 @@ impl<'a> Ast<'a> {
         optional: bool,
         r#abstract: bool,
         accessibility: Accessibility,
-    ) -> MethodDefinition {
+    ) -> MethodDefinition<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((decorators).start, (decorators).end),
@@ -5228,10 +5358,10 @@ impl<'a> Ast<'a> {
             _extra_field0[0],
             _extra_field0[1],
             ExtraDataUnit {
-                node_id: (key).node_id(),
+                node_id: (key).node_id().into_raw(),
             },
             ExtraDataUnit {
-                node_id: (value).node_id(),
+                node_id: (value).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -5257,10 +5387,10 @@ impl<'a> Ast<'a> {
     pub fn property_definition(
         &mut self,
         span: Span,
-        decorators: SubRange<Decorator>,
-        key: PropertyKey,
-        type_annotation: Option<TsTypeAnnotation>,
-        value: Option<Expr>,
+        decorators: SubRange<Decorator<B>>,
+        key: PropertyKey<B>,
+        type_annotation: Option<TsTypeAnnotation<B>>,
+        value: Option<Expr<B>>,
         computed: bool,
         r#static: bool,
         accessor: bool,
@@ -5271,7 +5401,7 @@ impl<'a> Ast<'a> {
         readonly: bool,
         r#abstract: bool,
         accessibility: Accessibility,
-    ) -> PropertyDefinition {
+    ) -> PropertyDefinition<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((decorators).start, (decorators).end),
@@ -5282,7 +5412,7 @@ impl<'a> Ast<'a> {
             _extra_field0[0],
             _extra_field0[1],
             ExtraDataUnit {
-                node_id: (key).node_id(),
+                node_id: (key).node_id().into_raw(),
             },
             ExtraDataUnit {
                 optional_node_id: (type_annotation)
@@ -5315,13 +5445,15 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn static_block(&mut self, span: Span, body: SubRange<Stmt>) -> StaticBlock {
+    pub fn static_block(&mut self, span: Span, body: SubRange<Stmt<B>>) -> StaticBlock<B> {
         StaticBlock(self.add_node(
             span,
             NodeKind::StaticBlock,
             0,
             NodePayload {
-                static_block: StaticBlockPayload { body },
+                static_block: StaticBlockPayload {
+                    body: (body).rebrand(),
+                },
             },
         ))
     }
@@ -5330,15 +5462,15 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         function_type: FunctionType,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: FunctionBody,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: FunctionBody<B>,
         generator: bool,
         r#async: bool,
-    ) -> Function {
+    ) -> Function<B> {
         let _extra_data = [
             ExtraDataUnit {
                 optional_node_id: (type_parameters)
@@ -5349,14 +5481,14 @@ impl<'a> Ast<'a> {
                     .map_or(u32::MAX, |node| node.node_id().index() as u32),
             },
             ExtraDataUnit {
-                node_id: (params).node_id(),
+                node_id: (params).node_id().into_raw(),
             },
             ExtraDataUnit {
                 optional_node_id: (return_type)
                     .map_or(u32::MAX, |node| node.node_id().index() as u32),
             },
             ExtraDataUnit {
-                node_id: (body).node_id(),
+                node_id: (body).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -5376,9 +5508,9 @@ impl<'a> Ast<'a> {
     pub fn function_body(
         &mut self,
         span: Span,
-        directives: SubRange<Directive>,
-        body: SubRange<Stmt>,
-    ) -> FunctionBody {
+        directives: SubRange<Directive<B>>,
+        body: SubRange<Stmt<B>>,
+    ) -> FunctionBody<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((directives).start, (directives).end),
@@ -5411,46 +5543,72 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn block_statement(&mut self, span: Span, body: SubRange<Stmt>) -> BlockStatement {
+    pub fn block_statement(&mut self, span: Span, body: SubRange<Stmt<B>>) -> BlockStatement<B> {
         BlockStatement(self.add_node(
             span,
             NodeKind::BlockStatement,
             0,
             NodePayload {
-                block_statement: BlockStatementPayload { body },
+                block_statement: BlockStatementPayload {
+                    body: (body).rebrand(),
+                },
             },
         ))
     }
     #[inline]
-    pub fn while_statement(&mut self, span: Span, test: Expr, body: Stmt) -> WhileStatement {
+    pub fn while_statement(
+        &mut self,
+        span: Span,
+        test: Expr<B>,
+        body: Stmt<B>,
+    ) -> WhileStatement<B> {
         WhileStatement(self.add_node(
             span,
             NodeKind::WhileStatement,
             0,
             NodePayload {
-                while_statement: WhileStatementPayload { test, body },
+                while_statement: WhileStatementPayload {
+                    test: Expr((test).0.into_raw()),
+                    body: Stmt((body).0.into_raw()),
+                },
             },
         ))
     }
     #[inline]
-    pub fn do_while_statement(&mut self, span: Span, body: Stmt, test: Expr) -> DoWhileStatement {
+    pub fn do_while_statement(
+        &mut self,
+        span: Span,
+        body: Stmt<B>,
+        test: Expr<B>,
+    ) -> DoWhileStatement<B> {
         DoWhileStatement(self.add_node(
             span,
             NodeKind::DoWhileStatement,
             0,
             NodePayload {
-                do_while_statement: DoWhileStatementPayload { body, test },
+                do_while_statement: DoWhileStatementPayload {
+                    body: Stmt((body).0.into_raw()),
+                    test: Expr((test).0.into_raw()),
+                },
             },
         ))
     }
     #[inline]
-    pub fn with_statement(&mut self, span: Span, object: Expr, body: Stmt) -> WithStatement {
+    pub fn with_statement(
+        &mut self,
+        span: Span,
+        object: Expr<B>,
+        body: Stmt<B>,
+    ) -> WithStatement<B> {
         WithStatement(self.add_node(
             span,
             NodeKind::WithStatement,
             0,
             NodePayload {
-                with_statement: WithStatementPayload { object, body },
+                with_statement: WithStatementPayload {
+                    object: Expr((object).0.into_raw()),
+                    body: Stmt((body).0.into_raw()),
+                },
             },
         ))
     }
@@ -5458,10 +5616,10 @@ impl<'a> Ast<'a> {
     pub fn formal_parameters(
         &mut self,
         span: Span,
-        items: SubRange<FormalParameterItem>,
-        rest: Option<FormalParameterRest>,
+        items: SubRange<FormalParameterItem<B>>,
+        rest: Option<FormalParameterRest<B>>,
         kind: FormalParameterKind,
-    ) -> FormalParameters {
+    ) -> FormalParameters<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((items).start, (items).end),
@@ -5486,12 +5644,12 @@ impl<'a> Ast<'a> {
     pub fn formal_parameter(
         &mut self,
         span: Span,
-        decorators: SubRange<Decorator>,
-        pattern: FormalParameterPattern,
-        type_annotation: Option<TsTypeAnnotation>,
-        initializer: Option<Expr>,
+        decorators: SubRange<Decorator<B>>,
+        pattern: FormalParameterPattern<B>,
+        type_annotation: Option<TsTypeAnnotation<B>>,
+        initializer: Option<Expr<B>>,
         optional: bool,
-    ) -> FormalParameter {
+    ) -> FormalParameter<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((decorators).start, (decorators).end),
@@ -5517,7 +5675,7 @@ impl<'a> Ast<'a> {
             (optional as u8),
             NodePayload {
                 formal_parameter: FormalParameterPayload {
-                    pattern,
+                    pattern: FormalParameterPattern((pattern).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -5527,10 +5685,10 @@ impl<'a> Ast<'a> {
     pub fn formal_parameter_rest(
         &mut self,
         span: Span,
-        decorators: SubRange<Decorator>,
-        argument: FormalParameterPattern,
-        type_annotation: Option<TsTypeAnnotation>,
-    ) -> FormalParameterRest {
+        decorators: SubRange<Decorator<B>>,
+        argument: FormalParameterPattern<B>,
+        type_annotation: Option<TsTypeAnnotation<B>>,
+    ) -> FormalParameterRest<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((decorators).start, (decorators).end),
@@ -5552,7 +5710,7 @@ impl<'a> Ast<'a> {
             0,
             NodePayload {
                 formal_parameter_rest: FormalParameterRestPayload {
-                    argument,
+                    argument: FormalParameterPattern((argument).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -5562,14 +5720,16 @@ impl<'a> Ast<'a> {
     pub fn array_expression(
         &mut self,
         span: Span,
-        elements: SubRange<Option<Argument>>,
-    ) -> ArrayExpression {
+        elements: SubRange<Option<Argument<B>>>,
+    ) -> ArrayExpression<B> {
         ArrayExpression(self.add_node(
             span,
             NodeKind::ArrayExpression,
             0,
             NodePayload {
-                array_expression: ArrayExpressionPayload { elements },
+                array_expression: ArrayExpressionPayload {
+                    elements: (elements).rebrand(),
+                },
             },
         ))
     }
@@ -5577,26 +5737,28 @@ impl<'a> Ast<'a> {
     pub fn object_expression(
         &mut self,
         span: Span,
-        properties: SubRange<ObjectPropertyKind>,
-    ) -> ObjectExpression {
+        properties: SubRange<ObjectPropertyKind<B>>,
+    ) -> ObjectExpression<B> {
         ObjectExpression(self.add_node(
             span,
             NodeKind::ObjectExpression,
             0,
             NodePayload {
-                object_expression: ObjectExpressionPayload { properties },
+                object_expression: ObjectExpressionPayload {
+                    properties: (properties).rebrand(),
+                },
             },
         ))
     }
     #[inline]
-    pub fn spread_element(&mut self, span: Span, argument: Expr) -> SpreadElement {
+    pub fn spread_element(&mut self, span: Span, argument: Expr<B>) -> SpreadElement<B> {
         SpreadElement(self.add_node(
             span,
             NodeKind::SpreadElement,
             0,
             NodePayload {
                 spread_element: SpreadElementPayload {
-                    argument,
+                    argument: Expr((argument).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -5606,13 +5768,13 @@ impl<'a> Ast<'a> {
     pub fn object_property(
         &mut self,
         span: Span,
-        key: PropertyKey,
-        value: Expr,
+        key: PropertyKey<B>,
+        value: Expr<B>,
         kind: PropertyKind,
         method: bool,
         shorthand: bool,
         computed: bool,
-    ) -> ObjectProperty {
+    ) -> ObjectProperty<B> {
         ObjectProperty(self.add_node(
             span,
             NodeKind::ObjectProperty,
@@ -5621,7 +5783,10 @@ impl<'a> Ast<'a> {
                 | ((shorthand as u8) << 3u8)
                 | ((computed as u8) << 4u8),
             NodePayload {
-                object_property: ObjectPropertyPayload { key, value },
+                object_property: ObjectPropertyPayload {
+                    key: PropertyKey((key).0.into_raw()),
+                    value: Expr((value).0.into_raw()),
+                },
             },
         ))
     }
@@ -5629,15 +5794,15 @@ impl<'a> Ast<'a> {
     pub fn parenthesized_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> ParenthesizedExpression {
+        expression: Expr<B>,
+    ) -> ParenthesizedExpression<B> {
         ParenthesizedExpression(self.add_node(
             span,
             NodeKind::ParenthesizedExpression,
             0,
             NodePayload {
                 parenthesized_expression: ParenthesizedExpressionPayload {
-                    expression,
+                    expression: Expr((expression).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -5649,21 +5814,21 @@ impl<'a> Ast<'a> {
         span: Span,
         expression: bool,
         r#async: bool,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: ArrowFunctionBody,
-    ) -> ArrowFunctionExpression {
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: ArrowFunctionBody<B>,
+    ) -> ArrowFunctionExpression<B> {
         let _extra_data = [
             ExtraDataUnit {
-                node_id: (params).node_id(),
+                node_id: (params).node_id().into_raw(),
             },
             ExtraDataUnit {
                 optional_node_id: (return_type)
                     .map_or(u32::MAX, |node| node.node_id().index() as u32),
             },
             ExtraDataUnit {
-                node_id: (body).node_id(),
+                node_id: (body).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -5684,14 +5849,16 @@ impl<'a> Ast<'a> {
     pub fn sequence_expression(
         &mut self,
         span: Span,
-        expressions: SubRange<Expr>,
-    ) -> SequenceExpression {
+        expressions: SubRange<Expr<B>>,
+    ) -> SequenceExpression<B> {
         SequenceExpression(self.add_node(
             span,
             NodeKind::SequenceExpression,
             0,
             NodePayload {
-                sequence_expression: SequenceExpressionPayload { expressions },
+                sequence_expression: SequenceExpressionPayload {
+                    expressions: (expressions).rebrand(),
+                },
             },
         ))
     }
@@ -5699,17 +5866,20 @@ impl<'a> Ast<'a> {
     pub fn member_expression(
         &mut self,
         span: Span,
-        object: Expr,
-        property: PropertyKey,
+        object: Expr<B>,
+        property: PropertyKey<B>,
         computed: bool,
         optional: bool,
-    ) -> MemberExpression {
+    ) -> MemberExpression<B> {
         MemberExpression(self.add_node(
             span,
             NodeKind::MemberExpression,
             (computed as u8) | ((optional as u8) << 1u8),
             NodePayload {
-                member_expression: MemberExpressionPayload { object, property },
+                member_expression: MemberExpressionPayload {
+                    object: Expr((object).0.into_raw()),
+                    property: PropertyKey((property).0.into_raw()),
+                },
             },
         ))
     }
@@ -5717,12 +5887,12 @@ impl<'a> Ast<'a> {
     pub fn call_expression(
         &mut self,
         span: Span,
-        callee: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        arguments: SubRange<Argument>,
+        callee: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        arguments: SubRange<Argument<B>>,
         optional: bool,
         pure: bool,
-    ) -> CallExpression {
+    ) -> CallExpression<B> {
         let _extra_field1 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((arguments).start, (arguments).end),
@@ -5744,21 +5914,21 @@ impl<'a> Ast<'a> {
             (optional as u8) | ((pure as u8) << 1u8),
             NodePayload {
                 call_expression: CallExpressionPayload {
-                    callee,
+                    callee: Expr((callee).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
         ))
     }
     #[inline]
-    pub fn chain_expression(&mut self, span: Span, expression: Expr) -> ChainExpression {
+    pub fn chain_expression(&mut self, span: Span, expression: Expr<B>) -> ChainExpression<B> {
         ChainExpression(self.add_node(
             span,
             NodeKind::ChainExpression,
             0,
             NodePayload {
                 chain_expression: ChainExpressionPayload {
-                    expression,
+                    expression: Expr((expression).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -5768,17 +5938,17 @@ impl<'a> Ast<'a> {
     pub fn tagged_template_expression(
         &mut self,
         span: Span,
-        tag: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        quasi: TemplateLiteral,
-    ) -> TaggedTemplateExpression {
+        tag: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        quasi: TemplateLiteral<B>,
+    ) -> TaggedTemplateExpression<B> {
         let _extra_data = [
             ExtraDataUnit {
                 optional_node_id: (type_arguments)
                     .map_or(u32::MAX, |node| node.node_id().index() as u32),
             },
             ExtraDataUnit {
-                node_id: (quasi).node_id(),
+                node_id: (quasi).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -5788,7 +5958,7 @@ impl<'a> Ast<'a> {
             0,
             NodePayload {
                 tagged_template_expression: TaggedTemplateExpressionPayload {
-                    tag,
+                    tag: Expr((tag).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -5798,10 +5968,10 @@ impl<'a> Ast<'a> {
     pub fn new_expression(
         &mut self,
         span: Span,
-        callee: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        arguments: SubRange<Argument>,
-    ) -> NewExpression {
+        callee: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        arguments: SubRange<Argument<B>>,
+    ) -> NewExpression<B> {
         let _extra_field1 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((arguments).start, (arguments).end),
@@ -5823,21 +5993,21 @@ impl<'a> Ast<'a> {
             0,
             NodePayload {
                 new_expression: NewExpressionPayload {
-                    callee,
+                    callee: Expr((callee).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
         ))
     }
     #[inline]
-    pub fn await_expression(&mut self, span: Span, argument: Expr) -> AwaitExpression {
+    pub fn await_expression(&mut self, span: Span, argument: Expr<B>) -> AwaitExpression<B> {
         AwaitExpression(self.add_node(
             span,
             NodeKind::AwaitExpression,
             0,
             NodePayload {
                 await_expression: AwaitExpressionPayload {
-                    argument,
+                    argument: Expr((argument).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -5847,9 +6017,9 @@ impl<'a> Ast<'a> {
     pub fn yield_expression(
         &mut self,
         span: Span,
-        argument: Option<Expr>,
+        argument: Option<Expr<B>>,
         delegate: bool,
-    ) -> YieldExpression {
+    ) -> YieldExpression<B> {
         YieldExpression(self.add_node(
             span,
             NodeKind::YieldExpression,
@@ -5866,15 +6036,18 @@ impl<'a> Ast<'a> {
     pub fn meta_property(
         &mut self,
         span: Span,
-        meta: IdentifierName,
-        property: IdentifierName,
-    ) -> MetaProperty {
+        meta: IdentifierName<B>,
+        property: IdentifierName<B>,
+    ) -> MetaProperty<B> {
         MetaProperty(self.add_node(
             span,
             NodeKind::MetaProperty,
             0,
             NodePayload {
-                meta_property: MetaPropertyPayload { meta, property },
+                meta_property: MetaPropertyPayload {
+                    meta: IdentifierName((meta).0.into_raw()),
+                    property: IdentifierName((property).0.into_raw()),
+                },
             },
         ))
     }
@@ -5882,11 +6055,11 @@ impl<'a> Ast<'a> {
     pub fn import_expression(
         &mut self,
         span: Span,
-        source: Expr,
-        options: Option<Expr>,
+        source: Expr<B>,
+        options: Option<Expr<B>>,
         phase: Option<ImportPhase>,
         sync: bool,
-    ) -> ImportExpression {
+    ) -> ImportExpression<B> {
         let _extra_data = [
             ExtraDataUnit {
                 optional_node_id: (options).map_or(u32::MAX, |node| node.node_id().index() as u32),
@@ -5902,7 +6075,7 @@ impl<'a> Ast<'a> {
             (sync as u8),
             NodePayload {
                 import_expression: ImportExpressionPayload {
-                    source,
+                    source: Expr((source).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -5912,12 +6085,12 @@ impl<'a> Ast<'a> {
     pub fn import_declaration(
         &mut self,
         span: Span,
-        specifiers: SubRange<ImportDeclarationSpecifier>,
-        source: StringLiteral,
-        attributes: SubRange<ImportAttribute>,
+        specifiers: SubRange<ImportDeclarationSpecifier<B>>,
+        source: StringLiteral<B>,
+        attributes: SubRange<ImportAttribute<B>>,
         phase: Option<ImportPhase>,
         import_kind: ImportOrExportKind,
-    ) -> ImportDeclaration {
+    ) -> ImportDeclaration<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((specifiers).start, (specifiers).end),
@@ -5946,7 +6119,7 @@ impl<'a> Ast<'a> {
             (import_kind as u8),
             NodePayload {
                 import_declaration: ImportDeclarationPayload {
-                    source,
+                    source: StringLiteral((source).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -5956,16 +6129,19 @@ impl<'a> Ast<'a> {
     pub fn import_specifier(
         &mut self,
         span: Span,
-        imported: ModuleExportName,
-        local: BindingIdentifier,
+        imported: ModuleExportName<B>,
+        local: BindingIdentifier<B>,
         import_kind: ImportOrExportKind,
-    ) -> ImportSpecifier {
+    ) -> ImportSpecifier<B> {
         ImportSpecifier(self.add_node(
             span,
             NodeKind::ImportSpecifier,
             (import_kind as u8),
             NodePayload {
-                import_specifier: ImportSpecifierPayload { imported, local },
+                import_specifier: ImportSpecifierPayload {
+                    imported: ModuleExportName((imported).0.into_raw()),
+                    local: BindingIdentifier((local).0.into_raw()),
+                },
             },
         ))
     }
@@ -5973,15 +6149,15 @@ impl<'a> Ast<'a> {
     pub fn import_default_specifier(
         &mut self,
         span: Span,
-        local: BindingIdentifier,
-    ) -> ImportDefaultSpecifier {
+        local: BindingIdentifier<B>,
+    ) -> ImportDefaultSpecifier<B> {
         ImportDefaultSpecifier(self.add_node(
             span,
             NodeKind::ImportDefaultSpecifier,
             0,
             NodePayload {
                 import_default_specifier: ImportDefaultSpecifierPayload {
-                    local,
+                    local: BindingIdentifier((local).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -5991,15 +6167,15 @@ impl<'a> Ast<'a> {
     pub fn import_namespace_specifier(
         &mut self,
         span: Span,
-        local: BindingIdentifier,
-    ) -> ImportNamespaceSpecifier {
+        local: BindingIdentifier<B>,
+    ) -> ImportNamespaceSpecifier<B> {
         ImportNamespaceSpecifier(self.add_node(
             span,
             NodeKind::ImportNamespaceSpecifier,
             0,
             NodePayload {
                 import_namespace_specifier: ImportNamespaceSpecifierPayload {
-                    local,
+                    local: BindingIdentifier((local).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -6009,15 +6185,18 @@ impl<'a> Ast<'a> {
     pub fn import_attribute(
         &mut self,
         span: Span,
-        key: ModuleExportName,
-        value: StringLiteral,
-    ) -> ImportAttribute {
+        key: ModuleExportName<B>,
+        value: StringLiteral<B>,
+    ) -> ImportAttribute<B> {
         ImportAttribute(self.add_node(
             span,
             NodeKind::ImportAttribute,
             0,
             NodePayload {
-                import_attribute: ImportAttributePayload { key, value },
+                import_attribute: ImportAttributePayload {
+                    key: ModuleExportName((key).0.into_raw()),
+                    value: StringLiteral((value).0.into_raw()),
+                },
             },
         ))
     }
@@ -6025,12 +6204,12 @@ impl<'a> Ast<'a> {
     pub fn export_named_declaration(
         &mut self,
         span: Span,
-        declaration: Option<Decl>,
-        specifiers: SubRange<ExportSpecifier>,
-        source: Option<StringLiteral>,
-        attributes: SubRange<ImportAttribute>,
+        declaration: Option<Decl<B>>,
+        specifiers: SubRange<ExportSpecifier<B>>,
+        source: Option<StringLiteral<B>>,
+        attributes: SubRange<ImportAttribute<B>>,
         export_kind: ImportOrExportKind,
-    ) -> ExportNamedDeclaration {
+    ) -> ExportNamedDeclaration<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((specifiers).start, (specifiers).end),
@@ -6069,15 +6248,15 @@ impl<'a> Ast<'a> {
     pub fn export_default_declaration(
         &mut self,
         span: Span,
-        declaration: ExportDefaultDeclarationKind,
-    ) -> ExportDefaultDeclaration {
+        declaration: ExportDefaultDeclarationKind<B>,
+    ) -> ExportDefaultDeclaration<B> {
         ExportDefaultDeclaration(self.add_node(
             span,
             NodeKind::ExportDefaultDeclaration,
             0,
             NodePayload {
                 export_default_declaration: ExportDefaultDeclarationPayload {
-                    declaration,
+                    declaration: ExportDefaultDeclarationKind((declaration).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -6087,11 +6266,11 @@ impl<'a> Ast<'a> {
     pub fn export_all_declaration(
         &mut self,
         span: Span,
-        exported: Option<ModuleExportName>,
-        source: StringLiteral,
-        attributes: SubRange<ImportAttribute>,
+        exported: Option<ModuleExportName<B>>,
+        source: StringLiteral<B>,
+        attributes: SubRange<ImportAttribute<B>>,
         export_kind: ImportOrExportKind,
-    ) -> ExportAllDeclaration {
+    ) -> ExportAllDeclaration<B> {
         let _extra_field1 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((attributes).start, (attributes).end),
@@ -6100,7 +6279,7 @@ impl<'a> Ast<'a> {
         };
         let _extra_data = [
             ExtraDataUnit {
-                node_id: (source).node_id(),
+                node_id: (source).node_id().into_raw(),
             },
             _extra_field1[0],
             _extra_field1[1],
@@ -6122,93 +6301,98 @@ impl<'a> Ast<'a> {
     pub fn export_specifier(
         &mut self,
         span: Span,
-        local: ModuleExportName,
-        exported: ModuleExportName,
+        local: ModuleExportName<B>,
+        exported: ModuleExportName<B>,
         export_kind: ImportOrExportKind,
-    ) -> ExportSpecifier {
+    ) -> ExportSpecifier<B> {
         ExportSpecifier(self.add_node(
             span,
             NodeKind::ExportSpecifier,
             (export_kind as u8),
             NodePayload {
-                export_specifier: ExportSpecifierPayload { local, exported },
+                export_specifier: ExportSpecifierPayload {
+                    local: ModuleExportName((local).0.into_raw()),
+                    exported: ModuleExportName((exported).0.into_raw()),
+                },
             },
         ))
     }
     #[inline]
-    pub fn hashbang(&mut self, span: Span, value: AstUtf8) -> Hashbang {
+    pub fn hashbang(&mut self, span: Span, value: AstUtf8<B>) -> Hashbang<B> {
         Hashbang(self.add_node(
             span,
             NodeKind::Hashbang,
             0,
             NodePayload {
-                hashbang: HashbangPayload { value },
+                hashbang: HashbangPayload {
+                    value: (value).rebrand(),
+                },
             },
         ))
     }
     #[inline]
-    pub fn ts_type_ts_any_keyword(&mut self, span: Span) -> TsType {
+    pub fn ts_type_ts_any_keyword(&mut self, span: Span) -> TsType<B> {
         TsType::TsAnyKeyword(self.ts_any_keyword(span).into())
     }
     #[inline]
-    pub fn ts_type_ts_unknown_keyword(&mut self, span: Span) -> TsType {
+    pub fn ts_type_ts_unknown_keyword(&mut self, span: Span) -> TsType<B> {
         TsType::TsUnknownKeyword(self.ts_unknown_keyword(span).into())
     }
     #[inline]
-    pub fn ts_type_ts_never_keyword(&mut self, span: Span) -> TsType {
+    pub fn ts_type_ts_never_keyword(&mut self, span: Span) -> TsType<B> {
         TsType::TsNeverKeyword(self.ts_never_keyword(span).into())
     }
     #[inline]
-    pub fn ts_type_ts_void_keyword(&mut self, span: Span) -> TsType {
+    pub fn ts_type_ts_void_keyword(&mut self, span: Span) -> TsType<B> {
         TsType::TsVoidKeyword(self.ts_void_keyword(span).into())
     }
     #[inline]
-    pub fn ts_type_ts_null_keyword(&mut self, span: Span) -> TsType {
+    pub fn ts_type_ts_null_keyword(&mut self, span: Span) -> TsType<B> {
         TsType::TsNullKeyword(self.ts_null_keyword(span).into())
     }
     #[inline]
-    pub fn ts_type_ts_undefined_keyword(&mut self, span: Span) -> TsType {
+    pub fn ts_type_ts_undefined_keyword(&mut self, span: Span) -> TsType<B> {
         TsType::TsUndefinedKeyword(self.ts_undefined_keyword(span).into())
     }
     #[inline]
-    pub fn ts_type_ts_string_keyword(&mut self, span: Span) -> TsType {
+    pub fn ts_type_ts_string_keyword(&mut self, span: Span) -> TsType<B> {
         TsType::TsStringKeyword(self.ts_string_keyword(span).into())
     }
     #[inline]
-    pub fn ts_type_ts_number_keyword(&mut self, span: Span) -> TsType {
+    pub fn ts_type_ts_number_keyword(&mut self, span: Span) -> TsType<B> {
         TsType::TsNumberKeyword(self.ts_number_keyword(span).into())
     }
     #[inline]
-    pub fn ts_type_ts_big_int_keyword(&mut self, span: Span) -> TsType {
+    pub fn ts_type_ts_big_int_keyword(&mut self, span: Span) -> TsType<B> {
         TsType::TsBigIntKeyword(self.ts_big_int_keyword(span).into())
     }
     #[inline]
-    pub fn ts_type_ts_boolean_keyword(&mut self, span: Span) -> TsType {
+    pub fn ts_type_ts_boolean_keyword(&mut self, span: Span) -> TsType<B> {
         TsType::TsBooleanKeyword(self.ts_boolean_keyword(span).into())
     }
     #[inline]
-    pub fn ts_type_ts_symbol_keyword(&mut self, span: Span) -> TsType {
+    pub fn ts_type_ts_symbol_keyword(&mut self, span: Span) -> TsType<B> {
         TsType::TsSymbolKeyword(self.ts_symbol_keyword(span).into())
     }
     #[inline]
-    pub fn ts_type_ts_object_keyword(&mut self, span: Span) -> TsType {
+    pub fn ts_type_ts_object_keyword(&mut self, span: Span) -> TsType<B> {
         TsType::TsObjectKeyword(self.ts_object_keyword(span).into())
     }
     #[inline]
-    pub fn ts_type_ts_intrinsic_keyword(&mut self, span: Span) -> TsType {
+    pub fn ts_type_ts_intrinsic_keyword(&mut self, span: Span) -> TsType<B> {
         TsType::TsIntrinsicKeyword(self.ts_intrinsic_keyword(span).into())
     }
     #[inline]
-    pub fn ts_type_ts_this_type(&mut self, span: Span) -> TsType {
+    pub fn ts_type_ts_this_type(&mut self, span: Span) -> TsType<B> {
         TsType::TsThisType(self.ts_this_type(span).into())
     }
     #[inline]
     pub fn ts_type_ts_type_reference(
         &mut self,
         span: Span,
-        type_name: TsTypeName,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-    ) -> TsType {
+        type_name: TsTypeName<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+    ) -> TsType<B> {
         TsType::TsTypeReference(
             self.ts_type_reference(span, type_name, type_arguments)
                 .into(),
@@ -6218,49 +6402,49 @@ impl<'a> Ast<'a> {
     pub fn ts_type_ts_type_query(
         &mut self,
         span: Span,
-        expr_name: TsTypeQueryExprName,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-    ) -> TsType {
+        expr_name: TsTypeQueryExprName<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+    ) -> TsType<B> {
         TsType::TsTypeQuery(self.ts_type_query(span, expr_name, type_arguments).into())
     }
     #[inline]
     pub fn ts_type_ts_import_type(
         &mut self,
         span: Span,
-        source: StringLiteral,
-        options: Option<Expr>,
-        qualifier: Option<TsImportTypeQualifier>,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-    ) -> TsType {
+        source: StringLiteral<B>,
+        options: Option<Expr<B>>,
+        qualifier: Option<TsImportTypeQualifier<B>>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+    ) -> TsType<B> {
         TsType::TsImportType(
             self.ts_import_type(span, source, options, qualifier, type_arguments)
                 .into(),
         )
     }
     #[inline]
-    pub fn ts_type_ts_literal_type(&mut self, span: Span, literal: TsLiteral) -> TsType {
+    pub fn ts_type_ts_literal_type(&mut self, span: Span, literal: TsLiteral<B>) -> TsType<B> {
         TsType::TsLiteralType(self.ts_literal_type(span, literal).into())
     }
     #[inline]
     pub fn ts_type_ts_template_literal_type(
         &mut self,
         span: Span,
-        quasis: SubRange<TemplateElement>,
-        types: SubRange<TsType>,
-    ) -> TsType {
+        quasis: SubRange<TemplateElement<B>>,
+        types: SubRange<TsType<B>>,
+    ) -> TsType<B> {
         TsType::TsTemplateLiteralType(self.ts_template_literal_type(span, quasis, types).into())
     }
     #[inline]
-    pub fn ts_type_ts_array_type(&mut self, span: Span, element_type: TsType) -> TsType {
+    pub fn ts_type_ts_array_type(&mut self, span: Span, element_type: TsType<B>) -> TsType<B> {
         TsType::TsArrayType(self.ts_array_type(span, element_type).into())
     }
     #[inline]
     pub fn ts_type_ts_indexed_access_type(
         &mut self,
         span: Span,
-        object_type: TsType,
-        index_type: TsType,
-    ) -> TsType {
+        object_type: TsType<B>,
+        index_type: TsType<B>,
+    ) -> TsType<B> {
         TsType::TsIndexedAccessType(
             self.ts_indexed_access_type(span, object_type, index_type)
                 .into(),
@@ -6270,25 +6454,33 @@ impl<'a> Ast<'a> {
     pub fn ts_type_ts_tuple_type(
         &mut self,
         span: Span,
-        element_types: SubRange<TsTupleElement>,
-    ) -> TsType {
+        element_types: SubRange<TsTupleElement<B>>,
+    ) -> TsType<B> {
         TsType::TsTupleType(self.ts_tuple_type(span, element_types).into())
     }
     #[inline]
-    pub fn ts_type_ts_optional_type(&mut self, span: Span, type_annotation: TsType) -> TsType {
+    pub fn ts_type_ts_optional_type(
+        &mut self,
+        span: Span,
+        type_annotation: TsType<B>,
+    ) -> TsType<B> {
         TsType::TsOptionalType(self.ts_optional_type(span, type_annotation).into())
     }
     #[inline]
-    pub fn ts_type_ts_rest_type(&mut self, span: Span, type_annotation: TsTupleElement) -> TsType {
+    pub fn ts_type_ts_rest_type(
+        &mut self,
+        span: Span,
+        type_annotation: TsTupleElement<B>,
+    ) -> TsType<B> {
         TsType::TsRestType(self.ts_rest_type(span, type_annotation).into())
     }
     #[inline]
     pub fn ts_type_ts_js_doc_nullable_type(
         &mut self,
         span: Span,
-        type_annotation: TsType,
+        type_annotation: TsType<B>,
         postfix: bool,
-    ) -> TsType {
+    ) -> TsType<B> {
         TsType::TsJsDocNullableType(
             self.ts_js_doc_nullable_type(span, type_annotation, postfix)
                 .into(),
@@ -6298,42 +6490,50 @@ impl<'a> Ast<'a> {
     pub fn ts_type_ts_js_doc_non_nullable_type(
         &mut self,
         span: Span,
-        type_annotation: TsType,
+        type_annotation: TsType<B>,
         postfix: bool,
-    ) -> TsType {
+    ) -> TsType<B> {
         TsType::TsJsDocNonNullableType(
             self.ts_js_doc_non_nullable_type(span, type_annotation, postfix)
                 .into(),
         )
     }
     #[inline]
-    pub fn ts_type_ts_js_doc_unknown_type(&mut self, span: Span) -> TsType {
+    pub fn ts_type_ts_js_doc_unknown_type(&mut self, span: Span) -> TsType<B> {
         TsType::TsJsDocUnknownType(self.ts_js_doc_unknown_type(span).into())
     }
     #[inline]
-    pub fn ts_type_ts_union_type(&mut self, span: Span, types: SubRange<TsType>) -> TsType {
+    pub fn ts_type_ts_union_type(&mut self, span: Span, types: SubRange<TsType<B>>) -> TsType<B> {
         TsType::TsUnionType(self.ts_union_type(span, types).into())
     }
     #[inline]
-    pub fn ts_type_ts_intersection_type(&mut self, span: Span, types: SubRange<TsType>) -> TsType {
+    pub fn ts_type_ts_intersection_type(
+        &mut self,
+        span: Span,
+        types: SubRange<TsType<B>>,
+    ) -> TsType<B> {
         TsType::TsIntersectionType(self.ts_intersection_type(span, types).into())
     }
     #[inline]
     pub fn ts_type_ts_conditional_type(
         &mut self,
         span: Span,
-        check_type: TsType,
-        extends_type: TsType,
-        true_type: TsType,
-        false_type: TsType,
-    ) -> TsType {
+        check_type: TsType<B>,
+        extends_type: TsType<B>,
+        true_type: TsType<B>,
+        false_type: TsType<B>,
+    ) -> TsType<B> {
         TsType::TsConditionalType(
             self.ts_conditional_type(span, check_type, extends_type, true_type, false_type)
                 .into(),
         )
     }
     #[inline]
-    pub fn ts_type_ts_infer_type(&mut self, span: Span, type_parameter: TsTypeParameter) -> TsType {
+    pub fn ts_type_ts_infer_type(
+        &mut self,
+        span: Span,
+        type_parameter: TsTypeParameter<B>,
+    ) -> TsType<B> {
         TsType::TsInferType(self.ts_infer_type(span, type_parameter).into())
     }
     #[inline]
@@ -6341,26 +6541,30 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         operator: TsTypeOperatorKind,
-        type_annotation: TsType,
-    ) -> TsType {
+        type_annotation: TsType<B>,
+    ) -> TsType<B> {
         TsType::TsTypeOperator(
             self.ts_type_operator(span, operator, type_annotation)
                 .into(),
         )
     }
     #[inline]
-    pub fn ts_type_ts_parenthesized_type(&mut self, span: Span, type_annotation: TsType) -> TsType {
+    pub fn ts_type_ts_parenthesized_type(
+        &mut self,
+        span: Span,
+        type_annotation: TsType<B>,
+    ) -> TsType<B> {
         TsType::TsParenthesizedType(self.ts_parenthesized_type(span, type_annotation).into())
     }
     #[inline]
     pub fn ts_type_ts_function_type(
         &mut self,
         span: Span,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: TsTypeAnnotation,
-    ) -> TsType {
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: TsTypeAnnotation<B>,
+    ) -> TsType<B> {
         TsType::TsFunctionType(
             self.ts_function_type(span, type_parameters, this_param, params, return_type)
                 .into(),
@@ -6370,11 +6574,11 @@ impl<'a> Ast<'a> {
     pub fn ts_type_ts_constructor_type(
         &mut self,
         span: Span,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        params: FormalParameters,
-        return_type: TsTypeAnnotation,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        params: FormalParameters<B>,
+        return_type: TsTypeAnnotation<B>,
         r#abstract: bool,
-    ) -> TsType {
+    ) -> TsType<B> {
         TsType::TsConstructorType(
             self.ts_constructor_type(span, type_parameters, params, return_type, r#abstract)
                 .into(),
@@ -6384,10 +6588,10 @@ impl<'a> Ast<'a> {
     pub fn ts_type_ts_type_predicate(
         &mut self,
         span: Span,
-        parameter_name: TsTypePredicateName,
-        type_annotation: Option<TsTypeAnnotation>,
+        parameter_name: TsTypePredicateName<B>,
+        type_annotation: Option<TsTypeAnnotation<B>>,
         asserts: bool,
-    ) -> TsType {
+    ) -> TsType<B> {
         TsType::TsTypePredicate(
             self.ts_type_predicate(span, parameter_name, type_annotation, asserts)
                 .into(),
@@ -6397,21 +6601,21 @@ impl<'a> Ast<'a> {
     pub fn ts_type_ts_type_literal(
         &mut self,
         span: Span,
-        members: SubRange<TsTypeElement>,
-    ) -> TsType {
+        members: SubRange<TsTypeElement<B>>,
+    ) -> TsType<B> {
         TsType::TsTypeLiteral(self.ts_type_literal(span, members).into())
     }
     #[inline]
     pub fn ts_type_ts_mapped_type(
         &mut self,
         span: Span,
-        key: BindingIdentifier,
-        constraint: TsType,
-        name_type: Option<TsType>,
-        type_annotation: Option<TsType>,
+        key: BindingIdentifier<B>,
+        constraint: TsType<B>,
+        name_type: Option<TsType<B>>,
+        type_annotation: Option<TsType<B>>,
         optional: TsMappedTypeModifier,
         readonly: TsMappedTypeModifier,
-    ) -> TsType {
+    ) -> TsType<B> {
         TsType::TsMappedType(
             self.ts_mapped_type(
                 span,
@@ -6426,78 +6630,82 @@ impl<'a> Ast<'a> {
         )
     }
     #[inline]
-    pub fn ts_type_name_identifier_reference(&mut self, span: Span, name: AstUtf8) -> TsTypeName {
+    pub fn ts_type_name_identifier_reference(
+        &mut self,
+        span: Span,
+        name: AstUtf8<B>,
+    ) -> TsTypeName<B> {
         TsTypeName::IdentifierReference(self.identifier_reference(span, name).into())
     }
     #[inline]
     pub fn ts_type_name_ts_qualified_name(
         &mut self,
         span: Span,
-        left: TsQualifiedNameLeft,
-        right: IdentifierName,
-    ) -> TsTypeName {
+        left: TsQualifiedNameLeft<B>,
+        right: IdentifierName<B>,
+    ) -> TsTypeName<B> {
         TsTypeName::TsQualifiedName(self.ts_qualified_name(span, left, right).into())
     }
     #[inline]
     pub fn ts_qualified_name_left_identifier_reference(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> TsQualifiedNameLeft {
+        name: AstUtf8<B>,
+    ) -> TsQualifiedNameLeft<B> {
         TsQualifiedNameLeft::IdentifierReference(self.identifier_reference(span, name).into())
     }
     #[inline]
     pub fn ts_qualified_name_left_identifier_name(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> TsQualifiedNameLeft {
+        name: AstUtf8<B>,
+    ) -> TsQualifiedNameLeft<B> {
         TsQualifiedNameLeft::IdentifierName(self.identifier_name(span, name).into())
     }
     #[inline]
     pub fn ts_qualified_name_left_binding_identifier(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> TsQualifiedNameLeft {
+        name: AstUtf8<B>,
+    ) -> TsQualifiedNameLeft<B> {
         TsQualifiedNameLeft::BindingIdentifier(self.binding_identifier(span, name).into())
     }
     #[inline]
-    pub fn ts_qualified_name_left_this_expression(&mut self, span: Span) -> TsQualifiedNameLeft {
+    pub fn ts_qualified_name_left_this_expression(&mut self, span: Span) -> TsQualifiedNameLeft<B> {
         TsQualifiedNameLeft::ThisExpression(self.this_expression(span).into())
     }
     #[inline]
     pub fn ts_qualified_name_left_ts_qualified_name(
         &mut self,
         span: Span,
-        left: TsQualifiedNameLeft,
-        right: IdentifierName,
-    ) -> TsQualifiedNameLeft {
+        left: TsQualifiedNameLeft<B>,
+        right: IdentifierName<B>,
+    ) -> TsQualifiedNameLeft<B> {
         TsQualifiedNameLeft::TsQualifiedName(self.ts_qualified_name(span, left, right).into())
     }
     #[inline]
     pub fn ts_import_type_qualifier_identifier_name(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> TsImportTypeQualifier {
+        name: AstUtf8<B>,
+    ) -> TsImportTypeQualifier<B> {
         TsImportTypeQualifier::IdentifierName(self.identifier_name(span, name).into())
     }
     #[inline]
     pub fn ts_import_type_qualifier_ts_qualified_name(
         &mut self,
         span: Span,
-        left: TsQualifiedNameLeft,
-        right: IdentifierName,
-    ) -> TsImportTypeQualifier {
+        left: TsQualifiedNameLeft<B>,
+        right: IdentifierName<B>,
+    ) -> TsImportTypeQualifier<B> {
         TsImportTypeQualifier::TsQualifiedName(self.ts_qualified_name(span, left, right).into())
     }
     #[inline]
     pub fn ts_type_query_expr_name_ts_type_name_identifier_reference(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> TsTypeQueryExprName {
+        name: AstUtf8<B>,
+    ) -> TsTypeQueryExprName<B> {
         TsTypeQueryExprName::TsTypeName(TsTypeName::IdentifierReference(
             self.identifier_reference(span, name).into(),
         ))
@@ -6506,26 +6714,29 @@ impl<'a> Ast<'a> {
     pub fn ts_type_query_expr_name_ts_type_name_ts_qualified_name(
         &mut self,
         span: Span,
-        left: TsQualifiedNameLeft,
-        right: IdentifierName,
-    ) -> TsTypeQueryExprName {
+        left: TsQualifiedNameLeft<B>,
+        right: IdentifierName<B>,
+    ) -> TsTypeQueryExprName<B> {
         TsTypeQueryExprName::TsTypeName(TsTypeName::TsQualifiedName(
             self.ts_qualified_name(span, left, right).into(),
         ))
     }
     #[inline]
-    pub fn ts_type_query_expr_name_this_expression(&mut self, span: Span) -> TsTypeQueryExprName {
+    pub fn ts_type_query_expr_name_this_expression(
+        &mut self,
+        span: Span,
+    ) -> TsTypeQueryExprName<B> {
         TsTypeQueryExprName::ThisExpression(self.this_expression(span).into())
     }
     #[inline]
     pub fn ts_type_query_expr_name_ts_import_type(
         &mut self,
         span: Span,
-        source: StringLiteral,
-        options: Option<Expr>,
-        qualifier: Option<TsImportTypeQualifier>,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-    ) -> TsTypeQueryExprName {
+        source: StringLiteral<B>,
+        options: Option<Expr<B>>,
+        qualifier: Option<TsImportTypeQualifier<B>>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+    ) -> TsTypeQueryExprName<B> {
         TsTypeQueryExprName::TsImportType(
             self.ts_import_type(span, source, options, qualifier, type_arguments)
                 .into(),
@@ -6535,9 +6746,9 @@ impl<'a> Ast<'a> {
     pub fn ts_literal_string_literal(
         &mut self,
         span: Span,
-        value: AstWtf8,
-        raw: AstUtf8,
-    ) -> TsLiteral {
+        value: AstWtf8<B>,
+        raw: AstUtf8<B>,
+    ) -> TsLiteral<B> {
         TsLiteral::StringLiteral(self.string_literal(span, value, raw).into())
     }
     #[inline]
@@ -6545,109 +6756,115 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         value: f64,
-        raw: Option<AstUtf8>,
-    ) -> TsLiteral {
+        raw: Option<AstUtf8<B>>,
+    ) -> TsLiteral<B> {
         TsLiteral::NumericLiteral(self.numeric_literal(span, value, raw).into())
     }
     #[inline]
-    pub fn ts_literal_big_int_literal(&mut self, span: Span, raw: AstUtf8) -> TsLiteral {
+    pub fn ts_literal_big_int_literal(&mut self, span: Span, raw: AstUtf8<B>) -> TsLiteral<B> {
         TsLiteral::BigIntLiteral(self.big_int_literal(span, raw).into())
     }
     #[inline]
-    pub fn ts_literal_boolean_literal(&mut self, span: Span, value: bool) -> TsLiteral {
+    pub fn ts_literal_boolean_literal(&mut self, span: Span, value: bool) -> TsLiteral<B> {
         TsLiteral::BooleanLiteral(self.boolean_literal(span, value).into())
     }
     #[inline]
     pub fn ts_literal_template_literal(
         &mut self,
         span: Span,
-        quasis: SubRange<TemplateElement>,
-        expressions: SubRange<Expr>,
-    ) -> TsLiteral {
+        quasis: SubRange<TemplateElement<B>>,
+        expressions: SubRange<Expr<B>>,
+    ) -> TsLiteral<B> {
         TsLiteral::TemplateLiteral(self.template_literal(span, quasis, expressions).into())
     }
     #[inline]
     pub fn ts_literal_unary_expression(
         &mut self,
         span: Span,
-        argument: Expr,
+        argument: Expr<B>,
         operator: UnaryOperator,
-    ) -> TsLiteral {
+    ) -> TsLiteral<B> {
         TsLiteral::UnaryExpression(self.unary_expression(span, argument, operator).into())
     }
     #[inline]
-    pub fn ts_tuple_element_ts_type_ts_any_keyword(&mut self, span: Span) -> TsTupleElement {
+    pub fn ts_tuple_element_ts_type_ts_any_keyword(&mut self, span: Span) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsAnyKeyword(self.ts_any_keyword(span).into()))
     }
     #[inline]
-    pub fn ts_tuple_element_ts_type_ts_unknown_keyword(&mut self, span: Span) -> TsTupleElement {
+    pub fn ts_tuple_element_ts_type_ts_unknown_keyword(&mut self, span: Span) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsUnknownKeyword(
             self.ts_unknown_keyword(span).into(),
         ))
     }
     #[inline]
-    pub fn ts_tuple_element_ts_type_ts_never_keyword(&mut self, span: Span) -> TsTupleElement {
+    pub fn ts_tuple_element_ts_type_ts_never_keyword(&mut self, span: Span) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsNeverKeyword(self.ts_never_keyword(span).into()))
     }
     #[inline]
-    pub fn ts_tuple_element_ts_type_ts_void_keyword(&mut self, span: Span) -> TsTupleElement {
+    pub fn ts_tuple_element_ts_type_ts_void_keyword(&mut self, span: Span) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsVoidKeyword(self.ts_void_keyword(span).into()))
     }
     #[inline]
-    pub fn ts_tuple_element_ts_type_ts_null_keyword(&mut self, span: Span) -> TsTupleElement {
+    pub fn ts_tuple_element_ts_type_ts_null_keyword(&mut self, span: Span) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsNullKeyword(self.ts_null_keyword(span).into()))
     }
     #[inline]
-    pub fn ts_tuple_element_ts_type_ts_undefined_keyword(&mut self, span: Span) -> TsTupleElement {
+    pub fn ts_tuple_element_ts_type_ts_undefined_keyword(
+        &mut self,
+        span: Span,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsUndefinedKeyword(
             self.ts_undefined_keyword(span).into(),
         ))
     }
     #[inline]
-    pub fn ts_tuple_element_ts_type_ts_string_keyword(&mut self, span: Span) -> TsTupleElement {
+    pub fn ts_tuple_element_ts_type_ts_string_keyword(&mut self, span: Span) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsStringKeyword(self.ts_string_keyword(span).into()))
     }
     #[inline]
-    pub fn ts_tuple_element_ts_type_ts_number_keyword(&mut self, span: Span) -> TsTupleElement {
+    pub fn ts_tuple_element_ts_type_ts_number_keyword(&mut self, span: Span) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsNumberKeyword(self.ts_number_keyword(span).into()))
     }
     #[inline]
-    pub fn ts_tuple_element_ts_type_ts_big_int_keyword(&mut self, span: Span) -> TsTupleElement {
+    pub fn ts_tuple_element_ts_type_ts_big_int_keyword(&mut self, span: Span) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsBigIntKeyword(
             self.ts_big_int_keyword(span).into(),
         ))
     }
     #[inline]
-    pub fn ts_tuple_element_ts_type_ts_boolean_keyword(&mut self, span: Span) -> TsTupleElement {
+    pub fn ts_tuple_element_ts_type_ts_boolean_keyword(&mut self, span: Span) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsBooleanKeyword(
             self.ts_boolean_keyword(span).into(),
         ))
     }
     #[inline]
-    pub fn ts_tuple_element_ts_type_ts_symbol_keyword(&mut self, span: Span) -> TsTupleElement {
+    pub fn ts_tuple_element_ts_type_ts_symbol_keyword(&mut self, span: Span) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsSymbolKeyword(self.ts_symbol_keyword(span).into()))
     }
     #[inline]
-    pub fn ts_tuple_element_ts_type_ts_object_keyword(&mut self, span: Span) -> TsTupleElement {
+    pub fn ts_tuple_element_ts_type_ts_object_keyword(&mut self, span: Span) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsObjectKeyword(self.ts_object_keyword(span).into()))
     }
     #[inline]
-    pub fn ts_tuple_element_ts_type_ts_intrinsic_keyword(&mut self, span: Span) -> TsTupleElement {
+    pub fn ts_tuple_element_ts_type_ts_intrinsic_keyword(
+        &mut self,
+        span: Span,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsIntrinsicKeyword(
             self.ts_intrinsic_keyword(span).into(),
         ))
     }
     #[inline]
-    pub fn ts_tuple_element_ts_type_ts_this_type(&mut self, span: Span) -> TsTupleElement {
+    pub fn ts_tuple_element_ts_type_ts_this_type(&mut self, span: Span) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsThisType(self.ts_this_type(span).into()))
     }
     #[inline]
     pub fn ts_tuple_element_ts_type_ts_type_reference(
         &mut self,
         span: Span,
-        type_name: TsTypeName,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-    ) -> TsTupleElement {
+        type_name: TsTypeName<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsTypeReference(
             self.ts_type_reference(span, type_name, type_arguments)
                 .into(),
@@ -6657,9 +6874,9 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_type_query(
         &mut self,
         span: Span,
-        expr_name: TsTypeQueryExprName,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-    ) -> TsTupleElement {
+        expr_name: TsTypeQueryExprName<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsTypeQuery(
             self.ts_type_query(span, expr_name, type_arguments).into(),
         ))
@@ -6668,11 +6885,11 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_import_type(
         &mut self,
         span: Span,
-        source: StringLiteral,
-        options: Option<Expr>,
-        qualifier: Option<TsImportTypeQualifier>,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-    ) -> TsTupleElement {
+        source: StringLiteral<B>,
+        options: Option<Expr<B>>,
+        qualifier: Option<TsImportTypeQualifier<B>>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsImportType(
             self.ts_import_type(span, source, options, qualifier, type_arguments)
                 .into(),
@@ -6682,8 +6899,8 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_literal_type(
         &mut self,
         span: Span,
-        literal: TsLiteral,
-    ) -> TsTupleElement {
+        literal: TsLiteral<B>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsLiteralType(
             self.ts_literal_type(span, literal).into(),
         ))
@@ -6692,9 +6909,9 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_template_literal_type(
         &mut self,
         span: Span,
-        quasis: SubRange<TemplateElement>,
-        types: SubRange<TsType>,
-    ) -> TsTupleElement {
+        quasis: SubRange<TemplateElement<B>>,
+        types: SubRange<TsType<B>>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsTemplateLiteralType(
             self.ts_template_literal_type(span, quasis, types).into(),
         ))
@@ -6703,8 +6920,8 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_array_type(
         &mut self,
         span: Span,
-        element_type: TsType,
-    ) -> TsTupleElement {
+        element_type: TsType<B>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsArrayType(
             self.ts_array_type(span, element_type).into(),
         ))
@@ -6713,9 +6930,9 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_indexed_access_type(
         &mut self,
         span: Span,
-        object_type: TsType,
-        index_type: TsType,
-    ) -> TsTupleElement {
+        object_type: TsType<B>,
+        index_type: TsType<B>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsIndexedAccessType(
             self.ts_indexed_access_type(span, object_type, index_type)
                 .into(),
@@ -6725,8 +6942,8 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_tuple_type(
         &mut self,
         span: Span,
-        element_types: SubRange<TsTupleElement>,
-    ) -> TsTupleElement {
+        element_types: SubRange<TsTupleElement<B>>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsTupleType(
             self.ts_tuple_type(span, element_types).into(),
         ))
@@ -6735,8 +6952,8 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_optional_type(
         &mut self,
         span: Span,
-        type_annotation: TsType,
-    ) -> TsTupleElement {
+        type_annotation: TsType<B>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsOptionalType(
             self.ts_optional_type(span, type_annotation).into(),
         ))
@@ -6745,8 +6962,8 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_rest_type(
         &mut self,
         span: Span,
-        type_annotation: TsTupleElement,
-    ) -> TsTupleElement {
+        type_annotation: TsTupleElement<B>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsRestType(
             self.ts_rest_type(span, type_annotation).into(),
         ))
@@ -6755,9 +6972,9 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_js_doc_nullable_type(
         &mut self,
         span: Span,
-        type_annotation: TsType,
+        type_annotation: TsType<B>,
         postfix: bool,
-    ) -> TsTupleElement {
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsJsDocNullableType(
             self.ts_js_doc_nullable_type(span, type_annotation, postfix)
                 .into(),
@@ -6767,9 +6984,9 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_js_doc_non_nullable_type(
         &mut self,
         span: Span,
-        type_annotation: TsType,
+        type_annotation: TsType<B>,
         postfix: bool,
-    ) -> TsTupleElement {
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsJsDocNonNullableType(
             self.ts_js_doc_non_nullable_type(span, type_annotation, postfix)
                 .into(),
@@ -6779,7 +6996,7 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_js_doc_unknown_type(
         &mut self,
         span: Span,
-    ) -> TsTupleElement {
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsJsDocUnknownType(
             self.ts_js_doc_unknown_type(span).into(),
         ))
@@ -6788,16 +7005,16 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_union_type(
         &mut self,
         span: Span,
-        types: SubRange<TsType>,
-    ) -> TsTupleElement {
+        types: SubRange<TsType<B>>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsUnionType(self.ts_union_type(span, types).into()))
     }
     #[inline]
     pub fn ts_tuple_element_ts_type_ts_intersection_type(
         &mut self,
         span: Span,
-        types: SubRange<TsType>,
-    ) -> TsTupleElement {
+        types: SubRange<TsType<B>>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsIntersectionType(
             self.ts_intersection_type(span, types).into(),
         ))
@@ -6806,11 +7023,11 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_conditional_type(
         &mut self,
         span: Span,
-        check_type: TsType,
-        extends_type: TsType,
-        true_type: TsType,
-        false_type: TsType,
-    ) -> TsTupleElement {
+        check_type: TsType<B>,
+        extends_type: TsType<B>,
+        true_type: TsType<B>,
+        false_type: TsType<B>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsConditionalType(
             self.ts_conditional_type(span, check_type, extends_type, true_type, false_type)
                 .into(),
@@ -6820,8 +7037,8 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_infer_type(
         &mut self,
         span: Span,
-        type_parameter: TsTypeParameter,
-    ) -> TsTupleElement {
+        type_parameter: TsTypeParameter<B>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsInferType(
             self.ts_infer_type(span, type_parameter).into(),
         ))
@@ -6831,8 +7048,8 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         operator: TsTypeOperatorKind,
-        type_annotation: TsType,
-    ) -> TsTupleElement {
+        type_annotation: TsType<B>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsTypeOperator(
             self.ts_type_operator(span, operator, type_annotation)
                 .into(),
@@ -6842,8 +7059,8 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_parenthesized_type(
         &mut self,
         span: Span,
-        type_annotation: TsType,
-    ) -> TsTupleElement {
+        type_annotation: TsType<B>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsParenthesizedType(
             self.ts_parenthesized_type(span, type_annotation).into(),
         ))
@@ -6852,11 +7069,11 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_function_type(
         &mut self,
         span: Span,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: TsTypeAnnotation,
-    ) -> TsTupleElement {
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: TsTypeAnnotation<B>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsFunctionType(
             self.ts_function_type(span, type_parameters, this_param, params, return_type)
                 .into(),
@@ -6866,11 +7083,11 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_constructor_type(
         &mut self,
         span: Span,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        params: FormalParameters,
-        return_type: TsTypeAnnotation,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        params: FormalParameters<B>,
+        return_type: TsTypeAnnotation<B>,
         r#abstract: bool,
-    ) -> TsTupleElement {
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsConstructorType(
             self.ts_constructor_type(span, type_parameters, params, return_type, r#abstract)
                 .into(),
@@ -6880,10 +7097,10 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_type_predicate(
         &mut self,
         span: Span,
-        parameter_name: TsTypePredicateName,
-        type_annotation: Option<TsTypeAnnotation>,
+        parameter_name: TsTypePredicateName<B>,
+        type_annotation: Option<TsTypeAnnotation<B>>,
         asserts: bool,
-    ) -> TsTupleElement {
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsTypePredicate(
             self.ts_type_predicate(span, parameter_name, type_annotation, asserts)
                 .into(),
@@ -6893,8 +7110,8 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_type_literal(
         &mut self,
         span: Span,
-        members: SubRange<TsTypeElement>,
-    ) -> TsTupleElement {
+        members: SubRange<TsTypeElement<B>>,
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsTypeLiteral(
             self.ts_type_literal(span, members).into(),
         ))
@@ -6903,13 +7120,13 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_type_ts_mapped_type(
         &mut self,
         span: Span,
-        key: BindingIdentifier,
-        constraint: TsType,
-        name_type: Option<TsType>,
-        type_annotation: Option<TsType>,
+        key: BindingIdentifier<B>,
+        constraint: TsType<B>,
+        name_type: Option<TsType<B>>,
+        type_annotation: Option<TsType<B>>,
         optional: TsMappedTypeModifier,
         readonly: TsMappedTypeModifier,
-    ) -> TsTupleElement {
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsType(TsType::TsMappedType(
             self.ts_mapped_type(
                 span,
@@ -6927,10 +7144,10 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_element_ts_named_tuple_member(
         &mut self,
         span: Span,
-        label: IdentifierName,
-        element_type: TsType,
+        label: IdentifierName<B>,
+        element_type: TsType<B>,
         optional: bool,
-    ) -> TsTupleElement {
+    ) -> TsTupleElement<B> {
         TsTupleElement::TsNamedTupleMember(
             self.ts_named_tuple_member(span, label, element_type, optional)
                 .into(),
@@ -6940,12 +7157,12 @@ impl<'a> Ast<'a> {
     pub fn ts_type_element_ts_property_signature(
         &mut self,
         span: Span,
-        key: PropertyKey,
-        type_annotation: Option<TsTypeAnnotation>,
+        key: PropertyKey<B>,
+        type_annotation: Option<TsTypeAnnotation<B>>,
         computed: bool,
         optional: bool,
         readonly: bool,
-    ) -> TsTypeElement {
+    ) -> TsTypeElement<B> {
         TsTypeElement::TsPropertySignature(
             self.ts_property_signature(span, key, type_annotation, computed, optional, readonly)
                 .into(),
@@ -6955,15 +7172,15 @@ impl<'a> Ast<'a> {
     pub fn ts_type_element_ts_method_signature(
         &mut self,
         span: Span,
-        key: PropertyKey,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
+        key: PropertyKey<B>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
         kind: TsMethodSignatureKind,
         computed: bool,
         optional: bool,
-    ) -> TsTypeElement {
+    ) -> TsTypeElement<B> {
         TsTypeElement::TsMethodSignature(
             self.ts_method_signature(
                 span,
@@ -6983,11 +7200,11 @@ impl<'a> Ast<'a> {
     pub fn ts_type_element_ts_call_signature_declaration(
         &mut self,
         span: Span,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-    ) -> TsTypeElement {
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+    ) -> TsTypeElement<B> {
         TsTypeElement::TsCallSignatureDeclaration(
             self.ts_call_signature_declaration(
                 span,
@@ -7003,10 +7220,10 @@ impl<'a> Ast<'a> {
     pub fn ts_type_element_ts_construct_signature_declaration(
         &mut self,
         span: Span,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-    ) -> TsTypeElement {
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+    ) -> TsTypeElement<B> {
         TsTypeElement::TsConstructSignatureDeclaration(
             self.ts_construct_signature_declaration(span, type_parameters, params, return_type)
                 .into(),
@@ -7016,11 +7233,11 @@ impl<'a> Ast<'a> {
     pub fn ts_type_element_ts_index_signature(
         &mut self,
         span: Span,
-        parameters: SubRange<TsIndexSignatureParameter>,
-        type_annotation: TsTypeAnnotation,
+        parameters: SubRange<TsIndexSignatureParameter<B>>,
+        type_annotation: TsTypeAnnotation<B>,
         readonly: bool,
         r#static: bool,
-    ) -> TsTypeElement {
+    ) -> TsTypeElement<B> {
         TsTypeElement::TsIndexSignature(
             self.ts_index_signature(span, parameters, type_annotation, readonly, r#static)
                 .into(),
@@ -7030,81 +7247,85 @@ impl<'a> Ast<'a> {
     pub fn ts_type_predicate_name_identifier_name(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> TsTypePredicateName {
+        name: AstUtf8<B>,
+    ) -> TsTypePredicateName<B> {
         TsTypePredicateName::IdentifierName(self.identifier_name(span, name).into())
     }
     #[inline]
-    pub fn ts_type_predicate_name_ts_this_type(&mut self, span: Span) -> TsTypePredicateName {
+    pub fn ts_type_predicate_name_ts_this_type(&mut self, span: Span) -> TsTypePredicateName<B> {
         TsTypePredicateName::TsThisType(self.ts_this_type(span).into())
     }
     #[inline]
     pub fn ts_enum_member_name_identifier_name(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> TsEnumMemberName {
+        name: AstUtf8<B>,
+    ) -> TsEnumMemberName<B> {
         TsEnumMemberName::IdentifierName(self.identifier_name(span, name).into())
     }
     #[inline]
     pub fn ts_enum_member_name_string_literal(
         &mut self,
         span: Span,
-        value: AstWtf8,
-        raw: AstUtf8,
-    ) -> TsEnumMemberName {
+        value: AstWtf8<B>,
+        raw: AstUtf8<B>,
+    ) -> TsEnumMemberName<B> {
         TsEnumMemberName::StringLiteral(self.string_literal(span, value, raw).into())
     }
     #[inline]
     pub fn ts_enum_member_name_template_literal(
         &mut self,
         span: Span,
-        quasis: SubRange<TemplateElement>,
-        expressions: SubRange<Expr>,
-    ) -> TsEnumMemberName {
+        quasis: SubRange<TemplateElement<B>>,
+        expressions: SubRange<Expr<B>>,
+    ) -> TsEnumMemberName<B> {
         TsEnumMemberName::TemplateLiteral(self.template_literal(span, quasis, expressions).into())
     }
     #[inline]
-    pub fn ts_module_name_binding_identifier(&mut self, span: Span, name: AstUtf8) -> TsModuleName {
+    pub fn ts_module_name_binding_identifier(
+        &mut self,
+        span: Span,
+        name: AstUtf8<B>,
+    ) -> TsModuleName<B> {
         TsModuleName::BindingIdentifier(self.binding_identifier(span, name).into())
     }
     #[inline]
     pub fn ts_module_name_string_literal(
         &mut self,
         span: Span,
-        value: AstWtf8,
-        raw: AstUtf8,
-    ) -> TsModuleName {
+        value: AstWtf8<B>,
+        raw: AstUtf8<B>,
+    ) -> TsModuleName<B> {
         TsModuleName::StringLiteral(self.string_literal(span, value, raw).into())
     }
     #[inline]
     pub fn ts_module_name_ts_qualified_name(
         &mut self,
         span: Span,
-        left: TsQualifiedNameLeft,
-        right: IdentifierName,
-    ) -> TsModuleName {
+        left: TsQualifiedNameLeft<B>,
+        right: IdentifierName<B>,
+    ) -> TsModuleName<B> {
         TsModuleName::TsQualifiedName(self.ts_qualified_name(span, left, right).into())
     }
     #[inline]
     pub fn ts_module_body_ts_module_block(
         &mut self,
         span: Span,
-        directives: SubRange<Directive>,
-        body: SubRange<Stmt>,
-    ) -> TsModuleBody {
+        directives: SubRange<Directive<B>>,
+        body: SubRange<Stmt<B>>,
+    ) -> TsModuleBody<B> {
         TsModuleBody::TsModuleBlock(self.ts_module_block(span, directives, body).into())
     }
     #[inline]
     pub fn ts_module_body_ts_module_declaration(
         &mut self,
         span: Span,
-        id: TsModuleName,
-        attributes: Option<TsTypeLiteral>,
-        body: Option<TsModuleBody>,
+        id: TsModuleName<B>,
+        attributes: Option<TsTypeLiteral<B>>,
+        body: Option<TsModuleBody<B>>,
         kind: TsModuleDeclarationKind,
         declare: bool,
-    ) -> TsModuleBody {
+    ) -> TsModuleBody<B> {
         TsModuleBody::TsModuleDeclaration(
             self.ts_module_declaration(span, id, attributes, body, kind, declare)
                 .into(),
@@ -7114,8 +7335,8 @@ impl<'a> Ast<'a> {
     pub fn ts_module_reference_ts_type_name_identifier_reference(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> TsModuleReference {
+        name: AstUtf8<B>,
+    ) -> TsModuleReference<B> {
         TsModuleReference::TsTypeName(TsTypeName::IdentifierReference(
             self.identifier_reference(span, name).into(),
         ))
@@ -7124,9 +7345,9 @@ impl<'a> Ast<'a> {
     pub fn ts_module_reference_ts_type_name_ts_qualified_name(
         &mut self,
         span: Span,
-        left: TsQualifiedNameLeft,
-        right: IdentifierName,
-    ) -> TsModuleReference {
+        left: TsQualifiedNameLeft<B>,
+        right: IdentifierName<B>,
+    ) -> TsModuleReference<B> {
         TsModuleReference::TsTypeName(TsTypeName::TsQualifiedName(
             self.ts_qualified_name(span, left, right).into(),
         ))
@@ -7135,8 +7356,8 @@ impl<'a> Ast<'a> {
     pub fn ts_module_reference_ts_external_module_reference(
         &mut self,
         span: Span,
-        expression: StringLiteral,
-    ) -> TsModuleReference {
+        expression: StringLiteral<B>,
+    ) -> TsModuleReference<B> {
         TsModuleReference::TsExternalModuleReference(
             self.ts_external_module_reference(span, expression).into(),
         )
@@ -7145,15 +7366,15 @@ impl<'a> Ast<'a> {
     pub fn ts_function(
         &mut self,
         span: Span,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
         generator: bool,
         r#async: bool,
         declare: bool,
-    ) -> TsFunction {
+    ) -> TsFunction<B> {
         let _extra_data = [
             ExtraDataUnit {
                 optional_node_id: (type_parameters)
@@ -7164,7 +7385,7 @@ impl<'a> Ast<'a> {
                     .map_or(u32::MAX, |node| node.node_id().index() as u32),
             },
             ExtraDataUnit {
-                node_id: (params).node_id(),
+                node_id: (params).node_id().into_raw(),
             },
             ExtraDataUnit {
                 optional_node_id: (return_type)
@@ -7188,9 +7409,9 @@ impl<'a> Ast<'a> {
     pub fn ts_method_definition(
         &mut self,
         span: Span,
-        decorators: SubRange<Decorator>,
-        key: PropertyKey,
-        value: TsFunction,
+        decorators: SubRange<Decorator<B>>,
+        key: PropertyKey<B>,
+        value: TsFunction<B>,
         kind: MethodDefinitionKind,
         computed: bool,
         r#static: bool,
@@ -7198,7 +7419,7 @@ impl<'a> Ast<'a> {
         optional: bool,
         r#abstract: bool,
         accessibility: Accessibility,
-    ) -> TsMethodDefinition {
+    ) -> TsMethodDefinition<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((decorators).start, (decorators).end),
@@ -7209,10 +7430,10 @@ impl<'a> Ast<'a> {
             _extra_field0[0],
             _extra_field0[1],
             ExtraDataUnit {
-                node_id: (key).node_id(),
+                node_id: (key).node_id().into_raw(),
             },
             ExtraDataUnit {
-                node_id: (value).node_id(),
+                node_id: (value).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -7235,25 +7456,29 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn ts_type_annotation(&mut self, span: Span, type_annotation: TsType) -> TsTypeAnnotation {
+    pub fn ts_type_annotation(
+        &mut self,
+        span: Span,
+        type_annotation: TsType<B>,
+    ) -> TsTypeAnnotation<B> {
         TsTypeAnnotation(self.add_node(
             span,
             NodeKind::TsTypeAnnotation,
             0,
             NodePayload {
                 ts_type_annotation: TsTypeAnnotationPayload {
-                    type_annotation,
+                    type_annotation: TsType((type_annotation).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
         ))
     }
     #[inline]
-    pub fn ts_any_keyword(&mut self, span: Span) -> TsAnyKeyword {
+    pub fn ts_any_keyword(&mut self, span: Span) -> TsAnyKeyword<B> {
         TsAnyKeyword(self.add_node(span, NodeKind::TsAnyKeyword, 0, NodePayload { raw: [0; 8] }))
     }
     #[inline]
-    pub fn ts_unknown_keyword(&mut self, span: Span) -> TsUnknownKeyword {
+    pub fn ts_unknown_keyword(&mut self, span: Span) -> TsUnknownKeyword<B> {
         TsUnknownKeyword(self.add_node(
             span,
             NodeKind::TsUnknownKeyword,
@@ -7262,7 +7487,7 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn ts_never_keyword(&mut self, span: Span) -> TsNeverKeyword {
+    pub fn ts_never_keyword(&mut self, span: Span) -> TsNeverKeyword<B> {
         TsNeverKeyword(self.add_node(
             span,
             NodeKind::TsNeverKeyword,
@@ -7271,7 +7496,7 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn ts_void_keyword(&mut self, span: Span) -> TsVoidKeyword {
+    pub fn ts_void_keyword(&mut self, span: Span) -> TsVoidKeyword<B> {
         TsVoidKeyword(self.add_node(
             span,
             NodeKind::TsVoidKeyword,
@@ -7280,7 +7505,7 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn ts_null_keyword(&mut self, span: Span) -> TsNullKeyword {
+    pub fn ts_null_keyword(&mut self, span: Span) -> TsNullKeyword<B> {
         TsNullKeyword(self.add_node(
             span,
             NodeKind::TsNullKeyword,
@@ -7289,7 +7514,7 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn ts_undefined_keyword(&mut self, span: Span) -> TsUndefinedKeyword {
+    pub fn ts_undefined_keyword(&mut self, span: Span) -> TsUndefinedKeyword<B> {
         TsUndefinedKeyword(self.add_node(
             span,
             NodeKind::TsUndefinedKeyword,
@@ -7298,7 +7523,7 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn ts_string_keyword(&mut self, span: Span) -> TsStringKeyword {
+    pub fn ts_string_keyword(&mut self, span: Span) -> TsStringKeyword<B> {
         TsStringKeyword(self.add_node(
             span,
             NodeKind::TsStringKeyword,
@@ -7307,7 +7532,7 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn ts_number_keyword(&mut self, span: Span) -> TsNumberKeyword {
+    pub fn ts_number_keyword(&mut self, span: Span) -> TsNumberKeyword<B> {
         TsNumberKeyword(self.add_node(
             span,
             NodeKind::TsNumberKeyword,
@@ -7316,7 +7541,7 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn ts_big_int_keyword(&mut self, span: Span) -> TsBigIntKeyword {
+    pub fn ts_big_int_keyword(&mut self, span: Span) -> TsBigIntKeyword<B> {
         TsBigIntKeyword(self.add_node(
             span,
             NodeKind::TsBigIntKeyword,
@@ -7325,7 +7550,7 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn ts_boolean_keyword(&mut self, span: Span) -> TsBooleanKeyword {
+    pub fn ts_boolean_keyword(&mut self, span: Span) -> TsBooleanKeyword<B> {
         TsBooleanKeyword(self.add_node(
             span,
             NodeKind::TsBooleanKeyword,
@@ -7334,7 +7559,7 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn ts_symbol_keyword(&mut self, span: Span) -> TsSymbolKeyword {
+    pub fn ts_symbol_keyword(&mut self, span: Span) -> TsSymbolKeyword<B> {
         TsSymbolKeyword(self.add_node(
             span,
             NodeKind::TsSymbolKeyword,
@@ -7343,7 +7568,7 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn ts_object_keyword(&mut self, span: Span) -> TsObjectKeyword {
+    pub fn ts_object_keyword(&mut self, span: Span) -> TsObjectKeyword<B> {
         TsObjectKeyword(self.add_node(
             span,
             NodeKind::TsObjectKeyword,
@@ -7352,7 +7577,7 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn ts_intrinsic_keyword(&mut self, span: Span) -> TsIntrinsicKeyword {
+    pub fn ts_intrinsic_keyword(&mut self, span: Span) -> TsIntrinsicKeyword<B> {
         TsIntrinsicKeyword(self.add_node(
             span,
             NodeKind::TsIntrinsicKeyword,
@@ -7361,23 +7586,23 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn ts_this_type(&mut self, span: Span) -> TsThisType {
+    pub fn ts_this_type(&mut self, span: Span) -> TsThisType<B> {
         TsThisType(self.add_node(span, NodeKind::TsThisType, 0, NodePayload { raw: [0; 8] }))
     }
     #[inline]
     pub fn ts_type_reference(
         &mut self,
         span: Span,
-        type_name: TsTypeName,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-    ) -> TsTypeReference {
+        type_name: TsTypeName<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+    ) -> TsTypeReference<B> {
         TsTypeReference(self.add_node(
             span,
             NodeKind::TsTypeReference,
             0,
             NodePayload {
                 ts_type_reference: TsTypeReferencePayload {
-                    type_name,
+                    type_name: TsTypeName((type_name).0.into_raw()),
                     type_arguments:
                         type_arguments.map_or(u32::MAX, |node| node.node_id().index() as u32),
                 },
@@ -7388,15 +7613,18 @@ impl<'a> Ast<'a> {
     pub fn ts_qualified_name(
         &mut self,
         span: Span,
-        left: TsQualifiedNameLeft,
-        right: IdentifierName,
-    ) -> TsQualifiedName {
+        left: TsQualifiedNameLeft<B>,
+        right: IdentifierName<B>,
+    ) -> TsQualifiedName<B> {
         TsQualifiedName(self.add_node(
             span,
             NodeKind::TsQualifiedName,
             0,
             NodePayload {
-                ts_qualified_name: TsQualifiedNamePayload { left, right },
+                ts_qualified_name: TsQualifiedNamePayload {
+                    left: TsQualifiedNameLeft((left).0.into_raw()),
+                    right: IdentifierName((right).0.into_raw()),
+                },
             },
         ))
     }
@@ -7404,16 +7632,16 @@ impl<'a> Ast<'a> {
     pub fn ts_type_query(
         &mut self,
         span: Span,
-        expr_name: TsTypeQueryExprName,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-    ) -> TsTypeQuery {
+        expr_name: TsTypeQueryExprName<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+    ) -> TsTypeQuery<B> {
         TsTypeQuery(self.add_node(
             span,
             NodeKind::TsTypeQuery,
             0,
             NodePayload {
                 ts_type_query: TsTypeQueryPayload {
-                    expr_name,
+                    expr_name: TsTypeQueryExprName((expr_name).0.into_raw()),
                     type_arguments:
                         type_arguments.map_or(u32::MAX, |node| node.node_id().index() as u32),
                 },
@@ -7424,11 +7652,11 @@ impl<'a> Ast<'a> {
     pub fn ts_import_type(
         &mut self,
         span: Span,
-        source: StringLiteral,
-        options: Option<Expr>,
-        qualifier: Option<TsImportTypeQualifier>,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-    ) -> TsImportType {
+        source: StringLiteral<B>,
+        options: Option<Expr<B>>,
+        qualifier: Option<TsImportTypeQualifier<B>>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+    ) -> TsImportType<B> {
         let _extra_data = [
             ExtraDataUnit {
                 optional_node_id: (options).map_or(u32::MAX, |node| node.node_id().index() as u32),
@@ -7449,7 +7677,7 @@ impl<'a> Ast<'a> {
             0,
             NodePayload {
                 ts_import_type: TsImportTypePayload {
-                    source,
+                    source: StringLiteral((source).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -7459,13 +7687,13 @@ impl<'a> Ast<'a> {
     pub fn ts_type_parameter(
         &mut self,
         span: Span,
-        name: BindingIdentifier,
-        constraint: Option<TsType>,
-        default: Option<TsType>,
+        name: BindingIdentifier<B>,
+        constraint: Option<TsType<B>>,
+        default: Option<TsType<B>>,
         r#in: bool,
         out: bool,
         r#const: bool,
-    ) -> TsTypeParameter {
+    ) -> TsTypeParameter<B> {
         let _extra_data = [
             ExtraDataUnit {
                 optional_node_id: (constraint)
@@ -7482,7 +7710,7 @@ impl<'a> Ast<'a> {
             (r#in as u8) | ((out as u8) << 1u8) | ((r#const as u8) << 2u8),
             NodePayload {
                 ts_type_parameter: TsTypeParameterPayload {
-                    name,
+                    name: BindingIdentifier((name).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -7492,14 +7720,16 @@ impl<'a> Ast<'a> {
     pub fn ts_type_parameter_declaration(
         &mut self,
         span: Span,
-        params: SubRange<TsTypeParameter>,
-    ) -> TsTypeParameterDeclaration {
+        params: SubRange<TsTypeParameter<B>>,
+    ) -> TsTypeParameterDeclaration<B> {
         TsTypeParameterDeclaration(self.add_node(
             span,
             NodeKind::TsTypeParameterDeclaration,
             0,
             NodePayload {
-                ts_type_parameter_declaration: TsTypeParameterDeclarationPayload { params },
+                ts_type_parameter_declaration: TsTypeParameterDeclarationPayload {
+                    params: (params).rebrand(),
+                },
             },
         ))
     }
@@ -7507,26 +7737,28 @@ impl<'a> Ast<'a> {
     pub fn ts_type_parameter_instantiation(
         &mut self,
         span: Span,
-        params: SubRange<TsType>,
-    ) -> TsTypeParameterInstantiation {
+        params: SubRange<TsType<B>>,
+    ) -> TsTypeParameterInstantiation<B> {
         TsTypeParameterInstantiation(self.add_node(
             span,
             NodeKind::TsTypeParameterInstantiation,
             0,
             NodePayload {
-                ts_type_parameter_instantiation: TsTypeParameterInstantiationPayload { params },
+                ts_type_parameter_instantiation: TsTypeParameterInstantiationPayload {
+                    params: (params).rebrand(),
+                },
             },
         ))
     }
     #[inline]
-    pub fn ts_literal_type(&mut self, span: Span, literal: TsLiteral) -> TsLiteralType {
+    pub fn ts_literal_type(&mut self, span: Span, literal: TsLiteral<B>) -> TsLiteralType<B> {
         TsLiteralType(self.add_node(
             span,
             NodeKind::TsLiteralType,
             0,
             NodePayload {
                 ts_literal_type: TsLiteralTypePayload {
-                    literal,
+                    literal: TsLiteral((literal).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -7536,9 +7768,9 @@ impl<'a> Ast<'a> {
     pub fn ts_template_literal_type(
         &mut self,
         span: Span,
-        quasis: SubRange<TemplateElement>,
-        types: SubRange<TsType>,
-    ) -> TsTemplateLiteralType {
+        quasis: SubRange<TemplateElement<B>>,
+        types: SubRange<TsType<B>>,
+    ) -> TsTemplateLiteralType<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((quasis).start, (quasis).end),
@@ -7571,14 +7803,14 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn ts_array_type(&mut self, span: Span, element_type: TsType) -> TsArrayType {
+    pub fn ts_array_type(&mut self, span: Span, element_type: TsType<B>) -> TsArrayType<B> {
         TsArrayType(self.add_node(
             span,
             NodeKind::TsArrayType,
             0,
             NodePayload {
                 ts_array_type: TsArrayTypePayload {
-                    element_type,
+                    element_type: TsType((element_type).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -7588,17 +7820,17 @@ impl<'a> Ast<'a> {
     pub fn ts_indexed_access_type(
         &mut self,
         span: Span,
-        object_type: TsType,
-        index_type: TsType,
-    ) -> TsIndexedAccessType {
+        object_type: TsType<B>,
+        index_type: TsType<B>,
+    ) -> TsIndexedAccessType<B> {
         TsIndexedAccessType(self.add_node(
             span,
             NodeKind::TsIndexedAccessType,
             0,
             NodePayload {
                 ts_indexed_access_type: TsIndexedAccessTypePayload {
-                    object_type,
-                    index_type,
+                    object_type: TsType((object_type).0.into_raw()),
+                    index_type: TsType((index_type).0.into_raw()),
                 },
             },
         ))
@@ -7607,14 +7839,16 @@ impl<'a> Ast<'a> {
     pub fn ts_tuple_type(
         &mut self,
         span: Span,
-        element_types: SubRange<TsTupleElement>,
-    ) -> TsTupleType {
+        element_types: SubRange<TsTupleElement<B>>,
+    ) -> TsTupleType<B> {
         TsTupleType(self.add_node(
             span,
             NodeKind::TsTupleType,
             0,
             NodePayload {
-                ts_tuple_type: TsTupleTypePayload { element_types },
+                ts_tuple_type: TsTupleTypePayload {
+                    element_types: (element_types).rebrand(),
+                },
             },
         ))
     }
@@ -7622,45 +7856,53 @@ impl<'a> Ast<'a> {
     pub fn ts_named_tuple_member(
         &mut self,
         span: Span,
-        label: IdentifierName,
-        element_type: TsType,
+        label: IdentifierName<B>,
+        element_type: TsType<B>,
         optional: bool,
-    ) -> TsNamedTupleMember {
+    ) -> TsNamedTupleMember<B> {
         TsNamedTupleMember(self.add_node(
             span,
             NodeKind::TsNamedTupleMember,
             (optional as u8),
             NodePayload {
                 ts_named_tuple_member: TsNamedTupleMemberPayload {
-                    label,
-                    element_type,
+                    label: IdentifierName((label).0.into_raw()),
+                    element_type: TsType((element_type).0.into_raw()),
                 },
             },
         ))
     }
     #[inline]
-    pub fn ts_optional_type(&mut self, span: Span, type_annotation: TsType) -> TsOptionalType {
+    pub fn ts_optional_type(
+        &mut self,
+        span: Span,
+        type_annotation: TsType<B>,
+    ) -> TsOptionalType<B> {
         TsOptionalType(self.add_node(
             span,
             NodeKind::TsOptionalType,
             0,
             NodePayload {
                 ts_optional_type: TsOptionalTypePayload {
-                    type_annotation,
+                    type_annotation: TsType((type_annotation).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
         ))
     }
     #[inline]
-    pub fn ts_rest_type(&mut self, span: Span, type_annotation: TsTupleElement) -> TsRestType {
+    pub fn ts_rest_type(
+        &mut self,
+        span: Span,
+        type_annotation: TsTupleElement<B>,
+    ) -> TsRestType<B> {
         TsRestType(self.add_node(
             span,
             NodeKind::TsRestType,
             0,
             NodePayload {
                 ts_rest_type: TsRestTypePayload {
-                    type_annotation,
+                    type_annotation: TsTupleElement((type_annotation).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -7670,16 +7912,16 @@ impl<'a> Ast<'a> {
     pub fn ts_js_doc_nullable_type(
         &mut self,
         span: Span,
-        type_annotation: TsType,
+        type_annotation: TsType<B>,
         postfix: bool,
-    ) -> TsJsDocNullableType {
+    ) -> TsJsDocNullableType<B> {
         TsJsDocNullableType(self.add_node(
             span,
             NodeKind::TsJsDocNullableType,
             (postfix as u8),
             NodePayload {
                 ts_js_doc_nullable_type: TsJsDocNullableTypePayload {
-                    type_annotation,
+                    type_annotation: TsType((type_annotation).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -7689,23 +7931,23 @@ impl<'a> Ast<'a> {
     pub fn ts_js_doc_non_nullable_type(
         &mut self,
         span: Span,
-        type_annotation: TsType,
+        type_annotation: TsType<B>,
         postfix: bool,
-    ) -> TsJsDocNonNullableType {
+    ) -> TsJsDocNonNullableType<B> {
         TsJsDocNonNullableType(self.add_node(
             span,
             NodeKind::TsJsDocNonNullableType,
             (postfix as u8),
             NodePayload {
                 ts_js_doc_non_nullable_type: TsJsDocNonNullableTypePayload {
-                    type_annotation,
+                    type_annotation: TsType((type_annotation).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
         ))
     }
     #[inline]
-    pub fn ts_js_doc_unknown_type(&mut self, span: Span) -> TsJsDocUnknownType {
+    pub fn ts_js_doc_unknown_type(&mut self, span: Span) -> TsJsDocUnknownType<B> {
         TsJsDocUnknownType(self.add_node(
             span,
             NodeKind::TsJsDocUnknownType,
@@ -7714,13 +7956,15 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn ts_union_type(&mut self, span: Span, types: SubRange<TsType>) -> TsUnionType {
+    pub fn ts_union_type(&mut self, span: Span, types: SubRange<TsType<B>>) -> TsUnionType<B> {
         TsUnionType(self.add_node(
             span,
             NodeKind::TsUnionType,
             0,
             NodePayload {
-                ts_union_type: TsUnionTypePayload { types },
+                ts_union_type: TsUnionTypePayload {
+                    types: (types).rebrand(),
+                },
             },
         ))
     }
@@ -7728,14 +7972,16 @@ impl<'a> Ast<'a> {
     pub fn ts_intersection_type(
         &mut self,
         span: Span,
-        types: SubRange<TsType>,
-    ) -> TsIntersectionType {
+        types: SubRange<TsType<B>>,
+    ) -> TsIntersectionType<B> {
         TsIntersectionType(self.add_node(
             span,
             NodeKind::TsIntersectionType,
             0,
             NodePayload {
-                ts_intersection_type: TsIntersectionTypePayload { types },
+                ts_intersection_type: TsIntersectionTypePayload {
+                    types: (types).rebrand(),
+                },
             },
         ))
     }
@@ -7743,20 +7989,20 @@ impl<'a> Ast<'a> {
     pub fn ts_conditional_type(
         &mut self,
         span: Span,
-        check_type: TsType,
-        extends_type: TsType,
-        true_type: TsType,
-        false_type: TsType,
-    ) -> TsConditionalType {
+        check_type: TsType<B>,
+        extends_type: TsType<B>,
+        true_type: TsType<B>,
+        false_type: TsType<B>,
+    ) -> TsConditionalType<B> {
         let _extra_data = [
             ExtraDataUnit {
-                node_id: (extends_type).node_id(),
+                node_id: (extends_type).node_id().into_raw(),
             },
             ExtraDataUnit {
-                node_id: (true_type).node_id(),
+                node_id: (true_type).node_id().into_raw(),
             },
             ExtraDataUnit {
-                node_id: (false_type).node_id(),
+                node_id: (false_type).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -7766,21 +8012,25 @@ impl<'a> Ast<'a> {
             0,
             NodePayload {
                 ts_conditional_type: TsConditionalTypePayload {
-                    check_type,
+                    check_type: TsType((check_type).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
         ))
     }
     #[inline]
-    pub fn ts_infer_type(&mut self, span: Span, type_parameter: TsTypeParameter) -> TsInferType {
+    pub fn ts_infer_type(
+        &mut self,
+        span: Span,
+        type_parameter: TsTypeParameter<B>,
+    ) -> TsInferType<B> {
         TsInferType(self.add_node(
             span,
             NodeKind::TsInferType,
             0,
             NodePayload {
                 ts_infer_type: TsInferTypePayload {
-                    type_parameter,
+                    type_parameter: TsTypeParameter((type_parameter).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -7791,15 +8041,15 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         operator: TsTypeOperatorKind,
-        type_annotation: TsType,
-    ) -> TsTypeOperator {
+        type_annotation: TsType<B>,
+    ) -> TsTypeOperator<B> {
         TsTypeOperator(self.add_node(
             span,
             NodeKind::TsTypeOperator,
             (operator as u8),
             NodePayload {
                 ts_type_operator: TsTypeOperatorPayload {
-                    type_annotation,
+                    type_annotation: TsType((type_annotation).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -7809,15 +8059,15 @@ impl<'a> Ast<'a> {
     pub fn ts_parenthesized_type(
         &mut self,
         span: Span,
-        type_annotation: TsType,
-    ) -> TsParenthesizedType {
+        type_annotation: TsType<B>,
+    ) -> TsParenthesizedType<B> {
         TsParenthesizedType(self.add_node(
             span,
             NodeKind::TsParenthesizedType,
             0,
             NodePayload {
                 ts_parenthesized_type: TsParenthesizedTypePayload {
-                    type_annotation,
+                    type_annotation: TsType((type_annotation).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -7827,21 +8077,21 @@ impl<'a> Ast<'a> {
     pub fn ts_function_type(
         &mut self,
         span: Span,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: TsTypeAnnotation,
-    ) -> TsFunctionType {
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: TsTypeAnnotation<B>,
+    ) -> TsFunctionType<B> {
         let _extra_data = [
             ExtraDataUnit {
                 optional_node_id: (this_param)
                     .map_or(u32::MAX, |node| node.node_id().index() as u32),
             },
             ExtraDataUnit {
-                node_id: (params).node_id(),
+                node_id: (params).node_id().into_raw(),
             },
             ExtraDataUnit {
-                node_id: (return_type).node_id(),
+                node_id: (return_type).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -7862,17 +8112,17 @@ impl<'a> Ast<'a> {
     pub fn ts_constructor_type(
         &mut self,
         span: Span,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        params: FormalParameters,
-        return_type: TsTypeAnnotation,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        params: FormalParameters<B>,
+        return_type: TsTypeAnnotation<B>,
         r#abstract: bool,
-    ) -> TsConstructorType {
+    ) -> TsConstructorType<B> {
         let _extra_data = [
             ExtraDataUnit {
-                node_id: (params).node_id(),
+                node_id: (params).node_id().into_raw(),
             },
             ExtraDataUnit {
-                node_id: (return_type).node_id(),
+                node_id: (return_type).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -7893,17 +8143,17 @@ impl<'a> Ast<'a> {
     pub fn ts_type_predicate(
         &mut self,
         span: Span,
-        parameter_name: TsTypePredicateName,
-        type_annotation: Option<TsTypeAnnotation>,
+        parameter_name: TsTypePredicateName<B>,
+        type_annotation: Option<TsTypeAnnotation<B>>,
         asserts: bool,
-    ) -> TsTypePredicate {
+    ) -> TsTypePredicate<B> {
         TsTypePredicate(self.add_node(
             span,
             NodeKind::TsTypePredicate,
             (asserts as u8),
             NodePayload {
                 ts_type_predicate: TsTypePredicatePayload {
-                    parameter_name,
+                    parameter_name: TsTypePredicateName((parameter_name).0.into_raw()),
                     type_annotation:
                         type_annotation.map_or(u32::MAX, |node| node.node_id().index() as u32),
                 },
@@ -7914,14 +8164,16 @@ impl<'a> Ast<'a> {
     pub fn ts_type_literal(
         &mut self,
         span: Span,
-        members: SubRange<TsTypeElement>,
-    ) -> TsTypeLiteral {
+        members: SubRange<TsTypeElement<B>>,
+    ) -> TsTypeLiteral<B> {
         TsTypeLiteral(self.add_node(
             span,
             NodeKind::TsTypeLiteral,
             0,
             NodePayload {
-                ts_type_literal: TsTypeLiteralPayload { members },
+                ts_type_literal: TsTypeLiteralPayload {
+                    members: (members).rebrand(),
+                },
             },
         ))
     }
@@ -7929,16 +8181,16 @@ impl<'a> Ast<'a> {
     pub fn ts_mapped_type(
         &mut self,
         span: Span,
-        key: BindingIdentifier,
-        constraint: TsType,
-        name_type: Option<TsType>,
-        type_annotation: Option<TsType>,
+        key: BindingIdentifier<B>,
+        constraint: TsType<B>,
+        name_type: Option<TsType<B>>,
+        type_annotation: Option<TsType<B>>,
         optional: TsMappedTypeModifier,
         readonly: TsMappedTypeModifier,
-    ) -> TsMappedType {
+    ) -> TsMappedType<B> {
         let _extra_data = [
             ExtraDataUnit {
-                node_id: (constraint).node_id(),
+                node_id: (constraint).node_id().into_raw(),
             },
             ExtraDataUnit {
                 optional_node_id: (name_type)
@@ -7956,7 +8208,7 @@ impl<'a> Ast<'a> {
             (optional as u8) | ((readonly as u8) << 2u8),
             NodePayload {
                 ts_mapped_type: TsMappedTypePayload {
-                    key,
+                    key: BindingIdentifier((key).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -7966,19 +8218,19 @@ impl<'a> Ast<'a> {
     pub fn ts_property_signature(
         &mut self,
         span: Span,
-        key: PropertyKey,
-        type_annotation: Option<TsTypeAnnotation>,
+        key: PropertyKey<B>,
+        type_annotation: Option<TsTypeAnnotation<B>>,
         computed: bool,
         optional: bool,
         readonly: bool,
-    ) -> TsPropertySignature {
+    ) -> TsPropertySignature<B> {
         TsPropertySignature(self.add_node(
             span,
             NodeKind::TsPropertySignature,
             (computed as u8) | ((optional as u8) << 1u8) | ((readonly as u8) << 2u8),
             NodePayload {
                 ts_property_signature: TsPropertySignaturePayload {
-                    key,
+                    key: PropertyKey((key).0.into_raw()),
                     type_annotation:
                         type_annotation.map_or(u32::MAX, |node| node.node_id().index() as u32),
                 },
@@ -7989,15 +8241,15 @@ impl<'a> Ast<'a> {
     pub fn ts_method_signature(
         &mut self,
         span: Span,
-        key: PropertyKey,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
+        key: PropertyKey<B>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
         kind: TsMethodSignatureKind,
         computed: bool,
         optional: bool,
-    ) -> TsMethodSignature {
+    ) -> TsMethodSignature<B> {
         let _extra_data = [
             ExtraDataUnit {
                 optional_node_id: (type_parameters)
@@ -8008,7 +8260,7 @@ impl<'a> Ast<'a> {
                     .map_or(u32::MAX, |node| node.node_id().index() as u32),
             },
             ExtraDataUnit {
-                node_id: (params).node_id(),
+                node_id: (params).node_id().into_raw(),
             },
             ExtraDataUnit {
                 optional_node_id: (return_type)
@@ -8022,7 +8274,7 @@ impl<'a> Ast<'a> {
             (kind as u8) | ((computed as u8) << 2u8) | ((optional as u8) << 3u8),
             NodePayload {
                 ts_method_signature: TsMethodSignaturePayload {
-                    key,
+                    key: PropertyKey((key).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -8032,18 +8284,18 @@ impl<'a> Ast<'a> {
     pub fn ts_call_signature_declaration(
         &mut self,
         span: Span,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-    ) -> TsCallSignatureDeclaration {
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+    ) -> TsCallSignatureDeclaration<B> {
         let _extra_data = [
             ExtraDataUnit {
                 optional_node_id: (this_param)
                     .map_or(u32::MAX, |node| node.node_id().index() as u32),
             },
             ExtraDataUnit {
-                node_id: (params).node_id(),
+                node_id: (params).node_id().into_raw(),
             },
             ExtraDataUnit {
                 optional_node_id: (return_type)
@@ -8068,13 +8320,13 @@ impl<'a> Ast<'a> {
     pub fn ts_construct_signature_declaration(
         &mut self,
         span: Span,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-    ) -> TsConstructSignatureDeclaration {
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+    ) -> TsConstructSignatureDeclaration<B> {
         let _extra_data = [
             ExtraDataUnit {
-                node_id: (params).node_id(),
+                node_id: (params).node_id().into_raw(),
             },
             ExtraDataUnit {
                 optional_node_id: (return_type)
@@ -8099,11 +8351,11 @@ impl<'a> Ast<'a> {
     pub fn ts_index_signature(
         &mut self,
         span: Span,
-        parameters: SubRange<TsIndexSignatureParameter>,
-        type_annotation: TsTypeAnnotation,
+        parameters: SubRange<TsIndexSignatureParameter<B>>,
+        type_annotation: TsTypeAnnotation<B>,
         readonly: bool,
         r#static: bool,
-    ) -> TsIndexSignature {
+    ) -> TsIndexSignature<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((parameters).start, (parameters).end),
@@ -8118,7 +8370,7 @@ impl<'a> Ast<'a> {
             (readonly as u8) | ((r#static as u8) << 1u8),
             NodePayload {
                 ts_index_signature: TsIndexSignaturePayload {
-                    type_annotation,
+                    type_annotation: TsTypeAnnotation((type_annotation).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -8128,18 +8380,18 @@ impl<'a> Ast<'a> {
     pub fn ts_type_alias_declaration(
         &mut self,
         span: Span,
-        id: BindingIdentifier,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        type_annotation: TsType,
+        id: BindingIdentifier<B>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        type_annotation: TsType<B>,
         declare: bool,
-    ) -> TsTypeAliasDeclaration {
+    ) -> TsTypeAliasDeclaration<B> {
         let _extra_data = [
             ExtraDataUnit {
                 optional_node_id: (type_parameters)
                     .map_or(u32::MAX, |node| node.node_id().index() as u32),
             },
             ExtraDataUnit {
-                node_id: (type_annotation).node_id(),
+                node_id: (type_annotation).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -8149,7 +8401,7 @@ impl<'a> Ast<'a> {
             (declare as u8),
             NodePayload {
                 ts_type_alias_declaration: TsTypeAliasDeclarationPayload {
-                    id,
+                    id: BindingIdentifier((id).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -8159,12 +8411,12 @@ impl<'a> Ast<'a> {
     pub fn ts_interface_declaration(
         &mut self,
         span: Span,
-        id: BindingIdentifier,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        extends: SubRange<TsInterfaceHeritage>,
-        body: TsInterfaceBody,
+        id: BindingIdentifier<B>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        extends: SubRange<TsInterfaceHeritage<B>>,
+        body: TsInterfaceBody<B>,
         declare: bool,
-    ) -> TsInterfaceDeclaration {
+    ) -> TsInterfaceDeclaration<B> {
         let _extra_field1 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((extends).start, (extends).end),
@@ -8179,7 +8431,7 @@ impl<'a> Ast<'a> {
             _extra_field1[0],
             _extra_field1[1],
             ExtraDataUnit {
-                node_id: (body).node_id(),
+                node_id: (body).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -8189,7 +8441,7 @@ impl<'a> Ast<'a> {
             (declare as u8),
             NodePayload {
                 ts_interface_declaration: TsInterfaceDeclarationPayload {
-                    id,
+                    id: BindingIdentifier((id).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -8199,14 +8451,16 @@ impl<'a> Ast<'a> {
     pub fn ts_interface_body(
         &mut self,
         span: Span,
-        body: SubRange<TsTypeElement>,
-    ) -> TsInterfaceBody {
+        body: SubRange<TsTypeElement<B>>,
+    ) -> TsInterfaceBody<B> {
         TsInterfaceBody(self.add_node(
             span,
             NodeKind::TsInterfaceBody,
             0,
             NodePayload {
-                ts_interface_body: TsInterfaceBodyPayload { body },
+                ts_interface_body: TsInterfaceBodyPayload {
+                    body: (body).rebrand(),
+                },
             },
         ))
     }
@@ -8214,16 +8468,16 @@ impl<'a> Ast<'a> {
     pub fn ts_interface_heritage(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-    ) -> TsInterfaceHeritage {
+        expression: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+    ) -> TsInterfaceHeritage<B> {
         TsInterfaceHeritage(self.add_node(
             span,
             NodeKind::TsInterfaceHeritage,
             0,
             NodePayload {
                 ts_interface_heritage: TsInterfaceHeritagePayload {
-                    expression,
+                    expression: Expr((expression).0.into_raw()),
                     type_arguments:
                         type_arguments.map_or(u32::MAX, |node| node.node_id().index() as u32),
                 },
@@ -8234,16 +8488,16 @@ impl<'a> Ast<'a> {
     pub fn ts_class_implements(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-    ) -> TsClassImplements {
+        expression: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+    ) -> TsClassImplements<B> {
         TsClassImplements(self.add_node(
             span,
             NodeKind::TsClassImplements,
             0,
             NodePayload {
                 ts_class_implements: TsClassImplementsPayload {
-                    expression,
+                    expression: Expr((expression).0.into_raw()),
                     type_arguments:
                         type_arguments.map_or(u32::MAX, |node| node.node_id().index() as u32),
                 },
@@ -8254,28 +8508,37 @@ impl<'a> Ast<'a> {
     pub fn ts_enum_declaration(
         &mut self,
         span: Span,
-        id: BindingIdentifier,
-        body: TsEnumBody,
+        id: BindingIdentifier<B>,
+        body: TsEnumBody<B>,
         is_const: bool,
         declare: bool,
-    ) -> TsEnumDeclaration {
+    ) -> TsEnumDeclaration<B> {
         TsEnumDeclaration(self.add_node(
             span,
             NodeKind::TsEnumDeclaration,
             (is_const as u8) | ((declare as u8) << 1u8),
             NodePayload {
-                ts_enum_declaration: TsEnumDeclarationPayload { id, body },
+                ts_enum_declaration: TsEnumDeclarationPayload {
+                    id: BindingIdentifier((id).0.into_raw()),
+                    body: TsEnumBody((body).0.into_raw()),
+                },
             },
         ))
     }
     #[inline]
-    pub fn ts_enum_body(&mut self, span: Span, members: SubRange<TsEnumMember>) -> TsEnumBody {
+    pub fn ts_enum_body(
+        &mut self,
+        span: Span,
+        members: SubRange<TsEnumMember<B>>,
+    ) -> TsEnumBody<B> {
         TsEnumBody(self.add_node(
             span,
             NodeKind::TsEnumBody,
             0,
             NodePayload {
-                ts_enum_body: TsEnumBodyPayload { members },
+                ts_enum_body: TsEnumBodyPayload {
+                    members: (members).rebrand(),
+                },
             },
         ))
     }
@@ -8283,17 +8546,17 @@ impl<'a> Ast<'a> {
     pub fn ts_enum_member(
         &mut self,
         span: Span,
-        id: TsEnumMemberName,
-        initializer: Option<Expr>,
+        id: TsEnumMemberName<B>,
+        initializer: Option<Expr<B>>,
         computed: bool,
-    ) -> TsEnumMember {
+    ) -> TsEnumMember<B> {
         TsEnumMember(self.add_node(
             span,
             NodeKind::TsEnumMember,
             (computed as u8),
             NodePayload {
                 ts_enum_member: TsEnumMemberPayload {
-                    id,
+                    id: TsEnumMemberName((id).0.into_raw()),
                     initializer: initializer.map_or(u32::MAX, |node| node.node_id().index() as u32),
                 },
             },
@@ -8303,12 +8566,12 @@ impl<'a> Ast<'a> {
     pub fn ts_module_declaration(
         &mut self,
         span: Span,
-        id: TsModuleName,
-        attributes: Option<TsTypeLiteral>,
-        body: Option<TsModuleBody>,
+        id: TsModuleName<B>,
+        attributes: Option<TsTypeLiteral<B>>,
+        body: Option<TsModuleBody<B>>,
         kind: TsModuleDeclarationKind,
         declare: bool,
-    ) -> TsModuleDeclaration {
+    ) -> TsModuleDeclaration<B> {
         let _extra_data = [
             ExtraDataUnit {
                 optional_node_id: (attributes)
@@ -8325,7 +8588,7 @@ impl<'a> Ast<'a> {
             (kind as u8) | ((declare as u8) << 1u8),
             NodePayload {
                 ts_module_declaration: TsModuleDeclarationPayload {
-                    id,
+                    id: TsModuleName((id).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -8335,9 +8598,9 @@ impl<'a> Ast<'a> {
     pub fn ts_module_block(
         &mut self,
         span: Span,
-        directives: SubRange<Directive>,
-        body: SubRange<Stmt>,
-    ) -> TsModuleBlock {
+        directives: SubRange<Directive<B>>,
+        body: SubRange<Stmt<B>>,
+    ) -> TsModuleBlock<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((directives).start, (directives).end),
@@ -8373,16 +8636,19 @@ impl<'a> Ast<'a> {
     pub fn ts_global_declaration(
         &mut self,
         span: Span,
-        id: IdentifierName,
-        body: TsModuleBlock,
+        id: IdentifierName<B>,
+        body: TsModuleBlock<B>,
         declare: bool,
-    ) -> TsGlobalDeclaration {
+    ) -> TsGlobalDeclaration<B> {
         TsGlobalDeclaration(self.add_node(
             span,
             NodeKind::TsGlobalDeclaration,
             (declare as u8),
             NodePayload {
-                ts_global_declaration: TsGlobalDeclarationPayload { id, body },
+                ts_global_declaration: TsGlobalDeclarationPayload {
+                    id: IdentifierName((id).0.into_raw()),
+                    body: TsModuleBlock((body).0.into_raw()),
+                },
             },
         ))
     }
@@ -8390,12 +8656,12 @@ impl<'a> Ast<'a> {
     pub fn ts_parameter_property(
         &mut self,
         span: Span,
-        decorators: SubRange<Decorator>,
-        parameter: FormalParameter,
+        decorators: SubRange<Decorator<B>>,
+        parameter: FormalParameter<B>,
         r#override: bool,
         readonly: bool,
         accessibility: Accessibility,
-    ) -> TsParameterProperty {
+    ) -> TsParameterProperty<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((decorators).start, (decorators).end),
@@ -8410,7 +8676,7 @@ impl<'a> Ast<'a> {
             (r#override as u8) | ((readonly as u8) << 1u8) | ((accessibility as u8) << 2u8),
             NodePayload {
                 ts_parameter_property: TsParameterPropertyPayload {
-                    parameter,
+                    parameter: FormalParameter((parameter).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -8420,8 +8686,8 @@ impl<'a> Ast<'a> {
     pub fn ts_this_parameter(
         &mut self,
         span: Span,
-        type_annotation: Option<TsTypeAnnotation>,
-    ) -> TsThisParameter {
+        type_annotation: Option<TsTypeAnnotation<B>>,
+    ) -> TsThisParameter<B> {
         TsThisParameter(self.add_node(
             span,
             NodeKind::TsThisParameter,
@@ -8439,17 +8705,17 @@ impl<'a> Ast<'a> {
     pub fn ts_as_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> TsAsExpression {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> TsAsExpression<B> {
         TsAsExpression(self.add_node(
             span,
             NodeKind::TsAsExpression,
             0,
             NodePayload {
                 ts_as_expression: TsAsExpressionPayload {
-                    expression,
-                    type_annotation,
+                    expression: Expr((expression).0.into_raw()),
+                    type_annotation: TsType((type_annotation).0.into_raw()),
                 },
             },
         ))
@@ -8458,17 +8724,17 @@ impl<'a> Ast<'a> {
     pub fn ts_satisfies_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> TsSatisfiesExpression {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> TsSatisfiesExpression<B> {
         TsSatisfiesExpression(self.add_node(
             span,
             NodeKind::TsSatisfiesExpression,
             0,
             NodePayload {
                 ts_satisfies_expression: TsSatisfiesExpressionPayload {
-                    expression,
-                    type_annotation,
+                    expression: Expr((expression).0.into_raw()),
+                    type_annotation: TsType((type_annotation).0.into_raw()),
                 },
             },
         ))
@@ -8477,30 +8743,34 @@ impl<'a> Ast<'a> {
     pub fn ts_type_assertion(
         &mut self,
         span: Span,
-        type_annotation: TsType,
-        expression: Expr,
-    ) -> TsTypeAssertion {
+        type_annotation: TsType<B>,
+        expression: Expr<B>,
+    ) -> TsTypeAssertion<B> {
         TsTypeAssertion(self.add_node(
             span,
             NodeKind::TsTypeAssertion,
             0,
             NodePayload {
                 ts_type_assertion: TsTypeAssertionPayload {
-                    type_annotation,
-                    expression,
+                    type_annotation: TsType((type_annotation).0.into_raw()),
+                    expression: Expr((expression).0.into_raw()),
                 },
             },
         ))
     }
     #[inline]
-    pub fn ts_non_null_expression(&mut self, span: Span, expression: Expr) -> TsNonNullExpression {
+    pub fn ts_non_null_expression(
+        &mut self,
+        span: Span,
+        expression: Expr<B>,
+    ) -> TsNonNullExpression<B> {
         TsNonNullExpression(self.add_node(
             span,
             NodeKind::TsNonNullExpression,
             0,
             NodePayload {
                 ts_non_null_expression: TsNonNullExpressionPayload {
-                    expression,
+                    expression: Expr((expression).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -8510,30 +8780,34 @@ impl<'a> Ast<'a> {
     pub fn ts_instantiation_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_arguments: TsTypeParameterInstantiation,
-    ) -> TsInstantiationExpression {
+        expression: Expr<B>,
+        type_arguments: TsTypeParameterInstantiation<B>,
+    ) -> TsInstantiationExpression<B> {
         TsInstantiationExpression(self.add_node(
             span,
             NodeKind::TsInstantiationExpression,
             0,
             NodePayload {
                 ts_instantiation_expression: TsInstantiationExpressionPayload {
-                    expression,
-                    type_arguments,
+                    expression: Expr((expression).0.into_raw()),
+                    type_arguments: TsTypeParameterInstantiation((type_arguments).0.into_raw()),
                 },
             },
         ))
     }
     #[inline]
-    pub fn ts_export_assignment(&mut self, span: Span, expression: Expr) -> TsExportAssignment {
+    pub fn ts_export_assignment(
+        &mut self,
+        span: Span,
+        expression: Expr<B>,
+    ) -> TsExportAssignment<B> {
         TsExportAssignment(self.add_node(
             span,
             NodeKind::TsExportAssignment,
             0,
             NodePayload {
                 ts_export_assignment: TsExportAssignmentPayload {
-                    expression,
+                    expression: Expr((expression).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -8543,15 +8817,15 @@ impl<'a> Ast<'a> {
     pub fn ts_namespace_export_declaration(
         &mut self,
         span: Span,
-        id: IdentifierName,
-    ) -> TsNamespaceExportDeclaration {
+        id: IdentifierName<B>,
+    ) -> TsNamespaceExportDeclaration<B> {
         TsNamespaceExportDeclaration(self.add_node(
             span,
             NodeKind::TsNamespaceExportDeclaration,
             0,
             NodePayload {
                 ts_namespace_export_declaration: TsNamespaceExportDeclarationPayload {
-                    id,
+                    id: IdentifierName((id).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -8561,18 +8835,18 @@ impl<'a> Ast<'a> {
     pub fn ts_import_equals_declaration(
         &mut self,
         span: Span,
-        id: BindingIdentifier,
-        module_reference: TsModuleReference,
+        id: BindingIdentifier<B>,
+        module_reference: TsModuleReference<B>,
         import_kind: ImportOrExportKind,
-    ) -> TsImportEqualsDeclaration {
+    ) -> TsImportEqualsDeclaration<B> {
         TsImportEqualsDeclaration(self.add_node(
             span,
             NodeKind::TsImportEqualsDeclaration,
             (import_kind as u8),
             NodePayload {
                 ts_import_equals_declaration: TsImportEqualsDeclarationPayload {
-                    id,
-                    module_reference,
+                    id: BindingIdentifier((id).0.into_raw()),
+                    module_reference: TsModuleReference((module_reference).0.into_raw()),
                 },
             },
         ))
@@ -8581,15 +8855,15 @@ impl<'a> Ast<'a> {
     pub fn ts_external_module_reference(
         &mut self,
         span: Span,
-        expression: StringLiteral,
-    ) -> TsExternalModuleReference {
+        expression: StringLiteral<B>,
+    ) -> TsExternalModuleReference<B> {
         TsExternalModuleReference(self.add_node(
             span,
             NodeKind::TsExternalModuleReference,
             0,
             NodePayload {
                 ts_external_module_reference: TsExternalModuleReferencePayload {
-                    expression,
+                    expression: StringLiteral((expression).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -8599,41 +8873,45 @@ impl<'a> Ast<'a> {
     pub fn ts_index_signature_parameter(
         &mut self,
         span: Span,
-        name: BindingIdentifier,
-        type_annotation: TsTypeAnnotation,
-    ) -> TsIndexSignatureParameter {
+        name: BindingIdentifier<B>,
+        type_annotation: TsTypeAnnotation<B>,
+    ) -> TsIndexSignatureParameter<B> {
         TsIndexSignatureParameter(self.add_node(
             span,
             NodeKind::TsIndexSignatureParameter,
             0,
             NodePayload {
                 ts_index_signature_parameter: TsIndexSignatureParameterPayload {
-                    name,
-                    type_annotation,
+                    name: BindingIdentifier((name).0.into_raw()),
+                    type_annotation: TsTypeAnnotation((type_annotation).0.into_raw()),
                 },
             },
         ))
     }
     #[inline]
-    pub fn jsx_element_name_jsx_identifier(&mut self, span: Span, name: AstUtf8) -> JsxElementName {
+    pub fn jsx_element_name_jsx_identifier(
+        &mut self,
+        span: Span,
+        name: AstUtf8<B>,
+    ) -> JsxElementName<B> {
         JsxElementName::JsxIdentifier(self.jsx_identifier(span, name).into())
     }
     #[inline]
     pub fn jsx_element_name_jsx_namespaced_name(
         &mut self,
         span: Span,
-        namespace: JsxIdentifier,
-        name: JsxIdentifier,
-    ) -> JsxElementName {
+        namespace: JsxIdentifier<B>,
+        name: JsxIdentifier<B>,
+    ) -> JsxElementName<B> {
         JsxElementName::JsxNamespacedName(self.jsx_namespaced_name(span, namespace, name).into())
     }
     #[inline]
     pub fn jsx_element_name_jsx_member_expression(
         &mut self,
         span: Span,
-        object: JsxMemberExpressionObject,
-        property: JsxIdentifier,
-    ) -> JsxElementName {
+        object: JsxMemberExpressionObject<B>,
+        property: JsxIdentifier<B>,
+    ) -> JsxElementName<B> {
         JsxElementName::JsxMemberExpression(
             self.jsx_member_expression(span, object, property).into(),
         )
@@ -8642,17 +8920,17 @@ impl<'a> Ast<'a> {
     pub fn jsx_member_expression_object_jsx_identifier(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> JsxMemberExpressionObject {
+        name: AstUtf8<B>,
+    ) -> JsxMemberExpressionObject<B> {
         JsxMemberExpressionObject::JsxIdentifier(self.jsx_identifier(span, name).into())
     }
     #[inline]
     pub fn jsx_member_expression_object_jsx_member_expression(
         &mut self,
         span: Span,
-        object: JsxMemberExpressionObject,
-        property: JsxIdentifier,
-    ) -> JsxMemberExpressionObject {
+        object: JsxMemberExpressionObject<B>,
+        property: JsxIdentifier<B>,
+    ) -> JsxMemberExpressionObject<B> {
         JsxMemberExpressionObject::JsxMemberExpression(
             self.jsx_member_expression(span, object, property).into(),
         )
@@ -8661,51 +8939,51 @@ impl<'a> Ast<'a> {
     pub fn jsx_attribute_name_jsx_identifier(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> JsxAttributeName {
+        name: AstUtf8<B>,
+    ) -> JsxAttributeName<B> {
         JsxAttributeName::JsxIdentifier(self.jsx_identifier(span, name).into())
     }
     #[inline]
     pub fn jsx_attribute_name_jsx_namespaced_name(
         &mut self,
         span: Span,
-        namespace: JsxIdentifier,
-        name: JsxIdentifier,
-    ) -> JsxAttributeName {
+        namespace: JsxIdentifier<B>,
+        name: JsxIdentifier<B>,
+    ) -> JsxAttributeName<B> {
         JsxAttributeName::JsxNamespacedName(self.jsx_namespaced_name(span, namespace, name).into())
     }
     #[inline]
     pub fn jsx_attribute_item_jsx_attribute(
         &mut self,
         span: Span,
-        name: JsxAttributeName,
-        value: Option<JsxAttributeValue>,
-    ) -> JsxAttributeItem {
+        name: JsxAttributeName<B>,
+        value: Option<JsxAttributeValue<B>>,
+    ) -> JsxAttributeItem<B> {
         JsxAttributeItem::JsxAttribute(self.jsx_attribute(span, name, value).into())
     }
     #[inline]
     pub fn jsx_attribute_item_jsx_spread_attribute(
         &mut self,
         span: Span,
-        argument: Expr,
-    ) -> JsxAttributeItem {
+        argument: Expr<B>,
+    ) -> JsxAttributeItem<B> {
         JsxAttributeItem::JsxSpreadAttribute(self.jsx_spread_attribute(span, argument).into())
     }
     #[inline]
     pub fn jsx_attribute_value_string_literal(
         &mut self,
         span: Span,
-        value: AstWtf8,
-        raw: AstUtf8,
-    ) -> JsxAttributeValue {
+        value: AstWtf8<B>,
+        raw: AstUtf8<B>,
+    ) -> JsxAttributeValue<B> {
         JsxAttributeValue::StringLiteral(self.string_literal(span, value, raw).into())
     }
     #[inline]
     pub fn jsx_attribute_value_jsx_expression_container(
         &mut self,
         span: Span,
-        expression: JsxExpression,
-    ) -> JsxAttributeValue {
+        expression: JsxExpression<B>,
+    ) -> JsxAttributeValue<B> {
         JsxAttributeValue::JsxExpressionContainer(
             self.jsx_expression_container(span, expression).into(),
         )
@@ -8714,10 +8992,10 @@ impl<'a> Ast<'a> {
     pub fn jsx_attribute_value_jsx_element(
         &mut self,
         span: Span,
-        opening_element: JsxOpeningElement,
-        children: SubRange<JsxChild>,
-        closing_element: Option<JsxClosingElement>,
-    ) -> JsxAttributeValue {
+        opening_element: JsxOpeningElement<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_element: Option<JsxClosingElement<B>>,
+    ) -> JsxAttributeValue<B> {
         JsxAttributeValue::JsxElement(
             self.jsx_element(span, opening_element, children, closing_element)
                 .into(),
@@ -8727,10 +9005,10 @@ impl<'a> Ast<'a> {
     pub fn jsx_attribute_value_jsx_fragment(
         &mut self,
         span: Span,
-        opening_fragment: JsxOpeningFragment,
-        children: SubRange<JsxChild>,
-        closing_fragment: JsxClosingFragment,
-    ) -> JsxAttributeValue {
+        opening_fragment: JsxOpeningFragment<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_fragment: JsxClosingFragment<B>,
+    ) -> JsxAttributeValue<B> {
         JsxAttributeValue::JsxFragment(
             self.jsx_fragment(span, opening_fragment, children, closing_fragment)
                 .into(),
@@ -8740,27 +9018,27 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_identifier_reference(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> JsxExpression {
+        name: AstUtf8<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::IdentifierReference(
             self.identifier_reference(span, name).into(),
         ))
     }
     #[inline]
-    pub fn jsx_expression_expr_this_expression(&mut self, span: Span) -> JsxExpression {
+    pub fn jsx_expression_expr_this_expression(&mut self, span: Span) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::ThisExpression(self.this_expression(span).into()))
     }
     #[inline]
-    pub fn jsx_expression_expr_super(&mut self, span: Span) -> JsxExpression {
+    pub fn jsx_expression_expr_super(&mut self, span: Span) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::Super(self.super_(span).into()))
     }
     #[inline]
     pub fn jsx_expression_expr_meta_property(
         &mut self,
         span: Span,
-        meta: IdentifierName,
-        property: IdentifierName,
-    ) -> JsxExpression {
+        meta: IdentifierName<B>,
+        property: IdentifierName<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::MetaProperty(
             self.meta_property(span, meta, property).into(),
         ))
@@ -8769,9 +9047,9 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_string_literal(
         &mut self,
         span: Span,
-        value: AstWtf8,
-        raw: AstUtf8,
-    ) -> JsxExpression {
+        value: AstWtf8<B>,
+        raw: AstUtf8<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::StringLiteral(
             self.string_literal(span, value, raw).into(),
         ))
@@ -8781,8 +9059,8 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         value: f64,
-        raw: Option<AstUtf8>,
-    ) -> JsxExpression {
+        raw: Option<AstUtf8<B>>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::NumericLiteral(
             self.numeric_literal(span, value, raw).into(),
         ))
@@ -8791,8 +9069,8 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_big_int_literal(
         &mut self,
         span: Span,
-        raw: AstUtf8,
-    ) -> JsxExpression {
+        raw: AstUtf8<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::BigIntLiteral(self.big_int_literal(span, raw).into()))
     }
     #[inline]
@@ -8800,22 +9078,22 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         value: bool,
-    ) -> JsxExpression {
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::BooleanLiteral(
             self.boolean_literal(span, value).into(),
         ))
     }
     #[inline]
-    pub fn jsx_expression_expr_null_literal(&mut self, span: Span) -> JsxExpression {
+    pub fn jsx_expression_expr_null_literal(&mut self, span: Span) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::NullLiteral(self.null_literal(span).into()))
     }
     #[inline]
     pub fn jsx_expression_expr_reg_exp_literal(
         &mut self,
         span: Span,
-        pattern: AstUtf8,
-        flags: AstUtf8,
-    ) -> JsxExpression {
+        pattern: AstUtf8<B>,
+        flags: AstUtf8<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::RegExpLiteral(
             self.reg_exp_literal(span, pattern, flags).into(),
         ))
@@ -8824,9 +9102,9 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_template_literal(
         &mut self,
         span: Span,
-        quasis: SubRange<TemplateElement>,
-        expressions: SubRange<Expr>,
-    ) -> JsxExpression {
+        quasis: SubRange<TemplateElement<B>>,
+        expressions: SubRange<Expr<B>>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::TemplateLiteral(
             self.template_literal(span, quasis, expressions).into(),
         ))
@@ -8835,10 +9113,10 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_binary_expression(
         &mut self,
         span: Span,
-        left: Expr,
-        right: Expr,
+        left: Expr<B>,
+        right: Expr<B>,
         operator: BinaryOperator,
-    ) -> JsxExpression {
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::BinaryExpression(
             self.binary_expression(span, left, right, operator).into(),
         ))
@@ -8847,10 +9125,10 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_logical_expression(
         &mut self,
         span: Span,
-        left: Expr,
-        right: Expr,
+        left: Expr<B>,
+        right: Expr<B>,
         operator: LogicalOperator,
-    ) -> JsxExpression {
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::LogicalExpression(
             self.logical_expression(span, left, right, operator).into(),
         ))
@@ -8859,9 +9137,9 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_unary_expression(
         &mut self,
         span: Span,
-        argument: Expr,
+        argument: Expr<B>,
         operator: UnaryOperator,
-    ) -> JsxExpression {
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::UnaryExpression(
             self.unary_expression(span, argument, operator).into(),
         ))
@@ -8870,10 +9148,10 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_update_expression(
         &mut self,
         span: Span,
-        argument: SimpleAssignmentTarget,
+        argument: SimpleAssignmentTarget<B>,
         operator: UpdateOperator,
         prefix: bool,
-    ) -> JsxExpression {
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::UpdateExpression(
             self.update_expression(span, argument, operator, prefix)
                 .into(),
@@ -8883,10 +9161,10 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_assignment_expression(
         &mut self,
         span: Span,
-        left: AssignmentTarget,
-        right: Expr,
+        left: AssignmentTarget<B>,
+        right: Expr<B>,
         operator: AssignmentOperator,
-    ) -> JsxExpression {
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::AssignmentExpression(
             self.assignment_expression(span, left, right, operator)
                 .into(),
@@ -8896,10 +9174,10 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_conditional_expression(
         &mut self,
         span: Span,
-        test: Expr,
-        consequent: Expr,
-        alternate: Expr,
-    ) -> JsxExpression {
+        test: Expr<B>,
+        consequent: Expr<B>,
+        alternate: Expr<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::ConditionalExpression(
             self.conditional_expression(span, test, consequent, alternate)
                 .into(),
@@ -8909,8 +9187,8 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_sequence_expression(
         &mut self,
         span: Span,
-        expressions: SubRange<Expr>,
-    ) -> JsxExpression {
+        expressions: SubRange<Expr<B>>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::SequenceExpression(
             self.sequence_expression(span, expressions).into(),
         ))
@@ -8919,11 +9197,11 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_member_expression(
         &mut self,
         span: Span,
-        object: Expr,
-        property: PropertyKey,
+        object: Expr<B>,
+        property: PropertyKey<B>,
         computed: bool,
         optional: bool,
-    ) -> JsxExpression {
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::MemberExpression(
             self.member_expression(span, object, property, computed, optional)
                 .into(),
@@ -8933,12 +9211,12 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_call_expression(
         &mut self,
         span: Span,
-        callee: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        arguments: SubRange<Argument>,
+        callee: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        arguments: SubRange<Argument<B>>,
         optional: bool,
         pure: bool,
-    ) -> JsxExpression {
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::CallExpression(
             self.call_expression(span, callee, type_arguments, arguments, optional, pure)
                 .into(),
@@ -8948,8 +9226,8 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_chain_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> JsxExpression {
+        expression: Expr<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::ChainExpression(
             self.chain_expression(span, expression).into(),
         ))
@@ -8958,10 +9236,10 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_new_expression(
         &mut self,
         span: Span,
-        callee: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        arguments: SubRange<Argument>,
-    ) -> JsxExpression {
+        callee: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        arguments: SubRange<Argument<B>>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::NewExpression(
             self.new_expression(span, callee, type_arguments, arguments)
                 .into(),
@@ -8971,10 +9249,10 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_tagged_template_expression(
         &mut self,
         span: Span,
-        tag: Expr,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        quasi: TemplateLiteral,
-    ) -> JsxExpression {
+        tag: Expr<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        quasi: TemplateLiteral<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::TaggedTemplateExpression(
             self.tagged_template_expression(span, tag, type_arguments, quasi)
                 .into(),
@@ -8986,11 +9264,11 @@ impl<'a> Ast<'a> {
         span: Span,
         expression: bool,
         r#async: bool,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: ArrowFunctionBody,
-    ) -> JsxExpression {
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: ArrowFunctionBody<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::ArrowFunctionExpression(
             self.arrow_function_expression(
                 span,
@@ -9008,8 +9286,8 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_array_expression(
         &mut self,
         span: Span,
-        elements: SubRange<Option<Argument>>,
-    ) -> JsxExpression {
+        elements: SubRange<Option<Argument<B>>>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::ArrayExpression(
             self.array_expression(span, elements).into(),
         ))
@@ -9018,8 +9296,8 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_object_expression(
         &mut self,
         span: Span,
-        properties: SubRange<ObjectPropertyKind>,
-    ) -> JsxExpression {
+        properties: SubRange<ObjectPropertyKind<B>>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::ObjectExpression(
             self.object_expression(span, properties).into(),
         ))
@@ -9028,8 +9306,8 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_parenthesized_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> JsxExpression {
+        expression: Expr<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::ParenthesizedExpression(
             self.parenthesized_expression(span, expression).into(),
         ))
@@ -9039,15 +9317,15 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         function_type: FunctionType,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        this_param: Option<TsThisParameter>,
-        params: FormalParameters,
-        return_type: Option<TsTypeAnnotation>,
-        body: FunctionBody,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        this_param: Option<TsThisParameter<B>>,
+        params: FormalParameters<B>,
+        return_type: Option<TsTypeAnnotation<B>>,
+        body: FunctionBody<B>,
         generator: bool,
         r#async: bool,
-    ) -> JsxExpression {
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::Function(
             self.function(
                 span,
@@ -9069,16 +9347,16 @@ impl<'a> Ast<'a> {
         &mut self,
         span: Span,
         class_type: ClassType,
-        decorators: SubRange<Decorator>,
-        id: Option<BindingIdentifier>,
-        type_parameters: Option<TsTypeParameterDeclaration>,
-        super_class: Option<Expr>,
-        super_type_arguments: Option<TsTypeParameterInstantiation>,
-        implements: SubRange<TsClassImplements>,
-        body: ClassBody,
+        decorators: SubRange<Decorator<B>>,
+        id: Option<BindingIdentifier<B>>,
+        type_parameters: Option<TsTypeParameterDeclaration<B>>,
+        super_class: Option<Expr<B>>,
+        super_type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        implements: SubRange<TsClassImplements<B>>,
+        body: ClassBody<B>,
         r#abstract: bool,
         declare: bool,
-    ) -> JsxExpression {
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::Class(
             self.class(
                 span,
@@ -9100,11 +9378,11 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_import_expression(
         &mut self,
         span: Span,
-        source: Expr,
-        options: Option<Expr>,
+        source: Expr<B>,
+        options: Option<Expr<B>>,
         phase: Option<ImportPhase>,
         sync: bool,
-    ) -> JsxExpression {
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::ImportExpression(
             self.import_expression(span, source, options, phase, sync)
                 .into(),
@@ -9114,8 +9392,8 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_await_expression(
         &mut self,
         span: Span,
-        argument: Expr,
-    ) -> JsxExpression {
+        argument: Expr<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::AwaitExpression(
             self.await_expression(span, argument).into(),
         ))
@@ -9124,9 +9402,9 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_yield_expression(
         &mut self,
         span: Span,
-        argument: Option<Expr>,
+        argument: Option<Expr<B>>,
         delegate: bool,
-    ) -> JsxExpression {
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::YieldExpression(
             self.yield_expression(span, argument, delegate).into(),
         ))
@@ -9135,8 +9413,8 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_private_identifier(
         &mut self,
         span: Span,
-        name: AstUtf8,
-    ) -> JsxExpression {
+        name: AstUtf8<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::PrivateIdentifier(
             self.private_identifier(span, name).into(),
         ))
@@ -9145,9 +9423,9 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_ts_as_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> JsxExpression {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::TsAsExpression(
             self.ts_as_expression(span, expression, type_annotation)
                 .into(),
@@ -9157,9 +9435,9 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_ts_satisfies_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_annotation: TsType,
-    ) -> JsxExpression {
+        expression: Expr<B>,
+        type_annotation: TsType<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::TsSatisfiesExpression(
             self.ts_satisfies_expression(span, expression, type_annotation)
                 .into(),
@@ -9169,9 +9447,9 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_ts_type_assertion(
         &mut self,
         span: Span,
-        type_annotation: TsType,
-        expression: Expr,
-    ) -> JsxExpression {
+        type_annotation: TsType<B>,
+        expression: Expr<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::TsTypeAssertion(
             self.ts_type_assertion(span, type_annotation, expression)
                 .into(),
@@ -9181,8 +9459,8 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_ts_non_null_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-    ) -> JsxExpression {
+        expression: Expr<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::TsNonNullExpression(
             self.ts_non_null_expression(span, expression).into(),
         ))
@@ -9191,9 +9469,9 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_ts_instantiation_expression(
         &mut self,
         span: Span,
-        expression: Expr,
-        type_arguments: TsTypeParameterInstantiation,
-    ) -> JsxExpression {
+        expression: Expr<B>,
+        type_arguments: TsTypeParameterInstantiation<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::TsInstantiationExpression(
             self.ts_instantiation_expression(span, expression, type_arguments)
                 .into(),
@@ -9203,10 +9481,10 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_jsx_element(
         &mut self,
         span: Span,
-        opening_element: JsxOpeningElement,
-        children: SubRange<JsxChild>,
-        closing_element: Option<JsxClosingElement>,
-    ) -> JsxExpression {
+        opening_element: JsxOpeningElement<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_element: Option<JsxClosingElement<B>>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::JsxElement(
             self.jsx_element(span, opening_element, children, closing_element)
                 .into(),
@@ -9216,43 +9494,43 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_expr_jsx_fragment(
         &mut self,
         span: Span,
-        opening_fragment: JsxOpeningFragment,
-        children: SubRange<JsxChild>,
-        closing_fragment: JsxClosingFragment,
-    ) -> JsxExpression {
+        opening_fragment: JsxOpeningFragment<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_fragment: JsxClosingFragment<B>,
+    ) -> JsxExpression<B> {
         JsxExpression::Expr(Expr::JsxFragment(
             self.jsx_fragment(span, opening_fragment, children, closing_fragment)
                 .into(),
         ))
     }
     #[inline]
-    pub fn jsx_expression_jsx_empty_expression(&mut self, span: Span) -> JsxExpression {
+    pub fn jsx_expression_jsx_empty_expression(&mut self, span: Span) -> JsxExpression<B> {
         JsxExpression::JsxEmptyExpression(self.jsx_empty_expression(span).into())
     }
     #[inline]
-    pub fn jsx_child_jsx_text(&mut self, span: Span, value: AstUtf8) -> JsxChild {
+    pub fn jsx_child_jsx_text(&mut self, span: Span, value: AstUtf8<B>) -> JsxChild<B> {
         JsxChild::JsxText(self.jsx_text(span, value).into())
     }
     #[inline]
     pub fn jsx_child_jsx_expression_container(
         &mut self,
         span: Span,
-        expression: JsxExpression,
-    ) -> JsxChild {
+        expression: JsxExpression<B>,
+    ) -> JsxChild<B> {
         JsxChild::JsxExpressionContainer(self.jsx_expression_container(span, expression).into())
     }
     #[inline]
-    pub fn jsx_child_jsx_spread_child(&mut self, span: Span, expression: Expr) -> JsxChild {
+    pub fn jsx_child_jsx_spread_child(&mut self, span: Span, expression: Expr<B>) -> JsxChild<B> {
         JsxChild::JsxSpreadChild(self.jsx_spread_child(span, expression).into())
     }
     #[inline]
     pub fn jsx_child_jsx_element(
         &mut self,
         span: Span,
-        opening_element: JsxOpeningElement,
-        children: SubRange<JsxChild>,
-        closing_element: Option<JsxClosingElement>,
-    ) -> JsxChild {
+        opening_element: JsxOpeningElement<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_element: Option<JsxClosingElement<B>>,
+    ) -> JsxChild<B> {
         JsxChild::JsxElement(
             self.jsx_element(span, opening_element, children, closing_element)
                 .into(),
@@ -9262,10 +9540,10 @@ impl<'a> Ast<'a> {
     pub fn jsx_child_jsx_fragment(
         &mut self,
         span: Span,
-        opening_fragment: JsxOpeningFragment,
-        children: SubRange<JsxChild>,
-        closing_fragment: JsxClosingFragment,
-    ) -> JsxChild {
+        opening_fragment: JsxOpeningFragment<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_fragment: JsxClosingFragment<B>,
+    ) -> JsxChild<B> {
         JsxChild::JsxFragment(
             self.jsx_fragment(span, opening_fragment, children, closing_fragment)
                 .into(),
@@ -9275,10 +9553,10 @@ impl<'a> Ast<'a> {
     pub fn jsx_element(
         &mut self,
         span: Span,
-        opening_element: JsxOpeningElement,
-        children: SubRange<JsxChild>,
-        closing_element: Option<JsxClosingElement>,
-    ) -> JsxElement {
+        opening_element: JsxOpeningElement<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_element: Option<JsxClosingElement<B>>,
+    ) -> JsxElement<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((children).start, (children).end),
@@ -9300,7 +9578,7 @@ impl<'a> Ast<'a> {
             0,
             NodePayload {
                 jsx_element: JsxElementPayload {
-                    opening_element,
+                    opening_element: JsxOpeningElement((opening_element).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
@@ -9310,11 +9588,11 @@ impl<'a> Ast<'a> {
     pub fn jsx_opening_element(
         &mut self,
         span: Span,
-        name: JsxElementName,
-        type_arguments: Option<TsTypeParameterInstantiation>,
-        attributes: SubRange<JsxAttributeItem>,
+        name: JsxElementName<B>,
+        type_arguments: Option<TsTypeParameterInstantiation<B>>,
+        attributes: SubRange<JsxAttributeItem<B>>,
         self_closing: bool,
-    ) -> JsxOpeningElement {
+    ) -> JsxOpeningElement<B> {
         let _extra_field1 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((attributes).start, (attributes).end),
@@ -9336,21 +9614,25 @@ impl<'a> Ast<'a> {
             (self_closing as u8),
             NodePayload {
                 jsx_opening_element: JsxOpeningElementPayload {
-                    name,
+                    name: JsxElementName((name).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
         ))
     }
     #[inline]
-    pub fn jsx_closing_element(&mut self, span: Span, name: JsxElementName) -> JsxClosingElement {
+    pub fn jsx_closing_element(
+        &mut self,
+        span: Span,
+        name: JsxElementName<B>,
+    ) -> JsxClosingElement<B> {
         JsxClosingElement(self.add_node(
             span,
             NodeKind::JsxClosingElement,
             0,
             NodePayload {
                 jsx_closing_element: JsxClosingElementPayload {
-                    name,
+                    name: JsxElementName((name).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -9360,10 +9642,10 @@ impl<'a> Ast<'a> {
     pub fn jsx_fragment(
         &mut self,
         span: Span,
-        opening_fragment: JsxOpeningFragment,
-        children: SubRange<JsxChild>,
-        closing_fragment: JsxClosingFragment,
-    ) -> JsxFragment {
+        opening_fragment: JsxOpeningFragment<B>,
+        children: SubRange<JsxChild<B>>,
+        closing_fragment: JsxClosingFragment<B>,
+    ) -> JsxFragment<B> {
         let _extra_field0 = unsafe {
             (ExtraData {
                 sub_range: SubRange::new((children).start, (children).end),
@@ -9374,7 +9656,7 @@ impl<'a> Ast<'a> {
             _extra_field0[0],
             _extra_field0[1],
             ExtraDataUnit {
-                node_id: (closing_fragment).node_id(),
+                node_id: (closing_fragment).node_id().into_raw(),
             },
         ];
         let _extra_data_start = self.add_extra_data_slice(&_extra_data);
@@ -9384,14 +9666,14 @@ impl<'a> Ast<'a> {
             0,
             NodePayload {
                 jsx_fragment: JsxFragmentPayload {
-                    opening_fragment,
+                    opening_fragment: JsxOpeningFragment((opening_fragment).0.into_raw()),
                     extra_data_start: _extra_data_start,
                 },
             },
         ))
     }
     #[inline]
-    pub fn jsx_opening_fragment(&mut self, span: Span) -> JsxOpeningFragment {
+    pub fn jsx_opening_fragment(&mut self, span: Span) -> JsxOpeningFragment<B> {
         JsxOpeningFragment(self.add_node(
             span,
             NodeKind::JsxOpeningFragment,
@@ -9400,7 +9682,7 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn jsx_closing_fragment(&mut self, span: Span) -> JsxClosingFragment {
+    pub fn jsx_closing_fragment(&mut self, span: Span) -> JsxClosingFragment<B> {
         JsxClosingFragment(self.add_node(
             span,
             NodeKind::JsxClosingFragment,
@@ -9409,13 +9691,15 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn jsx_identifier(&mut self, span: Span, name: AstUtf8) -> JsxIdentifier {
+    pub fn jsx_identifier(&mut self, span: Span, name: AstUtf8<B>) -> JsxIdentifier<B> {
         JsxIdentifier(self.add_node(
             span,
             NodeKind::JsxIdentifier,
             0,
             NodePayload {
-                jsx_identifier: JsxIdentifierPayload { name },
+                jsx_identifier: JsxIdentifierPayload {
+                    name: (name).rebrand(),
+                },
             },
         ))
     }
@@ -9423,15 +9707,18 @@ impl<'a> Ast<'a> {
     pub fn jsx_namespaced_name(
         &mut self,
         span: Span,
-        namespace: JsxIdentifier,
-        name: JsxIdentifier,
-    ) -> JsxNamespacedName {
+        namespace: JsxIdentifier<B>,
+        name: JsxIdentifier<B>,
+    ) -> JsxNamespacedName<B> {
         JsxNamespacedName(self.add_node(
             span,
             NodeKind::JsxNamespacedName,
             0,
             NodePayload {
-                jsx_namespaced_name: JsxNamespacedNamePayload { namespace, name },
+                jsx_namespaced_name: JsxNamespacedNamePayload {
+                    namespace: JsxIdentifier((namespace).0.into_raw()),
+                    name: JsxIdentifier((name).0.into_raw()),
+                },
             },
         ))
     }
@@ -9439,15 +9726,18 @@ impl<'a> Ast<'a> {
     pub fn jsx_member_expression(
         &mut self,
         span: Span,
-        object: JsxMemberExpressionObject,
-        property: JsxIdentifier,
-    ) -> JsxMemberExpression {
+        object: JsxMemberExpressionObject<B>,
+        property: JsxIdentifier<B>,
+    ) -> JsxMemberExpression<B> {
         JsxMemberExpression(self.add_node(
             span,
             NodeKind::JsxMemberExpression,
             0,
             NodePayload {
-                jsx_member_expression: JsxMemberExpressionPayload { object, property },
+                jsx_member_expression: JsxMemberExpressionPayload {
+                    object: JsxMemberExpressionObject((object).0.into_raw()),
+                    property: JsxIdentifier((property).0.into_raw()),
+                },
             },
         ))
     }
@@ -9455,30 +9745,30 @@ impl<'a> Ast<'a> {
     pub fn jsx_attribute(
         &mut self,
         span: Span,
-        name: JsxAttributeName,
-        value: Option<JsxAttributeValue>,
-    ) -> JsxAttribute {
+        name: JsxAttributeName<B>,
+        value: Option<JsxAttributeValue<B>>,
+    ) -> JsxAttribute<B> {
         JsxAttribute(self.add_node(
             span,
             NodeKind::JsxAttribute,
             0,
             NodePayload {
                 jsx_attribute: JsxAttributePayload {
-                    name,
+                    name: JsxAttributeName((name).0.into_raw()),
                     value: value.map_or(u32::MAX, |node| node.node_id().index() as u32),
                 },
             },
         ))
     }
     #[inline]
-    pub fn jsx_spread_attribute(&mut self, span: Span, argument: Expr) -> JsxSpreadAttribute {
+    pub fn jsx_spread_attribute(&mut self, span: Span, argument: Expr<B>) -> JsxSpreadAttribute<B> {
         JsxSpreadAttribute(self.add_node(
             span,
             NodeKind::JsxSpreadAttribute,
             0,
             NodePayload {
                 jsx_spread_attribute: JsxSpreadAttributePayload {
-                    argument,
+                    argument: Expr((argument).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
@@ -9488,22 +9778,22 @@ impl<'a> Ast<'a> {
     pub fn jsx_expression_container(
         &mut self,
         span: Span,
-        expression: JsxExpression,
-    ) -> JsxExpressionContainer {
+        expression: JsxExpression<B>,
+    ) -> JsxExpressionContainer<B> {
         JsxExpressionContainer(self.add_node(
             span,
             NodeKind::JsxExpressionContainer,
             0,
             NodePayload {
                 jsx_expression_container: JsxExpressionContainerPayload {
-                    expression,
+                    expression: JsxExpression((expression).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },
         ))
     }
     #[inline]
-    pub fn jsx_empty_expression(&mut self, span: Span) -> JsxEmptyExpression {
+    pub fn jsx_empty_expression(&mut self, span: Span) -> JsxEmptyExpression<B> {
         JsxEmptyExpression(self.add_node(
             span,
             NodeKind::JsxEmptyExpression,
@@ -9512,25 +9802,27 @@ impl<'a> Ast<'a> {
         ))
     }
     #[inline]
-    pub fn jsx_text(&mut self, span: Span, value: AstUtf8) -> JsxText {
+    pub fn jsx_text(&mut self, span: Span, value: AstUtf8<B>) -> JsxText<B> {
         JsxText(self.add_node(
             span,
             NodeKind::JsxText,
             0,
             NodePayload {
-                jsx_text: JsxTextPayload { value },
+                jsx_text: JsxTextPayload {
+                    value: (value).rebrand(),
+                },
             },
         ))
     }
     #[inline]
-    pub fn jsx_spread_child(&mut self, span: Span, expression: Expr) -> JsxSpreadChild {
+    pub fn jsx_spread_child(&mut self, span: Span, expression: Expr<B>) -> JsxSpreadChild<B> {
         JsxSpreadChild(self.add_node(
             span,
             NodeKind::JsxSpreadChild,
             0,
             NodePayload {
                 jsx_spread_child: JsxSpreadChildPayload {
-                    expression,
+                    expression: Expr((expression).0.into_raw()),
                     _pad0: [0; 4usize],
                 },
             },

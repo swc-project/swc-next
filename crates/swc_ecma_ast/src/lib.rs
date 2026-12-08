@@ -1,6 +1,7 @@
 mod assert_layout;
 mod ast;
 mod ast_ctx;
+pub mod brand;
 mod comment;
 mod derive;
 mod diagnostic;
@@ -44,42 +45,28 @@ pub use strings::{AstUtf8, AstWtf8};
 pub use syntax::*;
 pub use visit::{TraverseAction, TraverseCtx, TraverseMutCtx};
 
+use std::marker::PhantomData;
+
 use swc_next_allocator::vec::multi_index_vec;
 
 use crate::strings::StringPool;
 
 /// AST context that stores everything about the flattening AST.
 ///
-/// # Safety
-///
-/// Handles are not tied to their owning AST. These include [`NodeId`], typed
-/// node handles such as [`Expr`] and [`Program`], [`ExtraDataId`], [`SubRange`],
-/// and string handles ([`AstUtf8`] and [`AstWtf8`]). They identify storage within
-/// one AST; copying a handle does not copy its data or track later mutations.
-///
-/// Access this type through [`AstCtx`]. Its unsafe accessors require callers to
-/// uphold the following invariants throughout subsequent uses of the AST and
-/// its handles, even when individual operations are safe functions:
-///
-/// - Handles belong to this AST and refer to initialized, in-bounds storage.
-/// - Typed node handles match the stored node kind. Field and list handles
-///   match the stored value types, and string ranges have the expected UTF-8
-///   or WTF-8 encoding.
-/// - Mutations preserve these invariants for all AST edges and handles that
-///   remain in use, including if a panic unwinds.
-/// - Handles invalidated by replacing or truncating storage are never reused,
-///   even if their indices are allocated again.
-///
-/// Accesses may use unchecked indexing or interpret storage according to the
-/// handle's type. Violating these invariants can cause undefined behavior.
-pub struct Ast<'a> {
+/// Parameterized by an invariant brand type `B` (defaulting to
+/// [`brand::Brand<'static>`]). Safe scopes via [`AstCtx::with`],
+/// [`AstCtx::with_mut`], and [`brand::guard!`] instantiate `B` with a fresh
+/// invariant [`brand::Brand<'id>`] so handles from different ASTs cannot be
+/// mixed at compile time.
+#[repr(C)]
+pub struct Ast<'a, B = brand::Brand<'static>> {
     allocator: &'a Allocator,
 
-    root: Option<NodeId>,
+    pub(crate) root: Option<NodeId>,
 
-    source_type: SourceType,
+    pub(crate) source_type: SourceType,
 
-    lang: Lang,
+    pub(crate) lang: Lang,
 
     attached_comments: ArenaVec<'a, Comment>,
 
@@ -87,10 +74,29 @@ pub struct Ast<'a> {
     pub(crate) nodes: NodeData<'a>,
 
     /// Flattening AST fields.
-    extra_data: ArenaIndexVec<'a, ExtraDataId, ExtraDataUnit>,
+    pub(crate) extra_data: ArenaIndexVec<'a, ExtraDataId, ExtraDataUnit>,
 
     /// Source-backed and decoded AST strings.
-    strings: StringPool<'a>,
+    pub(crate) strings: StringPool<'a>,
+
+    _brand: PhantomData<fn(B) -> B>,
+}
+
+impl<'a, B> Ast<'a, B> {
+    #[inline(always)]
+    pub(crate) fn rebrand<U>(self) -> Ast<'a, U> {
+        Ast {
+            allocator: self.allocator,
+            root: self.root,
+            source_type: self.source_type,
+            lang: self.lang,
+            attached_comments: self.attached_comments,
+            nodes: self.nodes,
+            extra_data: self.extra_data,
+            strings: self.strings,
+            _brand: PhantomData,
+        }
+    }
 }
 
 multi_index_vec! {
@@ -103,10 +109,11 @@ multi_index_vec! {
     }
 }
 
-impl<'a> Ast<'a> {
+impl<'a, B> Ast<'a, B> {
     #[inline]
-    fn root_node_id(&self) -> NodeId {
-        self.root.expect("AST has no root")
+    fn root_node_id(&self) -> NodeId<B> {
+        let raw = self.root.expect("AST has no root");
+        NodeId::new(raw.raw())
     }
 
     /// Returns the AST's root program.
@@ -115,7 +122,7 @@ impl<'a> Ast<'a> {
     ///
     /// Panics if the AST has no root or its root is not a program.
     #[inline]
-    pub fn root_program(&self) -> Program {
+    pub fn root_program(&self) -> Program<B> {
         let root = self.root_node_id();
         assert_eq!(
             self.node_kind(root),
@@ -132,7 +139,7 @@ impl<'a> Ast<'a> {
     ///
     /// Panics if the AST has no root or its root is not an expression.
     #[inline]
-    pub fn root_expression(&self) -> Expr {
+    pub fn root_expression(&self) -> Expr<B> {
         let root = self.root_node_id();
         assert!(
             self.node_kind(root).is_expr(),
@@ -148,7 +155,7 @@ impl<'a> Ast<'a> {
     ///
     /// Panics if the AST has no root or its root is not a statement.
     #[inline]
-    pub fn root_statement(&self) -> Stmt {
+    pub fn root_statement(&self) -> Stmt<B> {
         let root = self.root_node_id();
         assert!(
             self.node_kind(root).is_stmt(),
@@ -159,10 +166,190 @@ impl<'a> Ast<'a> {
     }
 
     #[inline]
-    fn add_node(&mut self, span: Span, kind: NodeKind, flags: u8, data: NodePayload) -> NodeId {
-        self.nodes.push(span, kind, flags, data)
+    fn add_node(&mut self, span: Span, kind: NodeKind, flags: u8, data: NodePayload) -> NodeId<B> {
+        let raw = self.nodes.push(span, kind, flags, data);
+        NodeId::new(raw.raw())
     }
 
+    #[inline]
+    pub fn add_sub_range<N: SubRangeNode<B>, I: IntoIterator<Item = N>>(
+        &mut self,
+        iter: I,
+    ) -> SubRange<N> {
+        let start = self.next_extra_data_id();
+        for node in iter {
+            let data = ExtraDataUnit::from_raw_node_id(node.into_raw_node_id());
+            self.extra_data.push(data);
+        }
+        SubRange::new(start, self.next_extra_data_id())
+    }
+
+    #[inline]
+    pub fn allocator(&self) -> &'a Allocator {
+        self.allocator
+    }
+
+    /// Creates a map grouping attached comments by attachment offset.
+    pub fn create_comments_map(&self) -> ArenaHashMap<'a, u32, ArenaVec<'a, Comment>> {
+        let mut attached_comments =
+            ArenaHashMap::with_capacity_in(self.attached_comments.len(), self.allocator);
+        let allocator = self.allocator;
+        for &comment in &self.attached_comments {
+            let comments = attached_comments.entry(comment.attached_to);
+            let comments = comments.or_insert_with(|| ArenaVec::new_in(allocator));
+            comments.push(comment);
+        }
+        attached_comments
+    }
+
+    /// Returns attached comments in source order.
+    pub fn comments(&self) -> &[Comment] {
+        &self.attached_comments
+    }
+
+    /// Returns the comment's text handle inside this AST's source if `comment.span`
+    /// identifies a valid UTF-8 comment range in `self.source()`.
+    #[inline]
+    pub fn comment_value(&self, comment: &Comment) -> Option<AstUtf8<B>> {
+        let bytes = self.source().as_bytes();
+        let start = comment.span.start as usize;
+        let end = comment.span.end as usize;
+        let first = *bytes.get(start)?;
+        let head = match first {
+            b'<' => 4usize,
+            b'-' => 3usize,
+            _ => 2usize,
+        };
+        let tail = if comment.kind == CommentKind::Block {
+            2usize
+        } else {
+            0usize
+        };
+        let text_start = start.checked_add(head)?;
+        let text_end = end.checked_sub(tail)?;
+        self.source().get(text_start..text_end)?;
+        Some(AstUtf8::new(text_start as u32, text_end as u32))
+    }
+
+    /// Retains only attached comments matching `predicate`, preserving source order.
+    pub fn retain_comments(&mut self, predicate: impl FnMut(&Comment) -> bool) {
+        self.attached_comments.retain(predicate);
+    }
+
+    /// Retargets comment attachment offsets while preserving source order.
+    ///
+    /// The callback receives each comment's position and current attachment
+    /// offset. Returning `Some` replaces the offset, while `None` leaves it
+    /// unchanged.
+    pub fn retarget_comments(
+        &mut self,
+        mut retarget: impl FnMut(CommentPosition, u32) -> Option<u32>,
+    ) {
+        for comment in &mut self.attached_comments {
+            if let Some(attached_to) = retarget(comment.position, comment.attached_to) {
+                comment.attached_to = attached_to;
+            }
+        }
+    }
+
+    #[inline]
+    pub fn source_type(&self) -> SourceType {
+        self.source_type
+    }
+
+    #[inline]
+    pub fn lang(&self) -> Lang {
+        self.lang
+    }
+
+    #[inline]
+    pub fn is_ts(&self) -> bool {
+        self.lang.is_typescript()
+    }
+
+    #[inline]
+    pub fn is_jsx(&self) -> bool {
+        self.lang.is_jsx()
+    }
+
+    #[inline]
+    pub fn is_module(&self) -> bool {
+        self.source_type == SourceType::Module
+    }
+
+    #[inline]
+    pub fn source(&self) -> &'a str {
+        self.strings.source
+    }
+
+    #[inline]
+    pub fn add_utf8(&mut self, value: &str) -> AstUtf8<B> {
+        self.strings.add_utf8(value)
+    }
+
+    #[inline]
+    pub fn add_wtf8(&mut self, value: &swc_next_allocator::wtf8::Wtf8) -> AstWtf8<B> {
+        self.strings.add_wtf8(value)
+    }
+
+    /// Borrows immutable string bytes for the source/allocator lifetime.
+    /// The reference remains valid when strings are added or the AST is dropped.
+    #[inline]
+    pub fn get_utf8(&self, id: AstUtf8<B>) -> &'a str {
+        self.strings.get_utf8(id)
+    }
+
+    /// Borrows immutable string bytes for the source/allocator lifetime.
+    /// The reference remains valid when strings are added or the AST is dropped.
+    #[inline]
+    pub fn get_wtf8(&self, id: AstWtf8<B>) -> &'a swc_next_allocator::wtf8::Wtf8 {
+        self.strings.get_wtf8(id)
+    }
+
+    #[inline]
+    pub fn empty_utf8(&self) -> AstUtf8<B> {
+        AstUtf8::EMPTY
+    }
+
+    #[inline]
+    pub fn empty_wtf8(&self) -> AstWtf8<B> {
+        AstWtf8::EMPTY
+    }
+
+    #[inline]
+    pub fn node_count(&self) -> usize {
+        self.nodes.len()
+    }
+
+    /// Returns the number of four-byte units in the out-of-line field table.
+    #[inline]
+    pub fn extra_data_count(&self) -> usize {
+        self.extra_data.len()
+    }
+
+    /// Returns the concrete type stored at `node_id`.
+    #[inline]
+    pub fn node_kind(&self, node_id: NodeId<B>) -> NodeKind {
+        *self.nodes.kind(node_id.into_raw())
+    }
+
+    /// Returns the kind column of the node table, indexed by raw [`NodeId`].
+    #[inline]
+    pub fn node_kinds(&self) -> &IndexSlice<NodeId, [NodeKind]> {
+        // SAFETY: The kind column stores one initialized `NodeKind` per stored node.
+        let slice =
+            unsafe { std::slice::from_raw_parts(self.nodes.kind.as_ptr(), self.nodes.len()) };
+        IndexSlice::new(slice)
+    }
+
+    /// Returns the source span stored for `node_id`.
+    #[inline]
+    pub fn span(&self, node_id: NodeId<B>) -> Span {
+        *self.nodes.span(node_id.into_raw())
+    }
+}
+
+impl<'a> Ast<'a, brand::Brand<'static>> {
     /// Replace `old`'s node data with `new`'s while preserving `old`'s node ID.
     ///
     /// # Safety
@@ -220,158 +407,10 @@ impl<'a> Ast<'a> {
 
         unsafe { New::from_node_id_unchecked(old) }
     }
-
-    #[inline]
-    pub fn add_sub_range<N: SubRangeNode, I: IntoIterator<Item = N>>(
-        &mut self,
-        iter: I,
-    ) -> SubRange<N> {
-        let start = self.next_extra_data_id();
-        for node in iter {
-            let data = ExtraDataUnit::from_raw_node_id(node.into_raw_node_id());
-            self.extra_data.push(data);
-        }
-        SubRange::new(start, self.next_extra_data_id())
-    }
-
-    #[inline]
-    pub fn allocator(&self) -> &'a Allocator {
-        self.allocator
-    }
-
-    /// Creates a map grouping attached comments by attachment offset.
-    pub fn create_comments_map(&self) -> ArenaHashMap<'a, u32, ArenaVec<'a, Comment>> {
-        let mut attached_comments =
-            ArenaHashMap::with_capacity_in(self.attached_comments.len(), self.allocator);
-        let allocator = self.allocator;
-        for &comment in &self.attached_comments {
-            let comments = attached_comments.entry(comment.attached_to);
-            let comments = comments.or_insert_with(|| ArenaVec::new_in(allocator));
-            comments.push(comment);
-        }
-        attached_comments
-    }
-
-    /// Returns attached comments in source order.
-    pub fn comments(&self) -> &[Comment] {
-        &self.attached_comments
-    }
-
-    /// Retargets comment attachment offsets while preserving source order.
-    ///
-    /// The callback receives each comment's position and current attachment
-    /// offset. Returning `Some` replaces the offset, while `None` leaves it
-    /// unchanged.
-    pub fn retarget_comments(
-        &mut self,
-        mut retarget: impl FnMut(CommentPosition, u32) -> Option<u32>,
-    ) {
-        for comment in &mut self.attached_comments {
-            if let Some(attached_to) = retarget(comment.position, comment.attached_to) {
-                comment.attached_to = attached_to;
-            }
-        }
-    }
-
-    #[inline]
-    pub fn source_type(&self) -> SourceType {
-        self.source_type
-    }
-
-    #[inline]
-    pub fn lang(&self) -> Lang {
-        self.lang
-    }
-
-    #[inline]
-    pub fn is_ts(&self) -> bool {
-        self.lang.is_typescript()
-    }
-
-    #[inline]
-    pub fn is_jsx(&self) -> bool {
-        self.lang.is_jsx()
-    }
-
-    #[inline]
-    pub fn is_module(&self) -> bool {
-        self.source_type == SourceType::Module
-    }
-
-    #[inline]
-    pub fn source(&self) -> &'a str {
-        self.strings.source
-    }
-
-    #[inline]
-    pub fn add_utf8(&mut self, value: &str) -> AstUtf8 {
-        self.strings.add_utf8(value)
-    }
-
-    #[inline]
-    pub fn add_wtf8(&mut self, value: &swc_next_allocator::wtf8::Wtf8) -> AstWtf8 {
-        self.strings.add_wtf8(value)
-    }
-
-    /// Borrows immutable string bytes for the source/allocator lifetime.
-    /// The reference remains valid when strings are added or the AST is dropped.
-    #[inline]
-    pub fn get_utf8(&self, id: AstUtf8) -> &'a str {
-        self.strings.get_utf8(id)
-    }
-
-    /// Borrows immutable string bytes for the source/allocator lifetime.
-    /// The reference remains valid when strings are added or the AST is dropped.
-    #[inline]
-    pub fn get_wtf8(&self, id: AstWtf8) -> &'a swc_next_allocator::wtf8::Wtf8 {
-        self.strings.get_wtf8(id)
-    }
-
-    #[inline]
-    pub fn empty_utf8(&self) -> AstUtf8 {
-        AstUtf8::EMPTY
-    }
-
-    #[inline]
-    pub fn empty_wtf8(&self) -> AstWtf8 {
-        AstWtf8::EMPTY
-    }
-
-    #[inline]
-    pub fn node_count(&self) -> usize {
-        self.nodes.len()
-    }
-
-    /// Returns the number of four-byte units in the out-of-line field table.
-    #[inline]
-    pub fn extra_data_count(&self) -> usize {
-        self.extra_data.len()
-    }
-
-    /// Returns the concrete type stored at `node_id`.
-    #[inline]
-    pub fn node_kind(&self, node_id: NodeId) -> NodeKind {
-        *self.nodes.kind(node_id)
-    }
-
-    /// Returns the kind column of the node table, indexed by [`NodeId`].
-    #[inline]
-    pub fn node_kinds(&self) -> &IndexSlice<NodeId, [NodeKind]> {
-        // SAFETY: The kind column stores one initialized `NodeKind` per stored node.
-        let slice =
-            unsafe { std::slice::from_raw_parts(self.nodes.kind.as_ptr(), self.nodes.len()) };
-        IndexSlice::new(slice)
-    }
-
-    /// Returns the source span stored for `node_id`.
-    #[inline]
-    pub fn span(&self, node_id: NodeId) -> Span {
-        *self.nodes.span(node_id)
-    }
 }
 
 #[doc(hidden)]
-impl<'a> Ast<'a> {
+impl<'a> Ast<'a, brand::Brand<'static>> {
     /// Create a flattening AST backed by `source` and `allocator`.
     ///
     /// # Safety
@@ -388,48 +427,8 @@ impl<'a> Ast<'a> {
             nodes: NodeData::new_in(allocator),
             extra_data: ArenaIndexVec::with_capacity_in(0, allocator),
             strings: StringPool::new_in(allocator, source),
+            _brand: PhantomData,
         }
-    }
-
-    #[inline]
-    pub fn set_source_metadata(&mut self, source_type: SourceType, lang: Lang) {
-        self.source_type = source_type;
-        self.lang = lang;
-    }
-
-    /// Replaces attached comments while preserving source order.
-    pub fn set_attached_comments(&mut self, comments: ArenaVec<'a, Comment>) {
-        self.attached_comments = comments;
-    }
-
-    /// Removes all attached comments.
-    pub fn clear_attached_comments(&mut self) {
-        self.attached_comments.clear();
-    }
-
-    /// Sets a program as the AST root.
-    #[inline]
-    pub fn set_root_program(&mut self, root: Program) {
-        self.root = Some(root.node_id());
-    }
-
-    /// Sets an expression as the AST root.
-    #[inline]
-    pub fn set_root_expression(&mut self, root: Expr) {
-        self.root = Some(root.node_id());
-    }
-
-    /// Sets a statement as the AST root.
-    #[inline]
-    pub fn set_root_statement(&mut self, root: Stmt) {
-        self.root = Some(root.node_id());
-    }
-
-    /// Reserves storage for parser output without changing logical lengths.
-    #[inline]
-    pub fn reserve(&mut self, additional_nodes: usize, additional_extra_data: usize) {
-        self.nodes.reserve(additional_nodes);
-        self.extra_data.reserve(additional_extra_data);
     }
 
     /// Rewinds node and out-of-line field storage to an earlier checkpoint.
@@ -451,10 +450,57 @@ impl<'a> Ast<'a> {
         self.nodes.truncate(nodes_len);
         self.extra_data.truncate(extra_data_len);
     }
+
+    /// Replaces attached comments while preserving source order.
+    ///
+    /// Restricted to raw [`Ast<'a>`] because downstream consumers rely on
+    /// attached comment spans pointing to valid UTF-8 comment ranges in `self.source()`.
+    pub fn set_attached_comments(&mut self, comments: ArenaVec<'a, Comment>) {
+        self.attached_comments = comments;
+    }
 }
 
 #[doc(hidden)]
-impl Ast<'_> {
+impl<'a, B> Ast<'a, B> {
+    #[inline]
+    pub fn set_source_metadata(&mut self, source_type: SourceType, lang: Lang) {
+        self.source_type = source_type;
+        self.lang = lang;
+    }
+
+    /// Removes all attached comments.
+    pub fn clear_attached_comments(&mut self) {
+        self.attached_comments.clear();
+    }
+
+    /// Sets a program as the AST root.
+    #[inline]
+    pub fn set_root_program(&mut self, root: Program<B>) {
+        self.root = Some(root.node_id().into_raw());
+    }
+
+    /// Sets an expression as the AST root.
+    #[inline]
+    pub fn set_root_expression(&mut self, root: Expr<B>) {
+        self.root = Some(root.node_id().into_raw());
+    }
+
+    /// Sets a statement as the AST root.
+    #[inline]
+    pub fn set_root_statement(&mut self, root: Stmt<B>) {
+        self.root = Some(root.node_id().into_raw());
+    }
+
+    /// Reserves storage for parser output without changing logical lengths.
+    #[inline]
+    pub fn reserve(&mut self, additional_nodes: usize, additional_extra_data: usize) {
+        self.nodes.reserve(additional_nodes);
+        self.extra_data.reserve(additional_extra_data);
+    }
+}
+
+#[doc(hidden)]
+impl<B> Ast<'_, B> {
     /// Reads a two-unit value whose schema determines its active union field.
     ///
     /// # Safety
@@ -561,8 +607,8 @@ impl std::fmt::Debug for Span {
     }
 }
 
-impl From<FormalParameterPattern> for BindingPattern {
-    fn from(pattern: FormalParameterPattern) -> Self {
+impl<B> From<FormalParameterPattern<B>> for BindingPattern<B> {
+    fn from(pattern: FormalParameterPattern<B>) -> Self {
         // SAFETY: all formal parameter binding variants are also BindingPattern variants.
         unsafe { Self::from_node_id_unchecked(pattern.node_id()) }
     }
