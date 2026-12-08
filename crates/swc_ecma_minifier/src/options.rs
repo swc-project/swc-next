@@ -262,8 +262,10 @@ pub struct CompressOptions {
     pub conditionals: bool,
     /// Remove code that a constant condition never runs, such as the
     /// branches of `if (0) a(); else b()` and `!0 ? a : b`, `!1 && a`, and
-    /// `while (0) a()`. `var` names declared in removed code are kept.
-    /// Enabled by default.
+    /// `while (0) a()`. `var` names declared in removed code are kept. A
+    /// kept anonymous function or class in a position that names it stays
+    /// unnamed, as in `const a = 1 ? () => {} : b` to
+    /// `const a = (0, () => {})`. Enabled by default.
     pub dead_code: bool,
     /// Constants that replace reads of unshadowed global names and of static
     /// property chains on them, such as `DEBUG` or `process.env.NODE_ENV`.
@@ -432,7 +434,9 @@ pub struct CompressOptions {
     /// option is disabled. The annotation of a removed expression
     /// is removed, so it cannot mark other code, and so is the annotation of
     /// a `new` expression, which the output cannot keep with the expression
-    /// when compression moves code. Enabled by default.
+    /// when compression moves code. A kept anonymous function or class in a
+    /// position that names it stays unnamed, so `const a = (0, 1, () => {})`
+    /// becomes `const a = (0, () => {})`. Enabled by default.
     pub side_effects: bool,
     /// Shorten `typeof a == "undefined"` to `"u" < typeof a`, and
     /// `typeof a != "undefined"` to `"u" > typeof a`: no other `typeof`
