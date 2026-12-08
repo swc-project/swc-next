@@ -708,6 +708,7 @@ impl Reduction {
                 None,
                 &FxHashMap::default(),
                 context,
+                &|symbol| !context.semantic.uses(symbol).is_empty(),
                 &mut reduction.inlined,
             );
             return reduction;
@@ -948,13 +949,17 @@ impl Reduction {
                 .filter(|(callee, _)| self.moved.uses.contains_key(callee))
                 .map(|&(_, call)| call),
         );
-        parameters::trailing_parameters(
+        let mut inlined = std::mem::take(&mut self.inlined);
+        let kept = parameters::trailing_parameters(
             ast,
             Some(&calls),
             &self.moved.uses,
             context,
-            &mut self.inlined,
-        )
+            &|symbol| self.is_used(context.semantic, symbol),
+            &mut inlined,
+        );
+        self.inlined = inlined;
+        kept
     }
 
     /// Collects the bindings that `collapse_vars` can remove: a local

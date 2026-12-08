@@ -53,6 +53,8 @@ pub(super) fn is_function(ast: &Ast<'_>, callee: Expr) -> bool {
 
 /// Decides the parameters that each function keeps, by function node, and
 /// adds the reads of removed parameters that hold `undefined` to `inlined`.
+/// A parameter that `is_used` rejects is unused: its reads are in code that
+/// the traversal removes.
 ///
 /// `iife_calls` lists the calls of function expressions that the tree walk
 /// of `Declarations::scan` found, and the calls that functions move to, or
@@ -66,6 +68,7 @@ pub(super) fn trailing_parameters(
     iife_calls: Option<&[NodeId]>,
     moved: &FxHashMap<NodeId, Expr>,
     context: &reduce::Context<'_, '_>,
+    is_used: &dyn Fn(SymbolId) -> bool,
     inlined: &mut FxHashMap<NodeId, Constant>,
 ) -> FxHashMap<NodeId, Kept> {
     let semantic = context.semantic;
@@ -84,6 +87,7 @@ pub(super) fn trailing_parameters(
         name_length,
         own_arguments: context.own_arguments,
         order: context.order,
+        is_used,
         shorthand_values: None,
         undefined: Vec::new(),
     };
@@ -166,6 +170,8 @@ struct Context<'s, 'a> {
     /// Functions whose own `arguments` object is referenced.
     own_arguments: &'s IdSet<NodeId>,
     order: &'s TreeOrder,
+    /// Whether a symbol has uses outside removed code.
+    is_used: &'s dyn Fn(SymbolId) -> bool,
     /// The values of shorthand properties, collected when first needed.
     shorthand_values: Option<IdSet<NodeId>>,
     /// Removed parameters whose reads are `undefined`.
@@ -213,7 +219,7 @@ impl Context<'_, '_> {
         };
         if let Some(rest) = params.rest(ast) {
             match self.symbol(rest.argument(ast)) {
-                Some((_, symbol)) if remove_unused && semantic.uses(symbol).is_empty() => {
+                Some((_, symbol)) if remove_unused && !(self.is_used)(symbol) => {
                     kept.rest = false;
                 }
                 _ => return None,
@@ -234,8 +240,7 @@ impl Context<'_, '_> {
             let Some((binding, symbol)) = self.symbol(parameter.pattern(ast)) else {
                 break;
             };
-            let uses = semantic.uses(symbol);
-            if remove_unused && uses.is_empty() {
+            if remove_unused && !(self.is_used)(symbol) {
                 kept.items = index;
                 continue;
             }
@@ -243,6 +248,7 @@ impl Context<'_, '_> {
             // redeclares holds `undefined`. Its reads become `void 0`, and
             // the name and a comma are removed from the list. A read in the
             // default of an earlier parameter throws instead.
+            let uses = semantic.uses(symbol);
             let name = (self.name_length)(ast, binding);
             let mut declarations = semantic.declarations(symbol);
             if count.is_some_and(|count| index >= count)
