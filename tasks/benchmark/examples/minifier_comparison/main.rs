@@ -60,6 +60,7 @@ fn main() -> ExitCode {
     let threads = env::var("THREADS")
         .ok()
         .and_then(|value| value.parse().ok())
+        .filter(|&threads: &usize| threads > 0)
         .unwrap_or_else(|| thread::available_parallelism().map_or(1, |n| n.get()));
     let next_index = AtomicUsize::new(0);
     let records = Mutex::new(vec![String::new(); inputs.len()]);
