@@ -113,7 +113,7 @@ impl NodeId<Brand<'static>> {
 
     /// Creates a raw `NodeId` from a `usize` index.
     #[inline(always)]
-    pub fn from_usize(idx: usize) -> Self {
+    pub const fn from_usize(idx: usize) -> Self {
         assert!(idx <= Self::MAX, "NodeId index exceeds MAX");
         Self::new(idx as u32)
     }
