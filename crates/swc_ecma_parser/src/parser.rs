@@ -2955,8 +2955,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             // A rejected continuation can start a new statement in a statement
             // list. Keep single-statement bodies intact, including an if's else.
             (self.statement_context.permits_declaration()
-                && Self::infix_precedence(next, self.lang.is_typescript())
-                    > max_left_precedence(expression, &self.ast)
+                && self.infix_precedence(next) > max_left_precedence(expression, &self.ast)
                 && is_start_of_expression(next.tag())
                 && !next.tag().is_unconditionally_reserved())
             .then_some(end)
@@ -3249,11 +3248,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         opts: ParseFunctionOpts,
         start_from_param: Option<u32>,
     ) -> Option<ParsedFunction> {
-        debug_assert!(start_from_param.is_some() || self.current_token.tag() == TokenTag::Function);
+        debug_assert_eq!(self.current_token.tag(), TokenTag::Function);
         let start = start_from_param.unwrap_or(self.current_token.start());
-        if !self.expect(TokenTag::Function, "Expected 'function' keyword", None) {
-            return None;
-        }
+        self.advance()?;
         let generator = self.eat(TokenTag::Star)?;
         let is_function_expression = opts.is_expression && !opts.is_default_export;
         let tail = self.with_scope(self.boundary_context, |parser| {
@@ -5493,6 +5490,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 let function_start = if is_async {
                     let start = self.current_token.start();
                     self.advance()?;
+                    if self.current_token.tag() != TokenTag::Function {
+                        self.report_expected(
+                            self.current_token.span(),
+                            "Expected 'function' keyword",
+                            ReportOptions::default(),
+                        );
+                        return None;
+                    }
                     Some(start)
                 } else {
                     None
@@ -5960,6 +5965,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             )),
             TokenTag::Async => {
                 self.advance()?;
+                if self.current_token.tag() != TokenTag::Function {
+                    self.report_expected(
+                        self.current_token.span(),
+                        "Expected 'function' keyword",
+                        ReportOptions::default(),
+                    );
+                    return None;
+                }
                 Some(Stmt::Declaration(
                     self.parse_function(
                         ParseFunctionOpts {
@@ -7086,10 +7099,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             TokenTag::LeftBracket => self.parse_tuple_type(),
             TokenTag::LeftBrace => self.parse_object_type(),
             TokenTag::TemplateHead => self.parse_template_literal_type(),
-            TokenTag::Question if !token.is_escaped() => {
-                self.parse_jsdoc_nullable_or_unknown_type()
-            }
-            TokenTag::LogicalNot if !token.is_escaped() => self.parse_jsdoc_non_nullable_type(),
+            TokenTag::Question => self.parse_jsdoc_nullable_or_unknown_type(),
+            TokenTag::LogicalNot => self.parse_jsdoc_non_nullable_type(),
             _ => None,
         }
     }
@@ -9477,8 +9488,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         minimum: Precedence,
         allow_type_binding_identifiers: bool,
     ) -> Option<Expr> {
-        let left = self.parse_expression_head(minimum, allow_type_binding_identifiers)?;
-        self.parse_expr_from_left(left, minimum)
+        let (left, left_max_prec) =
+            self.parse_expression_head(minimum, allow_type_binding_identifiers)?;
+        self.parse_expr_from_left_with_prec(left, minimum, left_max_prec)
     }
 
     #[inline(always)]
@@ -9486,16 +9498,26 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         &mut self,
         minimum: Precedence,
         allow_type_binding_identifiers: bool,
-    ) -> Option<Expr> {
-        // These primary expressions need no prefix-operator or contextual-keyword checks.
+    ) -> Option<(Expr, Precedence)> {
+        // These primary expressions need no prefix-operator or contextual-keyword checks
+        // and always have `Precedence::Primary` as their max left precedence.
         Some(match self.current_token.tag() {
-            TokenTag::Identifier => self.parse_plain_identifier()?,
-            tag if tag.is_numeric_literal() => self.parse_numeric_literal()?,
-            TokenTag::StringLiteral => Expr::StringLiteral(self.parse_string_literal()?),
-            TokenTag::True | TokenTag::False => self.parse_boolean_literal()?,
-            TokenTag::NullLiteral => self.parse_null_literal()?,
-            TokenTag::This => self.parse_this_expression()?,
-            _ => self.parse_prefix(allow_type_binding_identifiers, minimum)?,
+            TokenTag::Identifier => (self.parse_plain_identifier()?, Precedence::Primary),
+            tag if tag.is_numeric_literal() => (self.parse_numeric_literal()?, Precedence::Primary),
+            TokenTag::StringLiteral => (
+                Expr::StringLiteral(self.parse_string_literal_unchecked()?),
+                Precedence::Primary,
+            ),
+            TokenTag::True | TokenTag::False => {
+                (self.parse_boolean_literal()?, Precedence::Primary)
+            }
+            TokenTag::NullLiteral => (self.parse_null_literal()?, Precedence::Primary),
+            TokenTag::This => (self.parse_this_expression()?, Precedence::Primary),
+            _ => {
+                let left = self.parse_prefix(allow_type_binding_identifiers, minimum)?;
+                let prec = max_left_precedence(left, &self.ast);
+                (left, prec)
+            }
         })
     }
 
@@ -9527,14 +9549,25 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     //
     // TODO: this bloats binary size a lot
     #[inline(always)]
-    fn parse_expr_from_left(&mut self, mut left: Expr, minimum: Precedence) -> Option<Expr> {
-        let is_ts = self.lang.is_typescript();
+    fn parse_expr_from_left(&mut self, left: Expr, minimum: Precedence) -> Option<Expr> {
+        let left_max_prec = max_left_precedence(left, &self.ast);
+        self.parse_expr_from_left_with_prec(left, minimum, left_max_prec)
+    }
+
+    #[inline(always)]
+    fn parse_expr_from_left_with_prec(
+        &mut self,
+        mut left: Expr,
+        minimum: Precedence,
+        mut left_max_prec: Precedence,
+    ) -> Option<Expr> {
         let tag = self.current_token.tag();
         if (tag.precedence() >= Precedence::Call
-            || is_ts && (is_angle_open(tag) || tag == TokenTag::LogicalNot))
-            && max_left_precedence(left, &self.ast) >= Precedence::Call
+            || (is_angle_open(tag) || tag == TokenTag::LogicalNot) && self.lang.is_typescript())
+            && left_max_prec >= Precedence::Call
         {
             left = self.parse_postfix_expression::<false>(left)?;
+            left_max_prec = Precedence::Primary;
         }
 
         loop {
@@ -9544,24 +9577,29 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             if token.tag().precedence() < minimum {
                 break;
             }
-            let precedence = Self::infix_precedence(token, is_ts);
+            let precedence = self.infix_precedence(token);
             if precedence == Precedence::Lowest {
                 break;
             }
-            if precedence > max_left_precedence(left, &self.ast) {
+            if precedence > left_max_prec {
                 break;
             }
             left = if token.tag().is_binary_operator() {
                 if token.tag() == TokenTag::In && !self.context.contains(Context::IN) {
                     break;
                 }
+                left_max_prec = Precedence::Prefix;
                 self.parse_binary_expression(left, token.tag())?
             } else if token.tag().is_logical_operator() {
+                left_max_prec = Precedence::Prefix;
                 self.parse_logical_expression(left, token.tag())?
             } else if token.tag().is_assignment_operator() {
+                left_max_prec = Precedence::Comma;
                 self.parse_assignment_expression(left, token.tag())?
             } else {
-                self.parse_infix(precedence, left)?
+                let expr = self.parse_infix(precedence, left)?;
+                left_max_prec = max_left_precedence(expr, &self.ast);
+                expr
             };
         }
         Some(left)
@@ -9586,7 +9624,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     #[inline]
-    fn infix_precedence(token: Token, is_typescript: bool) -> Precedence {
+    fn infix_precedence(&self, token: Token) -> Precedence {
         let precedence = token.tag().precedence();
         // Most expression terminators have no infix precedence at all.
         if precedence == Precedence::Lowest {
@@ -9603,7 +9641,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             {
                 Precedence::Lowest
             }
-            TokenTag::LogicalNot if !is_typescript || token.has_line_terminator_before() => {
+            TokenTag::LogicalNot
+                if !self.lang.is_typescript() || token.has_line_terminator_before() =>
+            {
                 Precedence::Lowest
             }
             // A non-null assertion continues a left-hand-side expression, so it
@@ -9616,27 +9656,18 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_infix(&mut self, precedence: Precedence, left: Expr) -> Option<Expr> {
         let token = self.current_token;
         match token.tag() {
-            TokenTag::As | TokenTag::Satisfies if self.lang.is_typescript() => {
-                return self.parse_as_or_satisfies_expression(left, token.tag());
-            }
-            TokenTag::LogicalNot
-                if self.lang.is_typescript() && !token.has_line_terminator_before() =>
-            {
-                return self.parse_postfix_expression::<false>(left);
-            }
-            _ => {}
-        }
-
-        if token.tag() == TokenTag::Arrow {
-            return self.parse_simple_arrow_function(left);
-        }
-
-        match token.tag() {
+            TokenTag::Arrow => self.parse_simple_arrow_function(left),
             TokenTag::Increment | TokenTag::Decrement => {
                 self.parse_update_expression(false, Some(left))
             }
             TokenTag::Question => self.parse_conditional_expression(left),
             TokenTag::Comma => self.parse_sequence_expression(precedence, left),
+            TokenTag::As | TokenTag::Satisfies if self.lang.is_typescript() => {
+                self.parse_as_or_satisfies_expression(left, token.tag())
+            }
+            // `infix_precedence` only yields non-Lowest precedence for `!` in TypeScript
+            // without a preceding line terminator.
+            TokenTag::LogicalNot => self.parse_postfix_expression::<false>(left),
             _ => {
                 let found = self.describe_token(token);
                 self.report(
@@ -9765,7 +9796,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             TokenTag::Super => self.parse_super_expression(),
             TokenTag::True | TokenTag::False => self.parse_boolean_literal(),
             TokenTag::NullLiteral => self.parse_null_literal(),
-            TokenTag::StringLiteral => Some(Expr::StringLiteral(self.parse_string_literal()?)),
+            TokenTag::StringLiteral => {
+                Some(Expr::StringLiteral(self.parse_string_literal_unchecked()?))
+            }
             TokenTag::NoSubstitutionTemplate => Some(Expr::TemplateLiteral(
                 self.parse_no_substitution_template(false)?,
             )),
@@ -9999,8 +10032,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn parse_string_literal(&mut self) -> Option<StringLiteral> {
-        let token = self.current_token;
-        if token.tag() != TokenTag::StringLiteral {
+        if self.current_token.tag() != TokenTag::StringLiteral {
             self.report_expected(
                 self.current_token.span(),
                 "Expected a string literal",
@@ -10008,7 +10040,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             );
             return None;
         }
-        self.advance()?;
+        self.parse_string_literal_unchecked()
+    }
+
+    fn parse_string_literal_unchecked(&mut self) -> Option<StringLiteral> {
+        let token = self.current_token;
+        debug_assert_eq!(token.tag(), TokenTag::StringLiteral);
+        self.advance_without_escape_check()?;
         let value = self.string_value(token);
         // SAFETY: The lexer provides an in-bounds token range at UTF-8 boundaries.
         let raw = unsafe { AstUtf8::from_source_range(self.source, token.start(), token.end()) };
@@ -10264,7 +10302,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     .eat(TokenTag::Spread)?
                     .then(|| self.lexer.state.prev_token_end - 3);
                 let (expression, suffix_end) = if ARROW_COVER {
-                    let left = self.parse_expression_head(Precedence::Assignment, true)?;
+                    let (left, left_max_prec) =
+                        self.parse_expression_head(Precedence::Assignment, true)?;
                     let tag = self.current_token.tag();
                     if tag == TokenTag::Colon
                         || tag == TokenTag::Question
@@ -10286,7 +10325,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                         (left, Some(end))
                     } else {
                         (
-                            self.parse_expr_from_left(left, Precedence::Assignment)?,
+                            self.parse_expr_from_left_with_prec(
+                                left,
+                                Precedence::Assignment,
+                                left_max_prec,
+                            )?,
                             None,
                         )
                     }
@@ -12353,7 +12396,15 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_member_property(&mut self, object: Expr, optional: bool) -> Option<Expr> {
         let start = object.span(&self.ast).start;
         let token = self.current_token;
-        if !token.tag().is_identifier_like() && token.tag() != TokenTag::PrivateIdentifier {
+        let property = if token.tag().is_identifier_like() {
+            // The tag check above already validated the name, so consume it
+            // directly instead of repeating the identifier-name checks.
+            self.advance_without_escape_check()?;
+            let name = self.identifier_name(token);
+            PropertyKey::IdentifierName(self.ast.identifier_name(token.span(), name))
+        } else if token.tag() == TokenTag::PrivateIdentifier {
+            PropertyKey::Expr(Expr::PrivateIdentifier(self.parse_private_identifier()?))
+        } else {
             self.report_expected(
                 self.current_token.span(),
                 "Expected property name after '.'",
@@ -12365,15 +12416,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 },
             );
             return None;
-        }
-        let property = if token.tag() == TokenTag::PrivateIdentifier {
-            PropertyKey::Expr(Expr::PrivateIdentifier(self.parse_private_identifier()?))
-        } else {
-            // The tag check above already validated the name, so consume it
-            // directly instead of repeating the identifier-name checks.
-            self.advance_without_escape_check()?;
-            let name = self.identifier_name(token);
-            PropertyKey::IdentifierName(self.ast.identifier_name(token.span(), name))
         };
         Some(self.ast.expr_member_expression(
             Span::new(start, token.end()),
@@ -12875,9 +12917,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         phase: Option<ImportPhase>,
         sync: bool,
     ) -> Option<Expr> {
-        if !self.expect(TokenTag::LeftParen, "Expected '(' after import", None) {
-            return None;
-        }
+        debug_assert_eq!(self.current_token.tag(), TokenTag::LeftParen);
+        self.advance_without_escape_check()?;
         let grammar_context = enter_grammar_context![&mut self.context, +In];
         let ts_context = self.ts_context;
         self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
@@ -14069,7 +14110,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_logical_expression(&mut self, left: Expr, tag: TokenTag) -> Option<Expr> {
         let start = left.span(&self.ast).start;
         let precedence = tag.precedence();
-        self.advance()?;
+        self.advance_without_escape_check()?;
         let right = self.parse_expr(precedence.next(), ParseExpressionOpts::default())?;
         let operator = match tag {
             TokenTag::LogicalAnd => LogicalOperator::And,
@@ -14124,7 +14165,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             );
             return None;
         };
-        self.advance()?;
+        self.advance_without_escape_check()?;
         let right = self.parse_value_expression(Precedence::Assignment)?;
         Some(self.ast.expr_assignment_expression(
             Span::new(start, right.span(&self.ast).end),
