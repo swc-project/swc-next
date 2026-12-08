@@ -12535,6 +12535,18 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let start = callee.span(&self.ast).start;
         let open_paren_span = self.current_token.span();
         self.advance()?;
+        if self.current_token.tag() == TokenTag::RightParen {
+            let end = self.current_token.end();
+            self.advance()?;
+            return Some(self.ast.expr_call_expression(
+                Span::new(start, end),
+                callee,
+                type_arguments,
+                SubRange::empty(),
+                optional,
+                false,
+            ));
+        }
         let arguments = self.parse_arguments()?;
         let end = self.current_token.end();
         if self.current_token.tag() != TokenTag::RightParen {
