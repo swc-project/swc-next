@@ -1218,14 +1218,30 @@ impl Compressor {
     }
 
     /// Records `value`, in a position that gives its name to an anonymous
-    /// function or class, as in `const a = b`, when `keep_fnames` or
-    /// `keep_classnames` keeps the `name` of such values and `value` does
-    /// not take the name; see `keep_unnamed`.
+    /// function or class, as in `const a = b`, when `value` does not take
+    /// the name; see `keep_unnamed`.
+    ///
+    /// When `keep_fnames` or `keep_classnames` keeps the `name` of such
+    /// values, every such value is recorded. Otherwise only a sequence, a
+    /// conditional, or a logical expression, whose fold must not name the
+    /// anonymous function or class that it leaves, and a read, which keeps
+    /// such a fold unnamed when it moves there; see `move_unnamed`.
     fn mark_naming_position(&mut self, ast: &Ast<'_>, value: Expr) {
+        let value = skip_parentheses(ast, value);
         let (functions, classes) = (self.options.keep_fnames, self.options.keep_classnames);
-        if (functions || classes) && !crate::mangle::takes_name(ast, value, functions, classes) {
-            self.naming_positions
-                .insert(skip_parentheses(ast, value).node_id());
+        let marked = if functions || classes {
+            !crate::mangle::takes_name(ast, value, functions, classes)
+        } else {
+            matches!(
+                ast.expr_data(value),
+                ExprData::SequenceExpression(_)
+                    | ExprData::ConditionalExpression(_)
+                    | ExprData::LogicalExpression(_)
+                    | ExprData::IdentifierReference(_)
+            )
+        };
+        if marked {
+            self.naming_positions.insert(value.node_id());
         }
     }
 
@@ -1234,6 +1250,13 @@ impl Compressor {
     /// anonymous function or class that a fold or a moved function leaves,
     /// as in `const a = b ? () => 1 : 0`, becomes `(0, value)`, so it does
     /// not take the name that the source does not give it.
+    ///
+    /// The fold of a sequence, a conditional, or a logical expression keeps
+    /// its value unnamed with all options: ECMA-262 names only an anonymous
+    /// function or class that is the value itself, so `(0, function () {})`
+    /// gets no name, and folding it to `function () {}` would add one. Other
+    /// replacements are guarded only when `keep_fnames` or `keep_classnames`
+    /// keeps names.
     fn keep_unnamed(
         &mut self,
         ast: &mut Ast<'_>,
@@ -1244,11 +1267,17 @@ impl Compressor {
             return replacement;
         }
         let value = replacement.unwrap_or(node);
+        let folded = matches!(
+            ast.expr_data(node),
+            ExprData::SequenceExpression(_)
+                | ExprData::ConditionalExpression(_)
+                | ExprData::LogicalExpression(_)
+        );
         if !crate::mangle::takes_name(
             ast,
             value,
-            self.options.keep_fnames,
-            self.options.keep_classnames,
+            self.options.keep_fnames || folded,
+            self.options.keep_classnames || folded,
         ) {
             if replacement.is_some() {
                 self.naming_positions.remove(node.node_id());
@@ -3028,10 +3057,11 @@ mod tests {
             minify_with_comments("function f(g){function h(){return /*#__PURE__*/i()}g(h)}");
         assert!(output.contains("{return/* #__PURE__ */ i()}"));
 
-        // The annotation of the removed call is removed too.
+        // The annotation of the removed call is removed too. The kept arrow
+        // stays unnamed, as in the conditional.
         let output =
             minify_with_comments("function f(g){const h=false?/*#__PURE__*/i():()=>1;g(h)}");
-        assert!(output.contains("=()=>1;"), "{output}");
+        assert!(output.contains("=(0,()=>1);"), "{output}");
 
         let output =
             minify_with_comments("function f(g){/*#__NO_SIDE_EFFECTS__*/function h(){i()}g(h)}");
