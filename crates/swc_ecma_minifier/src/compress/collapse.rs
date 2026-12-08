@@ -44,7 +44,9 @@ use super::{
     Compressor, ParameterStarts,
     booleans::{self, Context, Flags, TRUTHY, UNUSED},
     effects::may_have_side_effects,
-    is_global_var, is_initialized, statements,
+    is_global_var, is_initialized,
+    order::TreeOrder,
+    statements,
     value::{Value, skip_parentheses},
 };
 use crate::{
@@ -102,8 +104,8 @@ pub(super) struct Builder {
     /// Symbols that a reference writes.
     written: IdSet<SymbolId>,
     /// Symbols that cannot be read before they are initialized, with the
-    /// offset from which their reads are initialized, and the function of
-    /// a parameter.
+    /// tree position from which their reads are initialized, and the
+    /// function of a parameter.
     initialized: IdMap<SymbolId, (u32, Option<ScopeId>)>,
     /// The declaration scopes of `var` names. A declarator writes its name
     /// without a write reference.
@@ -122,7 +124,7 @@ impl Builder {
         &mut self,
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
-        starts: &mut ParameterStarts,
+        starts: &mut ParameterStarts<'_>,
         symbol: SymbolId,
         flags: SymbolFlags,
         declaration: Declaration,
@@ -187,7 +189,7 @@ impl Builder {
     /// Records a reference.
     pub(super) fn reference(
         &mut self,
-        ast: &Ast<'_>,
+        order: &TreeOrder,
         semantic: &Semantic<'_>,
         dynamic: &DynamicScopes,
         collapse: &mut Collapse,
@@ -205,10 +207,9 @@ impl Builder {
                 collapse.assignable.insert(reference.node);
             }
         } else if reference.flags.is_read()
-            && self
-                .initialized
-                .get(symbol)
-                .is_some_and(|(start, _)| *start == 0 || ast.span(reference.node).start >= *start)
+            && self.initialized.get(symbol).is_some_and(|(start, _)| {
+                *start == 0 || order.extent(reference.node).start >= *start
+            })
         {
             let captured = self
                 .vars

@@ -17,6 +17,7 @@ use swc_next_ecma_ast::{
 use swc_next_ecma_semantic::{NameResolution, ReferenceId, Semantic};
 
 use super::{
+    order::TreeOrder,
     reduce::{self, Constant},
     value::skip_parentheses,
 };
@@ -82,6 +83,7 @@ pub(super) fn trailing_parameters(
         options,
         name_length,
         own_arguments: context.own_arguments,
+        order: context.order,
         shorthand_values: None,
         undefined: Vec::new(),
     };
@@ -163,6 +165,7 @@ struct Context<'s, 'a> {
     name_length: &'s dyn Fn(&Ast<'_>, NodeId) -> usize,
     /// Functions whose own `arguments` object is referenced.
     own_arguments: &'s IdSet<NodeId>,
+    order: &'s TreeOrder,
     /// The values of shorthand properties, collected when first needed.
     shorthand_values: Option<IdSet<NodeId>>,
     /// Removed parameters whose reads are `undefined`.
@@ -251,7 +254,10 @@ impl Context<'_, '_> {
                     let reference = semantic.reference(*id);
                     reference.flags.is_read_only()
                         && reference.resolution() == NameResolution::Resolved(symbol)
-                        && !reduce::contains(ast.span(params.node_id()), ast.span(reference.node))
+                        && !self
+                            .order
+                            .extent(params.node_id())
+                            .contains(self.order.extent(reference.node))
                 })
                 && uses.len() * "void 0".len() + self.shorthand_cost(binding, name, uses)
                     <= uses.len() * name + name + 1

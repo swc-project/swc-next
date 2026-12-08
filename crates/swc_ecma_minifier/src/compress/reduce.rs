@@ -12,9 +12,9 @@ use swc_next_ecma_ast::{
     ArgumentData, AssignmentOperator, AssignmentTargetData, Ast, AstWtf8, BindingPatternData,
     Class, ClassType, DeclData, Expr, ExprData, ForStatementInitData, ForStatementLeft,
     ForStatementLeftData, Function, FunctionType, LogicalOperator, NodeId, NodeKind, NodeKindData,
-    ObjectPropertyKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Span, Stmt,
-    StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator,
-    VariableKind, Visit, VisitWith,
+    ObjectPropertyKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Stmt, StmtData,
+    SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind,
+    Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -26,6 +26,7 @@ use super::{
         pure_arguments,
     },
     inline::{LiveUses, MovedFunctions, folded, noinline},
+    order::{Extent, TreeOrder},
     parameters, parameters_end,
     value::{Value, skip_parentheses},
 };
@@ -117,7 +118,7 @@ pub(super) struct Reduction {
     /// Symbols that lost a use since `update_moved` last ran, or `None`
     /// when any symbol may have lost one.
     lost_uses: Option<IdSet<SymbolId>>,
-    /// All references, by start position, collected when code is first
+    /// All references, by tree position, collected when code is first
     /// removed or moved functions are checked for shadowing.
     references: Vec<(u32, ReferenceId)>,
     /// Removable symbols that are not containers yet, because their
@@ -125,7 +126,7 @@ pub(super) struct Reduction {
     pending: Vec<SymbolId>,
     /// Containers that lost their last use in code removed by inlining.
     ready: Vec<SymbolId>,
-    /// Bindings that may be inlined, in source order.
+    /// Bindings that may be inlined, in tree order.
     inline_candidates: Vec<InlineCandidate>,
     /// Single-use functions that move to their use.
     pub(super) moved: MovedFunctions,
@@ -181,14 +182,14 @@ enum Container {
 }
 
 impl Container {
-    /// The span of the code whose uses are removed with the container.
+    /// The extent of the code whose uses are removed with the container.
     /// The kept side effects of an `Effects` container can hold uses, so
     /// none of its uses are removed with it.
-    fn span(self, ast: &Ast<'_>) -> Option<Span> {
+    fn extent(self, ast: &Ast<'_>, order: &TreeOrder) -> Option<Extent> {
         Some(match self {
-            Container::Function(function) => ast.span(function.node_id()),
-            Container::Declarator(declarator) => ast.span(declarator.node_id()),
-            Container::Class(class) => ast.span(class.body(ast).node_id()),
+            Container::Function(function) => order.extent(function.node_id()),
+            Container::Declarator(declarator) => order.extent(declarator.node_id()),
+            Container::Class(class) => order.extent(class.body(ast).node_id()),
             Container::Effects(_) => return None,
         })
     }
@@ -202,7 +203,7 @@ struct InlineCandidate {
     /// `Declarations::top_level`.
     holder: Option<NodeId>,
     declarator: VariableDeclarator,
-    span: Span,
+    extent: Extent,
     symbol: SymbolId,
     binding: NodeId,
     scope: ScopeId,
@@ -223,9 +224,7 @@ pub(super) struct Declarations {
     /// `var` declarations directly in a function body or a program, or in
     /// a block or a kept branch of an `if` that runs whenever such a
     /// statement would, which run before any statement that follows them.
-    /// A block or a branch counts only when the statements of the lists
-    /// that hold it are in source order. A repeated pass sees the same
-    /// declarations here. The traversal can join these blocks and branches
+    /// A repeated pass sees the same declarations here. The traversal can join these blocks and branches
     /// into the enclosing list, but a block with lexical declarations stays,
     /// and a function that moves out of it must not read them; see
     /// `inline::scopes_left`.
@@ -257,9 +256,9 @@ pub(super) struct Declarations {
     pub(super) noinline: IdSet<NodeId>,
     /// Operands of `delete`.
     pub(super) deleted: IdSet<NodeId>,
-    /// Spans of loop statements.
-    pub(super) loops: Vec<Span>,
-    /// Start positions of private names, such as `#a` in `b.#a`, sorted.
+    /// Extents of loop statements.
+    pub(super) loops: Vec<Extent>,
+    /// Tree positions of private names, such as `#a` in `b.#a`, sorted.
     private_names: Vec<u32>,
     /// Names of function declarations in blocks. Outside strict code, such
     /// a function also binds its name in the enclosing function unless a
@@ -287,6 +286,7 @@ struct Write {
 struct Scan<'a, 'b> {
     ast: &'b Ast<'a>,
     declarations: Declarations,
+    order: TreeOrder,
 }
 
 impl<'a> Visit<'a> for Scan<'a, '_> {
@@ -296,8 +296,13 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         self.ast
     }
 
+    fn enter_node(&mut self, node: NodeKindData) {
+        self.order.enter(node.node_id());
+    }
+
     fn leave_node(&mut self, node: NodeKindData) {
-        self.declarations.record_node(self.ast, node);
+        self.order.leave(node.node_id());
+        self.declarations.record_node(self.ast, &self.order, node);
     }
 }
 
@@ -312,7 +317,7 @@ pub(super) struct Declarator {
     pub(super) init: Option<Expr>,
     /// The kind of the declaration.
     pub(super) kind: VariableKind,
-    pub(super) span: Span,
+    pub(super) extent: Extent,
 }
 
 /// Records `value` for `key`, or `None` when another value was recorded.
@@ -331,20 +336,23 @@ fn record<K: std::hash::Hash + Eq, V: Copy + PartialEq>(
 }
 
 impl Declarations {
-    fn scan(ast: &Ast<'_>) -> Self {
+    /// Scans the program tree, and numbers its nodes in the same walk.
+    pub(super) fn scan(ast: &Ast<'_>) -> (Self, TreeOrder) {
         let mut scan = Scan {
             ast,
             declarations: Self::default(),
+            order: TreeOrder::with_capacity(ast.node_count()),
         };
         scan.visit_program(ast.root_program());
         let mut declarations = scan.declarations;
         declarations.private_names.sort_unstable();
-        declarations
+        (declarations, scan.order)
     }
 
     /// Records `node`. Nodes are recorded after their children, so an
-    /// operand comes before the expression that holds it.
-    fn record_node(&mut self, ast: &Ast<'_>, data: NodeKindData) {
+    /// operand comes before the expression that holds it, and the extents
+    /// of the node and its children are known.
+    fn record_node(&mut self, ast: &Ast<'_>, order: &TreeOrder, data: NodeKindData) {
         let node = data.node_id();
         match data {
             NodeKindData::VariableDeclaration(declaration) => {
@@ -354,20 +362,19 @@ impl Declarations {
                     if let BindingPatternData::BindingIdentifier(binding) =
                         ast.binding_pattern_data(declarator.id(ast))
                     {
-                        let span = ast.span(declarator.node_id());
                         let declarator = Declarator {
                             node: declarator,
                             holder: declaration,
                             init: declarator.init(ast),
                             kind,
-                            span,
+                            extent: order.extent(declarator.node_id()),
                         };
                         record(&mut self.declarators, binding.node_id(), declarator);
                     }
                 }
             }
             NodeKindData::ForStatement(statement) => {
-                self.loops.push(ast.span(node));
+                self.loops.push(order.extent(node));
                 self.branches.push(node);
                 if let Some(init) = statement.init(ast)
                     && let ForStatementInitData::VariableDeclaration(declaration) =
@@ -377,19 +384,19 @@ impl Declarations {
                 }
             }
             NodeKindData::ForInStatement(statement) => {
-                self.loops.push(ast.span(node));
+                self.loops.push(order.extent(node));
                 self.loop_head(ast, statement.left(ast));
             }
             NodeKindData::ForOfStatement(statement) => {
-                self.loops.push(ast.span(node));
+                self.loops.push(order.extent(node));
                 self.loop_head(ast, statement.left(ast));
             }
             NodeKindData::WhileStatement(_) => {
-                self.loops.push(ast.span(node));
+                self.loops.push(order.extent(node));
                 self.branches.push(node);
             }
             NodeKindData::DoWhileStatement(_) => {
-                self.loops.push(ast.span(node));
+                self.loops.push(order.extent(node));
             }
             NodeKindData::IfStatement(_)
             | NodeKindData::ConditionalExpression(_)
@@ -397,7 +404,7 @@ impl Declarations {
                 self.branches.push(node);
             }
             NodeKindData::PrivateIdentifier(_) => {
-                self.private_names.push(ast.span(node).start);
+                self.private_names.push(order.extent(node).start);
             }
             NodeKindData::AssignmentExpression(assignment)
                 if assignment.operator(ast) == AssignmentOperator::Assign =>
@@ -511,27 +518,21 @@ impl Declarations {
         }
     }
 
-    /// Whether the code at `span` contains a private name.
-    pub(super) fn has_private_name(&self, span: Span) -> bool {
+    /// Whether the code at `extent` contains a private name.
+    pub(super) fn has_private_name(&self, extent: Extent) -> bool {
         let first = self
             .private_names
-            .partition_point(|&start| start < span.start);
+            .partition_point(|&start| start < extent.start);
         self.private_names
             .get(first)
-            .is_some_and(|&start| start < span.end)
+            .is_some_and(|&start| start < extent.end)
     }
 
     /// Records the `var` declarations and `if` statements of a function
     /// body or a program, and of the blocks in it.
     fn top_level_vars(&mut self, ast: &Ast<'_>, body: SubRange<Stmt>) {
-        let ordered = in_source_order(ast, body);
         for id in body.iter() {
-            self.top_level_statement(
-                ast,
-                ast.get_node_in_sub_range(id),
-                &FxHashMap::default(),
-                ordered,
-            );
+            self.top_level_statement(ast, ast.get_node_in_sub_range(id), &FxHashMap::default());
         }
     }
 
@@ -565,18 +566,11 @@ impl Declarations {
     /// that runs whenever a statement of a function body or a program would.
     /// `branches` holds the decided `if` statements, whose kept branches run
     /// too. Returns whether it records a declaration.
-    ///
-    /// `ordered` tells whether the statements of the lists that hold
-    /// `statement` are in source order. Reads are proven to follow a
-    /// declarator by source offsets, so a `var` in a block or a branch is
-    /// recorded only when the statements around it were not reordered, as
-    /// a transform can do while it keeps their spans.
     fn top_level_statement(
         &mut self,
         ast: &Ast<'_>,
         statement: Stmt,
         branches: &FxHashMap<NodeId, bool>,
-        ordered: bool,
     ) -> bool {
         match ast.stmt_data(statement) {
             StmtData::Declaration(declaration) => match ast.decl_data(declaration) {
@@ -589,21 +583,13 @@ impl Declarations {
             },
             // A labeled block can end early.
             StmtData::BlockStatement(block) => {
-                if !ordered || !in_source_order(ast, block.body(ast)) {
-                    return false;
-                }
                 let mut changed = false;
                 for id in block.body(ast).iter() {
-                    changed |= self.top_level_statement(
-                        ast,
-                        ast.get_node_in_sub_range(id),
-                        branches,
-                        true,
-                    );
+                    changed |=
+                        self.top_level_statement(ast, ast.get_node_in_sub_range(id), branches);
                 }
                 changed
             }
-            StmtData::IfStatement(_) if !ordered => false,
             StmtData::IfStatement(if_statement) => {
                 self.top_level_ifs.insert(statement.node_id());
                 let kept = match branches.get(&statement.node_id()) {
@@ -618,7 +604,7 @@ impl Declarations {
                         None
                     }
                 };
-                kept.is_some_and(|kept| self.top_level_statement(ast, kept, branches, true))
+                kept.is_some_and(|kept| self.top_level_statement(ast, kept, branches))
             }
             _ => false,
         }
@@ -673,6 +659,9 @@ pub(super) struct Context<'s, 'a> {
     pub(super) dynamic: &'s DynamicScopes,
     /// Functions whose own `arguments` object is referenced.
     pub(super) own_arguments: &'s IdSet<NodeId>,
+    /// The positions of the nodes in the tree, which the analysis compares
+    /// in place of source spans.
+    pub(super) order: &'s TreeOrder,
 }
 
 impl Reduction {
@@ -683,7 +672,11 @@ impl Reduction {
         self.block_functions.contains(ast.get_wtf8(name).as_bytes())
     }
 
-    pub(super) fn build(ast: &mut Ast<'_>, context: &Context<'_, '_>) -> Self {
+    pub(super) fn build(
+        ast: &mut Ast<'_>,
+        context: &Context<'_, '_>,
+        mut declarations: Declarations,
+    ) -> Self {
         let mut reduction = Self::default();
         let options = context.options;
         if !options.unused
@@ -700,7 +693,6 @@ impl Reduction {
             );
             return reduction;
         }
-        let mut declarations = Declarations::scan(ast);
         for entry in context.semantic.iter_symbols() {
             let flags = entry.symbol.flags;
             // Strict code has no such binding in the enclosing function.
@@ -758,7 +750,7 @@ impl Reduction {
                 _ => {}
             }
             for id in finder.found {
-                reduction.remove_reference(ast, context.semantic, id, &mut ready);
+                reduction.remove_reference(ast, context, id, &mut ready);
             }
         }
         // The traversal keeps only the arguments of unused annotated calls.
@@ -771,7 +763,7 @@ impl Reduction {
                 };
                 dropped_parts(ast, call, &mut finder);
                 for id in finder.found {
-                    reduction.remove_reference(ast, context.semantic, id, &mut ready);
+                    reduction.remove_reference(ast, context, id, &mut ready);
                 }
             }
         }
@@ -1014,7 +1006,7 @@ impl Reduction {
                 let reference = semantic.reference(read);
                 (reference.resolution() == NameResolution::Resolved(entry.id)
                     && reference.flags.is_read_only()
-                    && ast.span(reference.node).start >= declarator.span.end)
+                    && context.order.extent(reference.node).start >= declarator.extent.end)
                     .then_some(reference.node)
             };
             // Constants are left to `reduce_vars`, and a local `typeof`
@@ -1048,7 +1040,8 @@ impl Reduction {
                     let Some(second) = movable(second) else {
                         continue;
                     };
-                    let pair = if ast.span(read).start < ast.span(second).start {
+                    let order = context.order;
+                    let pair = if order.extent(read).start < order.extent(second).start {
                         (read, second)
                     } else {
                         (second, read)
@@ -1142,12 +1135,12 @@ impl Reduction {
             let container =
                 (!self.is_dead_declarator(semantic, declarations, symbol)).then_some(container);
             self.containers.insert(symbol, container);
-            let span = container.and_then(|container| container.span(ast));
+            let extent = container.and_then(|container| container.extent(ast, context.order));
             // Uses in the declaration itself, such as recursive calls, are
             // removed with it.
             if self.live_uses(semantic, symbol).all(|id| {
                 let node = semantic.reference(id).node;
-                span.is_some_and(|span| contains(span, ast.span(node)))
+                extent.is_some_and(|extent| extent.contains(context.order.extent(node)))
                     || self.is_dropped_write(symbol, node)
             }) {
                 worklist.push(symbol);
@@ -1161,7 +1154,7 @@ impl Reduction {
                 continue;
             }
             if let Some(container) = self.containers[&symbol] {
-                self.remove_references(ast, semantic, container, &mut worklist);
+                self.remove_references(ast, context, container, &mut worklist);
             }
             if self.write_only.contains(symbol) {
                 self.drop_writes(ast, context, symbol, &mut worklist);
@@ -1254,14 +1247,14 @@ impl Reduction {
                 // The traversal keeps only the side effects of the value.
                 dropped_parts(ast, write.value, &mut finder);
                 for id in finder.found {
-                    self.remove_reference(ast, semantic, id, worklist);
+                    self.remove_reference(ast, context, id, worklist);
                 }
                 continue;
             }
             write.value.visit_with(&mut finder);
             for id in finder.found {
                 self.dropped_reads.insert(semantic.reference(id).node);
-                self.remove_reference(ast, semantic, id, worklist);
+                self.remove_reference(ast, context, id, worklist);
             }
         }
     }
@@ -1288,13 +1281,13 @@ impl Reduction {
     fn remove_references(
         &mut self,
         ast: &Ast<'_>,
-        semantic: &Semantic<'_>,
+        context: &Context<'_, '_>,
         container: Container,
         worklist: &mut Vec<SymbolId>,
     ) {
         let mut finder = References {
             ast,
-            semantic,
+            semantic: context.semantic,
             found: Vec::new(),
         };
         match container {
@@ -1308,7 +1301,7 @@ impl Reduction {
             }
         }
         for id in finder.found {
-            self.remove_reference(ast, semantic, id, worklist);
+            self.remove_reference(ast, context, id, worklist);
         }
     }
 
@@ -1342,12 +1335,12 @@ impl Reduction {
 
     /// Prepares `removed_references`, which marks the references in removed
     /// code.
-    fn init_removed(&mut self, ast: &Ast<'_>, semantic: &Semantic<'_>) {
+    fn init_removed(&mut self, context: &Context<'_, '_>) {
         if !self.removed_references.is_empty() {
             return;
         }
         if self.references.is_empty() {
-            self.references = sorted_references(ast, semantic);
+            self.references = sorted_references(context.order, context.semantic);
         }
         let count = self
             .references
@@ -1363,11 +1356,12 @@ impl Reduction {
     fn remove_reference(
         &mut self,
         ast: &Ast<'_>,
-        semantic: &Semantic<'_>,
+        context: &Context<'_, '_>,
         id: ReferenceId,
         worklist: &mut Vec<SymbolId>,
     ) {
-        self.init_removed(ast, semantic);
+        self.init_removed(context);
+        let semantic = context.semantic;
         if self.removed_references[id.index()] {
             return;
         }
@@ -1393,11 +1387,11 @@ impl Reduction {
         let Some(&container) = self.containers.get(&target) else {
             return;
         };
-        let span = container.and_then(|container| container.span(ast));
+        let extent = container.and_then(|container| container.extent(ast, context.order));
         let write_only = self.write_only.contains(target);
         let writes = &self.writes;
         let inside = |node: NodeId| {
-            span.is_some_and(|span| contains(span, ast.span(node)))
+            extent.is_some_and(|extent| extent.contains(context.order.extent(node)))
                 || write_only && writes.contains_key(&node)
         };
         if inside(reference.node) {
@@ -1522,7 +1516,7 @@ impl Reduction {
                 self.inline_candidates.push(InlineCandidate {
                     holder: var_holder,
                     declarator: declarator.node,
-                    span: declarator.span,
+                    extent: declarator.extent,
                     symbol: entry.id,
                     binding: declaration.node,
                     scope: declaration.scope,
@@ -1532,7 +1526,7 @@ impl Reduction {
         }
         // An initializer can read a binding inlined before it.
         self.inline_candidates
-            .sort_unstable_by_key(|candidate| candidate.span.start);
+            .sort_unstable_by_key(|candidate| candidate.extent.start);
     }
 
     /// Inlines bindings that hold a constant for every read outside removed
@@ -1550,7 +1544,7 @@ impl Reduction {
             let InlineCandidate {
                 holder,
                 declarator,
-                span,
+                extent,
                 symbol,
                 binding,
                 scope,
@@ -1574,7 +1568,7 @@ impl Reduction {
             // The declarator `a=value,` is removed.
             if uses.is_empty()
                 || uses.len() * cost > uses.len() * name + name + cost + 2
-                || !reads_follow(ast, semantic, &self.moved, &uses, symbol, scope, span)
+                || !reads_follow(ast, context, &self.moved, &uses, symbol, scope, extent)
             {
                 continue;
             }
@@ -1595,7 +1589,7 @@ impl Reduction {
             }
             // The reads and writes in the removed declarator are removed.
             let mut ready = std::mem::take(&mut self.ready);
-            self.remove_references(ast, semantic, Container::Declarator(declarator), &mut ready);
+            self.remove_references(ast, context, Container::Declarator(declarator), &mut ready);
             self.ready = ready;
         }
         self.inline_candidates = candidates;
@@ -1662,7 +1656,7 @@ impl Reduction {
                 _ => {
                     self.branches.insert(node, first);
                     for skipped in dead.into_iter().flatten() {
-                        self.remove_dead(ast, context.semantic, skipped, &mut ready);
+                        self.remove_dead(ast, context, skipped, &mut ready);
                     }
                     continue;
                 }
@@ -1674,12 +1668,12 @@ impl Reduction {
             }
             self.branches.insert(node, first);
             for skipped in dead.into_iter().flatten() {
-                self.remove_dead(ast, context.semantic, skipped, &mut ready);
+                self.remove_dead(ast, context, skipped, &mut ready);
             }
             if let Some(statement) = statement
                 && declarations.top_level_ifs.contains(node)
             {
-                joined |= declarations.top_level_statement(ast, statement, &self.branches, true);
+                joined |= declarations.top_level_statement(ast, statement, &self.branches);
             }
         }
         self.ready = ready;
@@ -1795,13 +1789,13 @@ impl Reduction {
     fn remove_dead(
         &mut self,
         ast: &Ast<'_>,
-        semantic: &Semantic<'_>,
+        context: &Context<'_, '_>,
         skipped: Skipped,
         ready: &mut Vec<SymbolId>,
     ) {
         let mut walker = DeadCode {
             ast,
-            semantic,
+            semantic: context.semantic,
             dead: &mut self.dead,
             references: Vec::new(),
         };
@@ -1813,9 +1807,9 @@ impl Reduction {
         if references.is_empty() {
             return;
         }
-        self.init_removed(ast, semantic);
+        self.init_removed(context);
         for id in references {
-            self.remove_reference(ast, semantic, id, ready);
+            self.remove_reference(ast, context, id, ready);
         }
     }
 
@@ -2129,13 +2123,16 @@ pub(super) fn keeps_left(operator: LogicalOperator, left: Value<'_>) -> Option<b
     }
 }
 
-/// All references, by start position.
-pub(super) fn sorted_references(ast: &Ast<'_>, semantic: &Semantic<'_>) -> Vec<(u32, ReferenceId)> {
+/// All references, by tree position.
+pub(super) fn sorted_references(
+    order: &TreeOrder,
+    semantic: &Semantic<'_>,
+) -> Vec<(u32, ReferenceId)> {
     let mut references: Vec<_> = semantic
         .iter_references()
-        .map(|entry| (ast.span(entry.reference.node).start, entry.id))
+        .map(|entry| (order.extent(entry.reference.node).start, entry.id))
         .collect();
-    // References are listed in source order.
+    // References are listed in tree order.
     if !references.is_sorted_by_key(|entry| entry.0) {
         references.sort_unstable_by_key(|entry| entry.0);
     }
@@ -2143,20 +2140,21 @@ pub(super) fn sorted_references(ast: &Ast<'_>, semantic: &Semantic<'_>) -> Vec<(
 }
 
 /// Whether every use of `symbol` is a read that runs after the
-/// declarator at `span`: it follows the declarator in the source, and it
-/// is not in a function declaration hoisted above it. A read in a function
-/// that only its single use can call runs after that use, which counts when
-/// it is in the declaration scope.
+/// declarator at `declarator`: it follows the declarator in the tree, and
+/// it is not in a function declaration hoisted above it. A read in a
+/// function that only its single use can call runs after that use, which
+/// counts when it is in the declaration scope.
 pub(super) fn reads_follow(
     ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
+    context: &Context<'_, '_>,
     moved: &MovedFunctions,
     uses: &[ReferenceId],
     symbol: SymbolId,
     declaration_scope: ScopeId,
-    span: Span,
+    declarator: Extent,
 ) -> bool {
-    let scope_span = ast.span(semantic.scope(declaration_scope).node);
+    let (semantic, order) = (context.semantic, context.order);
+    let scope_extent = order.extent(semantic.scope(declaration_scope).node);
     uses.iter().all(|id| {
         let reference = semantic.reference(*id);
         if reference.resolution() != NameResolution::Resolved(symbol)
@@ -2164,7 +2162,7 @@ pub(super) fn reads_follow(
         {
             return false;
         }
-        let mut position = ast.span(reference.node).start;
+        let mut position = order.extent(reference.node).start;
         let mut current = reference.scope;
         // Following more uses than there are functions means that the
         // functions contain each other's uses, so none of them runs.
@@ -2177,11 +2175,11 @@ pub(super) fn reads_follow(
             if moves != 0
                 && moved.functions.contains(scope.node)
                 && let Some(&target) = moved.targets.get(&scope.node)
-                && contains(scope_span, ast.span(semantic.reference(target).node))
+                && scope_extent.contains(order.extent(semantic.reference(target).node))
             {
                 moves -= 1;
                 let target = semantic.reference(target);
-                position = ast.span(target.node).start;
+                position = order.extent(target.node).start;
                 current = target.scope;
                 continue;
             }
@@ -2194,13 +2192,15 @@ pub(super) fn reads_follow(
             if let NodeKindData::Function(function) = ast.kind_data(scope.node)
                 && function.function_type(ast) == FunctionType::FunctionDeclaration
                 && (parent == declaration_scope
-                    || contains(ast.span(semantic.scope(parent).node), span))
+                    || order
+                        .extent(semantic.scope(parent).node)
+                        .contains(declarator))
             {
                 return false;
             }
             current = parent;
         }
-        position >= span.end
+        position >= declarator.end
     })
 }
 
@@ -2237,7 +2237,7 @@ fn is_removable_kind(
             .get(&declaration.node)
             .copied()
             .flatten()
-            .is_some_and(|function| ast.span(scope.node) != ast.span(function.node_id()));
+            .is_some_and(|function| scope.node != function.node_id());
     }
     if let Some(class) = declarations.classes.get(&declaration.node) {
         return class.is_some() && !declarations.blocks_function(ast, semantic.symbol(symbol).name);
@@ -2283,8 +2283,8 @@ fn is_pure_local_read(ast: &Ast<'_>, context: &Context<'_, '_>, node: NodeId) ->
         // `function (a = (b = c, 1), c) {}`.
         && semantic.declarations(symbol).all(|declaration| {
             !declaration.flags.contains(SymbolFlags::PARAMETER)
-                || parameters_end(ast, semantic.scope(declaration.scope).node)
-                    .is_some_and(|end| ast.span(node).start >= end)
+                || parameters_end(ast, context.order, semantic.scope(declaration.scope).node)
+                    .is_some_and(|end| context.order.extent(node).start >= end)
         })
 }
 
@@ -2345,23 +2345,6 @@ impl<'a> Visit<'a> for DeadCode<'a, '_> {
         self.dead.insert(node.node_id());
         node.visit_children_with(self);
     }
-}
-
-/// Whether the statements of `list` are in source order. A statement with
-/// an empty span, as a transform can create, has no known order.
-fn in_source_order(ast: &Ast<'_>, list: SubRange<Stmt>) -> bool {
-    let mut end = 0;
-    list.iter().all(|id| {
-        let span = ast.span(ast.get_node_in_sub_range(id).node_id());
-        let follows = span.start < span.end && span.start >= end;
-        end = span.end;
-        follows
-    })
-}
-
-/// Whether `inner` is within `outer`.
-pub(super) fn contains(outer: Span, inner: Span) -> bool {
-    outer.start <= inner.start && inner.end <= outer.end
 }
 
 /// Approximate printed length of a constant, or `None` for a BigInt.
