@@ -3699,7 +3699,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "serde",
  "swc_next_allocator",
@@ -3715,7 +3715,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_allocator"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "allocator-api2",
  "bumpalo",
@@ -3726,7 +3726,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_ast_macros"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3735,7 +3735,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_bridge"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "encoding_rs",
  "napi",
@@ -3746,7 +3746,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_bridge_macros"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3757,7 +3757,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_core_bridge"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "mimalloc",
  "napi-build",
@@ -3783,7 +3783,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_ecma_ast"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "cow-utils",
  "memchr",
@@ -3795,7 +3795,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_ecma_codegen"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "arrayvec",
  "bitflags",
@@ -3812,7 +3812,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_ecma_minifier"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "libtest-mimic",
  "regex",
@@ -3831,7 +3831,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_ecma_parser"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "bitflags",
  "clap",
@@ -3846,7 +3846,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_ecma_semantic"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "bitflags",
  "chumsky",
@@ -3866,7 +3866,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_ecma_transformer"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "clap",
  "insta",
@@ -3886,7 +3886,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_ecma_transformer_v1"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "base64",
  "bitflags",
@@ -3908,7 +3908,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_formatter"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -3929,7 +3929,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_formatter_bridge"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "napi-build",
  "swc_next_bridge",
@@ -3938,7 +3938,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_formatter_core"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "memchr",
  "rustc-hash",
@@ -3949,7 +3949,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_formatter_host"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "swc_next_allocator",
  "swc_next_formatter_core",
@@ -3957,7 +3957,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_formatter_js"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "bitflags",
  "memchr",
@@ -3971,7 +3971,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_formatter_markdown"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "memchr",
  "swc_next_formatter_core",
@@ -3982,7 +3982,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_formatter_prettier_plugin_bridge"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "napi-build",
  "swc_next",
@@ -3996,7 +3996,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_generator_bridge"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "napi-build",
  "swc_next",
@@ -4005,11 +4005,11 @@ dependencies = [
 
 [[package]]
 name = "swc_next_helpers"
-version = "0.10.0"
+version = "0.10.1"
 
 [[package]]
 name = "swc_next_isolated_declarations"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "bitflags",
  "rustc-hash",
@@ -4023,7 +4023,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_markdown_parser"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "html-escape",
  "memchr",
@@ -4035,7 +4035,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_parser_bridge"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "mimalloc",
  "napi-build",
@@ -4046,11 +4046,11 @@ dependencies = [
 
 [[package]]
 name = "swc_next_simd"
-version = "0.10.0"
+version = "0.10.1"
 
 [[package]]
 name = "swc_next_transformer_bridge"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "mimalloc",
  "napi-build",
@@ -4060,7 +4060,7 @@ dependencies = [
 
 [[package]]
 name = "swc_next_type_strip"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "swc_next_allocator",
  "swc_next_ecma_ast",
