@@ -708,6 +708,7 @@ impl Reduction {
                 None,
                 &FxHashMap::default(),
                 context,
+                &|symbol| !context.semantic.uses(symbol).is_empty(),
                 &mut reduction.inlined,
             );
             return reduction;
@@ -948,13 +949,17 @@ impl Reduction {
                 .filter(|(callee, _)| self.moved.uses.contains_key(callee))
                 .map(|&(_, call)| call),
         );
-        parameters::trailing_parameters(
+        let mut inlined = std::mem::take(&mut self.inlined);
+        let kept = parameters::trailing_parameters(
             ast,
             Some(&calls),
             &self.moved.uses,
             context,
-            &mut self.inlined,
-        )
+            &|symbol| self.is_used(context.semantic, symbol),
+            &mut inlined,
+        );
+        self.inlined = inlined;
+        kept
     }
 
     /// Collects the bindings that `collapse_vars` can remove: a local
@@ -1340,7 +1345,18 @@ impl Reduction {
         };
         match container {
             Container::Function(function) => function.visit_with(&mut finder),
-            Container::Declarator(declarator) => declarator.visit_with(&mut finder),
+            Container::Declarator(declarator) => {
+                declarator.visit_with(&mut finder);
+                // The traversal drops a removed declarator whole, or keeps
+                // the side effects of its initializer without the reads of
+                // local bindings that cannot throw; see `container`.
+                for &id in &finder.found {
+                    let node = context.semantic.reference(id).node;
+                    if is_pure_local_read(ast, context, node) {
+                        self.dropped_reads.insert(node);
+                    }
+                }
+            }
             Container::Class(class) => class.body(ast).visit_with(&mut finder),
             Container::Effects(declarator) => {
                 if let Some(init) = declarator.init(ast) {
@@ -1501,8 +1517,12 @@ impl Reduction {
         }
         let declarator = declarations.statement(declaration.node)?;
         let container = Container::Declarator(declarator.node);
+        // A read of a local binding that is initialized whenever it can run
+        // cannot throw, so an alias such as `var a = b` is removed with its
+        // read.
+        let pure = |node: NodeId| replaced(node) || is_pure_local_read(ast, context, node);
         let constant = match declarator.init {
-            Some(init) if may_have_side_effects_with(ast, init, &replaced) => {
+            Some(init) if may_have_side_effects_with(ast, init, &pure) => {
                 if self.constant(ast, context, init).is_none() {
                     // The initializer of a declarator in skipped code never
                     // runs. The traversal removes the declarator before it
@@ -2568,8 +2588,8 @@ fn is_removable_kind(
 }
 
 /// Whether `node` reads a local binding that is initialized whenever it
-/// can run: a `var` binding, a function declaration, or a parameter read
-/// after the parameter list.
+/// can run: a `var` binding, a function declaration, or a parameter or a
+/// `catch` binding read after the parameter list or the binding pattern.
 fn is_pure_local_read(ast: &Ast<'_>, context: &Context<'_, '_>, node: NodeId) -> bool {
     let semantic = context.semantic;
     if ast.node_kind(node) != NodeKind::IdentifierReference {
@@ -2585,15 +2605,20 @@ fn is_pure_local_read(ast: &Ast<'_>, context: &Context<'_, '_>, node: NodeId) ->
     let flags = semantic.symbol(symbol).flags;
     reference.flags.is_read_only()
         && context.in_function.contains(symbol)
-        && !flags.contains(SymbolFlags::CATCH_VAR)
         && flags.intersects(
-            SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::PARAMETER | SymbolFlags::FUNCTION,
+            SymbolFlags::FUNCTION_SCOPED_VAR
+                | SymbolFlags::PARAMETER
+                | SymbolFlags::FUNCTION
+                | SymbolFlags::CATCH_VAR,
         )
         && !flags.contains(SymbolFlags::FUNCTION_EXPRESSION)
         // A parameter is uninitialized while the parameter list runs, as in
-        // `function (a = (b = c, 1), c) {}`.
+        // `function (a = (b = c, 1), c) {}`, and so is a `catch` binding
+        // while its pattern runs.
         && semantic.declarations(symbol).all(|declaration| {
-            !declaration.flags.contains(SymbolFlags::PARAMETER)
+            !declaration
+                .flags
+                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
                 || parameters_end(ast, context.order, semantic.scope(declaration.scope).node)
                     .is_some_and(|end| context.order.extent(node).start >= end)
         })
