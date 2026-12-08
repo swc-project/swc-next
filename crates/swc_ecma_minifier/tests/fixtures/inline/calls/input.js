@@ -11,3 +11,5 @@ export function p(b) { function q() { return !!(b.c && b.d); } if (q() && b.e) r
 export function s() { return (function (t) { return (function () { return t + 1; })(); })(1); }
 export function u(v) { return (function (w) { return function () { if (w) v(); }; })(0); }
 export const v = (() => eval(""))();
+export function w(b) { return (() => b.c)()(); }
+export function x(b) { return delete (() => b.c)(); }

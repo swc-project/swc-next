@@ -1609,6 +1609,8 @@ impl Compressor {
             ExprData::SequenceExpression(_) => {
                 self.options.side_effects || self.options.collapse_vars
             }
+            // A call that `inline` replaces with a reference.
+            ExprData::CallExpression(_) => self.options.inline,
             _ => false,
         };
         if marked {
@@ -1616,7 +1618,8 @@ impl Compressor {
         }
     }
 
-    /// Returns the branch that replaces a conditional or logical expression.
+    /// Returns the branch that replaces a conditional or logical expression,
+    /// or the value that replaces an inlined call.
     ///
     /// In a reference position, a reference becomes `(0, a.b)`, so the call
     /// receiver stays `undefined`, `delete` still sees a value, and `typeof`
@@ -3146,11 +3149,15 @@ impl Compressor {
         // here too.
         if self.options.inline
             && let ExprData::CallExpression(call) = ast.expr_data(node)
-            && let Some(value) = self.inline_call(ast, call)
         {
-            // The value takes the context of the call, such as a test where
-            // only its truthiness is used.
-            return Some(self.compress_moved(ast, value, context.flags()));
+            if let Some(value) = self.inline_call(ast, call) {
+                // The value takes the context of the call, such as a test
+                // where only its truthiness is used. In a reference
+                // position, a reference becomes `(0, a.b)`.
+                let value = self.compress_moved(ast, value, context.flags());
+                return Some(self.kept_branch(ast, node, value));
+            }
+            self.reference_positions.remove(node.node_id());
         }
         match ast.expr_data(node) {
             ExprData::IdentifierReference(_) | ExprData::MemberExpression(_) => {
