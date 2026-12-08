@@ -223,7 +223,7 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/double_assign_1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/double_assign_2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/drop_assign/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/drop_fargs/input.js - output differs from reference output
+Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/drop_fargs/input.js - minification is not stable
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/drop_fnames/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/drop_toplevel_all/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/drop_unused/drop_toplevel_all_retain/input.js - output differs from reference output

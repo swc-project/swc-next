@@ -1281,9 +1281,14 @@ impl Compressor {
             || self.candidates.unused.contains(binding)
                 && declarator.init(ast).is_none_or(|expr| {
                     // The analysis treats the reads that are replaced with
-                    // constants as constants too; see `Reduction::container`.
-                    let replaced = |node: NodeId| self.candidates.replaced.contains(node);
-                    !effects::may_have_side_effects_with(ast, expr, &replaced)
+                    // constants as constants too, and drops the reads of
+                    // local bindings that cannot throw; see
+                    // `Reduction::container`.
+                    let pure = |node: NodeId| {
+                        self.candidates.replaced.contains(node)
+                            || self.candidates.pure_reads.contains(node)
+                    };
+                    !effects::may_have_side_effects_with(ast, expr, &pure)
                 })
     }
 
