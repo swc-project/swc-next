@@ -1603,7 +1603,7 @@ impl Reduction {
                 );
                 for (read, other) in [(left, right), (right, left)] {
                     if ast.node_kind(read.node_id()) == NodeKind::IdentifierReference
-                        && Value::of(ast, other).is_some()
+                        && self.constant(ast, context, other).is_some()
                     {
                         self.compared_reads
                             .insert(read.node_id(), (binary.operator(ast), other));
@@ -1657,7 +1657,7 @@ impl Reduction {
                         .compared_reads
                         .get(&semantic.reference(**id).node)
                         .is_some_and(|&(operator, other)| {
-                            Value::of(ast, other).is_some_and(|other| {
+                            self.constant(ast, context, other).is_some_and(|other| {
                                 Value::binary(ast, operator, value, other).is_some()
                             })
                         })
