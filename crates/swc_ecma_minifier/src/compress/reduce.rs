@@ -13,9 +13,9 @@ use swc_next_ecma_ast::{
     CallExpression, Class, ClassType, DeclData, Expr, ExprData, ForStatementInitData,
     ForStatementLeft, ForStatementLeftData, FormalParameterItemData, FormalParameterPatternData,
     Function, FunctionType, LogicalOperator, NodeId, NodeKind, NodeKindData,
-    ObjectPropertyKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Span, Stmt,
-    StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator,
-    VariableKind, Visit, VisitWith,
+    ObjectPropertyKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Stmt, StmtData,
+    SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind,
+    Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -1848,18 +1848,17 @@ impl Reduction {
         context: &Context<'_, '_>,
         ready: &mut Vec<SymbolId>,
     ) {
+        let semantic = context.semantic;
+        // The statement lists of the program, found from its root, so a
+        // list that a transform detached is not one.
+        let mut lists = StatementLists {
+            ast,
+            lists: Vec::new(),
+        };
+        ast.root_program().visit_with(&mut lists);
+        // Each unreachable statement, with the references in it.
         let mut candidates = Vec::new();
-        for index in 0..ast.node_count() {
-            let node = NodeId::from_usize(index);
-            let list = match ast.kind_data(node) {
-                NodeKindData::FunctionBody(body) => body.body(ast),
-                NodeKindData::BlockStatement(block) => block.body(ast),
-                NodeKindData::StaticBlock(block) => block.body(ast),
-                NodeKindData::SwitchCase(case) => case.consequent(ast),
-                // The top-level names of a script are visible to other
-                // scripts, and the exports of a module to its importers.
-                _ => continue,
-            };
+        for list in lists.lists {
             let statements: Vec<Stmt> = list
                 .iter()
                 .map(|id| ast.get_node_in_sub_range(id))
@@ -1870,12 +1869,20 @@ impl Reduction {
             else {
                 continue;
             };
-            if !in_source_order(ast, list) {
-                continue;
-            }
             for &statement in &statements[jump + 1..] {
                 if !hoists_function(ast, statement) {
-                    candidates.push(statement);
+                    let mut references = References {
+                        ast,
+                        semantic,
+                        found: Vec::new(),
+                    };
+                    statement.visit_with(&mut references);
+                    let nodes = references
+                        .found
+                        .iter()
+                        .map(|&id| semantic.reference(id).node)
+                        .collect::<Vec<_>>();
+                    candidates.push((statement, nodes));
                 }
             }
         }
@@ -1883,18 +1890,21 @@ impl Reduction {
         // stays makes its uses count again, so this repeats until no more
         // statements stay.
         loop {
-            let removed: Vec<Span> = candidates
-                .iter()
-                .map(|statement| ast.span(statement.node_id()))
-                .collect();
+            let mut removed = IdSet::default();
+            for (_, nodes) in &candidates {
+                for &node in nodes {
+                    removed.insert(node);
+                }
+            }
             let count = candidates.len();
-            candidates
-                .retain(|&statement| !declares_used_outside(ast, context, statement, &removed));
+            candidates.retain(|&(statement, _)| {
+                !declares_used_outside(ast, context, statement, &removed)
+            });
             if candidates.len() == count {
                 break;
             }
         }
-        for statement in candidates {
+        for (statement, _) in candidates {
             self.unreachable.insert(statement.node_id());
             self.remove_dead(ast, context, Skipped::Stmt(statement), ready);
         }
@@ -2640,6 +2650,32 @@ fn always_jumps(ast: &Ast<'_>, branches: &FxHashMap<NodeId, bool>, statement: St
     }
 }
 
+/// Collects the statement lists below the top level: the bodies of
+/// functions, blocks, static blocks, and `switch` cases. The top-level names
+/// of a script are visible to other scripts, and the exports of a module to
+/// its importers.
+struct StatementLists<'a, 'b> {
+    ast: &'b Ast<'a>,
+    lists: Vec<SubRange<Stmt>>,
+}
+
+impl<'a> Visit<'a> for StatementLists<'a, '_> {
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        let ast = self.ast;
+        self.lists.push(match node {
+            NodeKindData::FunctionBody(body) => body.body(ast),
+            NodeKindData::BlockStatement(block) => block.body(ast),
+            NodeKindData::StaticBlock(block) => block.body(ast),
+            NodeKindData::SwitchCase(case) => case.consequent(ast),
+            _ => return,
+        });
+    }
+}
+
 /// Whether `statement` declares a name that a reference outside the
 /// `removed` statements reads or writes, that code outside the program can
 /// see, or that dynamic lookup can see.
@@ -2647,14 +2683,14 @@ fn declares_used_outside(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     statement: Stmt,
-    removed: &[Span],
+    removed: &IdSet<NodeId>,
 ) -> bool {
     struct Bindings<'a, 'b> {
         ast: &'b Ast<'a>,
         semantic: &'b Semantic<'a>,
         dynamic: &'b DynamicScopes,
         in_function: &'b IdSet<SymbolId>,
-        removed: &'b [Span],
+        removed: &'b IdSet<NodeId>,
         found: bool,
     }
     impl<'a> Visit<'a> for Bindings<'a, '_> {
@@ -2674,10 +2710,11 @@ fn declares_used_outside(
             };
             self.found = self.dynamic.contains(self.semantic, symbol)
                 || !self.in_function.contains(symbol)
-                || self.semantic.uses(symbol).iter().any(|id| {
-                    let span = self.ast.span(self.semantic.reference(*id).node);
-                    !self.removed.iter().any(|removed| contains(*removed, span))
-                });
+                || self
+                    .semantic
+                    .uses(symbol)
+                    .iter()
+                    .any(|id| !self.removed.contains(self.semantic.reference(*id).node));
         }
     }
     let mut finder = Bindings {
@@ -2690,23 +2727,6 @@ fn declares_used_outside(
     };
     statement.visit_with(&mut finder);
     finder.found
-}
-
-/// Whether the statements of `list` are in source order. A statement with
-/// an empty span, as a transform can create, has no known order.
-fn in_source_order(ast: &Ast<'_>, list: SubRange<Stmt>) -> bool {
-    let mut end = 0;
-    list.iter().all(|id| {
-        let span = ast.span(ast.get_node_in_sub_range(id).node_id());
-        let follows = span.start < span.end && span.start >= end;
-        end = span.end;
-        follows
-    })
-}
-
-/// Whether `inner` is within `outer`.
-fn contains(outer: Span, inner: Span) -> bool {
-    outer.start <= inner.start && inner.end <= outer.end
 }
 
 /// Approximate printed length of a constant, or `None` for a BigInt.
