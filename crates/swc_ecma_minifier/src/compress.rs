@@ -12,7 +12,7 @@ use swc_next_ecma_ast::{
     ForStatementLeftData, FormalParameter, Function, FunctionBody, FunctionType, GetSpan,
     IdentifierReference, IfStatement, LogicalExpression, MemberExpression, MethodDefinition,
     NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey,
-    PropertyKeyData, PropertyKind, ScopeId, SimpleAssignmentTargetData, SourceType, Span,
+    PropertyKeyData, PropertyKind, ScopeId, SetSpan, SimpleAssignmentTargetData, SourceType, Span,
     StaticBlock, Stmt, StmtData, SubRange, SwitchCase, SymbolId, TaggedTemplateExpression,
     TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryExpression, UnaryOperator,
     VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, WhileStatement,
@@ -3164,6 +3164,11 @@ impl Compressor {
             && let ExprData::CallExpression(call) = ast.expr_data(node)
         {
             if let Some(value) = self.inline_call(ast, call) {
+                // The value takes the place of the call, also for
+                // `collapse_vars`, which finds the reads that follow a value
+                // by their spans.
+                let span = node.span(ast);
+                value.set_span(ast, span);
                 // The value takes the context of the call, such as a test
                 // where only its truthiness is used. In a reference
                 // position, a reference becomes `(0, a.b)`.
