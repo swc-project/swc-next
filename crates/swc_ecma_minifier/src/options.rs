@@ -285,9 +285,13 @@ pub struct CompressOptions {
     pub directives: bool,
     /// Remove code that a constant condition never runs, such as the
     /// branches of `if (0) a(); else b()` and `!0 ? a : b`, `!1 && a`, and
-    /// `while (0) a()`. `var` names declared in removed code are kept. A
-    /// kept anonymous function or class in a position that names it stays
-    /// unnamed, as in `const a = 1 ? () => {} : b` to
+    /// `while (0) a()`. `var` names declared in removed code are kept. In a
+    /// function or a block, the statements after a `return`, `throw`,
+    /// `break`, or `continue`, also one in both branches of an `if`
+    /// statement or in the branch that a constant test runs, are removed,
+    /// except those that hoist a function or declare a name that other
+    /// code uses. A kept anonymous function or class in a position that
+    /// names it stays unnamed, as in `const a = 1 ? () => {} : b` to
     /// `const a = (0, () => {})`. Enabled by default.
     pub dead_code: bool,
     /// Constants that replace reads of unshadowed global names and of static

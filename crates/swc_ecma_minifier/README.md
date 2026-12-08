@@ -1,7 +1,8 @@
 # swc_ecma_minifier
 
 JavaScript AST optimization for SWC Next. Compression folds constant
-expressions, removes branches that constant conditions never run, shortens
+expressions, removes branches that constant conditions never run and statements after
+jumps, shortens
 booleans, negations, and unshadowed global constants, shortens `typeof`
 comparisons with `"undefined"`, inlines local constants, moves local functions
 that are referenced once to their reference, replaces calls of functions that

@@ -123,6 +123,9 @@ struct Candidates {
     unused_catch_params: IdSet<NodeId>,
     /// Functions whose calls become their values; see `iife`.
     inline: iife::Inline,
+    /// Statements after a jump that the traversal removes; see
+    /// `Reduction::unreachable`.
+    unreachable: IdSet<NodeId>,
     renames: Renames,
     collapse: Collapse,
     property_renames: PropertyRenames,
@@ -520,6 +523,7 @@ impl Candidates {
         candidates.inlined = reduction.inlined;
         candidates.constant_bindings = reduction.constant_bindings;
         candidates.branches = std::mem::take(&mut reduction.branches);
+        candidates.unreachable = std::mem::take(&mut reduction.unreachable);
         candidates.parameters = std::mem::take(&mut reduction.parameters);
         candidates
             .collapse
@@ -2488,6 +2492,12 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Stmt> {
         let ast = &mut *ctx.ast;
+        // Code after a jump never runs; the analysis counts its reads as
+        // removed.
+        if self.candidates.unreachable.contains(node.node_id()) {
+            let span = node.span(ast);
+            return TraverseAction::ReplaceSkip(Stmt::EmptyStatement(ast.empty_statement(span)));
+        }
         if self.options.dead_code {
             self.enter_branch(ast, node);
         }
