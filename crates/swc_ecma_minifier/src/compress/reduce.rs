@@ -1835,17 +1835,18 @@ impl Reduction {
 
     /// Records the statements that follow a `return`, `throw`, `break`, or
     /// `continue` in a statement list below the top level, and marks their
-    /// references as removed. A statement that hoists a function stays, and so does one
-    /// that declares a name that code outside the unreachable statements
-    /// reads or writes: a `var` there holds `undefined`, and a lexical
-    /// binding there is in its temporal dead zone.
+    /// references as removed. A statement that hoists a function stays, and
+    /// so does one that declares a name that code outside the removed
+    /// statements reads or writes, such as a function that stays: a `var`
+    /// there holds `undefined`, and a lexical binding there is in its
+    /// temporal dead zone. A name that code outside the program can see,
+    /// such as a `var` in a block at the top level of a script, stays too.
     fn remove_unreachable(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         ready: &mut Vec<SymbolId>,
     ) {
-        // Each unreachable statement, with the statements after the jump.
         let mut candidates = Vec::new();
         for index in 0..ast.node_count() {
             let node = NodeId::from_usize(index);
@@ -1868,20 +1869,12 @@ impl Reduction {
             else {
                 continue;
             };
-            let unreachable = &statements[jump + 1..];
-            let (Some(first), Some(last)) = (unreachable.first(), unreachable.last()) else {
-                continue;
-            };
             if !in_source_order(ast, list) {
                 continue;
             }
-            let region = Span::new(
-                ast.span(first.node_id()).start,
-                ast.span(last.node_id()).end,
-            );
-            for &statement in unreachable {
+            for &statement in &statements[jump + 1..] {
                 if !hoists_function(ast, statement) {
-                    candidates.push((statement, region));
+                    candidates.push(statement);
                 }
             }
         }
@@ -1891,17 +1884,16 @@ impl Reduction {
         loop {
             let removed: Vec<Span> = candidates
                 .iter()
-                .map(|(statement, _)| ast.span(statement.node_id()))
+                .map(|statement| ast.span(statement.node_id()))
                 .collect();
             let count = candidates.len();
-            candidates.retain(|&(statement, region)| {
-                !declares_used_outside(ast, context, statement, region, &removed)
-            });
+            candidates
+                .retain(|&statement| !declares_used_outside(ast, context, statement, &removed));
             if candidates.len() == count {
                 break;
             }
         }
-        for (statement, _) in candidates {
+        for statement in candidates {
             self.unreachable.insert(statement.node_id());
             self.remove_dead(ast, context, Skipped::Stmt(statement), ready);
         }
@@ -2647,21 +2639,20 @@ fn always_jumps(ast: &Ast<'_>, branches: &FxHashMap<NodeId, bool>, statement: St
     }
 }
 
-/// Whether `statement` declares a name that a reference outside `region`
-/// and outside the `removed` statements reads or writes, or that dynamic
-/// lookup can see.
+/// Whether `statement` declares a name that a reference outside the
+/// `removed` statements reads or writes, that code outside the program can
+/// see, or that dynamic lookup can see.
 fn declares_used_outside(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     statement: Stmt,
-    region: Span,
     removed: &[Span],
 ) -> bool {
     struct Bindings<'a, 'b> {
         ast: &'b Ast<'a>,
         semantic: &'b Semantic<'a>,
         dynamic: &'b DynamicScopes,
-        region: Span,
+        in_function: &'b IdSet<SymbolId>,
         removed: &'b [Span],
         found: bool,
     }
@@ -2681,10 +2672,10 @@ fn declares_used_outside(
                 return;
             };
             self.found = self.dynamic.contains(self.semantic, symbol)
+                || !self.in_function.contains(symbol)
                 || self.semantic.uses(symbol).iter().any(|id| {
                     let span = self.ast.span(self.semantic.reference(*id).node);
-                    !contains(self.region, span)
-                        && !self.removed.iter().any(|removed| contains(*removed, span))
+                    !self.removed.iter().any(|removed| contains(*removed, span))
                 });
         }
     }
@@ -2692,7 +2683,7 @@ fn declares_used_outside(
         ast,
         semantic: context.semantic,
         dynamic: context.dynamic,
-        region,
+        in_function: context.in_function,
         removed,
         found: false,
     };

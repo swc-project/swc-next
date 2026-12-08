@@ -11,3 +11,4 @@ export function cc() { return; { function dd() {} } }
 export function ee() { if (true) { throw Error("ff"); } const gg = hh(); return gg; }
 export function gg(x) { if (x) { return hh(1); var a = ii(1); } else { return hh(2); var b = ii(2); } var c = hh(3); function hh(y) { return 7 - y; } return b || c; }
 export function kk() { return eval("ll"); var ll = 1; }
+export function mm() { return nn; var oo = 1; function nn() { return oo; } }
