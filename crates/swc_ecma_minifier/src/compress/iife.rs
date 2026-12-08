@@ -128,6 +128,10 @@ fn parameter_read(
         return None;
     };
     let symbol = semantic.symbol_of(binding.node_id())?;
+    // A value in place of `__proto__` in `{ __proto__ }` sets the prototype.
+    if ast.get_wtf8(semantic.symbol(symbol).name).as_bytes() == b"__proto__" {
+        return None;
+    }
     let mut declarations = semantic.declarations(symbol);
     if dynamic.contains(semantic, symbol)
         || declarations.next().is_none()
