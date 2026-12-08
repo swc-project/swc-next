@@ -37,6 +37,11 @@ pub(super) struct Inline {
     /// The only read of each parameter that is read at most once and that
     /// nothing writes, by binding node. `None` for an unused parameter.
     reads: FxHashMap<NodeId, Option<Read>>,
+    /// The two reads of each parameter that is read twice and that nothing
+    /// writes, by binding node. A rewrite can remove one of them, as in
+    /// `a === null || a === void 0` to `a == null` and `a ? a : b` to
+    /// `a || b`, which leaves the other one.
+    pairs: FxHashMap<NodeId, (Read, Read)>,
     /// Reads that `collapse_vars` would target outside a function; see
     /// `Reduction::nested_collapse_reads`.
     blocked: IdSet<NodeId>,
@@ -87,7 +92,7 @@ impl Inline {
             };
             for id in params.items(ast).iter() {
                 let item = ast.get_node_in_sub_range(id);
-                if let Some((binding, read)) = parameter_read(
+                match parameter_read(
                     ast,
                     semantic,
                     dynamic,
@@ -96,7 +101,13 @@ impl Inline {
                     item,
                     entry.id,
                 ) {
-                    inline.reads.insert(binding, read);
+                    Some((binding, Reads::One(read))) => {
+                        inline.reads.insert(binding, read);
+                    }
+                    Some((binding, Reads::Pair(first, second))) => {
+                        inline.pairs.insert(binding, (first, second));
+                    }
+                    None => {}
                 }
             }
         }
@@ -104,8 +115,16 @@ impl Inline {
     }
 }
 
-/// The binding of a parameter that is read at most once, outside nested
-/// functions and classes, and that nothing writes, with its read.
+/// The reads of a parameter.
+enum Reads {
+    /// The only read, or `None` for an unused parameter.
+    One(Option<Read>),
+    /// Two reads, in source order.
+    Pair(Read, Read),
+}
+
+/// The binding of a parameter that is read at most twice, outside nested
+/// functions and classes, and that nothing writes, with its reads.
 fn parameter_read(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
@@ -114,7 +133,7 @@ fn parameter_read(
     transparent: &IdSet<NodeId>,
     item: FormalParameterItem,
     function: ScopeId,
-) -> Option<(NodeId, Option<Read>)> {
+) -> Option<(NodeId, Reads)> {
     let FormalParameterItemData::FormalParameter(parameter) = ast.formal_parameter_item_data(item)
     else {
         return None;
@@ -148,25 +167,27 @@ fn parameter_read(
     {
         return None;
     }
-    let mut uses = reduction.live_uses(semantic, symbol);
-    let read = match (uses.next(), uses.next()) {
-        (None, _) => None,
-        (Some(id), None) => {
-            let reference = semantic.reference(id);
-            if !reference.flags.is_read_only()
-                || reference.resolution() != NameResolution::Resolved(symbol)
-                || runs_later(semantic, Some(transparent), reference.scope, function)
-            {
-                return None;
-            }
-            Some(Read {
-                node: reference.node,
-                nested: runs_later(semantic, None, reference.scope, function),
-            })
+    let read = |id| {
+        let reference = semantic.reference(id);
+        if !reference.flags.is_read_only()
+            || reference.resolution() != NameResolution::Resolved(symbol)
+            || runs_later(semantic, Some(transparent), reference.scope, function)
+        {
+            return None;
         }
+        Some(Read {
+            node: reference.node,
+            nested: runs_later(semantic, None, reference.scope, function),
+        })
+    };
+    let mut uses = reduction.live_uses(semantic, symbol);
+    let reads = match (uses.next(), uses.next(), uses.next()) {
+        (None, ..) => Reads::One(None),
+        (Some(id), None, _) => Reads::One(Some(read(id)?)),
+        (Some(first), Some(second), None) => Reads::Pair(read(first)?, read(second)?),
         _ => return None,
     };
-    Some((binding.node_id(), read))
+    Some((binding.node_id(), reads))
 }
 
 /// Whether `scope` is in a function, a class, or a class static block that
@@ -349,11 +370,20 @@ impl Compressor {
         else {
             return None;
         };
-        self.candidates
-            .inline
-            .reads
-            .get(&binding.node_id())
-            .copied()
+        let inline = &self.candidates.inline;
+        if let Some(&read) = inline.reads.get(&binding.node_id()) {
+            return Some(read);
+        }
+        // The read that a rewrite left.
+        let &(first, second) = inline.pairs.get(&binding.node_id())?;
+        let removed = self.removed_reads.borrow();
+        if removed.contains(first.node) {
+            Some(Some(second))
+        } else if removed.contains(second.node) {
+            Some(Some(first))
+        } else {
+            None
+        }
     }
 
     /// Whether `argument` can move into the read of its parameter: its value
