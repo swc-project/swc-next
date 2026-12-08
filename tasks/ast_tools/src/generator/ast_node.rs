@@ -15,6 +15,7 @@ pub fn ast_node(schema: &Schema) -> RawOutput {
     let mut node_impls = TokenStream::new();
     let mut data_accessors = TokenStream::new();
     let mut node_kind_variants = TokenStream::new();
+    let mut node_kind_variant_names = Vec::new();
     let mut node_kind_enum_checks = TokenStream::new();
     let mut node_kind_data_variants = TokenStream::new();
     let mut layout_checks = TokenStream::new();
@@ -31,6 +32,7 @@ pub fn ast_node(schema: &Schema) -> RawOutput {
 
                 let name = format_ident!("{}", ast_struct.name);
                 node_kind_variants.extend(quote!(#name,));
+                node_kind_variant_names.push(name.clone());
                 node_kind_data_variants.extend(quote!(
                     #name(#name<B>) = NodeKind::#name as u8,
                 ));
@@ -51,6 +53,10 @@ pub fn ast_node(schema: &Schema) -> RawOutput {
             _ => {}
         }
     }
+
+    let node_kind_data_name = format_ident!("NodeKindData");
+    let node_kind_data_traits =
+        generate_data_enum_trait_impls(&node_kind_data_name, &node_kind_variant_names, true);
 
     RustOutput {
         path: output_path(AST_CRATE_PATH, "ast_node"),
@@ -82,10 +88,11 @@ pub fn ast_node(schema: &Schema) -> RawOutput {
 
             /// The typed wrapper for the concrete node stored at a node ID.
             #[repr(C, u8)]
-            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
             pub enum NodeKindData<B = Brand<'static>> {
                 #node_kind_data_variants
             }
+
+            #node_kind_data_traits
 
             const _: () = {
                 assert!(std::mem::size_of::<NodeKindData>() == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>());
@@ -158,11 +165,87 @@ fn generate_enum_data(ast: &AstEnum, schema: &Schema) -> TokenStream {
         quote!(#variant_name(#payload) = #discriminant,)
     });
 
+    let variant_names: Vec<_> = ast
+        .variants
+        .iter()
+        .map(|variant| format_ident!("{}", variant.name))
+        .collect();
+    let trait_impls = generate_data_enum_trait_impls(&data_name, &variant_names, false);
+
     quote! {
         #[repr(C, #repr)]
-        #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
         pub enum #data_name<B = Brand<'static>> {
             #(#variants)*
+        }
+
+        #trait_impls
+    }
+}
+
+fn generate_data_enum_trait_impls(
+    enum_name: &syn::Ident,
+    variant_names: &[syn::Ident],
+    has_node_id_method: bool,
+) -> TokenStream {
+    let variant_name_strs: Vec<_> = variant_names.iter().map(ToString::to_string).collect();
+    let eq_body = if has_node_id_method {
+        quote! {
+            ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+                && self.node_id() == other.node_id()
+        }
+    } else {
+        quote! {
+            ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+                && match self {
+                    #(Self::#variant_names(v) => v.node_id(),)*
+                } == match other {
+                    #(Self::#variant_names(v) => v.node_id(),)*
+                }
+        }
+    };
+    let hash_payload = if has_node_id_method {
+        quote!(self.node_id().hash(state);)
+    } else {
+        quote! {
+            match self {
+                #(Self::#variant_names(v) => v.hash(state),)*
+            }
+        }
+    };
+
+    quote! {
+        impl<B> ::core::clone::Clone for #enum_name<B> {
+            #[inline(always)]
+            fn clone(&self) -> Self {
+                *self
+            }
+        }
+
+        impl<B> ::core::marker::Copy for #enum_name<B> {}
+
+        impl<B> ::core::cmp::PartialEq for #enum_name<B> {
+            #[inline]
+            fn eq(&self, other: &Self) -> bool {
+                #eq_body
+            }
+        }
+
+        impl<B> ::core::cmp::Eq for #enum_name<B> {}
+
+        impl<B> ::core::hash::Hash for #enum_name<B> {
+            #[inline]
+            fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+                ::core::mem::discriminant(self).hash(state);
+                #hash_payload
+            }
+        }
+
+        impl<B> ::core::fmt::Debug for #enum_name<B> {
+            fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                match self {
+                    #(Self::#variant_names(v) => f.debug_tuple(#variant_name_strs).field(v).finish(),)*
+                }
+            }
         }
     }
 }

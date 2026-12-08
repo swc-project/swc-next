@@ -876,7 +876,6 @@ impl NodeKind {
     }
 }
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum StmtData<B = Brand<'static>> {
     BlockStatement(BlockStatement<B>) = 1u32,
     BreakStatement(BreakStatement<B>) = 2u32,
@@ -904,8 +903,147 @@ pub enum StmtData<B = Brand<'static>> {
     TsExportAssignment(TsExportAssignment<B>) = 24u32,
     TsNamespaceExportDeclaration(TsNamespaceExportDeclaration<B>) = 25u32,
 }
+impl<B> ::core::clone::Clone for StmtData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for StmtData<B> {}
+impl<B> ::core::cmp::PartialEq for StmtData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::BlockStatement(v) => v.node_id(),
+                Self::BreakStatement(v) => v.node_id(),
+                Self::ContinueStatement(v) => v.node_id(),
+                Self::DebuggerStatement(v) => v.node_id(),
+                Self::DoWhileStatement(v) => v.node_id(),
+                Self::EmptyStatement(v) => v.node_id(),
+                Self::ExpressionStatement(v) => v.node_id(),
+                Self::ForInStatement(v) => v.node_id(),
+                Self::ForOfStatement(v) => v.node_id(),
+                Self::ForStatement(v) => v.node_id(),
+                Self::IfStatement(v) => v.node_id(),
+                Self::LabeledStatement(v) => v.node_id(),
+                Self::ReturnStatement(v) => v.node_id(),
+                Self::SwitchStatement(v) => v.node_id(),
+                Self::ThrowStatement(v) => v.node_id(),
+                Self::TryStatement(v) => v.node_id(),
+                Self::WhileStatement(v) => v.node_id(),
+                Self::WithStatement(v) => v.node_id(),
+                Self::Declaration(v) => v.node_id(),
+                Self::ImportDeclaration(v) => v.node_id(),
+                Self::ExportNamedDeclaration(v) => v.node_id(),
+                Self::ExportDefaultDeclaration(v) => v.node_id(),
+                Self::ExportAllDeclaration(v) => v.node_id(),
+                Self::TsExportAssignment(v) => v.node_id(),
+                Self::TsNamespaceExportDeclaration(v) => v.node_id(),
+            } == match other {
+                Self::BlockStatement(v) => v.node_id(),
+                Self::BreakStatement(v) => v.node_id(),
+                Self::ContinueStatement(v) => v.node_id(),
+                Self::DebuggerStatement(v) => v.node_id(),
+                Self::DoWhileStatement(v) => v.node_id(),
+                Self::EmptyStatement(v) => v.node_id(),
+                Self::ExpressionStatement(v) => v.node_id(),
+                Self::ForInStatement(v) => v.node_id(),
+                Self::ForOfStatement(v) => v.node_id(),
+                Self::ForStatement(v) => v.node_id(),
+                Self::IfStatement(v) => v.node_id(),
+                Self::LabeledStatement(v) => v.node_id(),
+                Self::ReturnStatement(v) => v.node_id(),
+                Self::SwitchStatement(v) => v.node_id(),
+                Self::ThrowStatement(v) => v.node_id(),
+                Self::TryStatement(v) => v.node_id(),
+                Self::WhileStatement(v) => v.node_id(),
+                Self::WithStatement(v) => v.node_id(),
+                Self::Declaration(v) => v.node_id(),
+                Self::ImportDeclaration(v) => v.node_id(),
+                Self::ExportNamedDeclaration(v) => v.node_id(),
+                Self::ExportDefaultDeclaration(v) => v.node_id(),
+                Self::ExportAllDeclaration(v) => v.node_id(),
+                Self::TsExportAssignment(v) => v.node_id(),
+                Self::TsNamespaceExportDeclaration(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for StmtData<B> {}
+impl<B> ::core::hash::Hash for StmtData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::BlockStatement(v) => v.hash(state),
+            Self::BreakStatement(v) => v.hash(state),
+            Self::ContinueStatement(v) => v.hash(state),
+            Self::DebuggerStatement(v) => v.hash(state),
+            Self::DoWhileStatement(v) => v.hash(state),
+            Self::EmptyStatement(v) => v.hash(state),
+            Self::ExpressionStatement(v) => v.hash(state),
+            Self::ForInStatement(v) => v.hash(state),
+            Self::ForOfStatement(v) => v.hash(state),
+            Self::ForStatement(v) => v.hash(state),
+            Self::IfStatement(v) => v.hash(state),
+            Self::LabeledStatement(v) => v.hash(state),
+            Self::ReturnStatement(v) => v.hash(state),
+            Self::SwitchStatement(v) => v.hash(state),
+            Self::ThrowStatement(v) => v.hash(state),
+            Self::TryStatement(v) => v.hash(state),
+            Self::WhileStatement(v) => v.hash(state),
+            Self::WithStatement(v) => v.hash(state),
+            Self::Declaration(v) => v.hash(state),
+            Self::ImportDeclaration(v) => v.hash(state),
+            Self::ExportNamedDeclaration(v) => v.hash(state),
+            Self::ExportDefaultDeclaration(v) => v.hash(state),
+            Self::ExportAllDeclaration(v) => v.hash(state),
+            Self::TsExportAssignment(v) => v.hash(state),
+            Self::TsNamespaceExportDeclaration(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for StmtData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::BlockStatement(v) => f.debug_tuple("BlockStatement").field(v).finish(),
+            Self::BreakStatement(v) => f.debug_tuple("BreakStatement").field(v).finish(),
+            Self::ContinueStatement(v) => f.debug_tuple("ContinueStatement").field(v).finish(),
+            Self::DebuggerStatement(v) => f.debug_tuple("DebuggerStatement").field(v).finish(),
+            Self::DoWhileStatement(v) => f.debug_tuple("DoWhileStatement").field(v).finish(),
+            Self::EmptyStatement(v) => f.debug_tuple("EmptyStatement").field(v).finish(),
+            Self::ExpressionStatement(v) => f.debug_tuple("ExpressionStatement").field(v).finish(),
+            Self::ForInStatement(v) => f.debug_tuple("ForInStatement").field(v).finish(),
+            Self::ForOfStatement(v) => f.debug_tuple("ForOfStatement").field(v).finish(),
+            Self::ForStatement(v) => f.debug_tuple("ForStatement").field(v).finish(),
+            Self::IfStatement(v) => f.debug_tuple("IfStatement").field(v).finish(),
+            Self::LabeledStatement(v) => f.debug_tuple("LabeledStatement").field(v).finish(),
+            Self::ReturnStatement(v) => f.debug_tuple("ReturnStatement").field(v).finish(),
+            Self::SwitchStatement(v) => f.debug_tuple("SwitchStatement").field(v).finish(),
+            Self::ThrowStatement(v) => f.debug_tuple("ThrowStatement").field(v).finish(),
+            Self::TryStatement(v) => f.debug_tuple("TryStatement").field(v).finish(),
+            Self::WhileStatement(v) => f.debug_tuple("WhileStatement").field(v).finish(),
+            Self::WithStatement(v) => f.debug_tuple("WithStatement").field(v).finish(),
+            Self::Declaration(v) => f.debug_tuple("Declaration").field(v).finish(),
+            Self::ImportDeclaration(v) => f.debug_tuple("ImportDeclaration").field(v).finish(),
+            Self::ExportNamedDeclaration(v) => {
+                f.debug_tuple("ExportNamedDeclaration").field(v).finish()
+            }
+            Self::ExportDefaultDeclaration(v) => {
+                f.debug_tuple("ExportDefaultDeclaration").field(v).finish()
+            }
+            Self::ExportAllDeclaration(v) => {
+                f.debug_tuple("ExportAllDeclaration").field(v).finish()
+            }
+            Self::TsExportAssignment(v) => f.debug_tuple("TsExportAssignment").field(v).finish(),
+            Self::TsNamespaceExportDeclaration(v) => f
+                .debug_tuple("TsNamespaceExportDeclaration")
+                .field(v)
+                .finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum DeclData<B = Brand<'static>> {
     VariableDeclaration(VariableDeclaration<B>) = NodeKind::VariableDeclaration as u8,
     Function(Function<B>) = NodeKind::Function as u8,
@@ -919,8 +1057,84 @@ pub enum DeclData<B = Brand<'static>> {
     TsImportEqualsDeclaration(TsImportEqualsDeclaration<B>) =
         NodeKind::TsImportEqualsDeclaration as u8,
 }
+impl<B> ::core::clone::Clone for DeclData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for DeclData<B> {}
+impl<B> ::core::cmp::PartialEq for DeclData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::VariableDeclaration(v) => v.node_id(),
+                Self::Function(v) => v.node_id(),
+                Self::Class(v) => v.node_id(),
+                Self::TsFunction(v) => v.node_id(),
+                Self::TsTypeAliasDeclaration(v) => v.node_id(),
+                Self::TsInterfaceDeclaration(v) => v.node_id(),
+                Self::TsEnumDeclaration(v) => v.node_id(),
+                Self::TsModuleDeclaration(v) => v.node_id(),
+                Self::TsGlobalDeclaration(v) => v.node_id(),
+                Self::TsImportEqualsDeclaration(v) => v.node_id(),
+            } == match other {
+                Self::VariableDeclaration(v) => v.node_id(),
+                Self::Function(v) => v.node_id(),
+                Self::Class(v) => v.node_id(),
+                Self::TsFunction(v) => v.node_id(),
+                Self::TsTypeAliasDeclaration(v) => v.node_id(),
+                Self::TsInterfaceDeclaration(v) => v.node_id(),
+                Self::TsEnumDeclaration(v) => v.node_id(),
+                Self::TsModuleDeclaration(v) => v.node_id(),
+                Self::TsGlobalDeclaration(v) => v.node_id(),
+                Self::TsImportEqualsDeclaration(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for DeclData<B> {}
+impl<B> ::core::hash::Hash for DeclData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::VariableDeclaration(v) => v.hash(state),
+            Self::Function(v) => v.hash(state),
+            Self::Class(v) => v.hash(state),
+            Self::TsFunction(v) => v.hash(state),
+            Self::TsTypeAliasDeclaration(v) => v.hash(state),
+            Self::TsInterfaceDeclaration(v) => v.hash(state),
+            Self::TsEnumDeclaration(v) => v.hash(state),
+            Self::TsModuleDeclaration(v) => v.hash(state),
+            Self::TsGlobalDeclaration(v) => v.hash(state),
+            Self::TsImportEqualsDeclaration(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for DeclData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::VariableDeclaration(v) => f.debug_tuple("VariableDeclaration").field(v).finish(),
+            Self::Function(v) => f.debug_tuple("Function").field(v).finish(),
+            Self::Class(v) => f.debug_tuple("Class").field(v).finish(),
+            Self::TsFunction(v) => f.debug_tuple("TsFunction").field(v).finish(),
+            Self::TsTypeAliasDeclaration(v) => {
+                f.debug_tuple("TsTypeAliasDeclaration").field(v).finish()
+            }
+            Self::TsInterfaceDeclaration(v) => {
+                f.debug_tuple("TsInterfaceDeclaration").field(v).finish()
+            }
+            Self::TsEnumDeclaration(v) => f.debug_tuple("TsEnumDeclaration").field(v).finish(),
+            Self::TsModuleDeclaration(v) => f.debug_tuple("TsModuleDeclaration").field(v).finish(),
+            Self::TsGlobalDeclaration(v) => f.debug_tuple("TsGlobalDeclaration").field(v).finish(),
+            Self::TsImportEqualsDeclaration(v) => {
+                f.debug_tuple("TsImportEqualsDeclaration").field(v).finish()
+            }
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum ExprData<B = Brand<'static>> {
     IdentifierReference(IdentifierReference<B>) = NodeKind::IdentifierReference as u8,
     ThisExpression(ThisExpression<B>) = NodeKind::ThisExpression as u8,
@@ -965,8 +1179,212 @@ pub enum ExprData<B = Brand<'static>> {
     JsxElement(JsxElement<B>) = NodeKind::JsxElement as u8,
     JsxFragment(JsxFragment<B>) = NodeKind::JsxFragment as u8,
 }
+impl<B> ::core::clone::Clone for ExprData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ExprData<B> {}
+impl<B> ::core::cmp::PartialEq for ExprData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierReference(v) => v.node_id(),
+                Self::ThisExpression(v) => v.node_id(),
+                Self::Super(v) => v.node_id(),
+                Self::MetaProperty(v) => v.node_id(),
+                Self::StringLiteral(v) => v.node_id(),
+                Self::NumericLiteral(v) => v.node_id(),
+                Self::BigIntLiteral(v) => v.node_id(),
+                Self::BooleanLiteral(v) => v.node_id(),
+                Self::NullLiteral(v) => v.node_id(),
+                Self::RegExpLiteral(v) => v.node_id(),
+                Self::TemplateLiteral(v) => v.node_id(),
+                Self::BinaryExpression(v) => v.node_id(),
+                Self::LogicalExpression(v) => v.node_id(),
+                Self::UnaryExpression(v) => v.node_id(),
+                Self::UpdateExpression(v) => v.node_id(),
+                Self::AssignmentExpression(v) => v.node_id(),
+                Self::ConditionalExpression(v) => v.node_id(),
+                Self::SequenceExpression(v) => v.node_id(),
+                Self::MemberExpression(v) => v.node_id(),
+                Self::CallExpression(v) => v.node_id(),
+                Self::ChainExpression(v) => v.node_id(),
+                Self::NewExpression(v) => v.node_id(),
+                Self::TaggedTemplateExpression(v) => v.node_id(),
+                Self::ArrowFunctionExpression(v) => v.node_id(),
+                Self::ArrayExpression(v) => v.node_id(),
+                Self::ObjectExpression(v) => v.node_id(),
+                Self::ParenthesizedExpression(v) => v.node_id(),
+                Self::Function(v) => v.node_id(),
+                Self::Class(v) => v.node_id(),
+                Self::ImportExpression(v) => v.node_id(),
+                Self::AwaitExpression(v) => v.node_id(),
+                Self::YieldExpression(v) => v.node_id(),
+                Self::PrivateIdentifier(v) => v.node_id(),
+                Self::TsAsExpression(v) => v.node_id(),
+                Self::TsSatisfiesExpression(v) => v.node_id(),
+                Self::TsTypeAssertion(v) => v.node_id(),
+                Self::TsNonNullExpression(v) => v.node_id(),
+                Self::TsInstantiationExpression(v) => v.node_id(),
+                Self::JsxElement(v) => v.node_id(),
+                Self::JsxFragment(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierReference(v) => v.node_id(),
+                Self::ThisExpression(v) => v.node_id(),
+                Self::Super(v) => v.node_id(),
+                Self::MetaProperty(v) => v.node_id(),
+                Self::StringLiteral(v) => v.node_id(),
+                Self::NumericLiteral(v) => v.node_id(),
+                Self::BigIntLiteral(v) => v.node_id(),
+                Self::BooleanLiteral(v) => v.node_id(),
+                Self::NullLiteral(v) => v.node_id(),
+                Self::RegExpLiteral(v) => v.node_id(),
+                Self::TemplateLiteral(v) => v.node_id(),
+                Self::BinaryExpression(v) => v.node_id(),
+                Self::LogicalExpression(v) => v.node_id(),
+                Self::UnaryExpression(v) => v.node_id(),
+                Self::UpdateExpression(v) => v.node_id(),
+                Self::AssignmentExpression(v) => v.node_id(),
+                Self::ConditionalExpression(v) => v.node_id(),
+                Self::SequenceExpression(v) => v.node_id(),
+                Self::MemberExpression(v) => v.node_id(),
+                Self::CallExpression(v) => v.node_id(),
+                Self::ChainExpression(v) => v.node_id(),
+                Self::NewExpression(v) => v.node_id(),
+                Self::TaggedTemplateExpression(v) => v.node_id(),
+                Self::ArrowFunctionExpression(v) => v.node_id(),
+                Self::ArrayExpression(v) => v.node_id(),
+                Self::ObjectExpression(v) => v.node_id(),
+                Self::ParenthesizedExpression(v) => v.node_id(),
+                Self::Function(v) => v.node_id(),
+                Self::Class(v) => v.node_id(),
+                Self::ImportExpression(v) => v.node_id(),
+                Self::AwaitExpression(v) => v.node_id(),
+                Self::YieldExpression(v) => v.node_id(),
+                Self::PrivateIdentifier(v) => v.node_id(),
+                Self::TsAsExpression(v) => v.node_id(),
+                Self::TsSatisfiesExpression(v) => v.node_id(),
+                Self::TsTypeAssertion(v) => v.node_id(),
+                Self::TsNonNullExpression(v) => v.node_id(),
+                Self::TsInstantiationExpression(v) => v.node_id(),
+                Self::JsxElement(v) => v.node_id(),
+                Self::JsxFragment(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ExprData<B> {}
+impl<B> ::core::hash::Hash for ExprData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierReference(v) => v.hash(state),
+            Self::ThisExpression(v) => v.hash(state),
+            Self::Super(v) => v.hash(state),
+            Self::MetaProperty(v) => v.hash(state),
+            Self::StringLiteral(v) => v.hash(state),
+            Self::NumericLiteral(v) => v.hash(state),
+            Self::BigIntLiteral(v) => v.hash(state),
+            Self::BooleanLiteral(v) => v.hash(state),
+            Self::NullLiteral(v) => v.hash(state),
+            Self::RegExpLiteral(v) => v.hash(state),
+            Self::TemplateLiteral(v) => v.hash(state),
+            Self::BinaryExpression(v) => v.hash(state),
+            Self::LogicalExpression(v) => v.hash(state),
+            Self::UnaryExpression(v) => v.hash(state),
+            Self::UpdateExpression(v) => v.hash(state),
+            Self::AssignmentExpression(v) => v.hash(state),
+            Self::ConditionalExpression(v) => v.hash(state),
+            Self::SequenceExpression(v) => v.hash(state),
+            Self::MemberExpression(v) => v.hash(state),
+            Self::CallExpression(v) => v.hash(state),
+            Self::ChainExpression(v) => v.hash(state),
+            Self::NewExpression(v) => v.hash(state),
+            Self::TaggedTemplateExpression(v) => v.hash(state),
+            Self::ArrowFunctionExpression(v) => v.hash(state),
+            Self::ArrayExpression(v) => v.hash(state),
+            Self::ObjectExpression(v) => v.hash(state),
+            Self::ParenthesizedExpression(v) => v.hash(state),
+            Self::Function(v) => v.hash(state),
+            Self::Class(v) => v.hash(state),
+            Self::ImportExpression(v) => v.hash(state),
+            Self::AwaitExpression(v) => v.hash(state),
+            Self::YieldExpression(v) => v.hash(state),
+            Self::PrivateIdentifier(v) => v.hash(state),
+            Self::TsAsExpression(v) => v.hash(state),
+            Self::TsSatisfiesExpression(v) => v.hash(state),
+            Self::TsTypeAssertion(v) => v.hash(state),
+            Self::TsNonNullExpression(v) => v.hash(state),
+            Self::TsInstantiationExpression(v) => v.hash(state),
+            Self::JsxElement(v) => v.hash(state),
+            Self::JsxFragment(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ExprData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierReference(v) => f.debug_tuple("IdentifierReference").field(v).finish(),
+            Self::ThisExpression(v) => f.debug_tuple("ThisExpression").field(v).finish(),
+            Self::Super(v) => f.debug_tuple("Super").field(v).finish(),
+            Self::MetaProperty(v) => f.debug_tuple("MetaProperty").field(v).finish(),
+            Self::StringLiteral(v) => f.debug_tuple("StringLiteral").field(v).finish(),
+            Self::NumericLiteral(v) => f.debug_tuple("NumericLiteral").field(v).finish(),
+            Self::BigIntLiteral(v) => f.debug_tuple("BigIntLiteral").field(v).finish(),
+            Self::BooleanLiteral(v) => f.debug_tuple("BooleanLiteral").field(v).finish(),
+            Self::NullLiteral(v) => f.debug_tuple("NullLiteral").field(v).finish(),
+            Self::RegExpLiteral(v) => f.debug_tuple("RegExpLiteral").field(v).finish(),
+            Self::TemplateLiteral(v) => f.debug_tuple("TemplateLiteral").field(v).finish(),
+            Self::BinaryExpression(v) => f.debug_tuple("BinaryExpression").field(v).finish(),
+            Self::LogicalExpression(v) => f.debug_tuple("LogicalExpression").field(v).finish(),
+            Self::UnaryExpression(v) => f.debug_tuple("UnaryExpression").field(v).finish(),
+            Self::UpdateExpression(v) => f.debug_tuple("UpdateExpression").field(v).finish(),
+            Self::AssignmentExpression(v) => {
+                f.debug_tuple("AssignmentExpression").field(v).finish()
+            }
+            Self::ConditionalExpression(v) => {
+                f.debug_tuple("ConditionalExpression").field(v).finish()
+            }
+            Self::SequenceExpression(v) => f.debug_tuple("SequenceExpression").field(v).finish(),
+            Self::MemberExpression(v) => f.debug_tuple("MemberExpression").field(v).finish(),
+            Self::CallExpression(v) => f.debug_tuple("CallExpression").field(v).finish(),
+            Self::ChainExpression(v) => f.debug_tuple("ChainExpression").field(v).finish(),
+            Self::NewExpression(v) => f.debug_tuple("NewExpression").field(v).finish(),
+            Self::TaggedTemplateExpression(v) => {
+                f.debug_tuple("TaggedTemplateExpression").field(v).finish()
+            }
+            Self::ArrowFunctionExpression(v) => {
+                f.debug_tuple("ArrowFunctionExpression").field(v).finish()
+            }
+            Self::ArrayExpression(v) => f.debug_tuple("ArrayExpression").field(v).finish(),
+            Self::ObjectExpression(v) => f.debug_tuple("ObjectExpression").field(v).finish(),
+            Self::ParenthesizedExpression(v) => {
+                f.debug_tuple("ParenthesizedExpression").field(v).finish()
+            }
+            Self::Function(v) => f.debug_tuple("Function").field(v).finish(),
+            Self::Class(v) => f.debug_tuple("Class").field(v).finish(),
+            Self::ImportExpression(v) => f.debug_tuple("ImportExpression").field(v).finish(),
+            Self::AwaitExpression(v) => f.debug_tuple("AwaitExpression").field(v).finish(),
+            Self::YieldExpression(v) => f.debug_tuple("YieldExpression").field(v).finish(),
+            Self::PrivateIdentifier(v) => f.debug_tuple("PrivateIdentifier").field(v).finish(),
+            Self::TsAsExpression(v) => f.debug_tuple("TsAsExpression").field(v).finish(),
+            Self::TsSatisfiesExpression(v) => {
+                f.debug_tuple("TsSatisfiesExpression").field(v).finish()
+            }
+            Self::TsTypeAssertion(v) => f.debug_tuple("TsTypeAssertion").field(v).finish(),
+            Self::TsNonNullExpression(v) => f.debug_tuple("TsNonNullExpression").field(v).finish(),
+            Self::TsInstantiationExpression(v) => {
+                f.debug_tuple("TsInstantiationExpression").field(v).finish()
+            }
+            Self::JsxElement(v) => f.debug_tuple("JsxElement").field(v).finish(),
+            Self::JsxFragment(v) => f.debug_tuple("JsxFragment").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum BindingPatternData<B = Brand<'static>> {
     BindingIdentifier(BindingIdentifier<B>) = 1u32,
     SimpleAssignmentTarget(SimpleAssignmentTarget<B>) = 2u32,
@@ -975,15 +1393,119 @@ pub enum BindingPatternData<B = Brand<'static>> {
     ArrayPattern(ArrayPattern<B>) = 5u32,
     ObjectPattern(ObjectPattern<B>) = 6u32,
 }
+impl<B> ::core::clone::Clone for BindingPatternData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for BindingPatternData<B> {}
+impl<B> ::core::cmp::PartialEq for BindingPatternData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::BindingIdentifier(v) => v.node_id(),
+                Self::SimpleAssignmentTarget(v) => v.node_id(),
+                Self::AssignmentPattern(v) => v.node_id(),
+                Self::BindingRestElement(v) => v.node_id(),
+                Self::ArrayPattern(v) => v.node_id(),
+                Self::ObjectPattern(v) => v.node_id(),
+            } == match other {
+                Self::BindingIdentifier(v) => v.node_id(),
+                Self::SimpleAssignmentTarget(v) => v.node_id(),
+                Self::AssignmentPattern(v) => v.node_id(),
+                Self::BindingRestElement(v) => v.node_id(),
+                Self::ArrayPattern(v) => v.node_id(),
+                Self::ObjectPattern(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for BindingPatternData<B> {}
+impl<B> ::core::hash::Hash for BindingPatternData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::BindingIdentifier(v) => v.hash(state),
+            Self::SimpleAssignmentTarget(v) => v.hash(state),
+            Self::AssignmentPattern(v) => v.hash(state),
+            Self::BindingRestElement(v) => v.hash(state),
+            Self::ArrayPattern(v) => v.hash(state),
+            Self::ObjectPattern(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for BindingPatternData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::BindingIdentifier(v) => f.debug_tuple("BindingIdentifier").field(v).finish(),
+            Self::SimpleAssignmentTarget(v) => {
+                f.debug_tuple("SimpleAssignmentTarget").field(v).finish()
+            }
+            Self::AssignmentPattern(v) => f.debug_tuple("AssignmentPattern").field(v).finish(),
+            Self::BindingRestElement(v) => f.debug_tuple("BindingRestElement").field(v).finish(),
+            Self::ArrayPattern(v) => f.debug_tuple("ArrayPattern").field(v).finish(),
+            Self::ObjectPattern(v) => f.debug_tuple("ObjectPattern").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum AssignmentTargetData<B = Brand<'static>> {
     SimpleAssignmentTarget(SimpleAssignmentTarget<B>) = 1u32,
     ArrayAssignmentTarget(ArrayPattern<B>) = 2u32,
     ObjectAssignmentTarget(ObjectPattern<B>) = 3u32,
 }
+impl<B> ::core::clone::Clone for AssignmentTargetData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for AssignmentTargetData<B> {}
+impl<B> ::core::cmp::PartialEq for AssignmentTargetData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::SimpleAssignmentTarget(v) => v.node_id(),
+                Self::ArrayAssignmentTarget(v) => v.node_id(),
+                Self::ObjectAssignmentTarget(v) => v.node_id(),
+            } == match other {
+                Self::SimpleAssignmentTarget(v) => v.node_id(),
+                Self::ArrayAssignmentTarget(v) => v.node_id(),
+                Self::ObjectAssignmentTarget(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for AssignmentTargetData<B> {}
+impl<B> ::core::hash::Hash for AssignmentTargetData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::SimpleAssignmentTarget(v) => v.hash(state),
+            Self::ArrayAssignmentTarget(v) => v.hash(state),
+            Self::ObjectAssignmentTarget(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for AssignmentTargetData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::SimpleAssignmentTarget(v) => {
+                f.debug_tuple("SimpleAssignmentTarget").field(v).finish()
+            }
+            Self::ArrayAssignmentTarget(v) => {
+                f.debug_tuple("ArrayAssignmentTarget").field(v).finish()
+            }
+            Self::ObjectAssignmentTarget(v) => {
+                f.debug_tuple("ObjectAssignmentTarget").field(v).finish()
+            }
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum SimpleAssignmentTargetData<B = Brand<'static>> {
     IdentifierReference(IdentifierReference<B>) = NodeKind::IdentifierReference as u8,
     MemberExpression(MemberExpression<B>) = NodeKind::MemberExpression as u8,
@@ -992,63 +1514,465 @@ pub enum SimpleAssignmentTargetData<B = Brand<'static>> {
     TsTypeAssertion(TsTypeAssertion<B>) = NodeKind::TsTypeAssertion as u8,
     TsNonNullExpression(TsNonNullExpression<B>) = NodeKind::TsNonNullExpression as u8,
 }
+impl<B> ::core::clone::Clone for SimpleAssignmentTargetData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for SimpleAssignmentTargetData<B> {}
+impl<B> ::core::cmp::PartialEq for SimpleAssignmentTargetData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierReference(v) => v.node_id(),
+                Self::MemberExpression(v) => v.node_id(),
+                Self::TsAsExpression(v) => v.node_id(),
+                Self::TsSatisfiesExpression(v) => v.node_id(),
+                Self::TsTypeAssertion(v) => v.node_id(),
+                Self::TsNonNullExpression(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierReference(v) => v.node_id(),
+                Self::MemberExpression(v) => v.node_id(),
+                Self::TsAsExpression(v) => v.node_id(),
+                Self::TsSatisfiesExpression(v) => v.node_id(),
+                Self::TsTypeAssertion(v) => v.node_id(),
+                Self::TsNonNullExpression(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for SimpleAssignmentTargetData<B> {}
+impl<B> ::core::hash::Hash for SimpleAssignmentTargetData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierReference(v) => v.hash(state),
+            Self::MemberExpression(v) => v.hash(state),
+            Self::TsAsExpression(v) => v.hash(state),
+            Self::TsSatisfiesExpression(v) => v.hash(state),
+            Self::TsTypeAssertion(v) => v.hash(state),
+            Self::TsNonNullExpression(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for SimpleAssignmentTargetData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierReference(v) => f.debug_tuple("IdentifierReference").field(v).finish(),
+            Self::MemberExpression(v) => f.debug_tuple("MemberExpression").field(v).finish(),
+            Self::TsAsExpression(v) => f.debug_tuple("TsAsExpression").field(v).finish(),
+            Self::TsSatisfiesExpression(v) => {
+                f.debug_tuple("TsSatisfiesExpression").field(v).finish()
+            }
+            Self::TsTypeAssertion(v) => f.debug_tuple("TsTypeAssertion").field(v).finish(),
+            Self::TsNonNullExpression(v) => f.debug_tuple("TsNonNullExpression").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum PropertyKeyData<B = Brand<'static>> {
     IdentifierName(IdentifierName<B>) = 1u32,
     Expr(Expr<B>) = 2u32,
 }
+impl<B> ::core::clone::Clone for PropertyKeyData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for PropertyKeyData<B> {}
+impl<B> ::core::cmp::PartialEq for PropertyKeyData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::Expr(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::Expr(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for PropertyKeyData<B> {}
+impl<B> ::core::hash::Hash for PropertyKeyData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierName(v) => v.hash(state),
+            Self::Expr(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for PropertyKeyData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierName(v) => f.debug_tuple("IdentifierName").field(v).finish(),
+            Self::Expr(v) => f.debug_tuple("Expr").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum ModuleExportNameData<B = Brand<'static>> {
     IdentifierName(IdentifierName<B>) = NodeKind::IdentifierName as u8,
     StringLiteral(StringLiteral<B>) = NodeKind::StringLiteral as u8,
 }
+impl<B> ::core::clone::Clone for ModuleExportNameData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ModuleExportNameData<B> {}
+impl<B> ::core::cmp::PartialEq for ModuleExportNameData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::StringLiteral(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::StringLiteral(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ModuleExportNameData<B> {}
+impl<B> ::core::hash::Hash for ModuleExportNameData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierName(v) => v.hash(state),
+            Self::StringLiteral(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ModuleExportNameData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierName(v) => f.debug_tuple("IdentifierName").field(v).finish(),
+            Self::StringLiteral(v) => f.debug_tuple("StringLiteral").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum ArgumentData<B = Brand<'static>> {
     Expr(Expr<B>) = 1u32,
     SpreadElement(SpreadElement<B>) = 2u32,
 }
+impl<B> ::core::clone::Clone for ArgumentData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ArgumentData<B> {}
+impl<B> ::core::cmp::PartialEq for ArgumentData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::Expr(v) => v.node_id(),
+                Self::SpreadElement(v) => v.node_id(),
+            } == match other {
+                Self::Expr(v) => v.node_id(),
+                Self::SpreadElement(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ArgumentData<B> {}
+impl<B> ::core::hash::Hash for ArgumentData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::Expr(v) => v.hash(state),
+            Self::SpreadElement(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ArgumentData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::Expr(v) => f.debug_tuple("Expr").field(v).finish(),
+            Self::SpreadElement(v) => f.debug_tuple("SpreadElement").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum ObjectPropertyKindData<B = Brand<'static>> {
     ObjectProperty(ObjectProperty<B>) = NodeKind::ObjectProperty as u8,
     SpreadElement(SpreadElement<B>) = NodeKind::SpreadElement as u8,
 }
+impl<B> ::core::clone::Clone for ObjectPropertyKindData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ObjectPropertyKindData<B> {}
+impl<B> ::core::cmp::PartialEq for ObjectPropertyKindData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::ObjectProperty(v) => v.node_id(),
+                Self::SpreadElement(v) => v.node_id(),
+            } == match other {
+                Self::ObjectProperty(v) => v.node_id(),
+                Self::SpreadElement(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ObjectPropertyKindData<B> {}
+impl<B> ::core::hash::Hash for ObjectPropertyKindData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::ObjectProperty(v) => v.hash(state),
+            Self::SpreadElement(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ObjectPropertyKindData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::ObjectProperty(v) => f.debug_tuple("ObjectProperty").field(v).finish(),
+            Self::SpreadElement(v) => f.debug_tuple("SpreadElement").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum ForStatementInitData<B = Brand<'static>> {
     VariableDeclaration(VariableDeclaration<B>) = 1u32,
     Expr(Expr<B>) = 2u32,
 }
+impl<B> ::core::clone::Clone for ForStatementInitData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ForStatementInitData<B> {}
+impl<B> ::core::cmp::PartialEq for ForStatementInitData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::VariableDeclaration(v) => v.node_id(),
+                Self::Expr(v) => v.node_id(),
+            } == match other {
+                Self::VariableDeclaration(v) => v.node_id(),
+                Self::Expr(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ForStatementInitData<B> {}
+impl<B> ::core::hash::Hash for ForStatementInitData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::VariableDeclaration(v) => v.hash(state),
+            Self::Expr(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ForStatementInitData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::VariableDeclaration(v) => f.debug_tuple("VariableDeclaration").field(v).finish(),
+            Self::Expr(v) => f.debug_tuple("Expr").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum ForStatementLeftData<B = Brand<'static>> {
     VariableDeclaration(VariableDeclaration<B>) = 1u32,
     AssignmentTarget(AssignmentTarget<B>) = 2u32,
 }
+impl<B> ::core::clone::Clone for ForStatementLeftData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ForStatementLeftData<B> {}
+impl<B> ::core::cmp::PartialEq for ForStatementLeftData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::VariableDeclaration(v) => v.node_id(),
+                Self::AssignmentTarget(v) => v.node_id(),
+            } == match other {
+                Self::VariableDeclaration(v) => v.node_id(),
+                Self::AssignmentTarget(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ForStatementLeftData<B> {}
+impl<B> ::core::hash::Hash for ForStatementLeftData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::VariableDeclaration(v) => v.hash(state),
+            Self::AssignmentTarget(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ForStatementLeftData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::VariableDeclaration(v) => f.debug_tuple("VariableDeclaration").field(v).finish(),
+            Self::AssignmentTarget(v) => f.debug_tuple("AssignmentTarget").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum ArrowFunctionBodyData<B = Brand<'static>> {
     FunctionBody(FunctionBody<B>) = 1u32,
     Expr(Expr<B>) = 2u32,
 }
+impl<B> ::core::clone::Clone for ArrowFunctionBodyData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ArrowFunctionBodyData<B> {}
+impl<B> ::core::cmp::PartialEq for ArrowFunctionBodyData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::FunctionBody(v) => v.node_id(),
+                Self::Expr(v) => v.node_id(),
+            } == match other {
+                Self::FunctionBody(v) => v.node_id(),
+                Self::Expr(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ArrowFunctionBodyData<B> {}
+impl<B> ::core::hash::Hash for ArrowFunctionBodyData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::FunctionBody(v) => v.hash(state),
+            Self::Expr(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ArrowFunctionBodyData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::FunctionBody(v) => f.debug_tuple("FunctionBody").field(v).finish(),
+            Self::Expr(v) => f.debug_tuple("Expr").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum FormalParameterItemData<B = Brand<'static>> {
     FormalParameter(FormalParameter<B>) = NodeKind::FormalParameter as u8,
     TsParameterProperty(TsParameterProperty<B>) = NodeKind::TsParameterProperty as u8,
 }
+impl<B> ::core::clone::Clone for FormalParameterItemData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for FormalParameterItemData<B> {}
+impl<B> ::core::cmp::PartialEq for FormalParameterItemData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::FormalParameter(v) => v.node_id(),
+                Self::TsParameterProperty(v) => v.node_id(),
+            } == match other {
+                Self::FormalParameter(v) => v.node_id(),
+                Self::TsParameterProperty(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for FormalParameterItemData<B> {}
+impl<B> ::core::hash::Hash for FormalParameterItemData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::FormalParameter(v) => v.hash(state),
+            Self::TsParameterProperty(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for FormalParameterItemData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::FormalParameter(v) => f.debug_tuple("FormalParameter").field(v).finish(),
+            Self::TsParameterProperty(v) => f.debug_tuple("TsParameterProperty").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum FormalParameterPatternData<B = Brand<'static>> {
     BindingIdentifier(BindingIdentifier<B>) = NodeKind::BindingIdentifier as u8,
     ArrayPattern(ArrayPattern<B>) = NodeKind::ArrayPattern as u8,
     ObjectPattern(ObjectPattern<B>) = NodeKind::ObjectPattern as u8,
 }
+impl<B> ::core::clone::Clone for FormalParameterPatternData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for FormalParameterPatternData<B> {}
+impl<B> ::core::cmp::PartialEq for FormalParameterPatternData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::BindingIdentifier(v) => v.node_id(),
+                Self::ArrayPattern(v) => v.node_id(),
+                Self::ObjectPattern(v) => v.node_id(),
+            } == match other {
+                Self::BindingIdentifier(v) => v.node_id(),
+                Self::ArrayPattern(v) => v.node_id(),
+                Self::ObjectPattern(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for FormalParameterPatternData<B> {}
+impl<B> ::core::hash::Hash for FormalParameterPatternData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::BindingIdentifier(v) => v.hash(state),
+            Self::ArrayPattern(v) => v.hash(state),
+            Self::ObjectPattern(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for FormalParameterPatternData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::BindingIdentifier(v) => f.debug_tuple("BindingIdentifier").field(v).finish(),
+            Self::ArrayPattern(v) => f.debug_tuple("ArrayPattern").field(v).finish(),
+            Self::ObjectPattern(v) => f.debug_tuple("ObjectPattern").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum ClassElementData<B = Brand<'static>> {
     MethodDefinition(MethodDefinition<B>) = NodeKind::MethodDefinition as u8,
     PropertyDefinition(PropertyDefinition<B>) = NodeKind::PropertyDefinition as u8,
@@ -1056,16 +1980,112 @@ pub enum ClassElementData<B = Brand<'static>> {
     TsMethodDefinition(TsMethodDefinition<B>) = NodeKind::TsMethodDefinition as u8,
     TsIndexSignature(TsIndexSignature<B>) = NodeKind::TsIndexSignature as u8,
 }
+impl<B> ::core::clone::Clone for ClassElementData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ClassElementData<B> {}
+impl<B> ::core::cmp::PartialEq for ClassElementData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::MethodDefinition(v) => v.node_id(),
+                Self::PropertyDefinition(v) => v.node_id(),
+                Self::StaticBlock(v) => v.node_id(),
+                Self::TsMethodDefinition(v) => v.node_id(),
+                Self::TsIndexSignature(v) => v.node_id(),
+            } == match other {
+                Self::MethodDefinition(v) => v.node_id(),
+                Self::PropertyDefinition(v) => v.node_id(),
+                Self::StaticBlock(v) => v.node_id(),
+                Self::TsMethodDefinition(v) => v.node_id(),
+                Self::TsIndexSignature(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ClassElementData<B> {}
+impl<B> ::core::hash::Hash for ClassElementData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::MethodDefinition(v) => v.hash(state),
+            Self::PropertyDefinition(v) => v.hash(state),
+            Self::StaticBlock(v) => v.hash(state),
+            Self::TsMethodDefinition(v) => v.hash(state),
+            Self::TsIndexSignature(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ClassElementData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::MethodDefinition(v) => f.debug_tuple("MethodDefinition").field(v).finish(),
+            Self::PropertyDefinition(v) => f.debug_tuple("PropertyDefinition").field(v).finish(),
+            Self::StaticBlock(v) => f.debug_tuple("StaticBlock").field(v).finish(),
+            Self::TsMethodDefinition(v) => f.debug_tuple("TsMethodDefinition").field(v).finish(),
+            Self::TsIndexSignature(v) => f.debug_tuple("TsIndexSignature").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum ImportDeclarationSpecifierData<B = Brand<'static>> {
     ImportSpecifier(ImportSpecifier<B>) = NodeKind::ImportSpecifier as u8,
     ImportDefaultSpecifier(ImportDefaultSpecifier<B>) = NodeKind::ImportDefaultSpecifier as u8,
     ImportNamespaceSpecifier(ImportNamespaceSpecifier<B>) =
         NodeKind::ImportNamespaceSpecifier as u8,
 }
+impl<B> ::core::clone::Clone for ImportDeclarationSpecifierData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ImportDeclarationSpecifierData<B> {}
+impl<B> ::core::cmp::PartialEq for ImportDeclarationSpecifierData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::ImportSpecifier(v) => v.node_id(),
+                Self::ImportDefaultSpecifier(v) => v.node_id(),
+                Self::ImportNamespaceSpecifier(v) => v.node_id(),
+            } == match other {
+                Self::ImportSpecifier(v) => v.node_id(),
+                Self::ImportDefaultSpecifier(v) => v.node_id(),
+                Self::ImportNamespaceSpecifier(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ImportDeclarationSpecifierData<B> {}
+impl<B> ::core::hash::Hash for ImportDeclarationSpecifierData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::ImportSpecifier(v) => v.hash(state),
+            Self::ImportDefaultSpecifier(v) => v.hash(state),
+            Self::ImportNamespaceSpecifier(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ImportDeclarationSpecifierData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::ImportSpecifier(v) => f.debug_tuple("ImportSpecifier").field(v).finish(),
+            Self::ImportDefaultSpecifier(v) => {
+                f.debug_tuple("ImportDefaultSpecifier").field(v).finish()
+            }
+            Self::ImportNamespaceSpecifier(v) => {
+                f.debug_tuple("ImportNamespaceSpecifier").field(v).finish()
+            }
+        }
+    }
+}
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum ExportDefaultDeclarationKindData<B = Brand<'static>> {
     Expr(Expr<B>) = 1u32,
     Function(Function<B>) = 2u32,
@@ -1073,8 +2093,60 @@ pub enum ExportDefaultDeclarationKindData<B = Brand<'static>> {
     TsFunction(TsFunction<B>) = 4u32,
     TsInterfaceDeclaration(TsInterfaceDeclaration<B>) = 5u32,
 }
+impl<B> ::core::clone::Clone for ExportDefaultDeclarationKindData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ExportDefaultDeclarationKindData<B> {}
+impl<B> ::core::cmp::PartialEq for ExportDefaultDeclarationKindData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::Expr(v) => v.node_id(),
+                Self::Function(v) => v.node_id(),
+                Self::Class(v) => v.node_id(),
+                Self::TsFunction(v) => v.node_id(),
+                Self::TsInterfaceDeclaration(v) => v.node_id(),
+            } == match other {
+                Self::Expr(v) => v.node_id(),
+                Self::Function(v) => v.node_id(),
+                Self::Class(v) => v.node_id(),
+                Self::TsFunction(v) => v.node_id(),
+                Self::TsInterfaceDeclaration(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ExportDefaultDeclarationKindData<B> {}
+impl<B> ::core::hash::Hash for ExportDefaultDeclarationKindData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::Expr(v) => v.hash(state),
+            Self::Function(v) => v.hash(state),
+            Self::Class(v) => v.hash(state),
+            Self::TsFunction(v) => v.hash(state),
+            Self::TsInterfaceDeclaration(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ExportDefaultDeclarationKindData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::Expr(v) => f.debug_tuple("Expr").field(v).finish(),
+            Self::Function(v) => f.debug_tuple("Function").field(v).finish(),
+            Self::Class(v) => f.debug_tuple("Class").field(v).finish(),
+            Self::TsFunction(v) => f.debug_tuple("TsFunction").field(v).finish(),
+            Self::TsInterfaceDeclaration(v) => {
+                f.debug_tuple("TsInterfaceDeclaration").field(v).finish()
+            }
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum TsTypeData<B = Brand<'static>> {
     TsAnyKeyword(TsAnyKeyword<B>) = NodeKind::TsAnyKeyword as u8,
     TsUnknownKeyword(TsUnknownKeyword<B>) = NodeKind::TsUnknownKeyword as u8,
@@ -1115,14 +2187,238 @@ pub enum TsTypeData<B = Brand<'static>> {
     TsTypeLiteral(TsTypeLiteral<B>) = NodeKind::TsTypeLiteral as u8,
     TsMappedType(TsMappedType<B>) = NodeKind::TsMappedType as u8,
 }
+impl<B> ::core::clone::Clone for TsTypeData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsTypeData<B> {}
+impl<B> ::core::cmp::PartialEq for TsTypeData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::TsAnyKeyword(v) => v.node_id(),
+                Self::TsUnknownKeyword(v) => v.node_id(),
+                Self::TsNeverKeyword(v) => v.node_id(),
+                Self::TsVoidKeyword(v) => v.node_id(),
+                Self::TsNullKeyword(v) => v.node_id(),
+                Self::TsUndefinedKeyword(v) => v.node_id(),
+                Self::TsStringKeyword(v) => v.node_id(),
+                Self::TsNumberKeyword(v) => v.node_id(),
+                Self::TsBigIntKeyword(v) => v.node_id(),
+                Self::TsBooleanKeyword(v) => v.node_id(),
+                Self::TsSymbolKeyword(v) => v.node_id(),
+                Self::TsObjectKeyword(v) => v.node_id(),
+                Self::TsIntrinsicKeyword(v) => v.node_id(),
+                Self::TsThisType(v) => v.node_id(),
+                Self::TsTypeReference(v) => v.node_id(),
+                Self::TsTypeQuery(v) => v.node_id(),
+                Self::TsImportType(v) => v.node_id(),
+                Self::TsLiteralType(v) => v.node_id(),
+                Self::TsTemplateLiteralType(v) => v.node_id(),
+                Self::TsArrayType(v) => v.node_id(),
+                Self::TsIndexedAccessType(v) => v.node_id(),
+                Self::TsTupleType(v) => v.node_id(),
+                Self::TsOptionalType(v) => v.node_id(),
+                Self::TsRestType(v) => v.node_id(),
+                Self::TsJsDocNullableType(v) => v.node_id(),
+                Self::TsJsDocNonNullableType(v) => v.node_id(),
+                Self::TsJsDocUnknownType(v) => v.node_id(),
+                Self::TsUnionType(v) => v.node_id(),
+                Self::TsIntersectionType(v) => v.node_id(),
+                Self::TsConditionalType(v) => v.node_id(),
+                Self::TsInferType(v) => v.node_id(),
+                Self::TsTypeOperator(v) => v.node_id(),
+                Self::TsParenthesizedType(v) => v.node_id(),
+                Self::TsFunctionType(v) => v.node_id(),
+                Self::TsConstructorType(v) => v.node_id(),
+                Self::TsTypePredicate(v) => v.node_id(),
+                Self::TsTypeLiteral(v) => v.node_id(),
+                Self::TsMappedType(v) => v.node_id(),
+            } == match other {
+                Self::TsAnyKeyword(v) => v.node_id(),
+                Self::TsUnknownKeyword(v) => v.node_id(),
+                Self::TsNeverKeyword(v) => v.node_id(),
+                Self::TsVoidKeyword(v) => v.node_id(),
+                Self::TsNullKeyword(v) => v.node_id(),
+                Self::TsUndefinedKeyword(v) => v.node_id(),
+                Self::TsStringKeyword(v) => v.node_id(),
+                Self::TsNumberKeyword(v) => v.node_id(),
+                Self::TsBigIntKeyword(v) => v.node_id(),
+                Self::TsBooleanKeyword(v) => v.node_id(),
+                Self::TsSymbolKeyword(v) => v.node_id(),
+                Self::TsObjectKeyword(v) => v.node_id(),
+                Self::TsIntrinsicKeyword(v) => v.node_id(),
+                Self::TsThisType(v) => v.node_id(),
+                Self::TsTypeReference(v) => v.node_id(),
+                Self::TsTypeQuery(v) => v.node_id(),
+                Self::TsImportType(v) => v.node_id(),
+                Self::TsLiteralType(v) => v.node_id(),
+                Self::TsTemplateLiteralType(v) => v.node_id(),
+                Self::TsArrayType(v) => v.node_id(),
+                Self::TsIndexedAccessType(v) => v.node_id(),
+                Self::TsTupleType(v) => v.node_id(),
+                Self::TsOptionalType(v) => v.node_id(),
+                Self::TsRestType(v) => v.node_id(),
+                Self::TsJsDocNullableType(v) => v.node_id(),
+                Self::TsJsDocNonNullableType(v) => v.node_id(),
+                Self::TsJsDocUnknownType(v) => v.node_id(),
+                Self::TsUnionType(v) => v.node_id(),
+                Self::TsIntersectionType(v) => v.node_id(),
+                Self::TsConditionalType(v) => v.node_id(),
+                Self::TsInferType(v) => v.node_id(),
+                Self::TsTypeOperator(v) => v.node_id(),
+                Self::TsParenthesizedType(v) => v.node_id(),
+                Self::TsFunctionType(v) => v.node_id(),
+                Self::TsConstructorType(v) => v.node_id(),
+                Self::TsTypePredicate(v) => v.node_id(),
+                Self::TsTypeLiteral(v) => v.node_id(),
+                Self::TsMappedType(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsTypeData<B> {}
+impl<B> ::core::hash::Hash for TsTypeData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::TsAnyKeyword(v) => v.hash(state),
+            Self::TsUnknownKeyword(v) => v.hash(state),
+            Self::TsNeverKeyword(v) => v.hash(state),
+            Self::TsVoidKeyword(v) => v.hash(state),
+            Self::TsNullKeyword(v) => v.hash(state),
+            Self::TsUndefinedKeyword(v) => v.hash(state),
+            Self::TsStringKeyword(v) => v.hash(state),
+            Self::TsNumberKeyword(v) => v.hash(state),
+            Self::TsBigIntKeyword(v) => v.hash(state),
+            Self::TsBooleanKeyword(v) => v.hash(state),
+            Self::TsSymbolKeyword(v) => v.hash(state),
+            Self::TsObjectKeyword(v) => v.hash(state),
+            Self::TsIntrinsicKeyword(v) => v.hash(state),
+            Self::TsThisType(v) => v.hash(state),
+            Self::TsTypeReference(v) => v.hash(state),
+            Self::TsTypeQuery(v) => v.hash(state),
+            Self::TsImportType(v) => v.hash(state),
+            Self::TsLiteralType(v) => v.hash(state),
+            Self::TsTemplateLiteralType(v) => v.hash(state),
+            Self::TsArrayType(v) => v.hash(state),
+            Self::TsIndexedAccessType(v) => v.hash(state),
+            Self::TsTupleType(v) => v.hash(state),
+            Self::TsOptionalType(v) => v.hash(state),
+            Self::TsRestType(v) => v.hash(state),
+            Self::TsJsDocNullableType(v) => v.hash(state),
+            Self::TsJsDocNonNullableType(v) => v.hash(state),
+            Self::TsJsDocUnknownType(v) => v.hash(state),
+            Self::TsUnionType(v) => v.hash(state),
+            Self::TsIntersectionType(v) => v.hash(state),
+            Self::TsConditionalType(v) => v.hash(state),
+            Self::TsInferType(v) => v.hash(state),
+            Self::TsTypeOperator(v) => v.hash(state),
+            Self::TsParenthesizedType(v) => v.hash(state),
+            Self::TsFunctionType(v) => v.hash(state),
+            Self::TsConstructorType(v) => v.hash(state),
+            Self::TsTypePredicate(v) => v.hash(state),
+            Self::TsTypeLiteral(v) => v.hash(state),
+            Self::TsMappedType(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsTypeData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::TsAnyKeyword(v) => f.debug_tuple("TsAnyKeyword").field(v).finish(),
+            Self::TsUnknownKeyword(v) => f.debug_tuple("TsUnknownKeyword").field(v).finish(),
+            Self::TsNeverKeyword(v) => f.debug_tuple("TsNeverKeyword").field(v).finish(),
+            Self::TsVoidKeyword(v) => f.debug_tuple("TsVoidKeyword").field(v).finish(),
+            Self::TsNullKeyword(v) => f.debug_tuple("TsNullKeyword").field(v).finish(),
+            Self::TsUndefinedKeyword(v) => f.debug_tuple("TsUndefinedKeyword").field(v).finish(),
+            Self::TsStringKeyword(v) => f.debug_tuple("TsStringKeyword").field(v).finish(),
+            Self::TsNumberKeyword(v) => f.debug_tuple("TsNumberKeyword").field(v).finish(),
+            Self::TsBigIntKeyword(v) => f.debug_tuple("TsBigIntKeyword").field(v).finish(),
+            Self::TsBooleanKeyword(v) => f.debug_tuple("TsBooleanKeyword").field(v).finish(),
+            Self::TsSymbolKeyword(v) => f.debug_tuple("TsSymbolKeyword").field(v).finish(),
+            Self::TsObjectKeyword(v) => f.debug_tuple("TsObjectKeyword").field(v).finish(),
+            Self::TsIntrinsicKeyword(v) => f.debug_tuple("TsIntrinsicKeyword").field(v).finish(),
+            Self::TsThisType(v) => f.debug_tuple("TsThisType").field(v).finish(),
+            Self::TsTypeReference(v) => f.debug_tuple("TsTypeReference").field(v).finish(),
+            Self::TsTypeQuery(v) => f.debug_tuple("TsTypeQuery").field(v).finish(),
+            Self::TsImportType(v) => f.debug_tuple("TsImportType").field(v).finish(),
+            Self::TsLiteralType(v) => f.debug_tuple("TsLiteralType").field(v).finish(),
+            Self::TsTemplateLiteralType(v) => {
+                f.debug_tuple("TsTemplateLiteralType").field(v).finish()
+            }
+            Self::TsArrayType(v) => f.debug_tuple("TsArrayType").field(v).finish(),
+            Self::TsIndexedAccessType(v) => f.debug_tuple("TsIndexedAccessType").field(v).finish(),
+            Self::TsTupleType(v) => f.debug_tuple("TsTupleType").field(v).finish(),
+            Self::TsOptionalType(v) => f.debug_tuple("TsOptionalType").field(v).finish(),
+            Self::TsRestType(v) => f.debug_tuple("TsRestType").field(v).finish(),
+            Self::TsJsDocNullableType(v) => f.debug_tuple("TsJsDocNullableType").field(v).finish(),
+            Self::TsJsDocNonNullableType(v) => {
+                f.debug_tuple("TsJsDocNonNullableType").field(v).finish()
+            }
+            Self::TsJsDocUnknownType(v) => f.debug_tuple("TsJsDocUnknownType").field(v).finish(),
+            Self::TsUnionType(v) => f.debug_tuple("TsUnionType").field(v).finish(),
+            Self::TsIntersectionType(v) => f.debug_tuple("TsIntersectionType").field(v).finish(),
+            Self::TsConditionalType(v) => f.debug_tuple("TsConditionalType").field(v).finish(),
+            Self::TsInferType(v) => f.debug_tuple("TsInferType").field(v).finish(),
+            Self::TsTypeOperator(v) => f.debug_tuple("TsTypeOperator").field(v).finish(),
+            Self::TsParenthesizedType(v) => f.debug_tuple("TsParenthesizedType").field(v).finish(),
+            Self::TsFunctionType(v) => f.debug_tuple("TsFunctionType").field(v).finish(),
+            Self::TsConstructorType(v) => f.debug_tuple("TsConstructorType").field(v).finish(),
+            Self::TsTypePredicate(v) => f.debug_tuple("TsTypePredicate").field(v).finish(),
+            Self::TsTypeLiteral(v) => f.debug_tuple("TsTypeLiteral").field(v).finish(),
+            Self::TsMappedType(v) => f.debug_tuple("TsMappedType").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum TsTypeNameData<B = Brand<'static>> {
     IdentifierReference(IdentifierReference<B>) = NodeKind::IdentifierReference as u8,
     TsQualifiedName(TsQualifiedName<B>) = NodeKind::TsQualifiedName as u8,
 }
+impl<B> ::core::clone::Clone for TsTypeNameData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsTypeNameData<B> {}
+impl<B> ::core::cmp::PartialEq for TsTypeNameData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierReference(v) => v.node_id(),
+                Self::TsQualifiedName(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierReference(v) => v.node_id(),
+                Self::TsQualifiedName(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsTypeNameData<B> {}
+impl<B> ::core::hash::Hash for TsTypeNameData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierReference(v) => v.hash(state),
+            Self::TsQualifiedName(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsTypeNameData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierReference(v) => f.debug_tuple("IdentifierReference").field(v).finish(),
+            Self::TsQualifiedName(v) => f.debug_tuple("TsQualifiedName").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum TsQualifiedNameLeftData<B = Brand<'static>> {
     IdentifierReference(IdentifierReference<B>) = NodeKind::IdentifierReference as u8,
     IdentifierName(IdentifierName<B>) = NodeKind::IdentifierName as u8,
@@ -1130,21 +2426,151 @@ pub enum TsQualifiedNameLeftData<B = Brand<'static>> {
     ThisExpression(ThisExpression<B>) = NodeKind::ThisExpression as u8,
     TsQualifiedName(TsQualifiedName<B>) = NodeKind::TsQualifiedName as u8,
 }
+impl<B> ::core::clone::Clone for TsQualifiedNameLeftData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsQualifiedNameLeftData<B> {}
+impl<B> ::core::cmp::PartialEq for TsQualifiedNameLeftData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierReference(v) => v.node_id(),
+                Self::IdentifierName(v) => v.node_id(),
+                Self::BindingIdentifier(v) => v.node_id(),
+                Self::ThisExpression(v) => v.node_id(),
+                Self::TsQualifiedName(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierReference(v) => v.node_id(),
+                Self::IdentifierName(v) => v.node_id(),
+                Self::BindingIdentifier(v) => v.node_id(),
+                Self::ThisExpression(v) => v.node_id(),
+                Self::TsQualifiedName(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsQualifiedNameLeftData<B> {}
+impl<B> ::core::hash::Hash for TsQualifiedNameLeftData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierReference(v) => v.hash(state),
+            Self::IdentifierName(v) => v.hash(state),
+            Self::BindingIdentifier(v) => v.hash(state),
+            Self::ThisExpression(v) => v.hash(state),
+            Self::TsQualifiedName(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsQualifiedNameLeftData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierReference(v) => f.debug_tuple("IdentifierReference").field(v).finish(),
+            Self::IdentifierName(v) => f.debug_tuple("IdentifierName").field(v).finish(),
+            Self::BindingIdentifier(v) => f.debug_tuple("BindingIdentifier").field(v).finish(),
+            Self::ThisExpression(v) => f.debug_tuple("ThisExpression").field(v).finish(),
+            Self::TsQualifiedName(v) => f.debug_tuple("TsQualifiedName").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum TsImportTypeQualifierData<B = Brand<'static>> {
     IdentifierName(IdentifierName<B>) = NodeKind::IdentifierName as u8,
     TsQualifiedName(TsQualifiedName<B>) = NodeKind::TsQualifiedName as u8,
 }
+impl<B> ::core::clone::Clone for TsImportTypeQualifierData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsImportTypeQualifierData<B> {}
+impl<B> ::core::cmp::PartialEq for TsImportTypeQualifierData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::TsQualifiedName(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::TsQualifiedName(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsImportTypeQualifierData<B> {}
+impl<B> ::core::hash::Hash for TsImportTypeQualifierData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierName(v) => v.hash(state),
+            Self::TsQualifiedName(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsImportTypeQualifierData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierName(v) => f.debug_tuple("IdentifierName").field(v).finish(),
+            Self::TsQualifiedName(v) => f.debug_tuple("TsQualifiedName").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum TsTypeQueryExprNameData<B = Brand<'static>> {
     TsTypeName(TsTypeName<B>) = 1u32,
     ThisExpression(ThisExpression<B>) = 2u32,
     TsImportType(TsImportType<B>) = 3u32,
 }
+impl<B> ::core::clone::Clone for TsTypeQueryExprNameData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsTypeQueryExprNameData<B> {}
+impl<B> ::core::cmp::PartialEq for TsTypeQueryExprNameData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::TsTypeName(v) => v.node_id(),
+                Self::ThisExpression(v) => v.node_id(),
+                Self::TsImportType(v) => v.node_id(),
+            } == match other {
+                Self::TsTypeName(v) => v.node_id(),
+                Self::ThisExpression(v) => v.node_id(),
+                Self::TsImportType(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsTypeQueryExprNameData<B> {}
+impl<B> ::core::hash::Hash for TsTypeQueryExprNameData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::TsTypeName(v) => v.hash(state),
+            Self::ThisExpression(v) => v.hash(state),
+            Self::TsImportType(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsTypeQueryExprNameData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::TsTypeName(v) => f.debug_tuple("TsTypeName").field(v).finish(),
+            Self::ThisExpression(v) => f.debug_tuple("ThisExpression").field(v).finish(),
+            Self::TsImportType(v) => f.debug_tuple("TsImportType").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum TsLiteralData<B = Brand<'static>> {
     StringLiteral(StringLiteral<B>) = NodeKind::StringLiteral as u8,
     NumericLiteral(NumericLiteral<B>) = NodeKind::NumericLiteral as u8,
@@ -1153,14 +2579,106 @@ pub enum TsLiteralData<B = Brand<'static>> {
     TemplateLiteral(TemplateLiteral<B>) = NodeKind::TemplateLiteral as u8,
     UnaryExpression(UnaryExpression<B>) = NodeKind::UnaryExpression as u8,
 }
+impl<B> ::core::clone::Clone for TsLiteralData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsLiteralData<B> {}
+impl<B> ::core::cmp::PartialEq for TsLiteralData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::StringLiteral(v) => v.node_id(),
+                Self::NumericLiteral(v) => v.node_id(),
+                Self::BigIntLiteral(v) => v.node_id(),
+                Self::BooleanLiteral(v) => v.node_id(),
+                Self::TemplateLiteral(v) => v.node_id(),
+                Self::UnaryExpression(v) => v.node_id(),
+            } == match other {
+                Self::StringLiteral(v) => v.node_id(),
+                Self::NumericLiteral(v) => v.node_id(),
+                Self::BigIntLiteral(v) => v.node_id(),
+                Self::BooleanLiteral(v) => v.node_id(),
+                Self::TemplateLiteral(v) => v.node_id(),
+                Self::UnaryExpression(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsLiteralData<B> {}
+impl<B> ::core::hash::Hash for TsLiteralData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::StringLiteral(v) => v.hash(state),
+            Self::NumericLiteral(v) => v.hash(state),
+            Self::BigIntLiteral(v) => v.hash(state),
+            Self::BooleanLiteral(v) => v.hash(state),
+            Self::TemplateLiteral(v) => v.hash(state),
+            Self::UnaryExpression(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsLiteralData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::StringLiteral(v) => f.debug_tuple("StringLiteral").field(v).finish(),
+            Self::NumericLiteral(v) => f.debug_tuple("NumericLiteral").field(v).finish(),
+            Self::BigIntLiteral(v) => f.debug_tuple("BigIntLiteral").field(v).finish(),
+            Self::BooleanLiteral(v) => f.debug_tuple("BooleanLiteral").field(v).finish(),
+            Self::TemplateLiteral(v) => f.debug_tuple("TemplateLiteral").field(v).finish(),
+            Self::UnaryExpression(v) => f.debug_tuple("UnaryExpression").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum TsTupleElementData<B = Brand<'static>> {
     TsType(TsType<B>) = 1u32,
     TsNamedTupleMember(TsNamedTupleMember<B>) = 2u32,
 }
+impl<B> ::core::clone::Clone for TsTupleElementData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsTupleElementData<B> {}
+impl<B> ::core::cmp::PartialEq for TsTupleElementData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::TsType(v) => v.node_id(),
+                Self::TsNamedTupleMember(v) => v.node_id(),
+            } == match other {
+                Self::TsType(v) => v.node_id(),
+                Self::TsNamedTupleMember(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsTupleElementData<B> {}
+impl<B> ::core::hash::Hash for TsTupleElementData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::TsType(v) => v.hash(state),
+            Self::TsNamedTupleMember(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsTupleElementData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::TsType(v) => f.debug_tuple("TsType").field(v).finish(),
+            Self::TsNamedTupleMember(v) => f.debug_tuple("TsNamedTupleMember").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum TsTypeElementData<B = Brand<'static>> {
     TsPropertySignature(TsPropertySignature<B>) = NodeKind::TsPropertySignature as u8,
     TsMethodSignature(TsMethodSignature<B>) = NodeKind::TsMethodSignature as u8,
@@ -1170,85 +2688,636 @@ pub enum TsTypeElementData<B = Brand<'static>> {
         NodeKind::TsConstructSignatureDeclaration as u8,
     TsIndexSignature(TsIndexSignature<B>) = NodeKind::TsIndexSignature as u8,
 }
+impl<B> ::core::clone::Clone for TsTypeElementData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsTypeElementData<B> {}
+impl<B> ::core::cmp::PartialEq for TsTypeElementData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::TsPropertySignature(v) => v.node_id(),
+                Self::TsMethodSignature(v) => v.node_id(),
+                Self::TsCallSignatureDeclaration(v) => v.node_id(),
+                Self::TsConstructSignatureDeclaration(v) => v.node_id(),
+                Self::TsIndexSignature(v) => v.node_id(),
+            } == match other {
+                Self::TsPropertySignature(v) => v.node_id(),
+                Self::TsMethodSignature(v) => v.node_id(),
+                Self::TsCallSignatureDeclaration(v) => v.node_id(),
+                Self::TsConstructSignatureDeclaration(v) => v.node_id(),
+                Self::TsIndexSignature(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsTypeElementData<B> {}
+impl<B> ::core::hash::Hash for TsTypeElementData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::TsPropertySignature(v) => v.hash(state),
+            Self::TsMethodSignature(v) => v.hash(state),
+            Self::TsCallSignatureDeclaration(v) => v.hash(state),
+            Self::TsConstructSignatureDeclaration(v) => v.hash(state),
+            Self::TsIndexSignature(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsTypeElementData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::TsPropertySignature(v) => f.debug_tuple("TsPropertySignature").field(v).finish(),
+            Self::TsMethodSignature(v) => f.debug_tuple("TsMethodSignature").field(v).finish(),
+            Self::TsCallSignatureDeclaration(v) => f
+                .debug_tuple("TsCallSignatureDeclaration")
+                .field(v)
+                .finish(),
+            Self::TsConstructSignatureDeclaration(v) => f
+                .debug_tuple("TsConstructSignatureDeclaration")
+                .field(v)
+                .finish(),
+            Self::TsIndexSignature(v) => f.debug_tuple("TsIndexSignature").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum TsTypePredicateNameData<B = Brand<'static>> {
     IdentifierName(IdentifierName<B>) = NodeKind::IdentifierName as u8,
     TsThisType(TsThisType<B>) = NodeKind::TsThisType as u8,
 }
+impl<B> ::core::clone::Clone for TsTypePredicateNameData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsTypePredicateNameData<B> {}
+impl<B> ::core::cmp::PartialEq for TsTypePredicateNameData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::TsThisType(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::TsThisType(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsTypePredicateNameData<B> {}
+impl<B> ::core::hash::Hash for TsTypePredicateNameData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierName(v) => v.hash(state),
+            Self::TsThisType(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsTypePredicateNameData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierName(v) => f.debug_tuple("IdentifierName").field(v).finish(),
+            Self::TsThisType(v) => f.debug_tuple("TsThisType").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum TsEnumMemberNameData<B = Brand<'static>> {
     IdentifierName(IdentifierName<B>) = NodeKind::IdentifierName as u8,
     StringLiteral(StringLiteral<B>) = NodeKind::StringLiteral as u8,
     TemplateLiteral(TemplateLiteral<B>) = NodeKind::TemplateLiteral as u8,
 }
+impl<B> ::core::clone::Clone for TsEnumMemberNameData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsEnumMemberNameData<B> {}
+impl<B> ::core::cmp::PartialEq for TsEnumMemberNameData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::StringLiteral(v) => v.node_id(),
+                Self::TemplateLiteral(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::StringLiteral(v) => v.node_id(),
+                Self::TemplateLiteral(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsEnumMemberNameData<B> {}
+impl<B> ::core::hash::Hash for TsEnumMemberNameData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierName(v) => v.hash(state),
+            Self::StringLiteral(v) => v.hash(state),
+            Self::TemplateLiteral(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsEnumMemberNameData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierName(v) => f.debug_tuple("IdentifierName").field(v).finish(),
+            Self::StringLiteral(v) => f.debug_tuple("StringLiteral").field(v).finish(),
+            Self::TemplateLiteral(v) => f.debug_tuple("TemplateLiteral").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum TsModuleNameData<B = Brand<'static>> {
     BindingIdentifier(BindingIdentifier<B>) = NodeKind::BindingIdentifier as u8,
     StringLiteral(StringLiteral<B>) = NodeKind::StringLiteral as u8,
     TsQualifiedName(TsQualifiedName<B>) = NodeKind::TsQualifiedName as u8,
 }
+impl<B> ::core::clone::Clone for TsModuleNameData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsModuleNameData<B> {}
+impl<B> ::core::cmp::PartialEq for TsModuleNameData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::BindingIdentifier(v) => v.node_id(),
+                Self::StringLiteral(v) => v.node_id(),
+                Self::TsQualifiedName(v) => v.node_id(),
+            } == match other {
+                Self::BindingIdentifier(v) => v.node_id(),
+                Self::StringLiteral(v) => v.node_id(),
+                Self::TsQualifiedName(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsModuleNameData<B> {}
+impl<B> ::core::hash::Hash for TsModuleNameData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::BindingIdentifier(v) => v.hash(state),
+            Self::StringLiteral(v) => v.hash(state),
+            Self::TsQualifiedName(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsModuleNameData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::BindingIdentifier(v) => f.debug_tuple("BindingIdentifier").field(v).finish(),
+            Self::StringLiteral(v) => f.debug_tuple("StringLiteral").field(v).finish(),
+            Self::TsQualifiedName(v) => f.debug_tuple("TsQualifiedName").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum TsModuleBodyData<B = Brand<'static>> {
     TsModuleBlock(TsModuleBlock<B>) = NodeKind::TsModuleBlock as u8,
     TsModuleDeclaration(TsModuleDeclaration<B>) = NodeKind::TsModuleDeclaration as u8,
 }
+impl<B> ::core::clone::Clone for TsModuleBodyData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsModuleBodyData<B> {}
+impl<B> ::core::cmp::PartialEq for TsModuleBodyData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::TsModuleBlock(v) => v.node_id(),
+                Self::TsModuleDeclaration(v) => v.node_id(),
+            } == match other {
+                Self::TsModuleBlock(v) => v.node_id(),
+                Self::TsModuleDeclaration(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsModuleBodyData<B> {}
+impl<B> ::core::hash::Hash for TsModuleBodyData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::TsModuleBlock(v) => v.hash(state),
+            Self::TsModuleDeclaration(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsModuleBodyData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::TsModuleBlock(v) => f.debug_tuple("TsModuleBlock").field(v).finish(),
+            Self::TsModuleDeclaration(v) => f.debug_tuple("TsModuleDeclaration").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum TsModuleReferenceData<B = Brand<'static>> {
     TsTypeName(TsTypeName<B>) = 1u32,
     TsExternalModuleReference(TsExternalModuleReference<B>) = 2u32,
 }
+impl<B> ::core::clone::Clone for TsModuleReferenceData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsModuleReferenceData<B> {}
+impl<B> ::core::cmp::PartialEq for TsModuleReferenceData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::TsTypeName(v) => v.node_id(),
+                Self::TsExternalModuleReference(v) => v.node_id(),
+            } == match other {
+                Self::TsTypeName(v) => v.node_id(),
+                Self::TsExternalModuleReference(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsModuleReferenceData<B> {}
+impl<B> ::core::hash::Hash for TsModuleReferenceData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::TsTypeName(v) => v.hash(state),
+            Self::TsExternalModuleReference(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsModuleReferenceData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::TsTypeName(v) => f.debug_tuple("TsTypeName").field(v).finish(),
+            Self::TsExternalModuleReference(v) => {
+                f.debug_tuple("TsExternalModuleReference").field(v).finish()
+            }
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum JsxElementNameData<B = Brand<'static>> {
     JsxIdentifier(JsxIdentifier<B>) = NodeKind::JsxIdentifier as u8,
     JsxNamespacedName(JsxNamespacedName<B>) = NodeKind::JsxNamespacedName as u8,
     JsxMemberExpression(JsxMemberExpression<B>) = NodeKind::JsxMemberExpression as u8,
 }
+impl<B> ::core::clone::Clone for JsxElementNameData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for JsxElementNameData<B> {}
+impl<B> ::core::cmp::PartialEq for JsxElementNameData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::JsxIdentifier(v) => v.node_id(),
+                Self::JsxNamespacedName(v) => v.node_id(),
+                Self::JsxMemberExpression(v) => v.node_id(),
+            } == match other {
+                Self::JsxIdentifier(v) => v.node_id(),
+                Self::JsxNamespacedName(v) => v.node_id(),
+                Self::JsxMemberExpression(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for JsxElementNameData<B> {}
+impl<B> ::core::hash::Hash for JsxElementNameData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::JsxIdentifier(v) => v.hash(state),
+            Self::JsxNamespacedName(v) => v.hash(state),
+            Self::JsxMemberExpression(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for JsxElementNameData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::JsxIdentifier(v) => f.debug_tuple("JsxIdentifier").field(v).finish(),
+            Self::JsxNamespacedName(v) => f.debug_tuple("JsxNamespacedName").field(v).finish(),
+            Self::JsxMemberExpression(v) => f.debug_tuple("JsxMemberExpression").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum JsxMemberExpressionObjectData<B = Brand<'static>> {
     JsxIdentifier(JsxIdentifier<B>) = NodeKind::JsxIdentifier as u8,
     JsxMemberExpression(JsxMemberExpression<B>) = NodeKind::JsxMemberExpression as u8,
 }
+impl<B> ::core::clone::Clone for JsxMemberExpressionObjectData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for JsxMemberExpressionObjectData<B> {}
+impl<B> ::core::cmp::PartialEq for JsxMemberExpressionObjectData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::JsxIdentifier(v) => v.node_id(),
+                Self::JsxMemberExpression(v) => v.node_id(),
+            } == match other {
+                Self::JsxIdentifier(v) => v.node_id(),
+                Self::JsxMemberExpression(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for JsxMemberExpressionObjectData<B> {}
+impl<B> ::core::hash::Hash for JsxMemberExpressionObjectData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::JsxIdentifier(v) => v.hash(state),
+            Self::JsxMemberExpression(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for JsxMemberExpressionObjectData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::JsxIdentifier(v) => f.debug_tuple("JsxIdentifier").field(v).finish(),
+            Self::JsxMemberExpression(v) => f.debug_tuple("JsxMemberExpression").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum JsxAttributeNameData<B = Brand<'static>> {
     JsxIdentifier(JsxIdentifier<B>) = NodeKind::JsxIdentifier as u8,
     JsxNamespacedName(JsxNamespacedName<B>) = NodeKind::JsxNamespacedName as u8,
 }
+impl<B> ::core::clone::Clone for JsxAttributeNameData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for JsxAttributeNameData<B> {}
+impl<B> ::core::cmp::PartialEq for JsxAttributeNameData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::JsxIdentifier(v) => v.node_id(),
+                Self::JsxNamespacedName(v) => v.node_id(),
+            } == match other {
+                Self::JsxIdentifier(v) => v.node_id(),
+                Self::JsxNamespacedName(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for JsxAttributeNameData<B> {}
+impl<B> ::core::hash::Hash for JsxAttributeNameData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::JsxIdentifier(v) => v.hash(state),
+            Self::JsxNamespacedName(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for JsxAttributeNameData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::JsxIdentifier(v) => f.debug_tuple("JsxIdentifier").field(v).finish(),
+            Self::JsxNamespacedName(v) => f.debug_tuple("JsxNamespacedName").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum JsxAttributeItemData<B = Brand<'static>> {
     JsxAttribute(JsxAttribute<B>) = NodeKind::JsxAttribute as u8,
     JsxSpreadAttribute(JsxSpreadAttribute<B>) = NodeKind::JsxSpreadAttribute as u8,
 }
+impl<B> ::core::clone::Clone for JsxAttributeItemData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for JsxAttributeItemData<B> {}
+impl<B> ::core::cmp::PartialEq for JsxAttributeItemData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::JsxAttribute(v) => v.node_id(),
+                Self::JsxSpreadAttribute(v) => v.node_id(),
+            } == match other {
+                Self::JsxAttribute(v) => v.node_id(),
+                Self::JsxSpreadAttribute(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for JsxAttributeItemData<B> {}
+impl<B> ::core::hash::Hash for JsxAttributeItemData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::JsxAttribute(v) => v.hash(state),
+            Self::JsxSpreadAttribute(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for JsxAttributeItemData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::JsxAttribute(v) => f.debug_tuple("JsxAttribute").field(v).finish(),
+            Self::JsxSpreadAttribute(v) => f.debug_tuple("JsxSpreadAttribute").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum JsxAttributeValueData<B = Brand<'static>> {
     StringLiteral(StringLiteral<B>) = NodeKind::StringLiteral as u8,
     JsxExpressionContainer(JsxExpressionContainer<B>) = NodeKind::JsxExpressionContainer as u8,
     JsxElement(JsxElement<B>) = NodeKind::JsxElement as u8,
     JsxFragment(JsxFragment<B>) = NodeKind::JsxFragment as u8,
 }
+impl<B> ::core::clone::Clone for JsxAttributeValueData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for JsxAttributeValueData<B> {}
+impl<B> ::core::cmp::PartialEq for JsxAttributeValueData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::StringLiteral(v) => v.node_id(),
+                Self::JsxExpressionContainer(v) => v.node_id(),
+                Self::JsxElement(v) => v.node_id(),
+                Self::JsxFragment(v) => v.node_id(),
+            } == match other {
+                Self::StringLiteral(v) => v.node_id(),
+                Self::JsxExpressionContainer(v) => v.node_id(),
+                Self::JsxElement(v) => v.node_id(),
+                Self::JsxFragment(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for JsxAttributeValueData<B> {}
+impl<B> ::core::hash::Hash for JsxAttributeValueData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::StringLiteral(v) => v.hash(state),
+            Self::JsxExpressionContainer(v) => v.hash(state),
+            Self::JsxElement(v) => v.hash(state),
+            Self::JsxFragment(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for JsxAttributeValueData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::StringLiteral(v) => f.debug_tuple("StringLiteral").field(v).finish(),
+            Self::JsxExpressionContainer(v) => {
+                f.debug_tuple("JsxExpressionContainer").field(v).finish()
+            }
+            Self::JsxElement(v) => f.debug_tuple("JsxElement").field(v).finish(),
+            Self::JsxFragment(v) => f.debug_tuple("JsxFragment").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum JsxExpressionData<B = Brand<'static>> {
     Expr(Expr<B>) = 1u32,
     JsxEmptyExpression(JsxEmptyExpression<B>) = 2u32,
 }
+impl<B> ::core::clone::Clone for JsxExpressionData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for JsxExpressionData<B> {}
+impl<B> ::core::cmp::PartialEq for JsxExpressionData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::Expr(v) => v.node_id(),
+                Self::JsxEmptyExpression(v) => v.node_id(),
+            } == match other {
+                Self::Expr(v) => v.node_id(),
+                Self::JsxEmptyExpression(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for JsxExpressionData<B> {}
+impl<B> ::core::hash::Hash for JsxExpressionData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::Expr(v) => v.hash(state),
+            Self::JsxEmptyExpression(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for JsxExpressionData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::Expr(v) => f.debug_tuple("Expr").field(v).finish(),
+            Self::JsxEmptyExpression(v) => f.debug_tuple("JsxEmptyExpression").field(v).finish(),
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
 pub enum JsxChildData<B = Brand<'static>> {
     JsxText(JsxText<B>) = NodeKind::JsxText as u8,
     JsxExpressionContainer(JsxExpressionContainer<B>) = NodeKind::JsxExpressionContainer as u8,
     JsxSpreadChild(JsxSpreadChild<B>) = NodeKind::JsxSpreadChild as u8,
     JsxElement(JsxElement<B>) = NodeKind::JsxElement as u8,
     JsxFragment(JsxFragment<B>) = NodeKind::JsxFragment as u8,
+}
+impl<B> ::core::clone::Clone for JsxChildData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for JsxChildData<B> {}
+impl<B> ::core::cmp::PartialEq for JsxChildData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::JsxText(v) => v.node_id(),
+                Self::JsxExpressionContainer(v) => v.node_id(),
+                Self::JsxSpreadChild(v) => v.node_id(),
+                Self::JsxElement(v) => v.node_id(),
+                Self::JsxFragment(v) => v.node_id(),
+            } == match other {
+                Self::JsxText(v) => v.node_id(),
+                Self::JsxExpressionContainer(v) => v.node_id(),
+                Self::JsxSpreadChild(v) => v.node_id(),
+                Self::JsxElement(v) => v.node_id(),
+                Self::JsxFragment(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for JsxChildData<B> {}
+impl<B> ::core::hash::Hash for JsxChildData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::JsxText(v) => v.hash(state),
+            Self::JsxExpressionContainer(v) => v.hash(state),
+            Self::JsxSpreadChild(v) => v.hash(state),
+            Self::JsxElement(v) => v.hash(state),
+            Self::JsxFragment(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for JsxChildData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::JsxText(v) => f.debug_tuple("JsxText").field(v).finish(),
+            Self::JsxExpressionContainer(v) => {
+                f.debug_tuple("JsxExpressionContainer").field(v).finish()
+            }
+            Self::JsxSpreadChild(v) => f.debug_tuple("JsxSpreadChild").field(v).finish(),
+            Self::JsxElement(v) => f.debug_tuple("JsxElement").field(v).finish(),
+            Self::JsxFragment(v) => f.debug_tuple("JsxFragment").field(v).finish(),
+        }
+    }
 }
 #[repr(C)]
 struct AstEnumDataRepr<B> {
@@ -1257,7 +3326,6 @@ struct AstEnumDataRepr<B> {
 }
 /// The typed wrapper for the concrete node stored at a node ID.
 #[repr(C, u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NodeKindData<B = Brand<'static>> {
     Program(Program<B>) = NodeKind::Program as u8,
     Super(Super<B>) = NodeKind::Super as u8,
@@ -1447,6 +3515,265 @@ pub enum NodeKindData<B = Brand<'static>> {
     JsxEmptyExpression(JsxEmptyExpression<B>) = NodeKind::JsxEmptyExpression as u8,
     JsxText(JsxText<B>) = NodeKind::JsxText as u8,
     JsxSpreadChild(JsxSpreadChild<B>) = NodeKind::JsxSpreadChild as u8,
+}
+impl<B> ::core::clone::Clone for NodeKindData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for NodeKindData<B> {}
+impl<B> ::core::cmp::PartialEq for NodeKindData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && self.node_id() == other.node_id()
+    }
+}
+impl<B> ::core::cmp::Eq for NodeKindData<B> {}
+impl<B> ::core::hash::Hash for NodeKindData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        self.node_id().hash(state);
+    }
+}
+impl<B> ::core::fmt::Debug for NodeKindData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::Program(v) => f.debug_tuple("Program").field(v).finish(),
+            Self::Super(v) => f.debug_tuple("Super").field(v).finish(),
+            Self::ThisExpression(v) => f.debug_tuple("ThisExpression").field(v).finish(),
+            Self::StringLiteral(v) => f.debug_tuple("StringLiteral").field(v).finish(),
+            Self::NumericLiteral(v) => f.debug_tuple("NumericLiteral").field(v).finish(),
+            Self::BigIntLiteral(v) => f.debug_tuple("BigIntLiteral").field(v).finish(),
+            Self::BooleanLiteral(v) => f.debug_tuple("BooleanLiteral").field(v).finish(),
+            Self::NullLiteral(v) => f.debug_tuple("NullLiteral").field(v).finish(),
+            Self::RegExpLiteral(v) => f.debug_tuple("RegExpLiteral").field(v).finish(),
+            Self::TemplateLiteral(v) => f.debug_tuple("TemplateLiteral").field(v).finish(),
+            Self::TemplateElement(v) => f.debug_tuple("TemplateElement").field(v).finish(),
+            Self::IdentifierReference(v) => f.debug_tuple("IdentifierReference").field(v).finish(),
+            Self::PrivateIdentifier(v) => f.debug_tuple("PrivateIdentifier").field(v).finish(),
+            Self::BindingIdentifier(v) => f.debug_tuple("BindingIdentifier").field(v).finish(),
+            Self::IdentifierName(v) => f.debug_tuple("IdentifierName").field(v).finish(),
+            Self::LabelIdentifier(v) => f.debug_tuple("LabelIdentifier").field(v).finish(),
+            Self::AssignmentPattern(v) => f.debug_tuple("AssignmentPattern").field(v).finish(),
+            Self::BindingRestElement(v) => f.debug_tuple("BindingRestElement").field(v).finish(),
+            Self::ArrayPattern(v) => f.debug_tuple("ArrayPattern").field(v).finish(),
+            Self::ObjectPattern(v) => f.debug_tuple("ObjectPattern").field(v).finish(),
+            Self::BindingProperty(v) => f.debug_tuple("BindingProperty").field(v).finish(),
+            Self::BinaryExpression(v) => f.debug_tuple("BinaryExpression").field(v).finish(),
+            Self::LogicalExpression(v) => f.debug_tuple("LogicalExpression").field(v).finish(),
+            Self::ConditionalExpression(v) => {
+                f.debug_tuple("ConditionalExpression").field(v).finish()
+            }
+            Self::UnaryExpression(v) => f.debug_tuple("UnaryExpression").field(v).finish(),
+            Self::UpdateExpression(v) => f.debug_tuple("UpdateExpression").field(v).finish(),
+            Self::AssignmentExpression(v) => {
+                f.debug_tuple("AssignmentExpression").field(v).finish()
+            }
+            Self::VariableDeclaration(v) => f.debug_tuple("VariableDeclaration").field(v).finish(),
+            Self::VariableDeclarator(v) => f.debug_tuple("VariableDeclarator").field(v).finish(),
+            Self::IfStatement(v) => f.debug_tuple("IfStatement").field(v).finish(),
+            Self::SwitchStatement(v) => f.debug_tuple("SwitchStatement").field(v).finish(),
+            Self::SwitchCase(v) => f.debug_tuple("SwitchCase").field(v).finish(),
+            Self::ForStatement(v) => f.debug_tuple("ForStatement").field(v).finish(),
+            Self::ForInStatement(v) => f.debug_tuple("ForInStatement").field(v).finish(),
+            Self::ForOfStatement(v) => f.debug_tuple("ForOfStatement").field(v).finish(),
+            Self::TryStatement(v) => f.debug_tuple("TryStatement").field(v).finish(),
+            Self::CatchClause(v) => f.debug_tuple("CatchClause").field(v).finish(),
+            Self::BreakStatement(v) => f.debug_tuple("BreakStatement").field(v).finish(),
+            Self::ContinueStatement(v) => f.debug_tuple("ContinueStatement").field(v).finish(),
+            Self::LabeledStatement(v) => f.debug_tuple("LabeledStatement").field(v).finish(),
+            Self::ExpressionStatement(v) => f.debug_tuple("ExpressionStatement").field(v).finish(),
+            Self::ReturnStatement(v) => f.debug_tuple("ReturnStatement").field(v).finish(),
+            Self::ThrowStatement(v) => f.debug_tuple("ThrowStatement").field(v).finish(),
+            Self::DebuggerStatement(v) => f.debug_tuple("DebuggerStatement").field(v).finish(),
+            Self::EmptyStatement(v) => f.debug_tuple("EmptyStatement").field(v).finish(),
+            Self::Directive(v) => f.debug_tuple("Directive").field(v).finish(),
+            Self::Decorator(v) => f.debug_tuple("Decorator").field(v).finish(),
+            Self::Class(v) => f.debug_tuple("Class").field(v).finish(),
+            Self::ClassBody(v) => f.debug_tuple("ClassBody").field(v).finish(),
+            Self::MethodDefinition(v) => f.debug_tuple("MethodDefinition").field(v).finish(),
+            Self::PropertyDefinition(v) => f.debug_tuple("PropertyDefinition").field(v).finish(),
+            Self::StaticBlock(v) => f.debug_tuple("StaticBlock").field(v).finish(),
+            Self::Function(v) => f.debug_tuple("Function").field(v).finish(),
+            Self::FunctionBody(v) => f.debug_tuple("FunctionBody").field(v).finish(),
+            Self::BlockStatement(v) => f.debug_tuple("BlockStatement").field(v).finish(),
+            Self::WhileStatement(v) => f.debug_tuple("WhileStatement").field(v).finish(),
+            Self::DoWhileStatement(v) => f.debug_tuple("DoWhileStatement").field(v).finish(),
+            Self::WithStatement(v) => f.debug_tuple("WithStatement").field(v).finish(),
+            Self::FormalParameters(v) => f.debug_tuple("FormalParameters").field(v).finish(),
+            Self::FormalParameter(v) => f.debug_tuple("FormalParameter").field(v).finish(),
+            Self::FormalParameterRest(v) => f.debug_tuple("FormalParameterRest").field(v).finish(),
+            Self::ArrayExpression(v) => f.debug_tuple("ArrayExpression").field(v).finish(),
+            Self::ObjectExpression(v) => f.debug_tuple("ObjectExpression").field(v).finish(),
+            Self::SpreadElement(v) => f.debug_tuple("SpreadElement").field(v).finish(),
+            Self::ObjectProperty(v) => f.debug_tuple("ObjectProperty").field(v).finish(),
+            Self::ParenthesizedExpression(v) => {
+                f.debug_tuple("ParenthesizedExpression").field(v).finish()
+            }
+            Self::ArrowFunctionExpression(v) => {
+                f.debug_tuple("ArrowFunctionExpression").field(v).finish()
+            }
+            Self::SequenceExpression(v) => f.debug_tuple("SequenceExpression").field(v).finish(),
+            Self::MemberExpression(v) => f.debug_tuple("MemberExpression").field(v).finish(),
+            Self::CallExpression(v) => f.debug_tuple("CallExpression").field(v).finish(),
+            Self::ChainExpression(v) => f.debug_tuple("ChainExpression").field(v).finish(),
+            Self::TaggedTemplateExpression(v) => {
+                f.debug_tuple("TaggedTemplateExpression").field(v).finish()
+            }
+            Self::NewExpression(v) => f.debug_tuple("NewExpression").field(v).finish(),
+            Self::AwaitExpression(v) => f.debug_tuple("AwaitExpression").field(v).finish(),
+            Self::YieldExpression(v) => f.debug_tuple("YieldExpression").field(v).finish(),
+            Self::MetaProperty(v) => f.debug_tuple("MetaProperty").field(v).finish(),
+            Self::ImportExpression(v) => f.debug_tuple("ImportExpression").field(v).finish(),
+            Self::ImportDeclaration(v) => f.debug_tuple("ImportDeclaration").field(v).finish(),
+            Self::ImportSpecifier(v) => f.debug_tuple("ImportSpecifier").field(v).finish(),
+            Self::ImportDefaultSpecifier(v) => {
+                f.debug_tuple("ImportDefaultSpecifier").field(v).finish()
+            }
+            Self::ImportNamespaceSpecifier(v) => {
+                f.debug_tuple("ImportNamespaceSpecifier").field(v).finish()
+            }
+            Self::ImportAttribute(v) => f.debug_tuple("ImportAttribute").field(v).finish(),
+            Self::ExportNamedDeclaration(v) => {
+                f.debug_tuple("ExportNamedDeclaration").field(v).finish()
+            }
+            Self::ExportDefaultDeclaration(v) => {
+                f.debug_tuple("ExportDefaultDeclaration").field(v).finish()
+            }
+            Self::ExportAllDeclaration(v) => {
+                f.debug_tuple("ExportAllDeclaration").field(v).finish()
+            }
+            Self::ExportSpecifier(v) => f.debug_tuple("ExportSpecifier").field(v).finish(),
+            Self::Hashbang(v) => f.debug_tuple("Hashbang").field(v).finish(),
+            Self::TsFunction(v) => f.debug_tuple("TsFunction").field(v).finish(),
+            Self::TsMethodDefinition(v) => f.debug_tuple("TsMethodDefinition").field(v).finish(),
+            Self::TsTypeAnnotation(v) => f.debug_tuple("TsTypeAnnotation").field(v).finish(),
+            Self::TsAnyKeyword(v) => f.debug_tuple("TsAnyKeyword").field(v).finish(),
+            Self::TsUnknownKeyword(v) => f.debug_tuple("TsUnknownKeyword").field(v).finish(),
+            Self::TsNeverKeyword(v) => f.debug_tuple("TsNeverKeyword").field(v).finish(),
+            Self::TsVoidKeyword(v) => f.debug_tuple("TsVoidKeyword").field(v).finish(),
+            Self::TsNullKeyword(v) => f.debug_tuple("TsNullKeyword").field(v).finish(),
+            Self::TsUndefinedKeyword(v) => f.debug_tuple("TsUndefinedKeyword").field(v).finish(),
+            Self::TsStringKeyword(v) => f.debug_tuple("TsStringKeyword").field(v).finish(),
+            Self::TsNumberKeyword(v) => f.debug_tuple("TsNumberKeyword").field(v).finish(),
+            Self::TsBigIntKeyword(v) => f.debug_tuple("TsBigIntKeyword").field(v).finish(),
+            Self::TsBooleanKeyword(v) => f.debug_tuple("TsBooleanKeyword").field(v).finish(),
+            Self::TsSymbolKeyword(v) => f.debug_tuple("TsSymbolKeyword").field(v).finish(),
+            Self::TsObjectKeyword(v) => f.debug_tuple("TsObjectKeyword").field(v).finish(),
+            Self::TsIntrinsicKeyword(v) => f.debug_tuple("TsIntrinsicKeyword").field(v).finish(),
+            Self::TsThisType(v) => f.debug_tuple("TsThisType").field(v).finish(),
+            Self::TsTypeReference(v) => f.debug_tuple("TsTypeReference").field(v).finish(),
+            Self::TsQualifiedName(v) => f.debug_tuple("TsQualifiedName").field(v).finish(),
+            Self::TsTypeQuery(v) => f.debug_tuple("TsTypeQuery").field(v).finish(),
+            Self::TsImportType(v) => f.debug_tuple("TsImportType").field(v).finish(),
+            Self::TsTypeParameter(v) => f.debug_tuple("TsTypeParameter").field(v).finish(),
+            Self::TsTypeParameterDeclaration(v) => f
+                .debug_tuple("TsTypeParameterDeclaration")
+                .field(v)
+                .finish(),
+            Self::TsTypeParameterInstantiation(v) => f
+                .debug_tuple("TsTypeParameterInstantiation")
+                .field(v)
+                .finish(),
+            Self::TsLiteralType(v) => f.debug_tuple("TsLiteralType").field(v).finish(),
+            Self::TsTemplateLiteralType(v) => {
+                f.debug_tuple("TsTemplateLiteralType").field(v).finish()
+            }
+            Self::TsArrayType(v) => f.debug_tuple("TsArrayType").field(v).finish(),
+            Self::TsIndexedAccessType(v) => f.debug_tuple("TsIndexedAccessType").field(v).finish(),
+            Self::TsTupleType(v) => f.debug_tuple("TsTupleType").field(v).finish(),
+            Self::TsNamedTupleMember(v) => f.debug_tuple("TsNamedTupleMember").field(v).finish(),
+            Self::TsOptionalType(v) => f.debug_tuple("TsOptionalType").field(v).finish(),
+            Self::TsRestType(v) => f.debug_tuple("TsRestType").field(v).finish(),
+            Self::TsJsDocNullableType(v) => f.debug_tuple("TsJsDocNullableType").field(v).finish(),
+            Self::TsJsDocNonNullableType(v) => {
+                f.debug_tuple("TsJsDocNonNullableType").field(v).finish()
+            }
+            Self::TsJsDocUnknownType(v) => f.debug_tuple("TsJsDocUnknownType").field(v).finish(),
+            Self::TsUnionType(v) => f.debug_tuple("TsUnionType").field(v).finish(),
+            Self::TsIntersectionType(v) => f.debug_tuple("TsIntersectionType").field(v).finish(),
+            Self::TsConditionalType(v) => f.debug_tuple("TsConditionalType").field(v).finish(),
+            Self::TsInferType(v) => f.debug_tuple("TsInferType").field(v).finish(),
+            Self::TsTypeOperator(v) => f.debug_tuple("TsTypeOperator").field(v).finish(),
+            Self::TsParenthesizedType(v) => f.debug_tuple("TsParenthesizedType").field(v).finish(),
+            Self::TsFunctionType(v) => f.debug_tuple("TsFunctionType").field(v).finish(),
+            Self::TsConstructorType(v) => f.debug_tuple("TsConstructorType").field(v).finish(),
+            Self::TsTypePredicate(v) => f.debug_tuple("TsTypePredicate").field(v).finish(),
+            Self::TsTypeLiteral(v) => f.debug_tuple("TsTypeLiteral").field(v).finish(),
+            Self::TsMappedType(v) => f.debug_tuple("TsMappedType").field(v).finish(),
+            Self::TsPropertySignature(v) => f.debug_tuple("TsPropertySignature").field(v).finish(),
+            Self::TsMethodSignature(v) => f.debug_tuple("TsMethodSignature").field(v).finish(),
+            Self::TsCallSignatureDeclaration(v) => f
+                .debug_tuple("TsCallSignatureDeclaration")
+                .field(v)
+                .finish(),
+            Self::TsConstructSignatureDeclaration(v) => f
+                .debug_tuple("TsConstructSignatureDeclaration")
+                .field(v)
+                .finish(),
+            Self::TsIndexSignature(v) => f.debug_tuple("TsIndexSignature").field(v).finish(),
+            Self::TsTypeAliasDeclaration(v) => {
+                f.debug_tuple("TsTypeAliasDeclaration").field(v).finish()
+            }
+            Self::TsInterfaceDeclaration(v) => {
+                f.debug_tuple("TsInterfaceDeclaration").field(v).finish()
+            }
+            Self::TsInterfaceBody(v) => f.debug_tuple("TsInterfaceBody").field(v).finish(),
+            Self::TsInterfaceHeritage(v) => f.debug_tuple("TsInterfaceHeritage").field(v).finish(),
+            Self::TsClassImplements(v) => f.debug_tuple("TsClassImplements").field(v).finish(),
+            Self::TsEnumDeclaration(v) => f.debug_tuple("TsEnumDeclaration").field(v).finish(),
+            Self::TsEnumBody(v) => f.debug_tuple("TsEnumBody").field(v).finish(),
+            Self::TsEnumMember(v) => f.debug_tuple("TsEnumMember").field(v).finish(),
+            Self::TsModuleDeclaration(v) => f.debug_tuple("TsModuleDeclaration").field(v).finish(),
+            Self::TsModuleBlock(v) => f.debug_tuple("TsModuleBlock").field(v).finish(),
+            Self::TsGlobalDeclaration(v) => f.debug_tuple("TsGlobalDeclaration").field(v).finish(),
+            Self::TsParameterProperty(v) => f.debug_tuple("TsParameterProperty").field(v).finish(),
+            Self::TsThisParameter(v) => f.debug_tuple("TsThisParameter").field(v).finish(),
+            Self::TsAsExpression(v) => f.debug_tuple("TsAsExpression").field(v).finish(),
+            Self::TsSatisfiesExpression(v) => {
+                f.debug_tuple("TsSatisfiesExpression").field(v).finish()
+            }
+            Self::TsTypeAssertion(v) => f.debug_tuple("TsTypeAssertion").field(v).finish(),
+            Self::TsNonNullExpression(v) => f.debug_tuple("TsNonNullExpression").field(v).finish(),
+            Self::TsInstantiationExpression(v) => {
+                f.debug_tuple("TsInstantiationExpression").field(v).finish()
+            }
+            Self::TsExportAssignment(v) => f.debug_tuple("TsExportAssignment").field(v).finish(),
+            Self::TsNamespaceExportDeclaration(v) => f
+                .debug_tuple("TsNamespaceExportDeclaration")
+                .field(v)
+                .finish(),
+            Self::TsImportEqualsDeclaration(v) => {
+                f.debug_tuple("TsImportEqualsDeclaration").field(v).finish()
+            }
+            Self::TsExternalModuleReference(v) => {
+                f.debug_tuple("TsExternalModuleReference").field(v).finish()
+            }
+            Self::TsIndexSignatureParameter(v) => {
+                f.debug_tuple("TsIndexSignatureParameter").field(v).finish()
+            }
+            Self::JsxElement(v) => f.debug_tuple("JsxElement").field(v).finish(),
+            Self::JsxOpeningElement(v) => f.debug_tuple("JsxOpeningElement").field(v).finish(),
+            Self::JsxClosingElement(v) => f.debug_tuple("JsxClosingElement").field(v).finish(),
+            Self::JsxFragment(v) => f.debug_tuple("JsxFragment").field(v).finish(),
+            Self::JsxOpeningFragment(v) => f.debug_tuple("JsxOpeningFragment").field(v).finish(),
+            Self::JsxClosingFragment(v) => f.debug_tuple("JsxClosingFragment").field(v).finish(),
+            Self::JsxIdentifier(v) => f.debug_tuple("JsxIdentifier").field(v).finish(),
+            Self::JsxNamespacedName(v) => f.debug_tuple("JsxNamespacedName").field(v).finish(),
+            Self::JsxMemberExpression(v) => f.debug_tuple("JsxMemberExpression").field(v).finish(),
+            Self::JsxAttribute(v) => f.debug_tuple("JsxAttribute").field(v).finish(),
+            Self::JsxSpreadAttribute(v) => f.debug_tuple("JsxSpreadAttribute").field(v).finish(),
+            Self::JsxExpressionContainer(v) => {
+                f.debug_tuple("JsxExpressionContainer").field(v).finish()
+            }
+            Self::JsxEmptyExpression(v) => f.debug_tuple("JsxEmptyExpression").field(v).finish(),
+            Self::JsxText(v) => f.debug_tuple("JsxText").field(v).finish(),
+            Self::JsxSpreadChild(v) => f.debug_tuple("JsxSpreadChild").field(v).finish(),
+        }
+    }
 }
 const _: () = {
     assert!(
