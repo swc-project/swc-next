@@ -139,9 +139,9 @@ pub(super) struct Reduction {
     /// Bindings that may be inlined, in tree order.
     inline_candidates: Vec<InlineCandidate>,
     /// Reads that an equality comparison with a constant holds, as `a` in
-    /// `a === "b"`. Inlining a constant there folds the comparison, so such
-    /// a read costs nothing; see `inline`.
-    compared_reads: IdSet<NodeId>,
+    /// `a === "b"`, with the operator and the constant. Inlining a constant
+    /// that folds the comparison there costs nothing; see `inline`.
+    compared_reads: FxHashMap<NodeId, (BinaryOperator, Expr)>,
     /// Single-use functions that move to their use.
     pub(super) moved: MovedFunctions,
     /// Branches whose tests are constant, by the node of the `if`, `while`,
@@ -1605,7 +1605,8 @@ impl Reduction {
                     if ast.node_kind(read.node_id()) == NodeKind::IdentifierReference
                         && Value::of(ast, other).is_some()
                     {
-                        self.compared_reads.insert(read.node_id());
+                        self.compared_reads
+                            .insert(read.node_id(), (binary.operator(ast), other));
                     }
                 }
             }
@@ -1648,10 +1649,19 @@ impl Reduction {
             };
             let uses: Vec<_> = self.live_uses(semantic, symbol).collect();
             let name = (context.name_length)(ast, binding);
-            // A comparison with a constant folds, so its read costs nothing.
+            // A comparison with a constant that folds costs nothing.
             let printed = uses
                 .iter()
-                .filter(|id| !self.compared_reads.contains(semantic.reference(**id).node))
+                .filter(|id| {
+                    !self
+                        .compared_reads
+                        .get(&semantic.reference(**id).node)
+                        .is_some_and(|&(operator, other)| {
+                            Value::of(ast, other).is_some_and(|other| {
+                                Value::binary(ast, operator, value, other).is_some()
+                            })
+                        })
+                })
                 .count();
             // The declarator `a=value,` is removed.
             if uses.is_empty()

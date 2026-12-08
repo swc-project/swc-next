@@ -1,1 +1,1 @@
-export function a(){return d()}export function e(t){let n="production";return[n,n,n===t]}export function h(){return"a long constant string"}
+export function a(){return d()}export function e(n){let t="production";return[t,t,t===n]}export function h(){return"a long constant string"}export function i(n){let t="some long value";return t==1n||t==2n||n(t)}
