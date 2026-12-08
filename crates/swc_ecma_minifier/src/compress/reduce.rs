@@ -100,6 +100,8 @@ pub(super) struct Reduction {
     /// Plain writes to a name, from `Declarations::writes`.
     writes: FxHashMap<NodeId, Write>,
     removed_symbols: IdSet<SymbolId>,
+    /// The names in `Declarations::block_functions`.
+    block_functions: FxHashSet<Vec<u8>>,
     inlined_symbols: IdSet<SymbolId>,
     /// The code that removing each declaration removes, or `None` for a
     /// declarator in skipped code, whose references the dead-code walk
@@ -674,6 +676,13 @@ pub(super) struct Context<'s, 'a> {
 }
 
 impl Reduction {
+    /// Whether a `let` or `const` named `name` can keep a function in a
+    /// nested block from binding its name in the enclosing function; see
+    /// `Declarations::blocks_function`.
+    pub(super) fn blocks_function(&self, ast: &Ast<'_>, name: AstWtf8) -> bool {
+        self.block_functions.contains(ast.get_wtf8(name).as_bytes())
+    }
+
     pub(super) fn build(ast: &mut Ast<'_>, context: &Context<'_, '_>) -> Self {
         let mut reduction = Self::default();
         let options = context.options;
@@ -694,15 +703,18 @@ impl Reduction {
         let mut declarations = Declarations::scan(ast);
         for entry in context.semantic.iter_symbols() {
             let flags = entry.symbol.flags;
+            // Strict code has no such binding in the enclosing function.
             let in_block = || {
                 context.semantic.declarations(entry.id).any(|declaration| {
-                    !matches!(
-                        context.semantic.scope(declaration.scope).kind,
-                        ScopeKind::Function
-                            | ScopeKind::FunctionBody
-                            | ScopeKind::Global
-                            | ScopeKind::Module
-                    )
+                    let scope = context.semantic.scope(declaration.scope);
+                    !scope.flags.strict
+                        && !matches!(
+                            scope.kind,
+                            ScopeKind::Function
+                                | ScopeKind::FunctionBody
+                                | ScopeKind::Global
+                                | ScopeKind::Module
+                        )
                 })
             };
             if flags.contains(SymbolFlags::FUNCTION)
@@ -712,6 +724,7 @@ impl Reduction {
                 declarations.block_functions.insert(name);
             }
         }
+        reduction.block_functions = declarations.block_functions.clone();
         if options.reduce_funcs {
             reduction.moved = MovedFunctions::collect(ast, context, &declarations);
             reduction.update_moved(ast, context, &declarations);
