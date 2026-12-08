@@ -21,8 +21,9 @@ use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, Ast, CallExpression, Expr,
     ExprData, FormalParameterItem, FormalParameterItemData, FormalParameterPatternData,
-    FormalParameters, Function, FunctionBody, NodeId, NodeKindData, ScopeId, StmtData,
-    TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryOperator, Visit, VisitWith,
+    FormalParameters, Function, FunctionBody, NodeId, NodeKindData, ObjectProperty, ScopeId,
+    StmtData, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryOperator, Visit,
+    VisitWith,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
 
@@ -438,6 +439,16 @@ impl<'ast> TraverseMut<'ast> for Substitute<'_> {
             return TraverseAction::Skip;
         }
         self.changed.push(false);
+        TraverseAction::Continue
+    }
+
+    fn exit_object_property(
+        &mut self,
+        node: ObjectProperty,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<ObjectProperty> {
+        // `{ a }` becomes `{ a: 1 }`.
+        super::expand_shorthand(ctx.ast, node);
         TraverseAction::Continue
     }
 

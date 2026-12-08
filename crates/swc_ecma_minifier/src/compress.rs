@@ -1223,6 +1223,20 @@ fn binding_name(ast: &Ast<'_>, pattern: BindingPattern) -> Option<AstUtf8> {
 }
 
 /// Whether a shorthand property's key still spells `name`.
+/// Expands a shorthand property, as `{ a }`, whose value is no longer a
+/// read of its key's name.
+fn expand_shorthand(ast: &mut Ast<'_>, node: ObjectProperty) {
+    if node.shorthand(ast) {
+        let name = match ast.expr_data(node.value(ast)) {
+            ExprData::IdentifierReference(reference) => Some(reference.name(ast)),
+            _ => None,
+        };
+        if !key_is(ast, node.key(ast), name) {
+            node.set_shorthand(ast, false);
+        }
+    }
+}
+
 fn key_is(ast: &Ast<'_>, key: PropertyKey, name: Option<AstUtf8>) -> bool {
     matches!(ast.property_key_data(key), PropertyKeyData::IdentifierName(key)
         if name.is_some_and(|name| ast.get_utf8(name) == ast.get_utf8(key.name(ast))))
@@ -2936,15 +2950,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         // The value may have been replaced or renamed.
         let ast = &mut *ctx.ast;
         self.rename_property(ast, node.key(ast));
-        if node.shorthand(ast) {
-            let name = match ast.expr_data(node.value(ast)) {
-                ExprData::IdentifierReference(reference) => Some(reference.name(ast)),
-                _ => None,
-            };
-            if !key_is(ast, node.key(ast), name) {
-                node.set_shorthand(ast, false);
-            }
-        }
+        expand_shorthand(ast, node);
         if self.options.properties {
             properties::object_property(ast, node);
         }
