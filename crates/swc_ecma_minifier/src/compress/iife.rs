@@ -42,6 +42,11 @@ pub(super) struct Inline {
     /// `a === null || a === void 0` to `a == null` and `a ? a : b` to
     /// `a || b`, which leaves the other one.
     pairs: FxHashMap<NodeId, (Read, Read)>,
+    /// Calls that initialize a variable with the function that they return,
+    /// as in `var a = (function () { return function () {}; })()`. The
+    /// analysis does not see a function there, so `reduce_funcs` would move
+    /// it only on a second pass.
+    kept: IdSet<NodeId>,
     /// Reads that `collapse_vars` would target outside a function, and
     /// uses that a function would move to; see
     /// `Reduction::nested_collapse_reads` and `MovedFunctions::nested_uses`.
@@ -76,6 +81,17 @@ impl Inline {
         let mut transparent = IdSet::default();
         for index in 0..ast.node_count() {
             let node = NodeId::from_usize(index);
+            if let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(node)
+                && let Some(init) = declarator.init(ast)
+                && let ExprData::CallExpression(call) = ast.expr_data(skip_parentheses(ast, init))
+                && let Some((_, value)) = inlinable(ast, skip_parentheses(ast, call.callee(ast)))
+                && matches!(
+                    ast.expr_data(skip_parentheses(ast, value)),
+                    ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
+                )
+            {
+                inline.kept.insert(call.node_id());
+            }
             if let NodeKindData::CallExpression(call) = ast.kind_data(node) {
                 let callee = skip_parentheses(ast, call.callee(ast));
                 if !call.optional(ast) && inlinable(ast, callee).is_some() {
@@ -282,7 +298,10 @@ impl Compressor {
     /// Replaces a call of a function that only returns a value with the
     /// value, with each parameter read replaced with its argument.
     pub(super) fn inline_call(&mut self, ast: &mut Ast<'_>, call: CallExpression) -> Option<Expr> {
-        if call.optional(ast) || super::inline::noinline(ast, ast.span(call.node_id()).start) {
+        if call.optional(ast)
+            || self.candidates.inline.kept.contains(call.node_id())
+            || super::inline::noinline(ast, ast.span(call.node_id()).start)
+        {
             return None;
         }
         let (params, value) = inlinable(ast, skip_parentheses(ast, call.callee(ast)))?;
