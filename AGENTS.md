@@ -75,3 +75,11 @@
 ## Code Review
 
 For code reviews, use the [code-review skill](.agents/skills/code-review/SKILL.md).
+
+## Crate Guides
+
+Read the relevant crate-level `AGENTS.md` before working in these crates:
+
+- [crates/swc/AGENTS.md](crates/swc/AGENTS.md): configuration philosophy, naming, option precedence, and JS/Rust config boundaries.
+- [crates/swc_ecma_ast/AGENTS.md](crates/swc_ecma_ast/AGENTS.md): branding architecture and soundness boundaries for the AST crate.
+- [crates/swc_ecma_transformer_v1/AGENTS.md](crates/swc_ecma_transformer_v1/AGENTS.md): guidelines for porting legacy SWC transformer passes, divergence ADRs, and visitor/traversal selection.

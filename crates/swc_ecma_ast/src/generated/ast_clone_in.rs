@@ -1,10 +1,9 @@
 #![allow(unused, clippy::manual_map)]
-use crate::{Ast, CloneIn, GetSpan, NodeKind};
-use crate::{ast::*, node_id::*};
-impl<'a> CloneIn<'a> for Program {
-    type Cloned = Program;
+use crate::{Ast, CloneIn, GetSpan, NodeKind, ast::*, node_id::*};
+impl<'a, B> CloneIn<'a, B> for Program<B> {
+    type Cloned = Program<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let directives = self.directives(ast).clone_in(ast);
         let body = self.body(ast).clone_in(ast);
@@ -12,11 +11,11 @@ impl<'a> CloneIn<'a> for Program {
         ast.program(span, directives, body, hashbang)
     }
 }
-impl<'a> CloneIn<'a> for Stmt {
-    type Cloned = Stmt;
+impl<'a, B> CloneIn<'a, B> for Stmt<B> {
+    type Cloned = Stmt<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::BlockStatement => Self::BlockStatement(BlockStatement(self.0).clone_in(ast)),
             NodeKind::BreakStatement => Self::BreakStatement(BreakStatement(self.0).clone_in(ast)),
@@ -82,11 +81,11 @@ impl<'a> CloneIn<'a> for Stmt {
         }
     }
 }
-impl<'a> CloneIn<'a> for Decl {
-    type Cloned = Decl;
+impl<'a, B> CloneIn<'a, B> for Decl<B> {
+    type Cloned = Decl<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::VariableDeclaration => {
                 Self::VariableDeclaration(VariableDeclaration(self.0).clone_in(ast))
@@ -116,11 +115,11 @@ impl<'a> CloneIn<'a> for Decl {
         }
     }
 }
-impl<'a> CloneIn<'a> for Expr {
-    type Cloned = Expr;
+impl<'a, B> CloneIn<'a, B> for Expr<B> {
+    type Cloned = Expr<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::IdentifierReference => {
                 Self::IdentifierReference(IdentifierReference(self.0).clone_in(ast))
@@ -214,11 +213,11 @@ impl<'a> CloneIn<'a> for Expr {
         }
     }
 }
-impl<'a> CloneIn<'a> for BindingPattern {
-    type Cloned = BindingPattern;
+impl<'a, B> CloneIn<'a, B> for BindingPattern<B> {
+    type Cloned = BindingPattern<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::BindingIdentifier => {
                 Self::BindingIdentifier(BindingIdentifier(self.0).clone_in(ast))
@@ -243,11 +242,11 @@ impl<'a> CloneIn<'a> for BindingPattern {
         }
     }
 }
-impl<'a> CloneIn<'a> for AssignmentTarget {
-    type Cloned = AssignmentTarget;
+impl<'a, B> CloneIn<'a, B> for AssignmentTarget<B> {
+    type Cloned = AssignmentTarget<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::MemberExpression
@@ -267,11 +266,11 @@ impl<'a> CloneIn<'a> for AssignmentTarget {
         }
     }
 }
-impl<'a> CloneIn<'a> for SimpleAssignmentTarget {
-    type Cloned = SimpleAssignmentTarget;
+impl<'a, B> CloneIn<'a, B> for SimpleAssignmentTarget<B> {
+    type Cloned = SimpleAssignmentTarget<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::IdentifierReference => {
                 Self::IdentifierReference(IdentifierReference(self.0).clone_in(ast))
@@ -293,11 +292,11 @@ impl<'a> CloneIn<'a> for SimpleAssignmentTarget {
         }
     }
 }
-impl<'a> CloneIn<'a> for PropertyKey {
-    type Cloned = PropertyKey;
+impl<'a, B> CloneIn<'a, B> for PropertyKey<B> {
+    type Cloned = PropertyKey<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::IdentifierName => Self::IdentifierName(IdentifierName(self.0).clone_in(ast)),
             NodeKind::IdentifierReference
@@ -344,11 +343,11 @@ impl<'a> CloneIn<'a> for PropertyKey {
         }
     }
 }
-impl<'a> CloneIn<'a> for ModuleExportName {
-    type Cloned = ModuleExportName;
+impl<'a, B> CloneIn<'a, B> for ModuleExportName<B> {
+    type Cloned = ModuleExportName<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::IdentifierName => Self::IdentifierName(IdentifierName(self.0).clone_in(ast)),
             NodeKind::StringLiteral => Self::StringLiteral(StringLiteral(self.0).clone_in(ast)),
@@ -356,11 +355,11 @@ impl<'a> CloneIn<'a> for ModuleExportName {
         }
     }
 }
-impl<'a> CloneIn<'a> for Argument {
-    type Cloned = Argument;
+impl<'a, B> CloneIn<'a, B> for Argument<B> {
+    type Cloned = Argument<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::ThisExpression
@@ -407,11 +406,11 @@ impl<'a> CloneIn<'a> for Argument {
         }
     }
 }
-impl<'a> CloneIn<'a> for ObjectPropertyKind {
-    type Cloned = ObjectPropertyKind;
+impl<'a, B> CloneIn<'a, B> for ObjectPropertyKind<B> {
+    type Cloned = ObjectPropertyKind<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::ObjectProperty => Self::ObjectProperty(ObjectProperty(self.0).clone_in(ast)),
             NodeKind::SpreadElement => Self::SpreadElement(SpreadElement(self.0).clone_in(ast)),
@@ -419,11 +418,11 @@ impl<'a> CloneIn<'a> for ObjectPropertyKind {
         }
     }
 }
-impl<'a> CloneIn<'a> for ForStatementInit {
-    type Cloned = ForStatementInit;
+impl<'a, B> CloneIn<'a, B> for ForStatementInit<B> {
+    type Cloned = ForStatementInit<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::VariableDeclaration => {
                 Self::VariableDeclaration(VariableDeclaration(self.0).clone_in(ast))
@@ -472,11 +471,11 @@ impl<'a> CloneIn<'a> for ForStatementInit {
         }
     }
 }
-impl<'a> CloneIn<'a> for ForStatementLeft {
-    type Cloned = ForStatementLeft;
+impl<'a, B> CloneIn<'a, B> for ForStatementLeft<B> {
+    type Cloned = ForStatementLeft<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::VariableDeclaration => {
                 Self::VariableDeclaration(VariableDeclaration(self.0).clone_in(ast))
@@ -495,11 +494,11 @@ impl<'a> CloneIn<'a> for ForStatementLeft {
         }
     }
 }
-impl<'a> CloneIn<'a> for ArrowFunctionBody {
-    type Cloned = ArrowFunctionBody;
+impl<'a, B> CloneIn<'a, B> for ArrowFunctionBody<B> {
+    type Cloned = ArrowFunctionBody<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::FunctionBody => Self::FunctionBody(FunctionBody(self.0).clone_in(ast)),
             NodeKind::IdentifierReference
@@ -546,11 +545,11 @@ impl<'a> CloneIn<'a> for ArrowFunctionBody {
         }
     }
 }
-impl<'a> CloneIn<'a> for FormalParameterItem {
-    type Cloned = FormalParameterItem;
+impl<'a, B> CloneIn<'a, B> for FormalParameterItem<B> {
+    type Cloned = FormalParameterItem<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::FormalParameter => {
                 Self::FormalParameter(FormalParameter(self.0).clone_in(ast))
@@ -562,11 +561,11 @@ impl<'a> CloneIn<'a> for FormalParameterItem {
         }
     }
 }
-impl<'a> CloneIn<'a> for FormalParameterPattern {
-    type Cloned = FormalParameterPattern;
+impl<'a, B> CloneIn<'a, B> for FormalParameterPattern<B> {
+    type Cloned = FormalParameterPattern<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::BindingIdentifier => {
                 Self::BindingIdentifier(BindingIdentifier(self.0).clone_in(ast))
@@ -577,11 +576,11 @@ impl<'a> CloneIn<'a> for FormalParameterPattern {
         }
     }
 }
-impl<'a> CloneIn<'a> for ClassElement {
-    type Cloned = ClassElement;
+impl<'a, B> CloneIn<'a, B> for ClassElement<B> {
+    type Cloned = ClassElement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::MethodDefinition => {
                 Self::MethodDefinition(MethodDefinition(self.0).clone_in(ast))
@@ -600,11 +599,11 @@ impl<'a> CloneIn<'a> for ClassElement {
         }
     }
 }
-impl<'a> CloneIn<'a> for ImportDeclarationSpecifier {
-    type Cloned = ImportDeclarationSpecifier;
+impl<'a, B> CloneIn<'a, B> for ImportDeclarationSpecifier<B> {
+    type Cloned = ImportDeclarationSpecifier<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::ImportSpecifier => {
                 Self::ImportSpecifier(ImportSpecifier(self.0).clone_in(ast))
@@ -619,11 +618,11 @@ impl<'a> CloneIn<'a> for ImportDeclarationSpecifier {
         }
     }
 }
-impl<'a> CloneIn<'a> for ExportDefaultDeclarationKind {
-    type Cloned = ExportDefaultDeclarationKind;
+impl<'a, B> CloneIn<'a, B> for ExportDefaultDeclarationKind<B> {
+    type Cloned = ExportDefaultDeclarationKind<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::Function => {
                 let concrete = Function(self.0);
@@ -687,92 +686,92 @@ impl<'a> CloneIn<'a> for ExportDefaultDeclarationKind {
         }
     }
 }
-impl<'a> CloneIn<'a> for Super {
-    type Cloned = Super;
+impl<'a, B> CloneIn<'a, B> for Super<B> {
+    type Cloned = Super<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.super_(span)
     }
 }
-impl<'a> CloneIn<'a> for ThisExpression {
-    type Cloned = ThisExpression;
+impl<'a, B> CloneIn<'a, B> for ThisExpression<B> {
+    type Cloned = ThisExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.this_expression(span)
     }
 }
-impl<'a> CloneIn<'a> for StringLiteral {
-    type Cloned = StringLiteral;
+impl<'a, B> CloneIn<'a, B> for StringLiteral<B> {
+    type Cloned = StringLiteral<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let value = self.value(ast).clone_in(ast);
         let raw = self.raw(ast).clone_in(ast);
         ast.string_literal(span, value, raw)
     }
 }
-impl<'a> CloneIn<'a> for NumericLiteral {
-    type Cloned = NumericLiteral;
+impl<'a, B> CloneIn<'a, B> for NumericLiteral<B> {
+    type Cloned = NumericLiteral<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let value = self.value(ast).clone_in(ast);
         let raw = self.raw(ast).clone_in(ast);
         ast.numeric_literal(span, value, raw)
     }
 }
-impl<'a> CloneIn<'a> for BigIntLiteral {
-    type Cloned = BigIntLiteral;
+impl<'a, B> CloneIn<'a, B> for BigIntLiteral<B> {
+    type Cloned = BigIntLiteral<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let raw = self.raw(ast).clone_in(ast);
         ast.big_int_literal(span, raw)
     }
 }
-impl<'a> CloneIn<'a> for BooleanLiteral {
-    type Cloned = BooleanLiteral;
+impl<'a, B> CloneIn<'a, B> for BooleanLiteral<B> {
+    type Cloned = BooleanLiteral<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let value = self.value(ast).clone_in(ast);
         ast.boolean_literal(span, value)
     }
 }
-impl<'a> CloneIn<'a> for NullLiteral {
-    type Cloned = NullLiteral;
+impl<'a, B> CloneIn<'a, B> for NullLiteral<B> {
+    type Cloned = NullLiteral<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.null_literal(span)
     }
 }
-impl<'a> CloneIn<'a> for RegExpLiteral {
-    type Cloned = RegExpLiteral;
+impl<'a, B> CloneIn<'a, B> for RegExpLiteral<B> {
+    type Cloned = RegExpLiteral<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let pattern = self.pattern(ast).clone_in(ast);
         let flags = self.flags(ast).clone_in(ast);
         ast.reg_exp_literal(span, pattern, flags)
     }
 }
-impl<'a> CloneIn<'a> for TemplateLiteral {
-    type Cloned = TemplateLiteral;
+impl<'a, B> CloneIn<'a, B> for TemplateLiteral<B> {
+    type Cloned = TemplateLiteral<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let quasis = self.quasis(ast).clone_in(ast);
         let expressions = self.expressions(ast).clone_in(ast);
         ast.template_literal(span, quasis, expressions)
     }
 }
-impl<'a> CloneIn<'a> for TemplateElement {
-    type Cloned = TemplateElement;
+impl<'a, B> CloneIn<'a, B> for TemplateElement<B> {
+    type Cloned = TemplateElement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let cooked = self.cooked(ast).clone_in(ast);
         let raw = self.raw(ast).clone_in(ast);
@@ -781,94 +780,94 @@ impl<'a> CloneIn<'a> for TemplateElement {
         ast.template_element(span, cooked, raw, tail, is_cooked_undefined)
     }
 }
-impl<'a> CloneIn<'a> for IdentifierReference {
-    type Cloned = IdentifierReference;
+impl<'a, B> CloneIn<'a, B> for IdentifierReference<B> {
+    type Cloned = IdentifierReference<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let name = self.name(ast).clone_in(ast);
         ast.identifier_reference(span, name)
     }
 }
-impl<'a> CloneIn<'a> for PrivateIdentifier {
-    type Cloned = PrivateIdentifier;
+impl<'a, B> CloneIn<'a, B> for PrivateIdentifier<B> {
+    type Cloned = PrivateIdentifier<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let name = self.name(ast).clone_in(ast);
         ast.private_identifier(span, name)
     }
 }
-impl<'a> CloneIn<'a> for BindingIdentifier {
-    type Cloned = BindingIdentifier;
+impl<'a, B> CloneIn<'a, B> for BindingIdentifier<B> {
+    type Cloned = BindingIdentifier<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let name = self.name(ast).clone_in(ast);
         ast.binding_identifier(span, name)
     }
 }
-impl<'a> CloneIn<'a> for IdentifierName {
-    type Cloned = IdentifierName;
+impl<'a, B> CloneIn<'a, B> for IdentifierName<B> {
+    type Cloned = IdentifierName<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let name = self.name(ast).clone_in(ast);
         ast.identifier_name(span, name)
     }
 }
-impl<'a> CloneIn<'a> for LabelIdentifier {
-    type Cloned = LabelIdentifier;
+impl<'a, B> CloneIn<'a, B> for LabelIdentifier<B> {
+    type Cloned = LabelIdentifier<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let name = self.name(ast).clone_in(ast);
         ast.label_identifier(span, name)
     }
 }
-impl<'a> CloneIn<'a> for AssignmentPattern {
-    type Cloned = AssignmentPattern;
+impl<'a, B> CloneIn<'a, B> for AssignmentPattern<B> {
+    type Cloned = AssignmentPattern<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let left = self.left(ast).clone_in(ast);
         let right = self.right(ast).clone_in(ast);
         ast.assignment_pattern(span, left, right)
     }
 }
-impl<'a> CloneIn<'a> for BindingRestElement {
-    type Cloned = BindingRestElement;
+impl<'a, B> CloneIn<'a, B> for BindingRestElement<B> {
+    type Cloned = BindingRestElement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let argument = self.argument(ast).clone_in(ast);
         ast.binding_rest_element(span, argument)
     }
 }
-impl<'a> CloneIn<'a> for ArrayPattern {
-    type Cloned = ArrayPattern;
+impl<'a, B> CloneIn<'a, B> for ArrayPattern<B> {
+    type Cloned = ArrayPattern<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let elements = self.elements(ast).clone_in(ast);
         let rest = self.rest(ast).clone_in(ast);
         ast.array_pattern(span, elements, rest)
     }
 }
-impl<'a> CloneIn<'a> for ObjectPattern {
-    type Cloned = ObjectPattern;
+impl<'a, B> CloneIn<'a, B> for ObjectPattern<B> {
+    type Cloned = ObjectPattern<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let properties = self.properties(ast).clone_in(ast);
         let rest = self.rest(ast).clone_in(ast);
         ast.object_pattern(span, properties, rest)
     }
 }
-impl<'a> CloneIn<'a> for BindingProperty {
-    type Cloned = BindingProperty;
+impl<'a, B> CloneIn<'a, B> for BindingProperty<B> {
+    type Cloned = BindingProperty<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let key = self.key(ast).clone_in(ast);
         let value = self.value(ast).clone_in(ast);
@@ -877,10 +876,10 @@ impl<'a> CloneIn<'a> for BindingProperty {
         ast.binding_property(span, key, value, shorthand, computed)
     }
 }
-impl<'a> CloneIn<'a> for BinaryExpression {
-    type Cloned = BinaryExpression;
+impl<'a, B> CloneIn<'a, B> for BinaryExpression<B> {
+    type Cloned = BinaryExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let left = self.left(ast).clone_in(ast);
         let right = self.right(ast).clone_in(ast);
@@ -888,10 +887,10 @@ impl<'a> CloneIn<'a> for BinaryExpression {
         ast.binary_expression(span, left, right, operator)
     }
 }
-impl<'a> CloneIn<'a> for LogicalExpression {
-    type Cloned = LogicalExpression;
+impl<'a, B> CloneIn<'a, B> for LogicalExpression<B> {
+    type Cloned = LogicalExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let left = self.left(ast).clone_in(ast);
         let right = self.right(ast).clone_in(ast);
@@ -899,10 +898,10 @@ impl<'a> CloneIn<'a> for LogicalExpression {
         ast.logical_expression(span, left, right, operator)
     }
 }
-impl<'a> CloneIn<'a> for ConditionalExpression {
-    type Cloned = ConditionalExpression;
+impl<'a, B> CloneIn<'a, B> for ConditionalExpression<B> {
+    type Cloned = ConditionalExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let test = self.test(ast).clone_in(ast);
         let consequent = self.consequent(ast).clone_in(ast);
@@ -910,20 +909,20 @@ impl<'a> CloneIn<'a> for ConditionalExpression {
         ast.conditional_expression(span, test, consequent, alternate)
     }
 }
-impl<'a> CloneIn<'a> for UnaryExpression {
-    type Cloned = UnaryExpression;
+impl<'a, B> CloneIn<'a, B> for UnaryExpression<B> {
+    type Cloned = UnaryExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let argument = self.argument(ast).clone_in(ast);
         let operator = self.operator(ast).clone_in(ast);
         ast.unary_expression(span, argument, operator)
     }
 }
-impl<'a> CloneIn<'a> for UpdateExpression {
-    type Cloned = UpdateExpression;
+impl<'a, B> CloneIn<'a, B> for UpdateExpression<B> {
+    type Cloned = UpdateExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let argument = self.argument(ast).clone_in(ast);
         let operator = self.operator(ast).clone_in(ast);
@@ -931,10 +930,10 @@ impl<'a> CloneIn<'a> for UpdateExpression {
         ast.update_expression(span, argument, operator, prefix)
     }
 }
-impl<'a> CloneIn<'a> for AssignmentExpression {
-    type Cloned = AssignmentExpression;
+impl<'a, B> CloneIn<'a, B> for AssignmentExpression<B> {
+    type Cloned = AssignmentExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let left = self.left(ast).clone_in(ast);
         let right = self.right(ast).clone_in(ast);
@@ -942,10 +941,10 @@ impl<'a> CloneIn<'a> for AssignmentExpression {
         ast.assignment_expression(span, left, right, operator)
     }
 }
-impl<'a> CloneIn<'a> for VariableDeclaration {
-    type Cloned = VariableDeclaration;
+impl<'a, B> CloneIn<'a, B> for VariableDeclaration<B> {
+    type Cloned = VariableDeclaration<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let kind = self.kind(ast).clone_in(ast);
         let declarators = self.declarators(ast).clone_in(ast);
@@ -953,10 +952,10 @@ impl<'a> CloneIn<'a> for VariableDeclaration {
         ast.variable_declaration(span, kind, declarators, declare)
     }
 }
-impl<'a> CloneIn<'a> for VariableDeclarator {
-    type Cloned = VariableDeclarator;
+impl<'a, B> CloneIn<'a, B> for VariableDeclarator<B> {
+    type Cloned = VariableDeclarator<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let id = self.id(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
@@ -965,10 +964,10 @@ impl<'a> CloneIn<'a> for VariableDeclarator {
         ast.variable_declarator(span, id, type_annotation, init, definite)
     }
 }
-impl<'a> CloneIn<'a> for IfStatement {
-    type Cloned = IfStatement;
+impl<'a, B> CloneIn<'a, B> for IfStatement<B> {
+    type Cloned = IfStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let test = self.test(ast).clone_in(ast);
         let consequent = self.consequent(ast).clone_in(ast);
@@ -976,30 +975,30 @@ impl<'a> CloneIn<'a> for IfStatement {
         ast.if_statement(span, test, consequent, alternate)
     }
 }
-impl<'a> CloneIn<'a> for SwitchStatement {
-    type Cloned = SwitchStatement;
+impl<'a, B> CloneIn<'a, B> for SwitchStatement<B> {
+    type Cloned = SwitchStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let discriminant = self.discriminant(ast).clone_in(ast);
         let cases = self.cases(ast).clone_in(ast);
         ast.switch_statement(span, discriminant, cases)
     }
 }
-impl<'a> CloneIn<'a> for SwitchCase {
-    type Cloned = SwitchCase;
+impl<'a, B> CloneIn<'a, B> for SwitchCase<B> {
+    type Cloned = SwitchCase<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let test = self.test(ast).clone_in(ast);
         let consequent = self.consequent(ast).clone_in(ast);
         ast.switch_case(span, test, consequent)
     }
 }
-impl<'a> CloneIn<'a> for ForStatement {
-    type Cloned = ForStatement;
+impl<'a, B> CloneIn<'a, B> for ForStatement<B> {
+    type Cloned = ForStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let init = self.init(ast).clone_in(ast);
         let test = self.test(ast).clone_in(ast);
@@ -1008,10 +1007,10 @@ impl<'a> CloneIn<'a> for ForStatement {
         ast.for_statement(span, init, test, update, body)
     }
 }
-impl<'a> CloneIn<'a> for ForInStatement {
-    type Cloned = ForInStatement;
+impl<'a, B> CloneIn<'a, B> for ForInStatement<B> {
+    type Cloned = ForInStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let left = self.left(ast).clone_in(ast);
         let right = self.right(ast).clone_in(ast);
@@ -1019,10 +1018,10 @@ impl<'a> CloneIn<'a> for ForInStatement {
         ast.for_in_statement(span, left, right, body)
     }
 }
-impl<'a> CloneIn<'a> for ForOfStatement {
-    type Cloned = ForOfStatement;
+impl<'a, B> CloneIn<'a, B> for ForOfStatement<B> {
+    type Cloned = ForOfStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let left = self.left(ast).clone_in(ast);
         let right = self.right(ast).clone_in(ast);
@@ -1031,10 +1030,10 @@ impl<'a> CloneIn<'a> for ForOfStatement {
         ast.for_of_statement(span, left, right, body, r#await)
     }
 }
-impl<'a> CloneIn<'a> for TryStatement {
-    type Cloned = TryStatement;
+impl<'a, B> CloneIn<'a, B> for TryStatement<B> {
+    type Cloned = TryStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let block = self.block(ast).clone_in(ast);
         let handler = self.handler(ast).clone_in(ast);
@@ -1042,10 +1041,10 @@ impl<'a> CloneIn<'a> for TryStatement {
         ast.try_statement(span, block, handler, finalizer)
     }
 }
-impl<'a> CloneIn<'a> for CatchClause {
-    type Cloned = CatchClause;
+impl<'a, B> CloneIn<'a, B> for CatchClause<B> {
+    type Cloned = CatchClause<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let param = self.param(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
@@ -1053,100 +1052,100 @@ impl<'a> CloneIn<'a> for CatchClause {
         ast.catch_clause(span, param, type_annotation, body)
     }
 }
-impl<'a> CloneIn<'a> for BreakStatement {
-    type Cloned = BreakStatement;
+impl<'a, B> CloneIn<'a, B> for BreakStatement<B> {
+    type Cloned = BreakStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let label = self.label(ast).clone_in(ast);
         ast.break_statement(span, label)
     }
 }
-impl<'a> CloneIn<'a> for ContinueStatement {
-    type Cloned = ContinueStatement;
+impl<'a, B> CloneIn<'a, B> for ContinueStatement<B> {
+    type Cloned = ContinueStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let label = self.label(ast).clone_in(ast);
         ast.continue_statement(span, label)
     }
 }
-impl<'a> CloneIn<'a> for LabeledStatement {
-    type Cloned = LabeledStatement;
+impl<'a, B> CloneIn<'a, B> for LabeledStatement<B> {
+    type Cloned = LabeledStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let label = self.label(ast).clone_in(ast);
         let body = self.body(ast).clone_in(ast);
         ast.labeled_statement(span, label, body)
     }
 }
-impl<'a> CloneIn<'a> for ExpressionStatement {
-    type Cloned = ExpressionStatement;
+impl<'a, B> CloneIn<'a, B> for ExpressionStatement<B> {
+    type Cloned = ExpressionStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         ast.expression_statement(span, expression)
     }
 }
-impl<'a> CloneIn<'a> for ReturnStatement {
-    type Cloned = ReturnStatement;
+impl<'a, B> CloneIn<'a, B> for ReturnStatement<B> {
+    type Cloned = ReturnStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let argument = self.argument(ast).clone_in(ast);
         ast.return_statement(span, argument)
     }
 }
-impl<'a> CloneIn<'a> for ThrowStatement {
-    type Cloned = ThrowStatement;
+impl<'a, B> CloneIn<'a, B> for ThrowStatement<B> {
+    type Cloned = ThrowStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let argument = self.argument(ast).clone_in(ast);
         ast.throw_statement(span, argument)
     }
 }
-impl<'a> CloneIn<'a> for DebuggerStatement {
-    type Cloned = DebuggerStatement;
+impl<'a, B> CloneIn<'a, B> for DebuggerStatement<B> {
+    type Cloned = DebuggerStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.debugger_statement(span)
     }
 }
-impl<'a> CloneIn<'a> for EmptyStatement {
-    type Cloned = EmptyStatement;
+impl<'a, B> CloneIn<'a, B> for EmptyStatement<B> {
+    type Cloned = EmptyStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.empty_statement(span)
     }
 }
-impl<'a> CloneIn<'a> for Directive {
-    type Cloned = Directive;
+impl<'a, B> CloneIn<'a, B> for Directive<B> {
+    type Cloned = Directive<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         let value = self.value(ast).clone_in(ast);
         ast.directive(span, expression, value)
     }
 }
-impl<'a> CloneIn<'a> for Decorator {
-    type Cloned = Decorator;
+impl<'a, B> CloneIn<'a, B> for Decorator<B> {
+    type Cloned = Decorator<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         ast.decorator(span, expression)
     }
 }
-impl<'a> CloneIn<'a> for Class {
-    type Cloned = Class;
+impl<'a, B> CloneIn<'a, B> for Class<B> {
+    type Cloned = Class<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let class_type = self.class_type(ast).clone_in(ast);
         let decorators = self.decorators(ast).clone_in(ast);
@@ -1173,19 +1172,19 @@ impl<'a> CloneIn<'a> for Class {
         )
     }
 }
-impl<'a> CloneIn<'a> for ClassBody {
-    type Cloned = ClassBody;
+impl<'a, B> CloneIn<'a, B> for ClassBody<B> {
+    type Cloned = ClassBody<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let body = self.body(ast).clone_in(ast);
         ast.class_body(span, body)
     }
 }
-impl<'a> CloneIn<'a> for MethodDefinition {
-    type Cloned = MethodDefinition;
+impl<'a, B> CloneIn<'a, B> for MethodDefinition<B> {
+    type Cloned = MethodDefinition<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let decorators = self.decorators(ast).clone_in(ast);
         let key = self.key(ast).clone_in(ast);
@@ -1212,10 +1211,10 @@ impl<'a> CloneIn<'a> for MethodDefinition {
         )
     }
 }
-impl<'a> CloneIn<'a> for PropertyDefinition {
-    type Cloned = PropertyDefinition;
+impl<'a, B> CloneIn<'a, B> for PropertyDefinition<B> {
+    type Cloned = PropertyDefinition<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let decorators = self.decorators(ast).clone_in(ast);
         let key = self.key(ast).clone_in(ast);
@@ -1250,19 +1249,19 @@ impl<'a> CloneIn<'a> for PropertyDefinition {
         )
     }
 }
-impl<'a> CloneIn<'a> for StaticBlock {
-    type Cloned = StaticBlock;
+impl<'a, B> CloneIn<'a, B> for StaticBlock<B> {
+    type Cloned = StaticBlock<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let body = self.body(ast).clone_in(ast);
         ast.static_block(span, body)
     }
 }
-impl<'a> CloneIn<'a> for Function {
-    type Cloned = Function;
+impl<'a, B> CloneIn<'a, B> for Function<B> {
+    type Cloned = Function<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let function_type = self.function_type(ast).clone_in(ast);
         let id = self.id(ast).clone_in(ast);
@@ -1287,59 +1286,59 @@ impl<'a> CloneIn<'a> for Function {
         )
     }
 }
-impl<'a> CloneIn<'a> for FunctionBody {
-    type Cloned = FunctionBody;
+impl<'a, B> CloneIn<'a, B> for FunctionBody<B> {
+    type Cloned = FunctionBody<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let directives = self.directives(ast).clone_in(ast);
         let body = self.body(ast).clone_in(ast);
         ast.function_body(span, directives, body)
     }
 }
-impl<'a> CloneIn<'a> for BlockStatement {
-    type Cloned = BlockStatement;
+impl<'a, B> CloneIn<'a, B> for BlockStatement<B> {
+    type Cloned = BlockStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let body = self.body(ast).clone_in(ast);
         ast.block_statement(span, body)
     }
 }
-impl<'a> CloneIn<'a> for WhileStatement {
-    type Cloned = WhileStatement;
+impl<'a, B> CloneIn<'a, B> for WhileStatement<B> {
+    type Cloned = WhileStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let test = self.test(ast).clone_in(ast);
         let body = self.body(ast).clone_in(ast);
         ast.while_statement(span, test, body)
     }
 }
-impl<'a> CloneIn<'a> for DoWhileStatement {
-    type Cloned = DoWhileStatement;
+impl<'a, B> CloneIn<'a, B> for DoWhileStatement<B> {
+    type Cloned = DoWhileStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let body = self.body(ast).clone_in(ast);
         let test = self.test(ast).clone_in(ast);
         ast.do_while_statement(span, body, test)
     }
 }
-impl<'a> CloneIn<'a> for WithStatement {
-    type Cloned = WithStatement;
+impl<'a, B> CloneIn<'a, B> for WithStatement<B> {
+    type Cloned = WithStatement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let object = self.object(ast).clone_in(ast);
         let body = self.body(ast).clone_in(ast);
         ast.with_statement(span, object, body)
     }
 }
-impl<'a> CloneIn<'a> for FormalParameters {
-    type Cloned = FormalParameters;
+impl<'a, B> CloneIn<'a, B> for FormalParameters<B> {
+    type Cloned = FormalParameters<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let items = self.items(ast).clone_in(ast);
         let rest = self.rest(ast).clone_in(ast);
@@ -1347,10 +1346,10 @@ impl<'a> CloneIn<'a> for FormalParameters {
         ast.formal_parameters(span, items, rest, kind)
     }
 }
-impl<'a> CloneIn<'a> for FormalParameter {
-    type Cloned = FormalParameter;
+impl<'a, B> CloneIn<'a, B> for FormalParameter<B> {
+    type Cloned = FormalParameter<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let decorators = self.decorators(ast).clone_in(ast);
         let pattern = self.pattern(ast).clone_in(ast);
@@ -1367,10 +1366,10 @@ impl<'a> CloneIn<'a> for FormalParameter {
         )
     }
 }
-impl<'a> CloneIn<'a> for FormalParameterRest {
-    type Cloned = FormalParameterRest;
+impl<'a, B> CloneIn<'a, B> for FormalParameterRest<B> {
+    type Cloned = FormalParameterRest<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let decorators = self.decorators(ast).clone_in(ast);
         let argument = self.argument(ast).clone_in(ast);
@@ -1378,37 +1377,37 @@ impl<'a> CloneIn<'a> for FormalParameterRest {
         ast.formal_parameter_rest(span, decorators, argument, type_annotation)
     }
 }
-impl<'a> CloneIn<'a> for ArrayExpression {
-    type Cloned = ArrayExpression;
+impl<'a, B> CloneIn<'a, B> for ArrayExpression<B> {
+    type Cloned = ArrayExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let elements = self.elements(ast).clone_in(ast);
         ast.array_expression(span, elements)
     }
 }
-impl<'a> CloneIn<'a> for ObjectExpression {
-    type Cloned = ObjectExpression;
+impl<'a, B> CloneIn<'a, B> for ObjectExpression<B> {
+    type Cloned = ObjectExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let properties = self.properties(ast).clone_in(ast);
         ast.object_expression(span, properties)
     }
 }
-impl<'a> CloneIn<'a> for SpreadElement {
-    type Cloned = SpreadElement;
+impl<'a, B> CloneIn<'a, B> for SpreadElement<B> {
+    type Cloned = SpreadElement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let argument = self.argument(ast).clone_in(ast);
         ast.spread_element(span, argument)
     }
 }
-impl<'a> CloneIn<'a> for ObjectProperty {
-    type Cloned = ObjectProperty;
+impl<'a, B> CloneIn<'a, B> for ObjectProperty<B> {
+    type Cloned = ObjectProperty<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let key = self.key(ast).clone_in(ast);
         let value = self.value(ast).clone_in(ast);
@@ -1419,19 +1418,19 @@ impl<'a> CloneIn<'a> for ObjectProperty {
         ast.object_property(span, key, value, kind, method, shorthand, computed)
     }
 }
-impl<'a> CloneIn<'a> for ParenthesizedExpression {
-    type Cloned = ParenthesizedExpression;
+impl<'a, B> CloneIn<'a, B> for ParenthesizedExpression<B> {
+    type Cloned = ParenthesizedExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         ast.parenthesized_expression(span, expression)
     }
 }
-impl<'a> CloneIn<'a> for ArrowFunctionExpression {
-    type Cloned = ArrowFunctionExpression;
+impl<'a, B> CloneIn<'a, B> for ArrowFunctionExpression<B> {
+    type Cloned = ArrowFunctionExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         let r#async = self.r#async(ast).clone_in(ast);
@@ -1450,19 +1449,19 @@ impl<'a> CloneIn<'a> for ArrowFunctionExpression {
         )
     }
 }
-impl<'a> CloneIn<'a> for SequenceExpression {
-    type Cloned = SequenceExpression;
+impl<'a, B> CloneIn<'a, B> for SequenceExpression<B> {
+    type Cloned = SequenceExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expressions = self.expressions(ast).clone_in(ast);
         ast.sequence_expression(span, expressions)
     }
 }
-impl<'a> CloneIn<'a> for MemberExpression {
-    type Cloned = MemberExpression;
+impl<'a, B> CloneIn<'a, B> for MemberExpression<B> {
+    type Cloned = MemberExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let object = self.object(ast).clone_in(ast);
         let property = self.property(ast).clone_in(ast);
@@ -1471,10 +1470,10 @@ impl<'a> CloneIn<'a> for MemberExpression {
         ast.member_expression(span, object, property, computed, optional)
     }
 }
-impl<'a> CloneIn<'a> for CallExpression {
-    type Cloned = CallExpression;
+impl<'a, B> CloneIn<'a, B> for CallExpression<B> {
+    type Cloned = CallExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let callee = self.callee(ast).clone_in(ast);
         let type_arguments = self.type_arguments(ast).clone_in(ast);
@@ -1484,19 +1483,19 @@ impl<'a> CloneIn<'a> for CallExpression {
         ast.call_expression(span, callee, type_arguments, arguments, optional, pure)
     }
 }
-impl<'a> CloneIn<'a> for ChainExpression {
-    type Cloned = ChainExpression;
+impl<'a, B> CloneIn<'a, B> for ChainExpression<B> {
+    type Cloned = ChainExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         ast.chain_expression(span, expression)
     }
 }
-impl<'a> CloneIn<'a> for TaggedTemplateExpression {
-    type Cloned = TaggedTemplateExpression;
+impl<'a, B> CloneIn<'a, B> for TaggedTemplateExpression<B> {
+    type Cloned = TaggedTemplateExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let tag = self.tag(ast).clone_in(ast);
         let type_arguments = self.type_arguments(ast).clone_in(ast);
@@ -1504,10 +1503,10 @@ impl<'a> CloneIn<'a> for TaggedTemplateExpression {
         ast.tagged_template_expression(span, tag, type_arguments, quasi)
     }
 }
-impl<'a> CloneIn<'a> for NewExpression {
-    type Cloned = NewExpression;
+impl<'a, B> CloneIn<'a, B> for NewExpression<B> {
+    type Cloned = NewExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let callee = self.callee(ast).clone_in(ast);
         let type_arguments = self.type_arguments(ast).clone_in(ast);
@@ -1515,39 +1514,39 @@ impl<'a> CloneIn<'a> for NewExpression {
         ast.new_expression(span, callee, type_arguments, arguments)
     }
 }
-impl<'a> CloneIn<'a> for AwaitExpression {
-    type Cloned = AwaitExpression;
+impl<'a, B> CloneIn<'a, B> for AwaitExpression<B> {
+    type Cloned = AwaitExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let argument = self.argument(ast).clone_in(ast);
         ast.await_expression(span, argument)
     }
 }
-impl<'a> CloneIn<'a> for YieldExpression {
-    type Cloned = YieldExpression;
+impl<'a, B> CloneIn<'a, B> for YieldExpression<B> {
+    type Cloned = YieldExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let argument = self.argument(ast).clone_in(ast);
         let delegate = self.delegate(ast).clone_in(ast);
         ast.yield_expression(span, argument, delegate)
     }
 }
-impl<'a> CloneIn<'a> for MetaProperty {
-    type Cloned = MetaProperty;
+impl<'a, B> CloneIn<'a, B> for MetaProperty<B> {
+    type Cloned = MetaProperty<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let meta = self.meta(ast).clone_in(ast);
         let property = self.property(ast).clone_in(ast);
         ast.meta_property(span, meta, property)
     }
 }
-impl<'a> CloneIn<'a> for ImportExpression {
-    type Cloned = ImportExpression;
+impl<'a, B> CloneIn<'a, B> for ImportExpression<B> {
+    type Cloned = ImportExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let source = self.source(ast).clone_in(ast);
         let options = self.options(ast).clone_in(ast);
@@ -1556,10 +1555,10 @@ impl<'a> CloneIn<'a> for ImportExpression {
         ast.import_expression(span, source, options, phase, sync)
     }
 }
-impl<'a> CloneIn<'a> for ImportDeclaration {
-    type Cloned = ImportDeclaration;
+impl<'a, B> CloneIn<'a, B> for ImportDeclaration<B> {
+    type Cloned = ImportDeclaration<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let specifiers = self.specifiers(ast).clone_in(ast);
         let source = self.source(ast).clone_in(ast);
@@ -1569,10 +1568,10 @@ impl<'a> CloneIn<'a> for ImportDeclaration {
         ast.import_declaration(span, specifiers, source, attributes, phase, import_kind)
     }
 }
-impl<'a> CloneIn<'a> for ImportSpecifier {
-    type Cloned = ImportSpecifier;
+impl<'a, B> CloneIn<'a, B> for ImportSpecifier<B> {
+    type Cloned = ImportSpecifier<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let imported = self.imported(ast).clone_in(ast);
         let local = self.local(ast).clone_in(ast);
@@ -1580,38 +1579,38 @@ impl<'a> CloneIn<'a> for ImportSpecifier {
         ast.import_specifier(span, imported, local, import_kind)
     }
 }
-impl<'a> CloneIn<'a> for ImportDefaultSpecifier {
-    type Cloned = ImportDefaultSpecifier;
+impl<'a, B> CloneIn<'a, B> for ImportDefaultSpecifier<B> {
+    type Cloned = ImportDefaultSpecifier<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let local = self.local(ast).clone_in(ast);
         ast.import_default_specifier(span, local)
     }
 }
-impl<'a> CloneIn<'a> for ImportNamespaceSpecifier {
-    type Cloned = ImportNamespaceSpecifier;
+impl<'a, B> CloneIn<'a, B> for ImportNamespaceSpecifier<B> {
+    type Cloned = ImportNamespaceSpecifier<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let local = self.local(ast).clone_in(ast);
         ast.import_namespace_specifier(span, local)
     }
 }
-impl<'a> CloneIn<'a> for ImportAttribute {
-    type Cloned = ImportAttribute;
+impl<'a, B> CloneIn<'a, B> for ImportAttribute<B> {
+    type Cloned = ImportAttribute<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let key = self.key(ast).clone_in(ast);
         let value = self.value(ast).clone_in(ast);
         ast.import_attribute(span, key, value)
     }
 }
-impl<'a> CloneIn<'a> for ExportNamedDeclaration {
-    type Cloned = ExportNamedDeclaration;
+impl<'a, B> CloneIn<'a, B> for ExportNamedDeclaration<B> {
+    type Cloned = ExportNamedDeclaration<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let declaration = self.declaration(ast).clone_in(ast);
         let specifiers = self.specifiers(ast).clone_in(ast);
@@ -1628,19 +1627,19 @@ impl<'a> CloneIn<'a> for ExportNamedDeclaration {
         )
     }
 }
-impl<'a> CloneIn<'a> for ExportDefaultDeclaration {
-    type Cloned = ExportDefaultDeclaration;
+impl<'a, B> CloneIn<'a, B> for ExportDefaultDeclaration<B> {
+    type Cloned = ExportDefaultDeclaration<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let declaration = self.declaration(ast).clone_in(ast);
         ast.export_default_declaration(span, declaration)
     }
 }
-impl<'a> CloneIn<'a> for ExportAllDeclaration {
-    type Cloned = ExportAllDeclaration;
+impl<'a, B> CloneIn<'a, B> for ExportAllDeclaration<B> {
+    type Cloned = ExportAllDeclaration<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let exported = self.exported(ast).clone_in(ast);
         let source = self.source(ast).clone_in(ast);
@@ -1649,10 +1648,10 @@ impl<'a> CloneIn<'a> for ExportAllDeclaration {
         ast.export_all_declaration(span, exported, source, attributes, export_kind)
     }
 }
-impl<'a> CloneIn<'a> for ExportSpecifier {
-    type Cloned = ExportSpecifier;
+impl<'a, B> CloneIn<'a, B> for ExportSpecifier<B> {
+    type Cloned = ExportSpecifier<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let local = self.local(ast).clone_in(ast);
         let exported = self.exported(ast).clone_in(ast);
@@ -1660,20 +1659,20 @@ impl<'a> CloneIn<'a> for ExportSpecifier {
         ast.export_specifier(span, local, exported, export_kind)
     }
 }
-impl<'a> CloneIn<'a> for Hashbang {
-    type Cloned = Hashbang;
+impl<'a, B> CloneIn<'a, B> for Hashbang<B> {
+    type Cloned = Hashbang<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let value = self.value(ast).clone_in(ast);
         ast.hashbang(span, value)
     }
 }
-impl<'a> CloneIn<'a> for TsType {
-    type Cloned = TsType;
+impl<'a, B> CloneIn<'a, B> for TsType<B> {
+    type Cloned = TsType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::TsAnyKeyword => Self::TsAnyKeyword(TsAnyKeyword(self.0).clone_in(ast)),
             NodeKind::TsUnknownKeyword => {
@@ -1757,11 +1756,11 @@ impl<'a> CloneIn<'a> for TsType {
         }
     }
 }
-impl<'a> CloneIn<'a> for TsTypeName {
-    type Cloned = TsTypeName;
+impl<'a, B> CloneIn<'a, B> for TsTypeName<B> {
+    type Cloned = TsTypeName<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::IdentifierReference => {
                 Self::IdentifierReference(IdentifierReference(self.0).clone_in(ast))
@@ -1773,11 +1772,11 @@ impl<'a> CloneIn<'a> for TsTypeName {
         }
     }
 }
-impl<'a> CloneIn<'a> for TsQualifiedNameLeft {
-    type Cloned = TsQualifiedNameLeft;
+impl<'a, B> CloneIn<'a, B> for TsQualifiedNameLeft<B> {
+    type Cloned = TsQualifiedNameLeft<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::IdentifierReference => {
                 Self::IdentifierReference(IdentifierReference(self.0).clone_in(ast))
@@ -1794,11 +1793,11 @@ impl<'a> CloneIn<'a> for TsQualifiedNameLeft {
         }
     }
 }
-impl<'a> CloneIn<'a> for TsImportTypeQualifier {
-    type Cloned = TsImportTypeQualifier;
+impl<'a, B> CloneIn<'a, B> for TsImportTypeQualifier<B> {
+    type Cloned = TsImportTypeQualifier<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::IdentifierName => Self::IdentifierName(IdentifierName(self.0).clone_in(ast)),
             NodeKind::TsQualifiedName => {
@@ -1808,11 +1807,11 @@ impl<'a> CloneIn<'a> for TsImportTypeQualifier {
         }
     }
 }
-impl<'a> CloneIn<'a> for TsTypeQueryExprName {
-    type Cloned = TsTypeQueryExprName;
+impl<'a, B> CloneIn<'a, B> for TsTypeQueryExprName<B> {
+    type Cloned = TsTypeQueryExprName<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
                 Self::TsTypeName(TsTypeName(self.0).clone_in(ast))
@@ -1823,11 +1822,11 @@ impl<'a> CloneIn<'a> for TsTypeQueryExprName {
         }
     }
 }
-impl<'a> CloneIn<'a> for TsLiteral {
-    type Cloned = TsLiteral;
+impl<'a, B> CloneIn<'a, B> for TsLiteral<B> {
+    type Cloned = TsLiteral<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::StringLiteral => Self::StringLiteral(StringLiteral(self.0).clone_in(ast)),
             NodeKind::NumericLiteral => Self::NumericLiteral(NumericLiteral(self.0).clone_in(ast)),
@@ -1843,11 +1842,11 @@ impl<'a> CloneIn<'a> for TsLiteral {
         }
     }
 }
-impl<'a> CloneIn<'a> for TsTupleElement {
-    type Cloned = TsTupleElement;
+impl<'a, B> CloneIn<'a, B> for TsTupleElement<B> {
+    type Cloned = TsTupleElement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::TsAnyKeyword
             | NodeKind::TsUnknownKeyword
@@ -1894,11 +1893,11 @@ impl<'a> CloneIn<'a> for TsTupleElement {
         }
     }
 }
-impl<'a> CloneIn<'a> for TsTypeElement {
-    type Cloned = TsTypeElement;
+impl<'a, B> CloneIn<'a, B> for TsTypeElement<B> {
+    type Cloned = TsTypeElement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::TsPropertySignature => {
                 Self::TsPropertySignature(TsPropertySignature(self.0).clone_in(ast))
@@ -1919,11 +1918,11 @@ impl<'a> CloneIn<'a> for TsTypeElement {
         }
     }
 }
-impl<'a> CloneIn<'a> for TsTypePredicateName {
-    type Cloned = TsTypePredicateName;
+impl<'a, B> CloneIn<'a, B> for TsTypePredicateName<B> {
+    type Cloned = TsTypePredicateName<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::IdentifierName => Self::IdentifierName(IdentifierName(self.0).clone_in(ast)),
             NodeKind::TsThisType => Self::TsThisType(TsThisType(self.0).clone_in(ast)),
@@ -1931,11 +1930,11 @@ impl<'a> CloneIn<'a> for TsTypePredicateName {
         }
     }
 }
-impl<'a> CloneIn<'a> for TsEnumMemberName {
-    type Cloned = TsEnumMemberName;
+impl<'a, B> CloneIn<'a, B> for TsEnumMemberName<B> {
+    type Cloned = TsEnumMemberName<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::IdentifierName => Self::IdentifierName(IdentifierName(self.0).clone_in(ast)),
             NodeKind::StringLiteral => Self::StringLiteral(StringLiteral(self.0).clone_in(ast)),
@@ -1946,11 +1945,11 @@ impl<'a> CloneIn<'a> for TsEnumMemberName {
         }
     }
 }
-impl<'a> CloneIn<'a> for TsModuleName {
-    type Cloned = TsModuleName;
+impl<'a, B> CloneIn<'a, B> for TsModuleName<B> {
+    type Cloned = TsModuleName<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::BindingIdentifier => {
                 Self::BindingIdentifier(BindingIdentifier(self.0).clone_in(ast))
@@ -1963,11 +1962,11 @@ impl<'a> CloneIn<'a> for TsModuleName {
         }
     }
 }
-impl<'a> CloneIn<'a> for TsModuleBody {
-    type Cloned = TsModuleBody;
+impl<'a, B> CloneIn<'a, B> for TsModuleBody<B> {
+    type Cloned = TsModuleBody<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::TsModuleBlock => Self::TsModuleBlock(TsModuleBlock(self.0).clone_in(ast)),
             NodeKind::TsModuleDeclaration => {
@@ -1977,11 +1976,11 @@ impl<'a> CloneIn<'a> for TsModuleBody {
         }
     }
 }
-impl<'a> CloneIn<'a> for TsModuleReference {
-    type Cloned = TsModuleReference;
+impl<'a, B> CloneIn<'a, B> for TsModuleReference<B> {
+    type Cloned = TsModuleReference<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::IdentifierReference | NodeKind::TsQualifiedName => {
                 Self::TsTypeName(TsTypeName(self.0).clone_in(ast))
@@ -1993,10 +1992,10 @@ impl<'a> CloneIn<'a> for TsModuleReference {
         }
     }
 }
-impl<'a> CloneIn<'a> for TsFunction {
-    type Cloned = TsFunction;
+impl<'a, B> CloneIn<'a, B> for TsFunction<B> {
+    type Cloned = TsFunction<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let id = self.id(ast).clone_in(ast);
         let type_parameters = self.type_parameters(ast).clone_in(ast);
@@ -2019,10 +2018,10 @@ impl<'a> CloneIn<'a> for TsFunction {
         )
     }
 }
-impl<'a> CloneIn<'a> for TsMethodDefinition {
-    type Cloned = TsMethodDefinition;
+impl<'a, B> CloneIn<'a, B> for TsMethodDefinition<B> {
+    type Cloned = TsMethodDefinition<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let decorators = self.decorators(ast).clone_in(ast);
         let key = self.key(ast).clone_in(ast);
@@ -2049,161 +2048,161 @@ impl<'a> CloneIn<'a> for TsMethodDefinition {
         )
     }
 }
-impl<'a> CloneIn<'a> for TsTypeAnnotation {
-    type Cloned = TsTypeAnnotation;
+impl<'a, B> CloneIn<'a, B> for TsTypeAnnotation<B> {
+    type Cloned = TsTypeAnnotation<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
         ast.ts_type_annotation(span, type_annotation)
     }
 }
-impl<'a> CloneIn<'a> for TsAnyKeyword {
-    type Cloned = TsAnyKeyword;
+impl<'a, B> CloneIn<'a, B> for TsAnyKeyword<B> {
+    type Cloned = TsAnyKeyword<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.ts_any_keyword(span)
     }
 }
-impl<'a> CloneIn<'a> for TsUnknownKeyword {
-    type Cloned = TsUnknownKeyword;
+impl<'a, B> CloneIn<'a, B> for TsUnknownKeyword<B> {
+    type Cloned = TsUnknownKeyword<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.ts_unknown_keyword(span)
     }
 }
-impl<'a> CloneIn<'a> for TsNeverKeyword {
-    type Cloned = TsNeverKeyword;
+impl<'a, B> CloneIn<'a, B> for TsNeverKeyword<B> {
+    type Cloned = TsNeverKeyword<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.ts_never_keyword(span)
     }
 }
-impl<'a> CloneIn<'a> for TsVoidKeyword {
-    type Cloned = TsVoidKeyword;
+impl<'a, B> CloneIn<'a, B> for TsVoidKeyword<B> {
+    type Cloned = TsVoidKeyword<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.ts_void_keyword(span)
     }
 }
-impl<'a> CloneIn<'a> for TsNullKeyword {
-    type Cloned = TsNullKeyword;
+impl<'a, B> CloneIn<'a, B> for TsNullKeyword<B> {
+    type Cloned = TsNullKeyword<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.ts_null_keyword(span)
     }
 }
-impl<'a> CloneIn<'a> for TsUndefinedKeyword {
-    type Cloned = TsUndefinedKeyword;
+impl<'a, B> CloneIn<'a, B> for TsUndefinedKeyword<B> {
+    type Cloned = TsUndefinedKeyword<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.ts_undefined_keyword(span)
     }
 }
-impl<'a> CloneIn<'a> for TsStringKeyword {
-    type Cloned = TsStringKeyword;
+impl<'a, B> CloneIn<'a, B> for TsStringKeyword<B> {
+    type Cloned = TsStringKeyword<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.ts_string_keyword(span)
     }
 }
-impl<'a> CloneIn<'a> for TsNumberKeyword {
-    type Cloned = TsNumberKeyword;
+impl<'a, B> CloneIn<'a, B> for TsNumberKeyword<B> {
+    type Cloned = TsNumberKeyword<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.ts_number_keyword(span)
     }
 }
-impl<'a> CloneIn<'a> for TsBigIntKeyword {
-    type Cloned = TsBigIntKeyword;
+impl<'a, B> CloneIn<'a, B> for TsBigIntKeyword<B> {
+    type Cloned = TsBigIntKeyword<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.ts_big_int_keyword(span)
     }
 }
-impl<'a> CloneIn<'a> for TsBooleanKeyword {
-    type Cloned = TsBooleanKeyword;
+impl<'a, B> CloneIn<'a, B> for TsBooleanKeyword<B> {
+    type Cloned = TsBooleanKeyword<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.ts_boolean_keyword(span)
     }
 }
-impl<'a> CloneIn<'a> for TsSymbolKeyword {
-    type Cloned = TsSymbolKeyword;
+impl<'a, B> CloneIn<'a, B> for TsSymbolKeyword<B> {
+    type Cloned = TsSymbolKeyword<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.ts_symbol_keyword(span)
     }
 }
-impl<'a> CloneIn<'a> for TsObjectKeyword {
-    type Cloned = TsObjectKeyword;
+impl<'a, B> CloneIn<'a, B> for TsObjectKeyword<B> {
+    type Cloned = TsObjectKeyword<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.ts_object_keyword(span)
     }
 }
-impl<'a> CloneIn<'a> for TsIntrinsicKeyword {
-    type Cloned = TsIntrinsicKeyword;
+impl<'a, B> CloneIn<'a, B> for TsIntrinsicKeyword<B> {
+    type Cloned = TsIntrinsicKeyword<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.ts_intrinsic_keyword(span)
     }
 }
-impl<'a> CloneIn<'a> for TsThisType {
-    type Cloned = TsThisType;
+impl<'a, B> CloneIn<'a, B> for TsThisType<B> {
+    type Cloned = TsThisType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.ts_this_type(span)
     }
 }
-impl<'a> CloneIn<'a> for TsTypeReference {
-    type Cloned = TsTypeReference;
+impl<'a, B> CloneIn<'a, B> for TsTypeReference<B> {
+    type Cloned = TsTypeReference<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let type_name = self.type_name(ast).clone_in(ast);
         let type_arguments = self.type_arguments(ast).clone_in(ast);
         ast.ts_type_reference(span, type_name, type_arguments)
     }
 }
-impl<'a> CloneIn<'a> for TsQualifiedName {
-    type Cloned = TsQualifiedName;
+impl<'a, B> CloneIn<'a, B> for TsQualifiedName<B> {
+    type Cloned = TsQualifiedName<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let left = self.left(ast).clone_in(ast);
         let right = self.right(ast).clone_in(ast);
         ast.ts_qualified_name(span, left, right)
     }
 }
-impl<'a> CloneIn<'a> for TsTypeQuery {
-    type Cloned = TsTypeQuery;
+impl<'a, B> CloneIn<'a, B> for TsTypeQuery<B> {
+    type Cloned = TsTypeQuery<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expr_name = self.expr_name(ast).clone_in(ast);
         let type_arguments = self.type_arguments(ast).clone_in(ast);
         ast.ts_type_query(span, expr_name, type_arguments)
     }
 }
-impl<'a> CloneIn<'a> for TsImportType {
-    type Cloned = TsImportType;
+impl<'a, B> CloneIn<'a, B> for TsImportType<B> {
+    type Cloned = TsImportType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let source = self.source(ast).clone_in(ast);
         let options = self.options(ast).clone_in(ast);
@@ -2212,10 +2211,10 @@ impl<'a> CloneIn<'a> for TsImportType {
         ast.ts_import_type(span, source, options, qualifier, type_arguments)
     }
 }
-impl<'a> CloneIn<'a> for TsTypeParameter {
-    type Cloned = TsTypeParameter;
+impl<'a, B> CloneIn<'a, B> for TsTypeParameter<B> {
+    type Cloned = TsTypeParameter<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let name = self.name(ast).clone_in(ast);
         let constraint = self.constraint(ast).clone_in(ast);
@@ -2226,75 +2225,75 @@ impl<'a> CloneIn<'a> for TsTypeParameter {
         ast.ts_type_parameter(span, name, constraint, default, r#in, out, r#const)
     }
 }
-impl<'a> CloneIn<'a> for TsTypeParameterDeclaration {
-    type Cloned = TsTypeParameterDeclaration;
+impl<'a, B> CloneIn<'a, B> for TsTypeParameterDeclaration<B> {
+    type Cloned = TsTypeParameterDeclaration<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let params = self.params(ast).clone_in(ast);
         ast.ts_type_parameter_declaration(span, params)
     }
 }
-impl<'a> CloneIn<'a> for TsTypeParameterInstantiation {
-    type Cloned = TsTypeParameterInstantiation;
+impl<'a, B> CloneIn<'a, B> for TsTypeParameterInstantiation<B> {
+    type Cloned = TsTypeParameterInstantiation<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let params = self.params(ast).clone_in(ast);
         ast.ts_type_parameter_instantiation(span, params)
     }
 }
-impl<'a> CloneIn<'a> for TsLiteralType {
-    type Cloned = TsLiteralType;
+impl<'a, B> CloneIn<'a, B> for TsLiteralType<B> {
+    type Cloned = TsLiteralType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let literal = self.literal(ast).clone_in(ast);
         ast.ts_literal_type(span, literal)
     }
 }
-impl<'a> CloneIn<'a> for TsTemplateLiteralType {
-    type Cloned = TsTemplateLiteralType;
+impl<'a, B> CloneIn<'a, B> for TsTemplateLiteralType<B> {
+    type Cloned = TsTemplateLiteralType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let quasis = self.quasis(ast).clone_in(ast);
         let types = self.types(ast).clone_in(ast);
         ast.ts_template_literal_type(span, quasis, types)
     }
 }
-impl<'a> CloneIn<'a> for TsArrayType {
-    type Cloned = TsArrayType;
+impl<'a, B> CloneIn<'a, B> for TsArrayType<B> {
+    type Cloned = TsArrayType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let element_type = self.element_type(ast).clone_in(ast);
         ast.ts_array_type(span, element_type)
     }
 }
-impl<'a> CloneIn<'a> for TsIndexedAccessType {
-    type Cloned = TsIndexedAccessType;
+impl<'a, B> CloneIn<'a, B> for TsIndexedAccessType<B> {
+    type Cloned = TsIndexedAccessType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let object_type = self.object_type(ast).clone_in(ast);
         let index_type = self.index_type(ast).clone_in(ast);
         ast.ts_indexed_access_type(span, object_type, index_type)
     }
 }
-impl<'a> CloneIn<'a> for TsTupleType {
-    type Cloned = TsTupleType;
+impl<'a, B> CloneIn<'a, B> for TsTupleType<B> {
+    type Cloned = TsTupleType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let element_types = self.element_types(ast).clone_in(ast);
         ast.ts_tuple_type(span, element_types)
     }
 }
-impl<'a> CloneIn<'a> for TsNamedTupleMember {
-    type Cloned = TsNamedTupleMember;
+impl<'a, B> CloneIn<'a, B> for TsNamedTupleMember<B> {
+    type Cloned = TsNamedTupleMember<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let label = self.label(ast).clone_in(ast);
         let element_type = self.element_type(ast).clone_in(ast);
@@ -2302,74 +2301,74 @@ impl<'a> CloneIn<'a> for TsNamedTupleMember {
         ast.ts_named_tuple_member(span, label, element_type, optional)
     }
 }
-impl<'a> CloneIn<'a> for TsOptionalType {
-    type Cloned = TsOptionalType;
+impl<'a, B> CloneIn<'a, B> for TsOptionalType<B> {
+    type Cloned = TsOptionalType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
         ast.ts_optional_type(span, type_annotation)
     }
 }
-impl<'a> CloneIn<'a> for TsRestType {
-    type Cloned = TsRestType;
+impl<'a, B> CloneIn<'a, B> for TsRestType<B> {
+    type Cloned = TsRestType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
         ast.ts_rest_type(span, type_annotation)
     }
 }
-impl<'a> CloneIn<'a> for TsJsDocNullableType {
-    type Cloned = TsJsDocNullableType;
+impl<'a, B> CloneIn<'a, B> for TsJsDocNullableType<B> {
+    type Cloned = TsJsDocNullableType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
         let postfix = self.postfix(ast).clone_in(ast);
         ast.ts_js_doc_nullable_type(span, type_annotation, postfix)
     }
 }
-impl<'a> CloneIn<'a> for TsJsDocNonNullableType {
-    type Cloned = TsJsDocNonNullableType;
+impl<'a, B> CloneIn<'a, B> for TsJsDocNonNullableType<B> {
+    type Cloned = TsJsDocNonNullableType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
         let postfix = self.postfix(ast).clone_in(ast);
         ast.ts_js_doc_non_nullable_type(span, type_annotation, postfix)
     }
 }
-impl<'a> CloneIn<'a> for TsJsDocUnknownType {
-    type Cloned = TsJsDocUnknownType;
+impl<'a, B> CloneIn<'a, B> for TsJsDocUnknownType<B> {
+    type Cloned = TsJsDocUnknownType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.ts_js_doc_unknown_type(span)
     }
 }
-impl<'a> CloneIn<'a> for TsUnionType {
-    type Cloned = TsUnionType;
+impl<'a, B> CloneIn<'a, B> for TsUnionType<B> {
+    type Cloned = TsUnionType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let types = self.types(ast).clone_in(ast);
         ast.ts_union_type(span, types)
     }
 }
-impl<'a> CloneIn<'a> for TsIntersectionType {
-    type Cloned = TsIntersectionType;
+impl<'a, B> CloneIn<'a, B> for TsIntersectionType<B> {
+    type Cloned = TsIntersectionType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let types = self.types(ast).clone_in(ast);
         ast.ts_intersection_type(span, types)
     }
 }
-impl<'a> CloneIn<'a> for TsConditionalType {
-    type Cloned = TsConditionalType;
+impl<'a, B> CloneIn<'a, B> for TsConditionalType<B> {
+    type Cloned = TsConditionalType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let check_type = self.check_type(ast).clone_in(ast);
         let extends_type = self.extends_type(ast).clone_in(ast);
@@ -2378,38 +2377,38 @@ impl<'a> CloneIn<'a> for TsConditionalType {
         ast.ts_conditional_type(span, check_type, extends_type, true_type, false_type)
     }
 }
-impl<'a> CloneIn<'a> for TsInferType {
-    type Cloned = TsInferType;
+impl<'a, B> CloneIn<'a, B> for TsInferType<B> {
+    type Cloned = TsInferType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let type_parameter = self.type_parameter(ast).clone_in(ast);
         ast.ts_infer_type(span, type_parameter)
     }
 }
-impl<'a> CloneIn<'a> for TsTypeOperator {
-    type Cloned = TsTypeOperator;
+impl<'a, B> CloneIn<'a, B> for TsTypeOperator<B> {
+    type Cloned = TsTypeOperator<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let operator = self.operator(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
         ast.ts_type_operator(span, operator, type_annotation)
     }
 }
-impl<'a> CloneIn<'a> for TsParenthesizedType {
-    type Cloned = TsParenthesizedType;
+impl<'a, B> CloneIn<'a, B> for TsParenthesizedType<B> {
+    type Cloned = TsParenthesizedType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
         ast.ts_parenthesized_type(span, type_annotation)
     }
 }
-impl<'a> CloneIn<'a> for TsFunctionType {
-    type Cloned = TsFunctionType;
+impl<'a, B> CloneIn<'a, B> for TsFunctionType<B> {
+    type Cloned = TsFunctionType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let type_parameters = self.type_parameters(ast).clone_in(ast);
         let this_param = self.this_param(ast).clone_in(ast);
@@ -2418,10 +2417,10 @@ impl<'a> CloneIn<'a> for TsFunctionType {
         ast.ts_function_type(span, type_parameters, this_param, params, return_type)
     }
 }
-impl<'a> CloneIn<'a> for TsConstructorType {
-    type Cloned = TsConstructorType;
+impl<'a, B> CloneIn<'a, B> for TsConstructorType<B> {
+    type Cloned = TsConstructorType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let type_parameters = self.type_parameters(ast).clone_in(ast);
         let params = self.params(ast).clone_in(ast);
@@ -2430,10 +2429,10 @@ impl<'a> CloneIn<'a> for TsConstructorType {
         ast.ts_constructor_type(span, type_parameters, params, return_type, r#abstract)
     }
 }
-impl<'a> CloneIn<'a> for TsTypePredicate {
-    type Cloned = TsTypePredicate;
+impl<'a, B> CloneIn<'a, B> for TsTypePredicate<B> {
+    type Cloned = TsTypePredicate<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let parameter_name = self.parameter_name(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
@@ -2441,19 +2440,19 @@ impl<'a> CloneIn<'a> for TsTypePredicate {
         ast.ts_type_predicate(span, parameter_name, type_annotation, asserts)
     }
 }
-impl<'a> CloneIn<'a> for TsTypeLiteral {
-    type Cloned = TsTypeLiteral;
+impl<'a, B> CloneIn<'a, B> for TsTypeLiteral<B> {
+    type Cloned = TsTypeLiteral<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let members = self.members(ast).clone_in(ast);
         ast.ts_type_literal(span, members)
     }
 }
-impl<'a> CloneIn<'a> for TsMappedType {
-    type Cloned = TsMappedType;
+impl<'a, B> CloneIn<'a, B> for TsMappedType<B> {
+    type Cloned = TsMappedType<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let key = self.key(ast).clone_in(ast);
         let constraint = self.constraint(ast).clone_in(ast);
@@ -2472,10 +2471,10 @@ impl<'a> CloneIn<'a> for TsMappedType {
         )
     }
 }
-impl<'a> CloneIn<'a> for TsPropertySignature {
-    type Cloned = TsPropertySignature;
+impl<'a, B> CloneIn<'a, B> for TsPropertySignature<B> {
+    type Cloned = TsPropertySignature<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let key = self.key(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
@@ -2485,10 +2484,10 @@ impl<'a> CloneIn<'a> for TsPropertySignature {
         ast.ts_property_signature(span, key, type_annotation, computed, optional, readonly)
     }
 }
-impl<'a> CloneIn<'a> for TsMethodSignature {
-    type Cloned = TsMethodSignature;
+impl<'a, B> CloneIn<'a, B> for TsMethodSignature<B> {
+    type Cloned = TsMethodSignature<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let key = self.key(ast).clone_in(ast);
         let type_parameters = self.type_parameters(ast).clone_in(ast);
@@ -2511,10 +2510,10 @@ impl<'a> CloneIn<'a> for TsMethodSignature {
         )
     }
 }
-impl<'a> CloneIn<'a> for TsCallSignatureDeclaration {
-    type Cloned = TsCallSignatureDeclaration;
+impl<'a, B> CloneIn<'a, B> for TsCallSignatureDeclaration<B> {
+    type Cloned = TsCallSignatureDeclaration<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let type_parameters = self.type_parameters(ast).clone_in(ast);
         let this_param = self.this_param(ast).clone_in(ast);
@@ -2523,10 +2522,10 @@ impl<'a> CloneIn<'a> for TsCallSignatureDeclaration {
         ast.ts_call_signature_declaration(span, type_parameters, this_param, params, return_type)
     }
 }
-impl<'a> CloneIn<'a> for TsConstructSignatureDeclaration {
-    type Cloned = TsConstructSignatureDeclaration;
+impl<'a, B> CloneIn<'a, B> for TsConstructSignatureDeclaration<B> {
+    type Cloned = TsConstructSignatureDeclaration<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let type_parameters = self.type_parameters(ast).clone_in(ast);
         let params = self.params(ast).clone_in(ast);
@@ -2534,10 +2533,10 @@ impl<'a> CloneIn<'a> for TsConstructSignatureDeclaration {
         ast.ts_construct_signature_declaration(span, type_parameters, params, return_type)
     }
 }
-impl<'a> CloneIn<'a> for TsIndexSignature {
-    type Cloned = TsIndexSignature;
+impl<'a, B> CloneIn<'a, B> for TsIndexSignature<B> {
+    type Cloned = TsIndexSignature<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let parameters = self.parameters(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
@@ -2546,10 +2545,10 @@ impl<'a> CloneIn<'a> for TsIndexSignature {
         ast.ts_index_signature(span, parameters, type_annotation, readonly, r#static)
     }
 }
-impl<'a> CloneIn<'a> for TsTypeAliasDeclaration {
-    type Cloned = TsTypeAliasDeclaration;
+impl<'a, B> CloneIn<'a, B> for TsTypeAliasDeclaration<B> {
+    type Cloned = TsTypeAliasDeclaration<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let id = self.id(ast).clone_in(ast);
         let type_parameters = self.type_parameters(ast).clone_in(ast);
@@ -2558,10 +2557,10 @@ impl<'a> CloneIn<'a> for TsTypeAliasDeclaration {
         ast.ts_type_alias_declaration(span, id, type_parameters, type_annotation, declare)
     }
 }
-impl<'a> CloneIn<'a> for TsInterfaceDeclaration {
-    type Cloned = TsInterfaceDeclaration;
+impl<'a, B> CloneIn<'a, B> for TsInterfaceDeclaration<B> {
+    type Cloned = TsInterfaceDeclaration<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let id = self.id(ast).clone_in(ast);
         let type_parameters = self.type_parameters(ast).clone_in(ast);
@@ -2571,39 +2570,39 @@ impl<'a> CloneIn<'a> for TsInterfaceDeclaration {
         ast.ts_interface_declaration(span, id, type_parameters, extends, body, declare)
     }
 }
-impl<'a> CloneIn<'a> for TsInterfaceBody {
-    type Cloned = TsInterfaceBody;
+impl<'a, B> CloneIn<'a, B> for TsInterfaceBody<B> {
+    type Cloned = TsInterfaceBody<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let body = self.body(ast).clone_in(ast);
         ast.ts_interface_body(span, body)
     }
 }
-impl<'a> CloneIn<'a> for TsInterfaceHeritage {
-    type Cloned = TsInterfaceHeritage;
+impl<'a, B> CloneIn<'a, B> for TsInterfaceHeritage<B> {
+    type Cloned = TsInterfaceHeritage<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         let type_arguments = self.type_arguments(ast).clone_in(ast);
         ast.ts_interface_heritage(span, expression, type_arguments)
     }
 }
-impl<'a> CloneIn<'a> for TsClassImplements {
-    type Cloned = TsClassImplements;
+impl<'a, B> CloneIn<'a, B> for TsClassImplements<B> {
+    type Cloned = TsClassImplements<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         let type_arguments = self.type_arguments(ast).clone_in(ast);
         ast.ts_class_implements(span, expression, type_arguments)
     }
 }
-impl<'a> CloneIn<'a> for TsEnumDeclaration {
-    type Cloned = TsEnumDeclaration;
+impl<'a, B> CloneIn<'a, B> for TsEnumDeclaration<B> {
+    type Cloned = TsEnumDeclaration<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let id = self.id(ast).clone_in(ast);
         let body = self.body(ast).clone_in(ast);
@@ -2612,19 +2611,19 @@ impl<'a> CloneIn<'a> for TsEnumDeclaration {
         ast.ts_enum_declaration(span, id, body, is_const, declare)
     }
 }
-impl<'a> CloneIn<'a> for TsEnumBody {
-    type Cloned = TsEnumBody;
+impl<'a, B> CloneIn<'a, B> for TsEnumBody<B> {
+    type Cloned = TsEnumBody<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let members = self.members(ast).clone_in(ast);
         ast.ts_enum_body(span, members)
     }
 }
-impl<'a> CloneIn<'a> for TsEnumMember {
-    type Cloned = TsEnumMember;
+impl<'a, B> CloneIn<'a, B> for TsEnumMember<B> {
+    type Cloned = TsEnumMember<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let id = self.id(ast).clone_in(ast);
         let initializer = self.initializer(ast).clone_in(ast);
@@ -2632,10 +2631,10 @@ impl<'a> CloneIn<'a> for TsEnumMember {
         ast.ts_enum_member(span, id, initializer, computed)
     }
 }
-impl<'a> CloneIn<'a> for TsModuleDeclaration {
-    type Cloned = TsModuleDeclaration;
+impl<'a, B> CloneIn<'a, B> for TsModuleDeclaration<B> {
+    type Cloned = TsModuleDeclaration<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let id = self.id(ast).clone_in(ast);
         let attributes = self.attributes(ast).clone_in(ast);
@@ -2645,20 +2644,20 @@ impl<'a> CloneIn<'a> for TsModuleDeclaration {
         ast.ts_module_declaration(span, id, attributes, body, kind, declare)
     }
 }
-impl<'a> CloneIn<'a> for TsModuleBlock {
-    type Cloned = TsModuleBlock;
+impl<'a, B> CloneIn<'a, B> for TsModuleBlock<B> {
+    type Cloned = TsModuleBlock<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let directives = self.directives(ast).clone_in(ast);
         let body = self.body(ast).clone_in(ast);
         ast.ts_module_block(span, directives, body)
     }
 }
-impl<'a> CloneIn<'a> for TsGlobalDeclaration {
-    type Cloned = TsGlobalDeclaration;
+impl<'a, B> CloneIn<'a, B> for TsGlobalDeclaration<B> {
+    type Cloned = TsGlobalDeclaration<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let id = self.id(ast).clone_in(ast);
         let body = self.body(ast).clone_in(ast);
@@ -2666,10 +2665,10 @@ impl<'a> CloneIn<'a> for TsGlobalDeclaration {
         ast.ts_global_declaration(span, id, body, declare)
     }
 }
-impl<'a> CloneIn<'a> for TsParameterProperty {
-    type Cloned = TsParameterProperty;
+impl<'a, B> CloneIn<'a, B> for TsParameterProperty<B> {
+    type Cloned = TsParameterProperty<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let decorators = self.decorators(ast).clone_in(ast);
         let parameter = self.parameter(ast).clone_in(ast);
@@ -2686,86 +2685,86 @@ impl<'a> CloneIn<'a> for TsParameterProperty {
         )
     }
 }
-impl<'a> CloneIn<'a> for TsThisParameter {
-    type Cloned = TsThisParameter;
+impl<'a, B> CloneIn<'a, B> for TsThisParameter<B> {
+    type Cloned = TsThisParameter<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
         ast.ts_this_parameter(span, type_annotation)
     }
 }
-impl<'a> CloneIn<'a> for TsAsExpression {
-    type Cloned = TsAsExpression;
+impl<'a, B> CloneIn<'a, B> for TsAsExpression<B> {
+    type Cloned = TsAsExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
         ast.ts_as_expression(span, expression, type_annotation)
     }
 }
-impl<'a> CloneIn<'a> for TsSatisfiesExpression {
-    type Cloned = TsSatisfiesExpression;
+impl<'a, B> CloneIn<'a, B> for TsSatisfiesExpression<B> {
+    type Cloned = TsSatisfiesExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
         ast.ts_satisfies_expression(span, expression, type_annotation)
     }
 }
-impl<'a> CloneIn<'a> for TsTypeAssertion {
-    type Cloned = TsTypeAssertion;
+impl<'a, B> CloneIn<'a, B> for TsTypeAssertion<B> {
+    type Cloned = TsTypeAssertion<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         ast.ts_type_assertion(span, type_annotation, expression)
     }
 }
-impl<'a> CloneIn<'a> for TsNonNullExpression {
-    type Cloned = TsNonNullExpression;
+impl<'a, B> CloneIn<'a, B> for TsNonNullExpression<B> {
+    type Cloned = TsNonNullExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         ast.ts_non_null_expression(span, expression)
     }
 }
-impl<'a> CloneIn<'a> for TsInstantiationExpression {
-    type Cloned = TsInstantiationExpression;
+impl<'a, B> CloneIn<'a, B> for TsInstantiationExpression<B> {
+    type Cloned = TsInstantiationExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         let type_arguments = self.type_arguments(ast).clone_in(ast);
         ast.ts_instantiation_expression(span, expression, type_arguments)
     }
 }
-impl<'a> CloneIn<'a> for TsExportAssignment {
-    type Cloned = TsExportAssignment;
+impl<'a, B> CloneIn<'a, B> for TsExportAssignment<B> {
+    type Cloned = TsExportAssignment<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         ast.ts_export_assignment(span, expression)
     }
 }
-impl<'a> CloneIn<'a> for TsNamespaceExportDeclaration {
-    type Cloned = TsNamespaceExportDeclaration;
+impl<'a, B> CloneIn<'a, B> for TsNamespaceExportDeclaration<B> {
+    type Cloned = TsNamespaceExportDeclaration<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let id = self.id(ast).clone_in(ast);
         ast.ts_namespace_export_declaration(span, id)
     }
 }
-impl<'a> CloneIn<'a> for TsImportEqualsDeclaration {
-    type Cloned = TsImportEqualsDeclaration;
+impl<'a, B> CloneIn<'a, B> for TsImportEqualsDeclaration<B> {
+    type Cloned = TsImportEqualsDeclaration<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let id = self.id(ast).clone_in(ast);
         let module_reference = self.module_reference(ast).clone_in(ast);
@@ -2773,30 +2772,30 @@ impl<'a> CloneIn<'a> for TsImportEqualsDeclaration {
         ast.ts_import_equals_declaration(span, id, module_reference, import_kind)
     }
 }
-impl<'a> CloneIn<'a> for TsExternalModuleReference {
-    type Cloned = TsExternalModuleReference;
+impl<'a, B> CloneIn<'a, B> for TsExternalModuleReference<B> {
+    type Cloned = TsExternalModuleReference<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         ast.ts_external_module_reference(span, expression)
     }
 }
-impl<'a> CloneIn<'a> for TsIndexSignatureParameter {
-    type Cloned = TsIndexSignatureParameter;
+impl<'a, B> CloneIn<'a, B> for TsIndexSignatureParameter<B> {
+    type Cloned = TsIndexSignatureParameter<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let name = self.name(ast).clone_in(ast);
         let type_annotation = self.type_annotation(ast).clone_in(ast);
         ast.ts_index_signature_parameter(span, name, type_annotation)
     }
 }
-impl<'a> CloneIn<'a> for JsxElementName {
-    type Cloned = JsxElementName;
+impl<'a, B> CloneIn<'a, B> for JsxElementName<B> {
+    type Cloned = JsxElementName<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::JsxIdentifier => Self::JsxIdentifier(JsxIdentifier(self.0).clone_in(ast)),
             NodeKind::JsxNamespacedName => {
@@ -2809,11 +2808,11 @@ impl<'a> CloneIn<'a> for JsxElementName {
         }
     }
 }
-impl<'a> CloneIn<'a> for JsxMemberExpressionObject {
-    type Cloned = JsxMemberExpressionObject;
+impl<'a, B> CloneIn<'a, B> for JsxMemberExpressionObject<B> {
+    type Cloned = JsxMemberExpressionObject<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::JsxIdentifier => Self::JsxIdentifier(JsxIdentifier(self.0).clone_in(ast)),
             NodeKind::JsxMemberExpression => {
@@ -2823,11 +2822,11 @@ impl<'a> CloneIn<'a> for JsxMemberExpressionObject {
         }
     }
 }
-impl<'a> CloneIn<'a> for JsxAttributeName {
-    type Cloned = JsxAttributeName;
+impl<'a, B> CloneIn<'a, B> for JsxAttributeName<B> {
+    type Cloned = JsxAttributeName<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::JsxIdentifier => Self::JsxIdentifier(JsxIdentifier(self.0).clone_in(ast)),
             NodeKind::JsxNamespacedName => {
@@ -2837,11 +2836,11 @@ impl<'a> CloneIn<'a> for JsxAttributeName {
         }
     }
 }
-impl<'a> CloneIn<'a> for JsxAttributeItem {
-    type Cloned = JsxAttributeItem;
+impl<'a, B> CloneIn<'a, B> for JsxAttributeItem<B> {
+    type Cloned = JsxAttributeItem<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::JsxAttribute => Self::JsxAttribute(JsxAttribute(self.0).clone_in(ast)),
             NodeKind::JsxSpreadAttribute => {
@@ -2851,11 +2850,11 @@ impl<'a> CloneIn<'a> for JsxAttributeItem {
         }
     }
 }
-impl<'a> CloneIn<'a> for JsxAttributeValue {
-    type Cloned = JsxAttributeValue;
+impl<'a, B> CloneIn<'a, B> for JsxAttributeValue<B> {
+    type Cloned = JsxAttributeValue<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::StringLiteral => Self::StringLiteral(StringLiteral(self.0).clone_in(ast)),
             NodeKind::JsxExpressionContainer => {
@@ -2867,11 +2866,11 @@ impl<'a> CloneIn<'a> for JsxAttributeValue {
         }
     }
 }
-impl<'a> CloneIn<'a> for JsxExpression {
-    type Cloned = JsxExpression;
+impl<'a, B> CloneIn<'a, B> for JsxExpression<B> {
+    type Cloned = JsxExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::IdentifierReference
             | NodeKind::ThisExpression
@@ -2920,11 +2919,11 @@ impl<'a> CloneIn<'a> for JsxExpression {
         }
     }
 }
-impl<'a> CloneIn<'a> for JsxChild {
-    type Cloned = JsxChild;
+impl<'a, B> CloneIn<'a, B> for JsxChild<B> {
+    type Cloned = JsxChild<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
-        let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
+        let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
         match kind {
             NodeKind::JsxText => Self::JsxText(JsxText(self.0).clone_in(ast)),
             NodeKind::JsxExpressionContainer => {
@@ -2937,10 +2936,10 @@ impl<'a> CloneIn<'a> for JsxChild {
         }
     }
 }
-impl<'a> CloneIn<'a> for JsxElement {
-    type Cloned = JsxElement;
+impl<'a, B> CloneIn<'a, B> for JsxElement<B> {
+    type Cloned = JsxElement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let opening_element = self.opening_element(ast).clone_in(ast);
         let children = self.children(ast).clone_in(ast);
@@ -2948,10 +2947,10 @@ impl<'a> CloneIn<'a> for JsxElement {
         ast.jsx_element(span, opening_element, children, closing_element)
     }
 }
-impl<'a> CloneIn<'a> for JsxOpeningElement {
-    type Cloned = JsxOpeningElement;
+impl<'a, B> CloneIn<'a, B> for JsxOpeningElement<B> {
+    type Cloned = JsxOpeningElement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let name = self.name(ast).clone_in(ast);
         let type_arguments = self.type_arguments(ast).clone_in(ast);
@@ -2960,19 +2959,19 @@ impl<'a> CloneIn<'a> for JsxOpeningElement {
         ast.jsx_opening_element(span, name, type_arguments, attributes, self_closing)
     }
 }
-impl<'a> CloneIn<'a> for JsxClosingElement {
-    type Cloned = JsxClosingElement;
+impl<'a, B> CloneIn<'a, B> for JsxClosingElement<B> {
+    type Cloned = JsxClosingElement<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let name = self.name(ast).clone_in(ast);
         ast.jsx_closing_element(span, name)
     }
 }
-impl<'a> CloneIn<'a> for JsxFragment {
-    type Cloned = JsxFragment;
+impl<'a, B> CloneIn<'a, B> for JsxFragment<B> {
+    type Cloned = JsxFragment<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let opening_fragment = self.opening_fragment(ast).clone_in(ast);
         let children = self.children(ast).clone_in(ast);
@@ -2980,100 +2979,100 @@ impl<'a> CloneIn<'a> for JsxFragment {
         ast.jsx_fragment(span, opening_fragment, children, closing_fragment)
     }
 }
-impl<'a> CloneIn<'a> for JsxOpeningFragment {
-    type Cloned = JsxOpeningFragment;
+impl<'a, B> CloneIn<'a, B> for JsxOpeningFragment<B> {
+    type Cloned = JsxOpeningFragment<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.jsx_opening_fragment(span)
     }
 }
-impl<'a> CloneIn<'a> for JsxClosingFragment {
-    type Cloned = JsxClosingFragment;
+impl<'a, B> CloneIn<'a, B> for JsxClosingFragment<B> {
+    type Cloned = JsxClosingFragment<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.jsx_closing_fragment(span)
     }
 }
-impl<'a> CloneIn<'a> for JsxIdentifier {
-    type Cloned = JsxIdentifier;
+impl<'a, B> CloneIn<'a, B> for JsxIdentifier<B> {
+    type Cloned = JsxIdentifier<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let name = self.name(ast).clone_in(ast);
         ast.jsx_identifier(span, name)
     }
 }
-impl<'a> CloneIn<'a> for JsxNamespacedName {
-    type Cloned = JsxNamespacedName;
+impl<'a, B> CloneIn<'a, B> for JsxNamespacedName<B> {
+    type Cloned = JsxNamespacedName<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let namespace = self.namespace(ast).clone_in(ast);
         let name = self.name(ast).clone_in(ast);
         ast.jsx_namespaced_name(span, namespace, name)
     }
 }
-impl<'a> CloneIn<'a> for JsxMemberExpression {
-    type Cloned = JsxMemberExpression;
+impl<'a, B> CloneIn<'a, B> for JsxMemberExpression<B> {
+    type Cloned = JsxMemberExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let object = self.object(ast).clone_in(ast);
         let property = self.property(ast).clone_in(ast);
         ast.jsx_member_expression(span, object, property)
     }
 }
-impl<'a> CloneIn<'a> for JsxAttribute {
-    type Cloned = JsxAttribute;
+impl<'a, B> CloneIn<'a, B> for JsxAttribute<B> {
+    type Cloned = JsxAttribute<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let name = self.name(ast).clone_in(ast);
         let value = self.value(ast).clone_in(ast);
         ast.jsx_attribute(span, name, value)
     }
 }
-impl<'a> CloneIn<'a> for JsxSpreadAttribute {
-    type Cloned = JsxSpreadAttribute;
+impl<'a, B> CloneIn<'a, B> for JsxSpreadAttribute<B> {
+    type Cloned = JsxSpreadAttribute<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let argument = self.argument(ast).clone_in(ast);
         ast.jsx_spread_attribute(span, argument)
     }
 }
-impl<'a> CloneIn<'a> for JsxExpressionContainer {
-    type Cloned = JsxExpressionContainer;
+impl<'a, B> CloneIn<'a, B> for JsxExpressionContainer<B> {
+    type Cloned = JsxExpressionContainer<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         ast.jsx_expression_container(span, expression)
     }
 }
-impl<'a> CloneIn<'a> for JsxEmptyExpression {
-    type Cloned = JsxEmptyExpression;
+impl<'a, B> CloneIn<'a, B> for JsxEmptyExpression<B> {
+    type Cloned = JsxEmptyExpression<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         ast.jsx_empty_expression(span)
     }
 }
-impl<'a> CloneIn<'a> for JsxText {
-    type Cloned = JsxText;
+impl<'a, B> CloneIn<'a, B> for JsxText<B> {
+    type Cloned = JsxText<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let value = self.value(ast).clone_in(ast);
         ast.jsx_text(span, value)
     }
 }
-impl<'a> CloneIn<'a> for JsxSpreadChild {
-    type Cloned = JsxSpreadChild;
+impl<'a, B> CloneIn<'a, B> for JsxSpreadChild<B> {
+    type Cloned = JsxSpreadChild<B>;
     #[inline]
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let span = self.span(ast).clone_in(ast);
         let expression = self.expression(ast).clone_in(ast);
         ast.jsx_spread_child(span, expression)

@@ -1,20 +1,20 @@
 use swc_next_allocator::Allocator;
 
-use crate::{Ast, Comment, Expr, Lang, Program, SourceType, Stmt};
+use crate::{
+    Ast, Comment, Expr, Lang, Program, SourceType, Stmt,
+    brand::{Brand, Guard},
+};
 
-/// Owns an AST behind an explicit unsafe access boundary.
+/// Owns an AST behind safe branded scopes and an unsafe raw boundary.
 ///
-/// Root handles and metadata can be read safely. Accessing node-specific data
-/// still requires an unsafe borrow of the underlying [`Ast`].
+/// Use [`with()`](Self::with), [`with_mut()`](Self::with_mut), or
+/// [`crate::brand::guard!`] with [`borrow()`](Self::borrow) /
+/// [`borrow_mut()`](Self::borrow_mut) for safe node access.
 ///
-/// Use [`ast()`](Self::ast) for custom inspection and
-/// [`ast_mut()`](Self::ast_mut) for custom edits. The safety requirements on
-/// [`Ast`] apply to every subsequent use of the returned AST and its handles,
-/// including calls to safe methods. A handle obtained before an edit may no
-/// longer be valid afterward.
-///
-/// This type does not provide interior mutability. Mutable access requires an
-/// exclusive borrow of the context.
+/// Use [`ast()`](Self::ast), [`ast_mut()`](Self::ast_mut), or
+/// [`into_ast()`](Self::into_ast) for raw unbranded access; the safety
+/// requirements on [`Ast`] apply to all subsequent uses, including later safe
+/// scopes. Mutable access requires `&mut self`.
 pub struct AstCtx<'a> {
     ast: Ast<'a>,
 }
@@ -140,9 +140,45 @@ impl<'a> AstCtx<'a> {
     pub unsafe fn into_ast(self) -> Ast<'a> {
         self.ast
     }
+
+    /// Runs `f` with a safely branded, immutable view of the AST.
+    #[inline]
+    pub fn with<R>(&self, f: impl for<'id> FnOnce(&Ast<'a, Brand<'id>>) -> R) -> R {
+        // SAFETY: `Ast<'a, Brand<'static>>` and `Ast<'a, Brand<'id>>` differ only
+        // in lifetime and therefore have identical layout; `'id` is fresh and invariant.
+        let ast = unsafe { &*(&raw const self.ast).cast::<Ast<'a, Brand<'_>>>() };
+        f(ast)
+    }
+
+    /// Runs `f` with a safely branded, mutable view of the AST.
+    #[inline]
+    pub fn with_mut<R>(&mut self, f: impl for<'id> FnOnce(&mut Ast<'a, Brand<'id>>) -> R) -> R {
+        // SAFETY: `Ast<'a, Brand<'static>>` and `Ast<'a, Brand<'id>>` differ only
+        // in lifetime and therefore have identical layout; `'id` is fresh and invariant,
+        // and `&mut self` guarantees exclusive access.
+        let ast = unsafe { &mut *(&raw mut self.ast).cast::<Ast<'a, Brand<'_>>>() };
+        f(ast)
+    }
+
+    /// Borrows a safely branded, immutable view of the AST tied to `guard`.
+    #[inline]
+    pub fn borrow<'b, 'id>(&'b self, _guard: Guard<'id>) -> &'b Ast<'a, Brand<'id>> {
+        // SAFETY: `guard` is linearly consumed and pins a unique invariant `'id`;
+        // `Ast<'a, Brand<'static>>` and `Ast<'a, Brand<'id>>` differ only in lifetime.
+        unsafe { &*(&raw const self.ast).cast::<Ast<'a, Brand<'id>>>() }
+    }
+
+    /// Mutably borrows a safely branded view of the AST tied to `guard`.
+    #[inline]
+    pub fn borrow_mut<'b, 'id>(&'b mut self, _guard: Guard<'id>) -> &'b mut Ast<'a, Brand<'id>> {
+        // SAFETY: `guard` is linearly consumed, pins a unique invariant `'id`,
+        // `&mut self` guarantees exclusive access, and both types differ only in lifetime.
+        unsafe { &mut *(&raw mut self.ast).cast::<Ast<'a, Brand<'id>>>() }
+    }
 }
 
 impl<'a> From<Ast<'a>> for AstCtx<'a> {
+    #[inline]
     fn from(ast: Ast<'a>) -> Self {
         Self { ast }
     }

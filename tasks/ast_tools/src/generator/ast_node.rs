@@ -15,8 +15,10 @@ pub fn ast_node(schema: &Schema) -> RawOutput {
     let mut node_impls = TokenStream::new();
     let mut data_accessors = TokenStream::new();
     let mut node_kind_variants = TokenStream::new();
+    let mut node_kind_variant_names = Vec::new();
     let mut node_kind_enum_checks = TokenStream::new();
     let mut node_kind_data_variants = TokenStream::new();
+    let mut layout_checks = TokenStream::new();
     let node_kind_count = schema
         .types
         .iter()
@@ -30,8 +32,9 @@ pub fn ast_node(schema: &Schema) -> RawOutput {
 
                 let name = format_ident!("{}", ast_struct.name);
                 node_kind_variants.extend(quote!(#name,));
+                node_kind_variant_names.push(name.clone());
                 node_kind_data_variants.extend(quote!(
-                    #name(#name) = NodeKind::#name as u8,
+                    #name(#name<B>) = NodeKind::#name as u8,
                 ));
             }
             AstType::Enum(ast_enum) => {
@@ -39,17 +42,27 @@ pub fn ast_node(schema: &Schema) -> RawOutput {
                 node_impls.extend(generate_node_impls_for_enum(ast_enum, schema));
                 data_accessors.extend(generate_data_accessor(ast_enum, schema));
                 node_kind_enum_checks.extend(generate_node_kind_enum_check(ast_enum, schema));
+                let data_name = format_ident!("{}Data", ast_enum.name);
+                if !ast_enum._attrs.ast_attrs.contains("nested") {
+                    layout_checks.extend(quote!(
+                        assert!(std::mem::size_of::<#data_name>() == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>());
+                        assert!(std::mem::align_of::<#data_name>() == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>());
+                    ));
+                }
             }
             _ => {}
         }
     }
 
+    let node_kind_data_name = format_ident!("NodeKindData");
+    let node_kind_data_traits =
+        generate_data_enum_trait_impls(&node_kind_data_name, &node_kind_variant_names, true);
+
     RustOutput {
         path: output_path(AST_CRATE_PATH, "ast_node"),
         tokens: quote! {
             #![allow(unused)]
-            use crate::{Ast, GetSpan, SetSpan};
-            use crate::{ast::*, node_id::*};
+            use crate::{Ast, GetSpan, SetSpan, ast::*, brand::Brand, node_id::*};
             use crate::node_id::sealed::AstNode as SealedAstNode;
 
             /// The concrete type stored at a node ID.
@@ -68,37 +81,45 @@ pub fn ast_node(schema: &Schema) -> RawOutput {
             #enum_data
 
             #[repr(C)]
-            struct AstEnumDataRepr {
+            struct AstEnumDataRepr<B> {
                 kind: NodeKind,
-                node_id: NodeId,
+                node_id: NodeId<B>,
             }
 
             /// The typed wrapper for the concrete node stored at a node ID.
             #[repr(C, u8)]
-            #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-            pub enum NodeKindData {
+            pub enum NodeKindData<B = Brand<'static>> {
                 #node_kind_data_variants
             }
 
-            impl NodeKindData {
+            #node_kind_data_traits
+
+            const _: () = {
+                assert!(std::mem::size_of::<NodeKindData>() == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>());
+                assert!(std::mem::align_of::<NodeKindData>() == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>());
+                #layout_checks
+            };
+
+            impl<B> NodeKindData<B> {
                 #[inline]
-                pub fn node_id(self) -> NodeId {
-                    // SAFETY: `NodeKindData` uses the same C layout, discriminant, and node ID
-                    // payload as `AstEnumDataRepr` for every variant.
-                    unsafe { std::mem::transmute::<Self, AstEnumDataRepr>(self).node_id }
+                pub fn node_id(self) -> NodeId<B> {
+                    // SAFETY: `NodeKindData<B>` uses the same C layout, discriminant, and node ID
+                    // payload as `AstEnumDataRepr<B>` for every variant, and `NodeId<B>` is `Copy`.
+                    unsafe { (&raw const self).cast::<AstEnumDataRepr<B>>().read().node_id }
                 }
             }
 
             #node_impls
 
-            impl<'a> Ast<'a> {
+            impl<'a, B> Ast<'a, B> {
                 /// Returns the typed wrapper for the concrete node stored at `node_id`.
                 #[inline]
-                pub fn kind_data(&self, node_id: NodeId) -> NodeKindData {
+                pub fn kind_data(&self, node_id: NodeId<B>) -> NodeKindData<B> {
                     let kind = self.node_kind(node_id);
-                    // SAFETY: `NodeKindData` uses the same C layout, discriminant, and node ID
-                    // payload as `AstEnumDataRepr` for every `NodeKind`.
-                    unsafe { std::mem::transmute(AstEnumDataRepr { kind, node_id }) }
+                    let repr = AstEnumDataRepr { kind, node_id };
+                    // SAFETY: `NodeKindData<B>` uses the same C layout, discriminant, and node ID
+                    // payload as `AstEnumDataRepr<B>` for every `NodeKind`.
+                    unsafe { (&raw const repr).cast::<NodeKindData<B>>().read() }
                 }
 
                 #data_accessors
@@ -127,7 +148,7 @@ fn generate_enum_data(ast: &AstEnum, schema: &Schema) -> TokenStream {
         let type_id = variant
             .type_id
             .expect("AST enum variants must contain one field");
-        let payload = schema.types[type_id].repr_ident(schema);
+        let payload = schema.types[type_id].branded_repr_ident(schema);
         let discriminant = if nested {
             let discriminant = (index + 1) as u32;
             quote!(#discriminant)
@@ -144,11 +165,87 @@ fn generate_enum_data(ast: &AstEnum, schema: &Schema) -> TokenStream {
         quote!(#variant_name(#payload) = #discriminant,)
     });
 
+    let variant_names: Vec<_> = ast
+        .variants
+        .iter()
+        .map(|variant| format_ident!("{}", variant.name))
+        .collect();
+    let trait_impls = generate_data_enum_trait_impls(&data_name, &variant_names, false);
+
     quote! {
         #[repr(C, #repr)]
-        #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-        pub enum #data_name {
+        pub enum #data_name<B = Brand<'static>> {
             #(#variants)*
+        }
+
+        #trait_impls
+    }
+}
+
+fn generate_data_enum_trait_impls(
+    enum_name: &syn::Ident,
+    variant_names: &[syn::Ident],
+    has_node_id_method: bool,
+) -> TokenStream {
+    let variant_name_strs: Vec<_> = variant_names.iter().map(ToString::to_string).collect();
+    let eq_body = if has_node_id_method {
+        quote! {
+            ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+                && self.node_id() == other.node_id()
+        }
+    } else {
+        quote! {
+            ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+                && match self {
+                    #(Self::#variant_names(v) => v.node_id(),)*
+                } == match other {
+                    #(Self::#variant_names(v) => v.node_id(),)*
+                }
+        }
+    };
+    let hash_payload = if has_node_id_method {
+        quote!(self.node_id().hash(state);)
+    } else {
+        quote! {
+            match self {
+                #(Self::#variant_names(v) => v.hash(state),)*
+            }
+        }
+    };
+
+    quote! {
+        impl<B> ::core::clone::Clone for #enum_name<B> {
+            #[inline(always)]
+            fn clone(&self) -> Self {
+                *self
+            }
+        }
+
+        impl<B> ::core::marker::Copy for #enum_name<B> {}
+
+        impl<B> ::core::cmp::PartialEq for #enum_name<B> {
+            #[inline]
+            fn eq(&self, other: &Self) -> bool {
+                #eq_body
+            }
+        }
+
+        impl<B> ::core::cmp::Eq for #enum_name<B> {}
+
+        impl<B> ::core::hash::Hash for #enum_name<B> {
+            #[inline]
+            fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+                ::core::mem::discriminant(self).hash(state);
+                #hash_payload
+            }
+        }
+
+        impl<B> ::core::fmt::Debug for #enum_name<B> {
+            fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                match self {
+                    #(Self::#variant_names(v) => f.debug_tuple(#variant_name_strs).field(v).finish(),)*
+                }
+            }
         }
     }
 }
@@ -201,17 +298,16 @@ fn generate_flat_data_accessor(ast: &AstEnum) -> TokenStream {
 
     quote! {
         #[inline]
-        pub fn #fn_name(&self, node: #wrapper_ident) -> #data_ident {
-            let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+        pub fn #fn_name(&self, node: #wrapper_ident<B>) -> #data_ident<B> {
+            let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
             debug_assert!(kind.#kind_check());
+            let repr = AstEnumDataRepr {
+                kind,
+                node_id: node.0,
+            };
             // SAFETY: Flat `#[ast(repr)]` enums align every data variant discriminant with its
             // payload's `NodeKind`. Typed wrappers guarantee `kind` belongs to this enum.
-            unsafe {
-                std::mem::transmute(AstEnumDataRepr {
-                    kind,
-                    node_id: node.0,
-                })
-            }
+            unsafe { (&raw const repr).cast::<#data_ident<B>>().read() }
         }
     }
 }
@@ -272,8 +368,8 @@ fn generate_nested_data_accessor(ast: &AstEnum, schema: &Schema) -> TokenStream 
 
     quote! {
         #[inline]
-        pub fn #fn_name(&self, node: #wrapper_ident) -> #data_ident {
-            match unsafe { *self.nodes.kind_unchecked(node.0) } {
+        pub fn #fn_name(&self, node: #wrapper_ident<B>) -> #data_ident<B> {
+            match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
                 #arms
                 // SAFETY: Typed wrappers can only be created by typed AST
                 // constructors, so their node kind belongs to this enum.
@@ -309,7 +405,7 @@ fn generate_node_impls_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
         let type_id = variant
             .type_id
             .expect("AST enum variants must contain one field");
-        let payload = schema.types[type_id].repr_ident(schema);
+        let payload = schema.types[type_id].branded_repr_ident(schema);
         quote! {
             #[allow(non_snake_case)]
             #[inline]
@@ -322,7 +418,7 @@ fn generate_node_impls_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
     quote! {
         #node_impls
 
-        impl #name {
+        impl<B> #name<B> {
             #(#constructors)*
         }
     }
@@ -330,39 +426,39 @@ fn generate_node_impls_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
 
 fn generate_node_impls(name: &proc_macro2::Ident) -> TokenStream {
     quote! {
-        impl #name {
+        impl<B> #name<B> {
             #[inline]
-            pub fn node_id(self) -> NodeId {
+            pub fn node_id(self) -> NodeId<B> {
                 self.0
             }
         }
 
-        impl SealedAstNode for #name {}
+        impl<B> SealedAstNode for #name<B> {}
 
-        impl AstNode for #name {
+        impl<B> AstNode<B> for #name<B> {
             #[inline]
-            unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+            unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
                 Self(node_id)
             }
 
             #[inline]
-            fn node_id(self) -> NodeId {
+            fn node_id(self) -> NodeId<B> {
                 self.0
             }
         }
 
-        impl GetSpan for #name {
+        impl<B> GetSpan<B> for #name<B> {
             #[inline]
-            fn span(self, ast: &Ast<'_>) -> crate::Span {
-                unsafe { *ast.nodes.span_unchecked(self.0) }
+            fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+                unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
             }
         }
 
-        impl SetSpan for #name {
+        impl<B> SetSpan<B> for #name<B> {
             #[inline]
-            fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+            fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
                 unsafe {
-                    *ast.nodes.span_mut_unchecked(self.0) = span;
+                    *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
                 }
             }
         }

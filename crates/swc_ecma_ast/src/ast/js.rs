@@ -661,11 +661,11 @@ pub struct BigIntLiteral {
     raw: AstUtf8,
 }
 
-impl BigIntLiteral {
+impl<B> BigIntLiteral<B> {
     /// Computes the integer value from the raw literal text.
     ///
     /// Returns `None` if parsing fails. The raw text must omit the trailing `n`.
-    pub fn value(self, ast: &crate::Ast<'_>) -> Option<num_bigint::BigInt> {
+    pub fn value(self, ast: &crate::Ast<'_, B>) -> Option<num_bigint::BigInt> {
         let raw = ast.get_utf8(self.raw(ast));
         let digits = raw.cow_replace('_', "");
         let (radix, digits) = match digits.as_bytes().get(..2) {

@@ -1,7 +1,6 @@
 #![allow(unused)]
 use crate::node_id::sealed::AstNode as SealedAstNode;
-use crate::{Ast, GetSpan, SetSpan};
-use crate::{ast::*, node_id::*};
+use crate::{Ast, GetSpan, SetSpan, ast::*, brand::Brand, node_id::*};
 /// The concrete type stored at a node ID.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -877,8384 +876,10927 @@ impl NodeKind {
     }
 }
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum StmtData {
-    BlockStatement(BlockStatement) = 1u32,
-    BreakStatement(BreakStatement) = 2u32,
-    ContinueStatement(ContinueStatement) = 3u32,
-    DebuggerStatement(DebuggerStatement) = 4u32,
-    DoWhileStatement(DoWhileStatement) = 5u32,
-    EmptyStatement(EmptyStatement) = 6u32,
-    ExpressionStatement(ExpressionStatement) = 7u32,
-    ForInStatement(ForInStatement) = 8u32,
-    ForOfStatement(ForOfStatement) = 9u32,
-    ForStatement(ForStatement) = 10u32,
-    IfStatement(IfStatement) = 11u32,
-    LabeledStatement(LabeledStatement) = 12u32,
-    ReturnStatement(ReturnStatement) = 13u32,
-    SwitchStatement(SwitchStatement) = 14u32,
-    ThrowStatement(ThrowStatement) = 15u32,
-    TryStatement(TryStatement) = 16u32,
-    WhileStatement(WhileStatement) = 17u32,
-    WithStatement(WithStatement) = 18u32,
-    Declaration(Decl) = 19u32,
-    ImportDeclaration(ImportDeclaration) = 20u32,
-    ExportNamedDeclaration(ExportNamedDeclaration) = 21u32,
-    ExportDefaultDeclaration(ExportDefaultDeclaration) = 22u32,
-    ExportAllDeclaration(ExportAllDeclaration) = 23u32,
-    TsExportAssignment(TsExportAssignment) = 24u32,
-    TsNamespaceExportDeclaration(TsNamespaceExportDeclaration) = 25u32,
+pub enum StmtData<B = Brand<'static>> {
+    BlockStatement(BlockStatement<B>) = 1u32,
+    BreakStatement(BreakStatement<B>) = 2u32,
+    ContinueStatement(ContinueStatement<B>) = 3u32,
+    DebuggerStatement(DebuggerStatement<B>) = 4u32,
+    DoWhileStatement(DoWhileStatement<B>) = 5u32,
+    EmptyStatement(EmptyStatement<B>) = 6u32,
+    ExpressionStatement(ExpressionStatement<B>) = 7u32,
+    ForInStatement(ForInStatement<B>) = 8u32,
+    ForOfStatement(ForOfStatement<B>) = 9u32,
+    ForStatement(ForStatement<B>) = 10u32,
+    IfStatement(IfStatement<B>) = 11u32,
+    LabeledStatement(LabeledStatement<B>) = 12u32,
+    ReturnStatement(ReturnStatement<B>) = 13u32,
+    SwitchStatement(SwitchStatement<B>) = 14u32,
+    ThrowStatement(ThrowStatement<B>) = 15u32,
+    TryStatement(TryStatement<B>) = 16u32,
+    WhileStatement(WhileStatement<B>) = 17u32,
+    WithStatement(WithStatement<B>) = 18u32,
+    Declaration(Decl<B>) = 19u32,
+    ImportDeclaration(ImportDeclaration<B>) = 20u32,
+    ExportNamedDeclaration(ExportNamedDeclaration<B>) = 21u32,
+    ExportDefaultDeclaration(ExportDefaultDeclaration<B>) = 22u32,
+    ExportAllDeclaration(ExportAllDeclaration<B>) = 23u32,
+    TsExportAssignment(TsExportAssignment<B>) = 24u32,
+    TsNamespaceExportDeclaration(TsNamespaceExportDeclaration<B>) = 25u32,
+}
+impl<B> ::core::clone::Clone for StmtData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for StmtData<B> {}
+impl<B> ::core::cmp::PartialEq for StmtData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::BlockStatement(v) => v.node_id(),
+                Self::BreakStatement(v) => v.node_id(),
+                Self::ContinueStatement(v) => v.node_id(),
+                Self::DebuggerStatement(v) => v.node_id(),
+                Self::DoWhileStatement(v) => v.node_id(),
+                Self::EmptyStatement(v) => v.node_id(),
+                Self::ExpressionStatement(v) => v.node_id(),
+                Self::ForInStatement(v) => v.node_id(),
+                Self::ForOfStatement(v) => v.node_id(),
+                Self::ForStatement(v) => v.node_id(),
+                Self::IfStatement(v) => v.node_id(),
+                Self::LabeledStatement(v) => v.node_id(),
+                Self::ReturnStatement(v) => v.node_id(),
+                Self::SwitchStatement(v) => v.node_id(),
+                Self::ThrowStatement(v) => v.node_id(),
+                Self::TryStatement(v) => v.node_id(),
+                Self::WhileStatement(v) => v.node_id(),
+                Self::WithStatement(v) => v.node_id(),
+                Self::Declaration(v) => v.node_id(),
+                Self::ImportDeclaration(v) => v.node_id(),
+                Self::ExportNamedDeclaration(v) => v.node_id(),
+                Self::ExportDefaultDeclaration(v) => v.node_id(),
+                Self::ExportAllDeclaration(v) => v.node_id(),
+                Self::TsExportAssignment(v) => v.node_id(),
+                Self::TsNamespaceExportDeclaration(v) => v.node_id(),
+            } == match other {
+                Self::BlockStatement(v) => v.node_id(),
+                Self::BreakStatement(v) => v.node_id(),
+                Self::ContinueStatement(v) => v.node_id(),
+                Self::DebuggerStatement(v) => v.node_id(),
+                Self::DoWhileStatement(v) => v.node_id(),
+                Self::EmptyStatement(v) => v.node_id(),
+                Self::ExpressionStatement(v) => v.node_id(),
+                Self::ForInStatement(v) => v.node_id(),
+                Self::ForOfStatement(v) => v.node_id(),
+                Self::ForStatement(v) => v.node_id(),
+                Self::IfStatement(v) => v.node_id(),
+                Self::LabeledStatement(v) => v.node_id(),
+                Self::ReturnStatement(v) => v.node_id(),
+                Self::SwitchStatement(v) => v.node_id(),
+                Self::ThrowStatement(v) => v.node_id(),
+                Self::TryStatement(v) => v.node_id(),
+                Self::WhileStatement(v) => v.node_id(),
+                Self::WithStatement(v) => v.node_id(),
+                Self::Declaration(v) => v.node_id(),
+                Self::ImportDeclaration(v) => v.node_id(),
+                Self::ExportNamedDeclaration(v) => v.node_id(),
+                Self::ExportDefaultDeclaration(v) => v.node_id(),
+                Self::ExportAllDeclaration(v) => v.node_id(),
+                Self::TsExportAssignment(v) => v.node_id(),
+                Self::TsNamespaceExportDeclaration(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for StmtData<B> {}
+impl<B> ::core::hash::Hash for StmtData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::BlockStatement(v) => v.hash(state),
+            Self::BreakStatement(v) => v.hash(state),
+            Self::ContinueStatement(v) => v.hash(state),
+            Self::DebuggerStatement(v) => v.hash(state),
+            Self::DoWhileStatement(v) => v.hash(state),
+            Self::EmptyStatement(v) => v.hash(state),
+            Self::ExpressionStatement(v) => v.hash(state),
+            Self::ForInStatement(v) => v.hash(state),
+            Self::ForOfStatement(v) => v.hash(state),
+            Self::ForStatement(v) => v.hash(state),
+            Self::IfStatement(v) => v.hash(state),
+            Self::LabeledStatement(v) => v.hash(state),
+            Self::ReturnStatement(v) => v.hash(state),
+            Self::SwitchStatement(v) => v.hash(state),
+            Self::ThrowStatement(v) => v.hash(state),
+            Self::TryStatement(v) => v.hash(state),
+            Self::WhileStatement(v) => v.hash(state),
+            Self::WithStatement(v) => v.hash(state),
+            Self::Declaration(v) => v.hash(state),
+            Self::ImportDeclaration(v) => v.hash(state),
+            Self::ExportNamedDeclaration(v) => v.hash(state),
+            Self::ExportDefaultDeclaration(v) => v.hash(state),
+            Self::ExportAllDeclaration(v) => v.hash(state),
+            Self::TsExportAssignment(v) => v.hash(state),
+            Self::TsNamespaceExportDeclaration(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for StmtData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::BlockStatement(v) => f.debug_tuple("BlockStatement").field(v).finish(),
+            Self::BreakStatement(v) => f.debug_tuple("BreakStatement").field(v).finish(),
+            Self::ContinueStatement(v) => f.debug_tuple("ContinueStatement").field(v).finish(),
+            Self::DebuggerStatement(v) => f.debug_tuple("DebuggerStatement").field(v).finish(),
+            Self::DoWhileStatement(v) => f.debug_tuple("DoWhileStatement").field(v).finish(),
+            Self::EmptyStatement(v) => f.debug_tuple("EmptyStatement").field(v).finish(),
+            Self::ExpressionStatement(v) => f.debug_tuple("ExpressionStatement").field(v).finish(),
+            Self::ForInStatement(v) => f.debug_tuple("ForInStatement").field(v).finish(),
+            Self::ForOfStatement(v) => f.debug_tuple("ForOfStatement").field(v).finish(),
+            Self::ForStatement(v) => f.debug_tuple("ForStatement").field(v).finish(),
+            Self::IfStatement(v) => f.debug_tuple("IfStatement").field(v).finish(),
+            Self::LabeledStatement(v) => f.debug_tuple("LabeledStatement").field(v).finish(),
+            Self::ReturnStatement(v) => f.debug_tuple("ReturnStatement").field(v).finish(),
+            Self::SwitchStatement(v) => f.debug_tuple("SwitchStatement").field(v).finish(),
+            Self::ThrowStatement(v) => f.debug_tuple("ThrowStatement").field(v).finish(),
+            Self::TryStatement(v) => f.debug_tuple("TryStatement").field(v).finish(),
+            Self::WhileStatement(v) => f.debug_tuple("WhileStatement").field(v).finish(),
+            Self::WithStatement(v) => f.debug_tuple("WithStatement").field(v).finish(),
+            Self::Declaration(v) => f.debug_tuple("Declaration").field(v).finish(),
+            Self::ImportDeclaration(v) => f.debug_tuple("ImportDeclaration").field(v).finish(),
+            Self::ExportNamedDeclaration(v) => {
+                f.debug_tuple("ExportNamedDeclaration").field(v).finish()
+            }
+            Self::ExportDefaultDeclaration(v) => {
+                f.debug_tuple("ExportDefaultDeclaration").field(v).finish()
+            }
+            Self::ExportAllDeclaration(v) => {
+                f.debug_tuple("ExportAllDeclaration").field(v).finish()
+            }
+            Self::TsExportAssignment(v) => f.debug_tuple("TsExportAssignment").field(v).finish(),
+            Self::TsNamespaceExportDeclaration(v) => f
+                .debug_tuple("TsNamespaceExportDeclaration")
+                .field(v)
+                .finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum DeclData {
-    VariableDeclaration(VariableDeclaration) = NodeKind::VariableDeclaration as u8,
-    Function(Function) = NodeKind::Function as u8,
-    Class(Class) = NodeKind::Class as u8,
-    TsFunction(TsFunction) = NodeKind::TsFunction as u8,
-    TsTypeAliasDeclaration(TsTypeAliasDeclaration) = NodeKind::TsTypeAliasDeclaration as u8,
-    TsInterfaceDeclaration(TsInterfaceDeclaration) = NodeKind::TsInterfaceDeclaration as u8,
-    TsEnumDeclaration(TsEnumDeclaration) = NodeKind::TsEnumDeclaration as u8,
-    TsModuleDeclaration(TsModuleDeclaration) = NodeKind::TsModuleDeclaration as u8,
-    TsGlobalDeclaration(TsGlobalDeclaration) = NodeKind::TsGlobalDeclaration as u8,
-    TsImportEqualsDeclaration(TsImportEqualsDeclaration) =
+pub enum DeclData<B = Brand<'static>> {
+    VariableDeclaration(VariableDeclaration<B>) = NodeKind::VariableDeclaration as u8,
+    Function(Function<B>) = NodeKind::Function as u8,
+    Class(Class<B>) = NodeKind::Class as u8,
+    TsFunction(TsFunction<B>) = NodeKind::TsFunction as u8,
+    TsTypeAliasDeclaration(TsTypeAliasDeclaration<B>) = NodeKind::TsTypeAliasDeclaration as u8,
+    TsInterfaceDeclaration(TsInterfaceDeclaration<B>) = NodeKind::TsInterfaceDeclaration as u8,
+    TsEnumDeclaration(TsEnumDeclaration<B>) = NodeKind::TsEnumDeclaration as u8,
+    TsModuleDeclaration(TsModuleDeclaration<B>) = NodeKind::TsModuleDeclaration as u8,
+    TsGlobalDeclaration(TsGlobalDeclaration<B>) = NodeKind::TsGlobalDeclaration as u8,
+    TsImportEqualsDeclaration(TsImportEqualsDeclaration<B>) =
         NodeKind::TsImportEqualsDeclaration as u8,
 }
+impl<B> ::core::clone::Clone for DeclData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for DeclData<B> {}
+impl<B> ::core::cmp::PartialEq for DeclData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::VariableDeclaration(v) => v.node_id(),
+                Self::Function(v) => v.node_id(),
+                Self::Class(v) => v.node_id(),
+                Self::TsFunction(v) => v.node_id(),
+                Self::TsTypeAliasDeclaration(v) => v.node_id(),
+                Self::TsInterfaceDeclaration(v) => v.node_id(),
+                Self::TsEnumDeclaration(v) => v.node_id(),
+                Self::TsModuleDeclaration(v) => v.node_id(),
+                Self::TsGlobalDeclaration(v) => v.node_id(),
+                Self::TsImportEqualsDeclaration(v) => v.node_id(),
+            } == match other {
+                Self::VariableDeclaration(v) => v.node_id(),
+                Self::Function(v) => v.node_id(),
+                Self::Class(v) => v.node_id(),
+                Self::TsFunction(v) => v.node_id(),
+                Self::TsTypeAliasDeclaration(v) => v.node_id(),
+                Self::TsInterfaceDeclaration(v) => v.node_id(),
+                Self::TsEnumDeclaration(v) => v.node_id(),
+                Self::TsModuleDeclaration(v) => v.node_id(),
+                Self::TsGlobalDeclaration(v) => v.node_id(),
+                Self::TsImportEqualsDeclaration(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for DeclData<B> {}
+impl<B> ::core::hash::Hash for DeclData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::VariableDeclaration(v) => v.hash(state),
+            Self::Function(v) => v.hash(state),
+            Self::Class(v) => v.hash(state),
+            Self::TsFunction(v) => v.hash(state),
+            Self::TsTypeAliasDeclaration(v) => v.hash(state),
+            Self::TsInterfaceDeclaration(v) => v.hash(state),
+            Self::TsEnumDeclaration(v) => v.hash(state),
+            Self::TsModuleDeclaration(v) => v.hash(state),
+            Self::TsGlobalDeclaration(v) => v.hash(state),
+            Self::TsImportEqualsDeclaration(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for DeclData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::VariableDeclaration(v) => f.debug_tuple("VariableDeclaration").field(v).finish(),
+            Self::Function(v) => f.debug_tuple("Function").field(v).finish(),
+            Self::Class(v) => f.debug_tuple("Class").field(v).finish(),
+            Self::TsFunction(v) => f.debug_tuple("TsFunction").field(v).finish(),
+            Self::TsTypeAliasDeclaration(v) => {
+                f.debug_tuple("TsTypeAliasDeclaration").field(v).finish()
+            }
+            Self::TsInterfaceDeclaration(v) => {
+                f.debug_tuple("TsInterfaceDeclaration").field(v).finish()
+            }
+            Self::TsEnumDeclaration(v) => f.debug_tuple("TsEnumDeclaration").field(v).finish(),
+            Self::TsModuleDeclaration(v) => f.debug_tuple("TsModuleDeclaration").field(v).finish(),
+            Self::TsGlobalDeclaration(v) => f.debug_tuple("TsGlobalDeclaration").field(v).finish(),
+            Self::TsImportEqualsDeclaration(v) => {
+                f.debug_tuple("TsImportEqualsDeclaration").field(v).finish()
+            }
+        }
+    }
+}
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum ExprData {
-    IdentifierReference(IdentifierReference) = NodeKind::IdentifierReference as u8,
-    ThisExpression(ThisExpression) = NodeKind::ThisExpression as u8,
-    Super(Super) = NodeKind::Super as u8,
-    MetaProperty(MetaProperty) = NodeKind::MetaProperty as u8,
-    StringLiteral(StringLiteral) = NodeKind::StringLiteral as u8,
-    NumericLiteral(NumericLiteral) = NodeKind::NumericLiteral as u8,
-    BigIntLiteral(BigIntLiteral) = NodeKind::BigIntLiteral as u8,
-    BooleanLiteral(BooleanLiteral) = NodeKind::BooleanLiteral as u8,
-    NullLiteral(NullLiteral) = NodeKind::NullLiteral as u8,
-    RegExpLiteral(RegExpLiteral) = NodeKind::RegExpLiteral as u8,
-    TemplateLiteral(TemplateLiteral) = NodeKind::TemplateLiteral as u8,
-    BinaryExpression(BinaryExpression) = NodeKind::BinaryExpression as u8,
-    LogicalExpression(LogicalExpression) = NodeKind::LogicalExpression as u8,
-    UnaryExpression(UnaryExpression) = NodeKind::UnaryExpression as u8,
-    UpdateExpression(UpdateExpression) = NodeKind::UpdateExpression as u8,
-    AssignmentExpression(AssignmentExpression) = NodeKind::AssignmentExpression as u8,
-    ConditionalExpression(ConditionalExpression) = NodeKind::ConditionalExpression as u8,
-    SequenceExpression(SequenceExpression) = NodeKind::SequenceExpression as u8,
-    MemberExpression(MemberExpression) = NodeKind::MemberExpression as u8,
-    CallExpression(CallExpression) = NodeKind::CallExpression as u8,
-    ChainExpression(ChainExpression) = NodeKind::ChainExpression as u8,
-    NewExpression(NewExpression) = NodeKind::NewExpression as u8,
-    TaggedTemplateExpression(TaggedTemplateExpression) = NodeKind::TaggedTemplateExpression as u8,
-    ArrowFunctionExpression(ArrowFunctionExpression) = NodeKind::ArrowFunctionExpression as u8,
-    ArrayExpression(ArrayExpression) = NodeKind::ArrayExpression as u8,
-    ObjectExpression(ObjectExpression) = NodeKind::ObjectExpression as u8,
-    ParenthesizedExpression(ParenthesizedExpression) = NodeKind::ParenthesizedExpression as u8,
-    Function(Function) = NodeKind::Function as u8,
-    Class(Class) = NodeKind::Class as u8,
-    ImportExpression(ImportExpression) = NodeKind::ImportExpression as u8,
-    AwaitExpression(AwaitExpression) = NodeKind::AwaitExpression as u8,
-    YieldExpression(YieldExpression) = NodeKind::YieldExpression as u8,
-    PrivateIdentifier(PrivateIdentifier) = NodeKind::PrivateIdentifier as u8,
-    TsAsExpression(TsAsExpression) = NodeKind::TsAsExpression as u8,
-    TsSatisfiesExpression(TsSatisfiesExpression) = NodeKind::TsSatisfiesExpression as u8,
-    TsTypeAssertion(TsTypeAssertion) = NodeKind::TsTypeAssertion as u8,
-    TsNonNullExpression(TsNonNullExpression) = NodeKind::TsNonNullExpression as u8,
-    TsInstantiationExpression(TsInstantiationExpression) =
+pub enum ExprData<B = Brand<'static>> {
+    IdentifierReference(IdentifierReference<B>) = NodeKind::IdentifierReference as u8,
+    ThisExpression(ThisExpression<B>) = NodeKind::ThisExpression as u8,
+    Super(Super<B>) = NodeKind::Super as u8,
+    MetaProperty(MetaProperty<B>) = NodeKind::MetaProperty as u8,
+    StringLiteral(StringLiteral<B>) = NodeKind::StringLiteral as u8,
+    NumericLiteral(NumericLiteral<B>) = NodeKind::NumericLiteral as u8,
+    BigIntLiteral(BigIntLiteral<B>) = NodeKind::BigIntLiteral as u8,
+    BooleanLiteral(BooleanLiteral<B>) = NodeKind::BooleanLiteral as u8,
+    NullLiteral(NullLiteral<B>) = NodeKind::NullLiteral as u8,
+    RegExpLiteral(RegExpLiteral<B>) = NodeKind::RegExpLiteral as u8,
+    TemplateLiteral(TemplateLiteral<B>) = NodeKind::TemplateLiteral as u8,
+    BinaryExpression(BinaryExpression<B>) = NodeKind::BinaryExpression as u8,
+    LogicalExpression(LogicalExpression<B>) = NodeKind::LogicalExpression as u8,
+    UnaryExpression(UnaryExpression<B>) = NodeKind::UnaryExpression as u8,
+    UpdateExpression(UpdateExpression<B>) = NodeKind::UpdateExpression as u8,
+    AssignmentExpression(AssignmentExpression<B>) = NodeKind::AssignmentExpression as u8,
+    ConditionalExpression(ConditionalExpression<B>) = NodeKind::ConditionalExpression as u8,
+    SequenceExpression(SequenceExpression<B>) = NodeKind::SequenceExpression as u8,
+    MemberExpression(MemberExpression<B>) = NodeKind::MemberExpression as u8,
+    CallExpression(CallExpression<B>) = NodeKind::CallExpression as u8,
+    ChainExpression(ChainExpression<B>) = NodeKind::ChainExpression as u8,
+    NewExpression(NewExpression<B>) = NodeKind::NewExpression as u8,
+    TaggedTemplateExpression(TaggedTemplateExpression<B>) =
+        NodeKind::TaggedTemplateExpression as u8,
+    ArrowFunctionExpression(ArrowFunctionExpression<B>) = NodeKind::ArrowFunctionExpression as u8,
+    ArrayExpression(ArrayExpression<B>) = NodeKind::ArrayExpression as u8,
+    ObjectExpression(ObjectExpression<B>) = NodeKind::ObjectExpression as u8,
+    ParenthesizedExpression(ParenthesizedExpression<B>) = NodeKind::ParenthesizedExpression as u8,
+    Function(Function<B>) = NodeKind::Function as u8,
+    Class(Class<B>) = NodeKind::Class as u8,
+    ImportExpression(ImportExpression<B>) = NodeKind::ImportExpression as u8,
+    AwaitExpression(AwaitExpression<B>) = NodeKind::AwaitExpression as u8,
+    YieldExpression(YieldExpression<B>) = NodeKind::YieldExpression as u8,
+    PrivateIdentifier(PrivateIdentifier<B>) = NodeKind::PrivateIdentifier as u8,
+    TsAsExpression(TsAsExpression<B>) = NodeKind::TsAsExpression as u8,
+    TsSatisfiesExpression(TsSatisfiesExpression<B>) = NodeKind::TsSatisfiesExpression as u8,
+    TsTypeAssertion(TsTypeAssertion<B>) = NodeKind::TsTypeAssertion as u8,
+    TsNonNullExpression(TsNonNullExpression<B>) = NodeKind::TsNonNullExpression as u8,
+    TsInstantiationExpression(TsInstantiationExpression<B>) =
         NodeKind::TsInstantiationExpression as u8,
-    JsxElement(JsxElement) = NodeKind::JsxElement as u8,
-    JsxFragment(JsxFragment) = NodeKind::JsxFragment as u8,
+    JsxElement(JsxElement<B>) = NodeKind::JsxElement as u8,
+    JsxFragment(JsxFragment<B>) = NodeKind::JsxFragment as u8,
+}
+impl<B> ::core::clone::Clone for ExprData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ExprData<B> {}
+impl<B> ::core::cmp::PartialEq for ExprData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierReference(v) => v.node_id(),
+                Self::ThisExpression(v) => v.node_id(),
+                Self::Super(v) => v.node_id(),
+                Self::MetaProperty(v) => v.node_id(),
+                Self::StringLiteral(v) => v.node_id(),
+                Self::NumericLiteral(v) => v.node_id(),
+                Self::BigIntLiteral(v) => v.node_id(),
+                Self::BooleanLiteral(v) => v.node_id(),
+                Self::NullLiteral(v) => v.node_id(),
+                Self::RegExpLiteral(v) => v.node_id(),
+                Self::TemplateLiteral(v) => v.node_id(),
+                Self::BinaryExpression(v) => v.node_id(),
+                Self::LogicalExpression(v) => v.node_id(),
+                Self::UnaryExpression(v) => v.node_id(),
+                Self::UpdateExpression(v) => v.node_id(),
+                Self::AssignmentExpression(v) => v.node_id(),
+                Self::ConditionalExpression(v) => v.node_id(),
+                Self::SequenceExpression(v) => v.node_id(),
+                Self::MemberExpression(v) => v.node_id(),
+                Self::CallExpression(v) => v.node_id(),
+                Self::ChainExpression(v) => v.node_id(),
+                Self::NewExpression(v) => v.node_id(),
+                Self::TaggedTemplateExpression(v) => v.node_id(),
+                Self::ArrowFunctionExpression(v) => v.node_id(),
+                Self::ArrayExpression(v) => v.node_id(),
+                Self::ObjectExpression(v) => v.node_id(),
+                Self::ParenthesizedExpression(v) => v.node_id(),
+                Self::Function(v) => v.node_id(),
+                Self::Class(v) => v.node_id(),
+                Self::ImportExpression(v) => v.node_id(),
+                Self::AwaitExpression(v) => v.node_id(),
+                Self::YieldExpression(v) => v.node_id(),
+                Self::PrivateIdentifier(v) => v.node_id(),
+                Self::TsAsExpression(v) => v.node_id(),
+                Self::TsSatisfiesExpression(v) => v.node_id(),
+                Self::TsTypeAssertion(v) => v.node_id(),
+                Self::TsNonNullExpression(v) => v.node_id(),
+                Self::TsInstantiationExpression(v) => v.node_id(),
+                Self::JsxElement(v) => v.node_id(),
+                Self::JsxFragment(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierReference(v) => v.node_id(),
+                Self::ThisExpression(v) => v.node_id(),
+                Self::Super(v) => v.node_id(),
+                Self::MetaProperty(v) => v.node_id(),
+                Self::StringLiteral(v) => v.node_id(),
+                Self::NumericLiteral(v) => v.node_id(),
+                Self::BigIntLiteral(v) => v.node_id(),
+                Self::BooleanLiteral(v) => v.node_id(),
+                Self::NullLiteral(v) => v.node_id(),
+                Self::RegExpLiteral(v) => v.node_id(),
+                Self::TemplateLiteral(v) => v.node_id(),
+                Self::BinaryExpression(v) => v.node_id(),
+                Self::LogicalExpression(v) => v.node_id(),
+                Self::UnaryExpression(v) => v.node_id(),
+                Self::UpdateExpression(v) => v.node_id(),
+                Self::AssignmentExpression(v) => v.node_id(),
+                Self::ConditionalExpression(v) => v.node_id(),
+                Self::SequenceExpression(v) => v.node_id(),
+                Self::MemberExpression(v) => v.node_id(),
+                Self::CallExpression(v) => v.node_id(),
+                Self::ChainExpression(v) => v.node_id(),
+                Self::NewExpression(v) => v.node_id(),
+                Self::TaggedTemplateExpression(v) => v.node_id(),
+                Self::ArrowFunctionExpression(v) => v.node_id(),
+                Self::ArrayExpression(v) => v.node_id(),
+                Self::ObjectExpression(v) => v.node_id(),
+                Self::ParenthesizedExpression(v) => v.node_id(),
+                Self::Function(v) => v.node_id(),
+                Self::Class(v) => v.node_id(),
+                Self::ImportExpression(v) => v.node_id(),
+                Self::AwaitExpression(v) => v.node_id(),
+                Self::YieldExpression(v) => v.node_id(),
+                Self::PrivateIdentifier(v) => v.node_id(),
+                Self::TsAsExpression(v) => v.node_id(),
+                Self::TsSatisfiesExpression(v) => v.node_id(),
+                Self::TsTypeAssertion(v) => v.node_id(),
+                Self::TsNonNullExpression(v) => v.node_id(),
+                Self::TsInstantiationExpression(v) => v.node_id(),
+                Self::JsxElement(v) => v.node_id(),
+                Self::JsxFragment(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ExprData<B> {}
+impl<B> ::core::hash::Hash for ExprData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierReference(v) => v.hash(state),
+            Self::ThisExpression(v) => v.hash(state),
+            Self::Super(v) => v.hash(state),
+            Self::MetaProperty(v) => v.hash(state),
+            Self::StringLiteral(v) => v.hash(state),
+            Self::NumericLiteral(v) => v.hash(state),
+            Self::BigIntLiteral(v) => v.hash(state),
+            Self::BooleanLiteral(v) => v.hash(state),
+            Self::NullLiteral(v) => v.hash(state),
+            Self::RegExpLiteral(v) => v.hash(state),
+            Self::TemplateLiteral(v) => v.hash(state),
+            Self::BinaryExpression(v) => v.hash(state),
+            Self::LogicalExpression(v) => v.hash(state),
+            Self::UnaryExpression(v) => v.hash(state),
+            Self::UpdateExpression(v) => v.hash(state),
+            Self::AssignmentExpression(v) => v.hash(state),
+            Self::ConditionalExpression(v) => v.hash(state),
+            Self::SequenceExpression(v) => v.hash(state),
+            Self::MemberExpression(v) => v.hash(state),
+            Self::CallExpression(v) => v.hash(state),
+            Self::ChainExpression(v) => v.hash(state),
+            Self::NewExpression(v) => v.hash(state),
+            Self::TaggedTemplateExpression(v) => v.hash(state),
+            Self::ArrowFunctionExpression(v) => v.hash(state),
+            Self::ArrayExpression(v) => v.hash(state),
+            Self::ObjectExpression(v) => v.hash(state),
+            Self::ParenthesizedExpression(v) => v.hash(state),
+            Self::Function(v) => v.hash(state),
+            Self::Class(v) => v.hash(state),
+            Self::ImportExpression(v) => v.hash(state),
+            Self::AwaitExpression(v) => v.hash(state),
+            Self::YieldExpression(v) => v.hash(state),
+            Self::PrivateIdentifier(v) => v.hash(state),
+            Self::TsAsExpression(v) => v.hash(state),
+            Self::TsSatisfiesExpression(v) => v.hash(state),
+            Self::TsTypeAssertion(v) => v.hash(state),
+            Self::TsNonNullExpression(v) => v.hash(state),
+            Self::TsInstantiationExpression(v) => v.hash(state),
+            Self::JsxElement(v) => v.hash(state),
+            Self::JsxFragment(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ExprData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierReference(v) => f.debug_tuple("IdentifierReference").field(v).finish(),
+            Self::ThisExpression(v) => f.debug_tuple("ThisExpression").field(v).finish(),
+            Self::Super(v) => f.debug_tuple("Super").field(v).finish(),
+            Self::MetaProperty(v) => f.debug_tuple("MetaProperty").field(v).finish(),
+            Self::StringLiteral(v) => f.debug_tuple("StringLiteral").field(v).finish(),
+            Self::NumericLiteral(v) => f.debug_tuple("NumericLiteral").field(v).finish(),
+            Self::BigIntLiteral(v) => f.debug_tuple("BigIntLiteral").field(v).finish(),
+            Self::BooleanLiteral(v) => f.debug_tuple("BooleanLiteral").field(v).finish(),
+            Self::NullLiteral(v) => f.debug_tuple("NullLiteral").field(v).finish(),
+            Self::RegExpLiteral(v) => f.debug_tuple("RegExpLiteral").field(v).finish(),
+            Self::TemplateLiteral(v) => f.debug_tuple("TemplateLiteral").field(v).finish(),
+            Self::BinaryExpression(v) => f.debug_tuple("BinaryExpression").field(v).finish(),
+            Self::LogicalExpression(v) => f.debug_tuple("LogicalExpression").field(v).finish(),
+            Self::UnaryExpression(v) => f.debug_tuple("UnaryExpression").field(v).finish(),
+            Self::UpdateExpression(v) => f.debug_tuple("UpdateExpression").field(v).finish(),
+            Self::AssignmentExpression(v) => {
+                f.debug_tuple("AssignmentExpression").field(v).finish()
+            }
+            Self::ConditionalExpression(v) => {
+                f.debug_tuple("ConditionalExpression").field(v).finish()
+            }
+            Self::SequenceExpression(v) => f.debug_tuple("SequenceExpression").field(v).finish(),
+            Self::MemberExpression(v) => f.debug_tuple("MemberExpression").field(v).finish(),
+            Self::CallExpression(v) => f.debug_tuple("CallExpression").field(v).finish(),
+            Self::ChainExpression(v) => f.debug_tuple("ChainExpression").field(v).finish(),
+            Self::NewExpression(v) => f.debug_tuple("NewExpression").field(v).finish(),
+            Self::TaggedTemplateExpression(v) => {
+                f.debug_tuple("TaggedTemplateExpression").field(v).finish()
+            }
+            Self::ArrowFunctionExpression(v) => {
+                f.debug_tuple("ArrowFunctionExpression").field(v).finish()
+            }
+            Self::ArrayExpression(v) => f.debug_tuple("ArrayExpression").field(v).finish(),
+            Self::ObjectExpression(v) => f.debug_tuple("ObjectExpression").field(v).finish(),
+            Self::ParenthesizedExpression(v) => {
+                f.debug_tuple("ParenthesizedExpression").field(v).finish()
+            }
+            Self::Function(v) => f.debug_tuple("Function").field(v).finish(),
+            Self::Class(v) => f.debug_tuple("Class").field(v).finish(),
+            Self::ImportExpression(v) => f.debug_tuple("ImportExpression").field(v).finish(),
+            Self::AwaitExpression(v) => f.debug_tuple("AwaitExpression").field(v).finish(),
+            Self::YieldExpression(v) => f.debug_tuple("YieldExpression").field(v).finish(),
+            Self::PrivateIdentifier(v) => f.debug_tuple("PrivateIdentifier").field(v).finish(),
+            Self::TsAsExpression(v) => f.debug_tuple("TsAsExpression").field(v).finish(),
+            Self::TsSatisfiesExpression(v) => {
+                f.debug_tuple("TsSatisfiesExpression").field(v).finish()
+            }
+            Self::TsTypeAssertion(v) => f.debug_tuple("TsTypeAssertion").field(v).finish(),
+            Self::TsNonNullExpression(v) => f.debug_tuple("TsNonNullExpression").field(v).finish(),
+            Self::TsInstantiationExpression(v) => {
+                f.debug_tuple("TsInstantiationExpression").field(v).finish()
+            }
+            Self::JsxElement(v) => f.debug_tuple("JsxElement").field(v).finish(),
+            Self::JsxFragment(v) => f.debug_tuple("JsxFragment").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum BindingPatternData {
-    BindingIdentifier(BindingIdentifier) = 1u32,
-    SimpleAssignmentTarget(SimpleAssignmentTarget) = 2u32,
-    AssignmentPattern(AssignmentPattern) = 3u32,
-    BindingRestElement(BindingRestElement) = 4u32,
-    ArrayPattern(ArrayPattern) = 5u32,
-    ObjectPattern(ObjectPattern) = 6u32,
+pub enum BindingPatternData<B = Brand<'static>> {
+    BindingIdentifier(BindingIdentifier<B>) = 1u32,
+    SimpleAssignmentTarget(SimpleAssignmentTarget<B>) = 2u32,
+    AssignmentPattern(AssignmentPattern<B>) = 3u32,
+    BindingRestElement(BindingRestElement<B>) = 4u32,
+    ArrayPattern(ArrayPattern<B>) = 5u32,
+    ObjectPattern(ObjectPattern<B>) = 6u32,
+}
+impl<B> ::core::clone::Clone for BindingPatternData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for BindingPatternData<B> {}
+impl<B> ::core::cmp::PartialEq for BindingPatternData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::BindingIdentifier(v) => v.node_id(),
+                Self::SimpleAssignmentTarget(v) => v.node_id(),
+                Self::AssignmentPattern(v) => v.node_id(),
+                Self::BindingRestElement(v) => v.node_id(),
+                Self::ArrayPattern(v) => v.node_id(),
+                Self::ObjectPattern(v) => v.node_id(),
+            } == match other {
+                Self::BindingIdentifier(v) => v.node_id(),
+                Self::SimpleAssignmentTarget(v) => v.node_id(),
+                Self::AssignmentPattern(v) => v.node_id(),
+                Self::BindingRestElement(v) => v.node_id(),
+                Self::ArrayPattern(v) => v.node_id(),
+                Self::ObjectPattern(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for BindingPatternData<B> {}
+impl<B> ::core::hash::Hash for BindingPatternData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::BindingIdentifier(v) => v.hash(state),
+            Self::SimpleAssignmentTarget(v) => v.hash(state),
+            Self::AssignmentPattern(v) => v.hash(state),
+            Self::BindingRestElement(v) => v.hash(state),
+            Self::ArrayPattern(v) => v.hash(state),
+            Self::ObjectPattern(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for BindingPatternData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::BindingIdentifier(v) => f.debug_tuple("BindingIdentifier").field(v).finish(),
+            Self::SimpleAssignmentTarget(v) => {
+                f.debug_tuple("SimpleAssignmentTarget").field(v).finish()
+            }
+            Self::AssignmentPattern(v) => f.debug_tuple("AssignmentPattern").field(v).finish(),
+            Self::BindingRestElement(v) => f.debug_tuple("BindingRestElement").field(v).finish(),
+            Self::ArrayPattern(v) => f.debug_tuple("ArrayPattern").field(v).finish(),
+            Self::ObjectPattern(v) => f.debug_tuple("ObjectPattern").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum AssignmentTargetData {
-    SimpleAssignmentTarget(SimpleAssignmentTarget) = 1u32,
-    ArrayAssignmentTarget(ArrayPattern) = 2u32,
-    ObjectAssignmentTarget(ObjectPattern) = 3u32,
+pub enum AssignmentTargetData<B = Brand<'static>> {
+    SimpleAssignmentTarget(SimpleAssignmentTarget<B>) = 1u32,
+    ArrayAssignmentTarget(ArrayPattern<B>) = 2u32,
+    ObjectAssignmentTarget(ObjectPattern<B>) = 3u32,
+}
+impl<B> ::core::clone::Clone for AssignmentTargetData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for AssignmentTargetData<B> {}
+impl<B> ::core::cmp::PartialEq for AssignmentTargetData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::SimpleAssignmentTarget(v) => v.node_id(),
+                Self::ArrayAssignmentTarget(v) => v.node_id(),
+                Self::ObjectAssignmentTarget(v) => v.node_id(),
+            } == match other {
+                Self::SimpleAssignmentTarget(v) => v.node_id(),
+                Self::ArrayAssignmentTarget(v) => v.node_id(),
+                Self::ObjectAssignmentTarget(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for AssignmentTargetData<B> {}
+impl<B> ::core::hash::Hash for AssignmentTargetData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::SimpleAssignmentTarget(v) => v.hash(state),
+            Self::ArrayAssignmentTarget(v) => v.hash(state),
+            Self::ObjectAssignmentTarget(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for AssignmentTargetData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::SimpleAssignmentTarget(v) => {
+                f.debug_tuple("SimpleAssignmentTarget").field(v).finish()
+            }
+            Self::ArrayAssignmentTarget(v) => {
+                f.debug_tuple("ArrayAssignmentTarget").field(v).finish()
+            }
+            Self::ObjectAssignmentTarget(v) => {
+                f.debug_tuple("ObjectAssignmentTarget").field(v).finish()
+            }
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum SimpleAssignmentTargetData {
-    IdentifierReference(IdentifierReference) = NodeKind::IdentifierReference as u8,
-    MemberExpression(MemberExpression) = NodeKind::MemberExpression as u8,
-    TsAsExpression(TsAsExpression) = NodeKind::TsAsExpression as u8,
-    TsSatisfiesExpression(TsSatisfiesExpression) = NodeKind::TsSatisfiesExpression as u8,
-    TsTypeAssertion(TsTypeAssertion) = NodeKind::TsTypeAssertion as u8,
-    TsNonNullExpression(TsNonNullExpression) = NodeKind::TsNonNullExpression as u8,
+pub enum SimpleAssignmentTargetData<B = Brand<'static>> {
+    IdentifierReference(IdentifierReference<B>) = NodeKind::IdentifierReference as u8,
+    MemberExpression(MemberExpression<B>) = NodeKind::MemberExpression as u8,
+    TsAsExpression(TsAsExpression<B>) = NodeKind::TsAsExpression as u8,
+    TsSatisfiesExpression(TsSatisfiesExpression<B>) = NodeKind::TsSatisfiesExpression as u8,
+    TsTypeAssertion(TsTypeAssertion<B>) = NodeKind::TsTypeAssertion as u8,
+    TsNonNullExpression(TsNonNullExpression<B>) = NodeKind::TsNonNullExpression as u8,
+}
+impl<B> ::core::clone::Clone for SimpleAssignmentTargetData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for SimpleAssignmentTargetData<B> {}
+impl<B> ::core::cmp::PartialEq for SimpleAssignmentTargetData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierReference(v) => v.node_id(),
+                Self::MemberExpression(v) => v.node_id(),
+                Self::TsAsExpression(v) => v.node_id(),
+                Self::TsSatisfiesExpression(v) => v.node_id(),
+                Self::TsTypeAssertion(v) => v.node_id(),
+                Self::TsNonNullExpression(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierReference(v) => v.node_id(),
+                Self::MemberExpression(v) => v.node_id(),
+                Self::TsAsExpression(v) => v.node_id(),
+                Self::TsSatisfiesExpression(v) => v.node_id(),
+                Self::TsTypeAssertion(v) => v.node_id(),
+                Self::TsNonNullExpression(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for SimpleAssignmentTargetData<B> {}
+impl<B> ::core::hash::Hash for SimpleAssignmentTargetData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierReference(v) => v.hash(state),
+            Self::MemberExpression(v) => v.hash(state),
+            Self::TsAsExpression(v) => v.hash(state),
+            Self::TsSatisfiesExpression(v) => v.hash(state),
+            Self::TsTypeAssertion(v) => v.hash(state),
+            Self::TsNonNullExpression(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for SimpleAssignmentTargetData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierReference(v) => f.debug_tuple("IdentifierReference").field(v).finish(),
+            Self::MemberExpression(v) => f.debug_tuple("MemberExpression").field(v).finish(),
+            Self::TsAsExpression(v) => f.debug_tuple("TsAsExpression").field(v).finish(),
+            Self::TsSatisfiesExpression(v) => {
+                f.debug_tuple("TsSatisfiesExpression").field(v).finish()
+            }
+            Self::TsTypeAssertion(v) => f.debug_tuple("TsTypeAssertion").field(v).finish(),
+            Self::TsNonNullExpression(v) => f.debug_tuple("TsNonNullExpression").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum PropertyKeyData {
-    IdentifierName(IdentifierName) = 1u32,
-    Expr(Expr) = 2u32,
+pub enum PropertyKeyData<B = Brand<'static>> {
+    IdentifierName(IdentifierName<B>) = 1u32,
+    Expr(Expr<B>) = 2u32,
+}
+impl<B> ::core::clone::Clone for PropertyKeyData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for PropertyKeyData<B> {}
+impl<B> ::core::cmp::PartialEq for PropertyKeyData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::Expr(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::Expr(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for PropertyKeyData<B> {}
+impl<B> ::core::hash::Hash for PropertyKeyData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierName(v) => v.hash(state),
+            Self::Expr(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for PropertyKeyData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierName(v) => f.debug_tuple("IdentifierName").field(v).finish(),
+            Self::Expr(v) => f.debug_tuple("Expr").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum ModuleExportNameData {
-    IdentifierName(IdentifierName) = NodeKind::IdentifierName as u8,
-    StringLiteral(StringLiteral) = NodeKind::StringLiteral as u8,
+pub enum ModuleExportNameData<B = Brand<'static>> {
+    IdentifierName(IdentifierName<B>) = NodeKind::IdentifierName as u8,
+    StringLiteral(StringLiteral<B>) = NodeKind::StringLiteral as u8,
+}
+impl<B> ::core::clone::Clone for ModuleExportNameData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ModuleExportNameData<B> {}
+impl<B> ::core::cmp::PartialEq for ModuleExportNameData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::StringLiteral(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::StringLiteral(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ModuleExportNameData<B> {}
+impl<B> ::core::hash::Hash for ModuleExportNameData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierName(v) => v.hash(state),
+            Self::StringLiteral(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ModuleExportNameData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierName(v) => f.debug_tuple("IdentifierName").field(v).finish(),
+            Self::StringLiteral(v) => f.debug_tuple("StringLiteral").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum ArgumentData {
-    Expr(Expr) = 1u32,
-    SpreadElement(SpreadElement) = 2u32,
+pub enum ArgumentData<B = Brand<'static>> {
+    Expr(Expr<B>) = 1u32,
+    SpreadElement(SpreadElement<B>) = 2u32,
+}
+impl<B> ::core::clone::Clone for ArgumentData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ArgumentData<B> {}
+impl<B> ::core::cmp::PartialEq for ArgumentData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::Expr(v) => v.node_id(),
+                Self::SpreadElement(v) => v.node_id(),
+            } == match other {
+                Self::Expr(v) => v.node_id(),
+                Self::SpreadElement(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ArgumentData<B> {}
+impl<B> ::core::hash::Hash for ArgumentData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::Expr(v) => v.hash(state),
+            Self::SpreadElement(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ArgumentData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::Expr(v) => f.debug_tuple("Expr").field(v).finish(),
+            Self::SpreadElement(v) => f.debug_tuple("SpreadElement").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum ObjectPropertyKindData {
-    ObjectProperty(ObjectProperty) = NodeKind::ObjectProperty as u8,
-    SpreadElement(SpreadElement) = NodeKind::SpreadElement as u8,
+pub enum ObjectPropertyKindData<B = Brand<'static>> {
+    ObjectProperty(ObjectProperty<B>) = NodeKind::ObjectProperty as u8,
+    SpreadElement(SpreadElement<B>) = NodeKind::SpreadElement as u8,
+}
+impl<B> ::core::clone::Clone for ObjectPropertyKindData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ObjectPropertyKindData<B> {}
+impl<B> ::core::cmp::PartialEq for ObjectPropertyKindData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::ObjectProperty(v) => v.node_id(),
+                Self::SpreadElement(v) => v.node_id(),
+            } == match other {
+                Self::ObjectProperty(v) => v.node_id(),
+                Self::SpreadElement(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ObjectPropertyKindData<B> {}
+impl<B> ::core::hash::Hash for ObjectPropertyKindData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::ObjectProperty(v) => v.hash(state),
+            Self::SpreadElement(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ObjectPropertyKindData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::ObjectProperty(v) => f.debug_tuple("ObjectProperty").field(v).finish(),
+            Self::SpreadElement(v) => f.debug_tuple("SpreadElement").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum ForStatementInitData {
-    VariableDeclaration(VariableDeclaration) = 1u32,
-    Expr(Expr) = 2u32,
+pub enum ForStatementInitData<B = Brand<'static>> {
+    VariableDeclaration(VariableDeclaration<B>) = 1u32,
+    Expr(Expr<B>) = 2u32,
+}
+impl<B> ::core::clone::Clone for ForStatementInitData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ForStatementInitData<B> {}
+impl<B> ::core::cmp::PartialEq for ForStatementInitData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::VariableDeclaration(v) => v.node_id(),
+                Self::Expr(v) => v.node_id(),
+            } == match other {
+                Self::VariableDeclaration(v) => v.node_id(),
+                Self::Expr(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ForStatementInitData<B> {}
+impl<B> ::core::hash::Hash for ForStatementInitData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::VariableDeclaration(v) => v.hash(state),
+            Self::Expr(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ForStatementInitData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::VariableDeclaration(v) => f.debug_tuple("VariableDeclaration").field(v).finish(),
+            Self::Expr(v) => f.debug_tuple("Expr").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum ForStatementLeftData {
-    VariableDeclaration(VariableDeclaration) = 1u32,
-    AssignmentTarget(AssignmentTarget) = 2u32,
+pub enum ForStatementLeftData<B = Brand<'static>> {
+    VariableDeclaration(VariableDeclaration<B>) = 1u32,
+    AssignmentTarget(AssignmentTarget<B>) = 2u32,
+}
+impl<B> ::core::clone::Clone for ForStatementLeftData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ForStatementLeftData<B> {}
+impl<B> ::core::cmp::PartialEq for ForStatementLeftData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::VariableDeclaration(v) => v.node_id(),
+                Self::AssignmentTarget(v) => v.node_id(),
+            } == match other {
+                Self::VariableDeclaration(v) => v.node_id(),
+                Self::AssignmentTarget(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ForStatementLeftData<B> {}
+impl<B> ::core::hash::Hash for ForStatementLeftData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::VariableDeclaration(v) => v.hash(state),
+            Self::AssignmentTarget(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ForStatementLeftData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::VariableDeclaration(v) => f.debug_tuple("VariableDeclaration").field(v).finish(),
+            Self::AssignmentTarget(v) => f.debug_tuple("AssignmentTarget").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum ArrowFunctionBodyData {
-    FunctionBody(FunctionBody) = 1u32,
-    Expr(Expr) = 2u32,
+pub enum ArrowFunctionBodyData<B = Brand<'static>> {
+    FunctionBody(FunctionBody<B>) = 1u32,
+    Expr(Expr<B>) = 2u32,
+}
+impl<B> ::core::clone::Clone for ArrowFunctionBodyData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ArrowFunctionBodyData<B> {}
+impl<B> ::core::cmp::PartialEq for ArrowFunctionBodyData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::FunctionBody(v) => v.node_id(),
+                Self::Expr(v) => v.node_id(),
+            } == match other {
+                Self::FunctionBody(v) => v.node_id(),
+                Self::Expr(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ArrowFunctionBodyData<B> {}
+impl<B> ::core::hash::Hash for ArrowFunctionBodyData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::FunctionBody(v) => v.hash(state),
+            Self::Expr(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ArrowFunctionBodyData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::FunctionBody(v) => f.debug_tuple("FunctionBody").field(v).finish(),
+            Self::Expr(v) => f.debug_tuple("Expr").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum FormalParameterItemData {
-    FormalParameter(FormalParameter) = NodeKind::FormalParameter as u8,
-    TsParameterProperty(TsParameterProperty) = NodeKind::TsParameterProperty as u8,
+pub enum FormalParameterItemData<B = Brand<'static>> {
+    FormalParameter(FormalParameter<B>) = NodeKind::FormalParameter as u8,
+    TsParameterProperty(TsParameterProperty<B>) = NodeKind::TsParameterProperty as u8,
+}
+impl<B> ::core::clone::Clone for FormalParameterItemData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for FormalParameterItemData<B> {}
+impl<B> ::core::cmp::PartialEq for FormalParameterItemData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::FormalParameter(v) => v.node_id(),
+                Self::TsParameterProperty(v) => v.node_id(),
+            } == match other {
+                Self::FormalParameter(v) => v.node_id(),
+                Self::TsParameterProperty(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for FormalParameterItemData<B> {}
+impl<B> ::core::hash::Hash for FormalParameterItemData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::FormalParameter(v) => v.hash(state),
+            Self::TsParameterProperty(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for FormalParameterItemData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::FormalParameter(v) => f.debug_tuple("FormalParameter").field(v).finish(),
+            Self::TsParameterProperty(v) => f.debug_tuple("TsParameterProperty").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum FormalParameterPatternData {
-    BindingIdentifier(BindingIdentifier) = NodeKind::BindingIdentifier as u8,
-    ArrayPattern(ArrayPattern) = NodeKind::ArrayPattern as u8,
-    ObjectPattern(ObjectPattern) = NodeKind::ObjectPattern as u8,
+pub enum FormalParameterPatternData<B = Brand<'static>> {
+    BindingIdentifier(BindingIdentifier<B>) = NodeKind::BindingIdentifier as u8,
+    ArrayPattern(ArrayPattern<B>) = NodeKind::ArrayPattern as u8,
+    ObjectPattern(ObjectPattern<B>) = NodeKind::ObjectPattern as u8,
+}
+impl<B> ::core::clone::Clone for FormalParameterPatternData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for FormalParameterPatternData<B> {}
+impl<B> ::core::cmp::PartialEq for FormalParameterPatternData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::BindingIdentifier(v) => v.node_id(),
+                Self::ArrayPattern(v) => v.node_id(),
+                Self::ObjectPattern(v) => v.node_id(),
+            } == match other {
+                Self::BindingIdentifier(v) => v.node_id(),
+                Self::ArrayPattern(v) => v.node_id(),
+                Self::ObjectPattern(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for FormalParameterPatternData<B> {}
+impl<B> ::core::hash::Hash for FormalParameterPatternData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::BindingIdentifier(v) => v.hash(state),
+            Self::ArrayPattern(v) => v.hash(state),
+            Self::ObjectPattern(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for FormalParameterPatternData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::BindingIdentifier(v) => f.debug_tuple("BindingIdentifier").field(v).finish(),
+            Self::ArrayPattern(v) => f.debug_tuple("ArrayPattern").field(v).finish(),
+            Self::ObjectPattern(v) => f.debug_tuple("ObjectPattern").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum ClassElementData {
-    MethodDefinition(MethodDefinition) = NodeKind::MethodDefinition as u8,
-    PropertyDefinition(PropertyDefinition) = NodeKind::PropertyDefinition as u8,
-    StaticBlock(StaticBlock) = NodeKind::StaticBlock as u8,
-    TsMethodDefinition(TsMethodDefinition) = NodeKind::TsMethodDefinition as u8,
-    TsIndexSignature(TsIndexSignature) = NodeKind::TsIndexSignature as u8,
+pub enum ClassElementData<B = Brand<'static>> {
+    MethodDefinition(MethodDefinition<B>) = NodeKind::MethodDefinition as u8,
+    PropertyDefinition(PropertyDefinition<B>) = NodeKind::PropertyDefinition as u8,
+    StaticBlock(StaticBlock<B>) = NodeKind::StaticBlock as u8,
+    TsMethodDefinition(TsMethodDefinition<B>) = NodeKind::TsMethodDefinition as u8,
+    TsIndexSignature(TsIndexSignature<B>) = NodeKind::TsIndexSignature as u8,
+}
+impl<B> ::core::clone::Clone for ClassElementData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ClassElementData<B> {}
+impl<B> ::core::cmp::PartialEq for ClassElementData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::MethodDefinition(v) => v.node_id(),
+                Self::PropertyDefinition(v) => v.node_id(),
+                Self::StaticBlock(v) => v.node_id(),
+                Self::TsMethodDefinition(v) => v.node_id(),
+                Self::TsIndexSignature(v) => v.node_id(),
+            } == match other {
+                Self::MethodDefinition(v) => v.node_id(),
+                Self::PropertyDefinition(v) => v.node_id(),
+                Self::StaticBlock(v) => v.node_id(),
+                Self::TsMethodDefinition(v) => v.node_id(),
+                Self::TsIndexSignature(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ClassElementData<B> {}
+impl<B> ::core::hash::Hash for ClassElementData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::MethodDefinition(v) => v.hash(state),
+            Self::PropertyDefinition(v) => v.hash(state),
+            Self::StaticBlock(v) => v.hash(state),
+            Self::TsMethodDefinition(v) => v.hash(state),
+            Self::TsIndexSignature(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ClassElementData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::MethodDefinition(v) => f.debug_tuple("MethodDefinition").field(v).finish(),
+            Self::PropertyDefinition(v) => f.debug_tuple("PropertyDefinition").field(v).finish(),
+            Self::StaticBlock(v) => f.debug_tuple("StaticBlock").field(v).finish(),
+            Self::TsMethodDefinition(v) => f.debug_tuple("TsMethodDefinition").field(v).finish(),
+            Self::TsIndexSignature(v) => f.debug_tuple("TsIndexSignature").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum ImportDeclarationSpecifierData {
-    ImportSpecifier(ImportSpecifier) = NodeKind::ImportSpecifier as u8,
-    ImportDefaultSpecifier(ImportDefaultSpecifier) = NodeKind::ImportDefaultSpecifier as u8,
-    ImportNamespaceSpecifier(ImportNamespaceSpecifier) = NodeKind::ImportNamespaceSpecifier as u8,
+pub enum ImportDeclarationSpecifierData<B = Brand<'static>> {
+    ImportSpecifier(ImportSpecifier<B>) = NodeKind::ImportSpecifier as u8,
+    ImportDefaultSpecifier(ImportDefaultSpecifier<B>) = NodeKind::ImportDefaultSpecifier as u8,
+    ImportNamespaceSpecifier(ImportNamespaceSpecifier<B>) =
+        NodeKind::ImportNamespaceSpecifier as u8,
+}
+impl<B> ::core::clone::Clone for ImportDeclarationSpecifierData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ImportDeclarationSpecifierData<B> {}
+impl<B> ::core::cmp::PartialEq for ImportDeclarationSpecifierData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::ImportSpecifier(v) => v.node_id(),
+                Self::ImportDefaultSpecifier(v) => v.node_id(),
+                Self::ImportNamespaceSpecifier(v) => v.node_id(),
+            } == match other {
+                Self::ImportSpecifier(v) => v.node_id(),
+                Self::ImportDefaultSpecifier(v) => v.node_id(),
+                Self::ImportNamespaceSpecifier(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ImportDeclarationSpecifierData<B> {}
+impl<B> ::core::hash::Hash for ImportDeclarationSpecifierData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::ImportSpecifier(v) => v.hash(state),
+            Self::ImportDefaultSpecifier(v) => v.hash(state),
+            Self::ImportNamespaceSpecifier(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ImportDeclarationSpecifierData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::ImportSpecifier(v) => f.debug_tuple("ImportSpecifier").field(v).finish(),
+            Self::ImportDefaultSpecifier(v) => {
+                f.debug_tuple("ImportDefaultSpecifier").field(v).finish()
+            }
+            Self::ImportNamespaceSpecifier(v) => {
+                f.debug_tuple("ImportNamespaceSpecifier").field(v).finish()
+            }
+        }
+    }
 }
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum ExportDefaultDeclarationKindData {
-    Expr(Expr) = 1u32,
-    Function(Function) = 2u32,
-    Class(Class) = 3u32,
-    TsFunction(TsFunction) = 4u32,
-    TsInterfaceDeclaration(TsInterfaceDeclaration) = 5u32,
+pub enum ExportDefaultDeclarationKindData<B = Brand<'static>> {
+    Expr(Expr<B>) = 1u32,
+    Function(Function<B>) = 2u32,
+    Class(Class<B>) = 3u32,
+    TsFunction(TsFunction<B>) = 4u32,
+    TsInterfaceDeclaration(TsInterfaceDeclaration<B>) = 5u32,
+}
+impl<B> ::core::clone::Clone for ExportDefaultDeclarationKindData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for ExportDefaultDeclarationKindData<B> {}
+impl<B> ::core::cmp::PartialEq for ExportDefaultDeclarationKindData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::Expr(v) => v.node_id(),
+                Self::Function(v) => v.node_id(),
+                Self::Class(v) => v.node_id(),
+                Self::TsFunction(v) => v.node_id(),
+                Self::TsInterfaceDeclaration(v) => v.node_id(),
+            } == match other {
+                Self::Expr(v) => v.node_id(),
+                Self::Function(v) => v.node_id(),
+                Self::Class(v) => v.node_id(),
+                Self::TsFunction(v) => v.node_id(),
+                Self::TsInterfaceDeclaration(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for ExportDefaultDeclarationKindData<B> {}
+impl<B> ::core::hash::Hash for ExportDefaultDeclarationKindData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::Expr(v) => v.hash(state),
+            Self::Function(v) => v.hash(state),
+            Self::Class(v) => v.hash(state),
+            Self::TsFunction(v) => v.hash(state),
+            Self::TsInterfaceDeclaration(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for ExportDefaultDeclarationKindData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::Expr(v) => f.debug_tuple("Expr").field(v).finish(),
+            Self::Function(v) => f.debug_tuple("Function").field(v).finish(),
+            Self::Class(v) => f.debug_tuple("Class").field(v).finish(),
+            Self::TsFunction(v) => f.debug_tuple("TsFunction").field(v).finish(),
+            Self::TsInterfaceDeclaration(v) => {
+                f.debug_tuple("TsInterfaceDeclaration").field(v).finish()
+            }
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum TsTypeData {
-    TsAnyKeyword(TsAnyKeyword) = NodeKind::TsAnyKeyword as u8,
-    TsUnknownKeyword(TsUnknownKeyword) = NodeKind::TsUnknownKeyword as u8,
-    TsNeverKeyword(TsNeverKeyword) = NodeKind::TsNeverKeyword as u8,
-    TsVoidKeyword(TsVoidKeyword) = NodeKind::TsVoidKeyword as u8,
-    TsNullKeyword(TsNullKeyword) = NodeKind::TsNullKeyword as u8,
-    TsUndefinedKeyword(TsUndefinedKeyword) = NodeKind::TsUndefinedKeyword as u8,
-    TsStringKeyword(TsStringKeyword) = NodeKind::TsStringKeyword as u8,
-    TsNumberKeyword(TsNumberKeyword) = NodeKind::TsNumberKeyword as u8,
-    TsBigIntKeyword(TsBigIntKeyword) = NodeKind::TsBigIntKeyword as u8,
-    TsBooleanKeyword(TsBooleanKeyword) = NodeKind::TsBooleanKeyword as u8,
-    TsSymbolKeyword(TsSymbolKeyword) = NodeKind::TsSymbolKeyword as u8,
-    TsObjectKeyword(TsObjectKeyword) = NodeKind::TsObjectKeyword as u8,
-    TsIntrinsicKeyword(TsIntrinsicKeyword) = NodeKind::TsIntrinsicKeyword as u8,
-    TsThisType(TsThisType) = NodeKind::TsThisType as u8,
-    TsTypeReference(TsTypeReference) = NodeKind::TsTypeReference as u8,
-    TsTypeQuery(TsTypeQuery) = NodeKind::TsTypeQuery as u8,
-    TsImportType(TsImportType) = NodeKind::TsImportType as u8,
-    TsLiteralType(TsLiteralType) = NodeKind::TsLiteralType as u8,
-    TsTemplateLiteralType(TsTemplateLiteralType) = NodeKind::TsTemplateLiteralType as u8,
-    TsArrayType(TsArrayType) = NodeKind::TsArrayType as u8,
-    TsIndexedAccessType(TsIndexedAccessType) = NodeKind::TsIndexedAccessType as u8,
-    TsTupleType(TsTupleType) = NodeKind::TsTupleType as u8,
-    TsOptionalType(TsOptionalType) = NodeKind::TsOptionalType as u8,
-    TsRestType(TsRestType) = NodeKind::TsRestType as u8,
-    TsJsDocNullableType(TsJsDocNullableType) = NodeKind::TsJsDocNullableType as u8,
-    TsJsDocNonNullableType(TsJsDocNonNullableType) = NodeKind::TsJsDocNonNullableType as u8,
-    TsJsDocUnknownType(TsJsDocUnknownType) = NodeKind::TsJsDocUnknownType as u8,
-    TsUnionType(TsUnionType) = NodeKind::TsUnionType as u8,
-    TsIntersectionType(TsIntersectionType) = NodeKind::TsIntersectionType as u8,
-    TsConditionalType(TsConditionalType) = NodeKind::TsConditionalType as u8,
-    TsInferType(TsInferType) = NodeKind::TsInferType as u8,
-    TsTypeOperator(TsTypeOperator) = NodeKind::TsTypeOperator as u8,
-    TsParenthesizedType(TsParenthesizedType) = NodeKind::TsParenthesizedType as u8,
-    TsFunctionType(TsFunctionType) = NodeKind::TsFunctionType as u8,
-    TsConstructorType(TsConstructorType) = NodeKind::TsConstructorType as u8,
-    TsTypePredicate(TsTypePredicate) = NodeKind::TsTypePredicate as u8,
-    TsTypeLiteral(TsTypeLiteral) = NodeKind::TsTypeLiteral as u8,
-    TsMappedType(TsMappedType) = NodeKind::TsMappedType as u8,
+pub enum TsTypeData<B = Brand<'static>> {
+    TsAnyKeyword(TsAnyKeyword<B>) = NodeKind::TsAnyKeyword as u8,
+    TsUnknownKeyword(TsUnknownKeyword<B>) = NodeKind::TsUnknownKeyword as u8,
+    TsNeverKeyword(TsNeverKeyword<B>) = NodeKind::TsNeverKeyword as u8,
+    TsVoidKeyword(TsVoidKeyword<B>) = NodeKind::TsVoidKeyword as u8,
+    TsNullKeyword(TsNullKeyword<B>) = NodeKind::TsNullKeyword as u8,
+    TsUndefinedKeyword(TsUndefinedKeyword<B>) = NodeKind::TsUndefinedKeyword as u8,
+    TsStringKeyword(TsStringKeyword<B>) = NodeKind::TsStringKeyword as u8,
+    TsNumberKeyword(TsNumberKeyword<B>) = NodeKind::TsNumberKeyword as u8,
+    TsBigIntKeyword(TsBigIntKeyword<B>) = NodeKind::TsBigIntKeyword as u8,
+    TsBooleanKeyword(TsBooleanKeyword<B>) = NodeKind::TsBooleanKeyword as u8,
+    TsSymbolKeyword(TsSymbolKeyword<B>) = NodeKind::TsSymbolKeyword as u8,
+    TsObjectKeyword(TsObjectKeyword<B>) = NodeKind::TsObjectKeyword as u8,
+    TsIntrinsicKeyword(TsIntrinsicKeyword<B>) = NodeKind::TsIntrinsicKeyword as u8,
+    TsThisType(TsThisType<B>) = NodeKind::TsThisType as u8,
+    TsTypeReference(TsTypeReference<B>) = NodeKind::TsTypeReference as u8,
+    TsTypeQuery(TsTypeQuery<B>) = NodeKind::TsTypeQuery as u8,
+    TsImportType(TsImportType<B>) = NodeKind::TsImportType as u8,
+    TsLiteralType(TsLiteralType<B>) = NodeKind::TsLiteralType as u8,
+    TsTemplateLiteralType(TsTemplateLiteralType<B>) = NodeKind::TsTemplateLiteralType as u8,
+    TsArrayType(TsArrayType<B>) = NodeKind::TsArrayType as u8,
+    TsIndexedAccessType(TsIndexedAccessType<B>) = NodeKind::TsIndexedAccessType as u8,
+    TsTupleType(TsTupleType<B>) = NodeKind::TsTupleType as u8,
+    TsOptionalType(TsOptionalType<B>) = NodeKind::TsOptionalType as u8,
+    TsRestType(TsRestType<B>) = NodeKind::TsRestType as u8,
+    TsJsDocNullableType(TsJsDocNullableType<B>) = NodeKind::TsJsDocNullableType as u8,
+    TsJsDocNonNullableType(TsJsDocNonNullableType<B>) = NodeKind::TsJsDocNonNullableType as u8,
+    TsJsDocUnknownType(TsJsDocUnknownType<B>) = NodeKind::TsJsDocUnknownType as u8,
+    TsUnionType(TsUnionType<B>) = NodeKind::TsUnionType as u8,
+    TsIntersectionType(TsIntersectionType<B>) = NodeKind::TsIntersectionType as u8,
+    TsConditionalType(TsConditionalType<B>) = NodeKind::TsConditionalType as u8,
+    TsInferType(TsInferType<B>) = NodeKind::TsInferType as u8,
+    TsTypeOperator(TsTypeOperator<B>) = NodeKind::TsTypeOperator as u8,
+    TsParenthesizedType(TsParenthesizedType<B>) = NodeKind::TsParenthesizedType as u8,
+    TsFunctionType(TsFunctionType<B>) = NodeKind::TsFunctionType as u8,
+    TsConstructorType(TsConstructorType<B>) = NodeKind::TsConstructorType as u8,
+    TsTypePredicate(TsTypePredicate<B>) = NodeKind::TsTypePredicate as u8,
+    TsTypeLiteral(TsTypeLiteral<B>) = NodeKind::TsTypeLiteral as u8,
+    TsMappedType(TsMappedType<B>) = NodeKind::TsMappedType as u8,
+}
+impl<B> ::core::clone::Clone for TsTypeData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsTypeData<B> {}
+impl<B> ::core::cmp::PartialEq for TsTypeData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::TsAnyKeyword(v) => v.node_id(),
+                Self::TsUnknownKeyword(v) => v.node_id(),
+                Self::TsNeverKeyword(v) => v.node_id(),
+                Self::TsVoidKeyword(v) => v.node_id(),
+                Self::TsNullKeyword(v) => v.node_id(),
+                Self::TsUndefinedKeyword(v) => v.node_id(),
+                Self::TsStringKeyword(v) => v.node_id(),
+                Self::TsNumberKeyword(v) => v.node_id(),
+                Self::TsBigIntKeyword(v) => v.node_id(),
+                Self::TsBooleanKeyword(v) => v.node_id(),
+                Self::TsSymbolKeyword(v) => v.node_id(),
+                Self::TsObjectKeyword(v) => v.node_id(),
+                Self::TsIntrinsicKeyword(v) => v.node_id(),
+                Self::TsThisType(v) => v.node_id(),
+                Self::TsTypeReference(v) => v.node_id(),
+                Self::TsTypeQuery(v) => v.node_id(),
+                Self::TsImportType(v) => v.node_id(),
+                Self::TsLiteralType(v) => v.node_id(),
+                Self::TsTemplateLiteralType(v) => v.node_id(),
+                Self::TsArrayType(v) => v.node_id(),
+                Self::TsIndexedAccessType(v) => v.node_id(),
+                Self::TsTupleType(v) => v.node_id(),
+                Self::TsOptionalType(v) => v.node_id(),
+                Self::TsRestType(v) => v.node_id(),
+                Self::TsJsDocNullableType(v) => v.node_id(),
+                Self::TsJsDocNonNullableType(v) => v.node_id(),
+                Self::TsJsDocUnknownType(v) => v.node_id(),
+                Self::TsUnionType(v) => v.node_id(),
+                Self::TsIntersectionType(v) => v.node_id(),
+                Self::TsConditionalType(v) => v.node_id(),
+                Self::TsInferType(v) => v.node_id(),
+                Self::TsTypeOperator(v) => v.node_id(),
+                Self::TsParenthesizedType(v) => v.node_id(),
+                Self::TsFunctionType(v) => v.node_id(),
+                Self::TsConstructorType(v) => v.node_id(),
+                Self::TsTypePredicate(v) => v.node_id(),
+                Self::TsTypeLiteral(v) => v.node_id(),
+                Self::TsMappedType(v) => v.node_id(),
+            } == match other {
+                Self::TsAnyKeyword(v) => v.node_id(),
+                Self::TsUnknownKeyword(v) => v.node_id(),
+                Self::TsNeverKeyword(v) => v.node_id(),
+                Self::TsVoidKeyword(v) => v.node_id(),
+                Self::TsNullKeyword(v) => v.node_id(),
+                Self::TsUndefinedKeyword(v) => v.node_id(),
+                Self::TsStringKeyword(v) => v.node_id(),
+                Self::TsNumberKeyword(v) => v.node_id(),
+                Self::TsBigIntKeyword(v) => v.node_id(),
+                Self::TsBooleanKeyword(v) => v.node_id(),
+                Self::TsSymbolKeyword(v) => v.node_id(),
+                Self::TsObjectKeyword(v) => v.node_id(),
+                Self::TsIntrinsicKeyword(v) => v.node_id(),
+                Self::TsThisType(v) => v.node_id(),
+                Self::TsTypeReference(v) => v.node_id(),
+                Self::TsTypeQuery(v) => v.node_id(),
+                Self::TsImportType(v) => v.node_id(),
+                Self::TsLiteralType(v) => v.node_id(),
+                Self::TsTemplateLiteralType(v) => v.node_id(),
+                Self::TsArrayType(v) => v.node_id(),
+                Self::TsIndexedAccessType(v) => v.node_id(),
+                Self::TsTupleType(v) => v.node_id(),
+                Self::TsOptionalType(v) => v.node_id(),
+                Self::TsRestType(v) => v.node_id(),
+                Self::TsJsDocNullableType(v) => v.node_id(),
+                Self::TsJsDocNonNullableType(v) => v.node_id(),
+                Self::TsJsDocUnknownType(v) => v.node_id(),
+                Self::TsUnionType(v) => v.node_id(),
+                Self::TsIntersectionType(v) => v.node_id(),
+                Self::TsConditionalType(v) => v.node_id(),
+                Self::TsInferType(v) => v.node_id(),
+                Self::TsTypeOperator(v) => v.node_id(),
+                Self::TsParenthesizedType(v) => v.node_id(),
+                Self::TsFunctionType(v) => v.node_id(),
+                Self::TsConstructorType(v) => v.node_id(),
+                Self::TsTypePredicate(v) => v.node_id(),
+                Self::TsTypeLiteral(v) => v.node_id(),
+                Self::TsMappedType(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsTypeData<B> {}
+impl<B> ::core::hash::Hash for TsTypeData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::TsAnyKeyword(v) => v.hash(state),
+            Self::TsUnknownKeyword(v) => v.hash(state),
+            Self::TsNeverKeyword(v) => v.hash(state),
+            Self::TsVoidKeyword(v) => v.hash(state),
+            Self::TsNullKeyword(v) => v.hash(state),
+            Self::TsUndefinedKeyword(v) => v.hash(state),
+            Self::TsStringKeyword(v) => v.hash(state),
+            Self::TsNumberKeyword(v) => v.hash(state),
+            Self::TsBigIntKeyword(v) => v.hash(state),
+            Self::TsBooleanKeyword(v) => v.hash(state),
+            Self::TsSymbolKeyword(v) => v.hash(state),
+            Self::TsObjectKeyword(v) => v.hash(state),
+            Self::TsIntrinsicKeyword(v) => v.hash(state),
+            Self::TsThisType(v) => v.hash(state),
+            Self::TsTypeReference(v) => v.hash(state),
+            Self::TsTypeQuery(v) => v.hash(state),
+            Self::TsImportType(v) => v.hash(state),
+            Self::TsLiteralType(v) => v.hash(state),
+            Self::TsTemplateLiteralType(v) => v.hash(state),
+            Self::TsArrayType(v) => v.hash(state),
+            Self::TsIndexedAccessType(v) => v.hash(state),
+            Self::TsTupleType(v) => v.hash(state),
+            Self::TsOptionalType(v) => v.hash(state),
+            Self::TsRestType(v) => v.hash(state),
+            Self::TsJsDocNullableType(v) => v.hash(state),
+            Self::TsJsDocNonNullableType(v) => v.hash(state),
+            Self::TsJsDocUnknownType(v) => v.hash(state),
+            Self::TsUnionType(v) => v.hash(state),
+            Self::TsIntersectionType(v) => v.hash(state),
+            Self::TsConditionalType(v) => v.hash(state),
+            Self::TsInferType(v) => v.hash(state),
+            Self::TsTypeOperator(v) => v.hash(state),
+            Self::TsParenthesizedType(v) => v.hash(state),
+            Self::TsFunctionType(v) => v.hash(state),
+            Self::TsConstructorType(v) => v.hash(state),
+            Self::TsTypePredicate(v) => v.hash(state),
+            Self::TsTypeLiteral(v) => v.hash(state),
+            Self::TsMappedType(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsTypeData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::TsAnyKeyword(v) => f.debug_tuple("TsAnyKeyword").field(v).finish(),
+            Self::TsUnknownKeyword(v) => f.debug_tuple("TsUnknownKeyword").field(v).finish(),
+            Self::TsNeverKeyword(v) => f.debug_tuple("TsNeverKeyword").field(v).finish(),
+            Self::TsVoidKeyword(v) => f.debug_tuple("TsVoidKeyword").field(v).finish(),
+            Self::TsNullKeyword(v) => f.debug_tuple("TsNullKeyword").field(v).finish(),
+            Self::TsUndefinedKeyword(v) => f.debug_tuple("TsUndefinedKeyword").field(v).finish(),
+            Self::TsStringKeyword(v) => f.debug_tuple("TsStringKeyword").field(v).finish(),
+            Self::TsNumberKeyword(v) => f.debug_tuple("TsNumberKeyword").field(v).finish(),
+            Self::TsBigIntKeyword(v) => f.debug_tuple("TsBigIntKeyword").field(v).finish(),
+            Self::TsBooleanKeyword(v) => f.debug_tuple("TsBooleanKeyword").field(v).finish(),
+            Self::TsSymbolKeyword(v) => f.debug_tuple("TsSymbolKeyword").field(v).finish(),
+            Self::TsObjectKeyword(v) => f.debug_tuple("TsObjectKeyword").field(v).finish(),
+            Self::TsIntrinsicKeyword(v) => f.debug_tuple("TsIntrinsicKeyword").field(v).finish(),
+            Self::TsThisType(v) => f.debug_tuple("TsThisType").field(v).finish(),
+            Self::TsTypeReference(v) => f.debug_tuple("TsTypeReference").field(v).finish(),
+            Self::TsTypeQuery(v) => f.debug_tuple("TsTypeQuery").field(v).finish(),
+            Self::TsImportType(v) => f.debug_tuple("TsImportType").field(v).finish(),
+            Self::TsLiteralType(v) => f.debug_tuple("TsLiteralType").field(v).finish(),
+            Self::TsTemplateLiteralType(v) => {
+                f.debug_tuple("TsTemplateLiteralType").field(v).finish()
+            }
+            Self::TsArrayType(v) => f.debug_tuple("TsArrayType").field(v).finish(),
+            Self::TsIndexedAccessType(v) => f.debug_tuple("TsIndexedAccessType").field(v).finish(),
+            Self::TsTupleType(v) => f.debug_tuple("TsTupleType").field(v).finish(),
+            Self::TsOptionalType(v) => f.debug_tuple("TsOptionalType").field(v).finish(),
+            Self::TsRestType(v) => f.debug_tuple("TsRestType").field(v).finish(),
+            Self::TsJsDocNullableType(v) => f.debug_tuple("TsJsDocNullableType").field(v).finish(),
+            Self::TsJsDocNonNullableType(v) => {
+                f.debug_tuple("TsJsDocNonNullableType").field(v).finish()
+            }
+            Self::TsJsDocUnknownType(v) => f.debug_tuple("TsJsDocUnknownType").field(v).finish(),
+            Self::TsUnionType(v) => f.debug_tuple("TsUnionType").field(v).finish(),
+            Self::TsIntersectionType(v) => f.debug_tuple("TsIntersectionType").field(v).finish(),
+            Self::TsConditionalType(v) => f.debug_tuple("TsConditionalType").field(v).finish(),
+            Self::TsInferType(v) => f.debug_tuple("TsInferType").field(v).finish(),
+            Self::TsTypeOperator(v) => f.debug_tuple("TsTypeOperator").field(v).finish(),
+            Self::TsParenthesizedType(v) => f.debug_tuple("TsParenthesizedType").field(v).finish(),
+            Self::TsFunctionType(v) => f.debug_tuple("TsFunctionType").field(v).finish(),
+            Self::TsConstructorType(v) => f.debug_tuple("TsConstructorType").field(v).finish(),
+            Self::TsTypePredicate(v) => f.debug_tuple("TsTypePredicate").field(v).finish(),
+            Self::TsTypeLiteral(v) => f.debug_tuple("TsTypeLiteral").field(v).finish(),
+            Self::TsMappedType(v) => f.debug_tuple("TsMappedType").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum TsTypeNameData {
-    IdentifierReference(IdentifierReference) = NodeKind::IdentifierReference as u8,
-    TsQualifiedName(TsQualifiedName) = NodeKind::TsQualifiedName as u8,
+pub enum TsTypeNameData<B = Brand<'static>> {
+    IdentifierReference(IdentifierReference<B>) = NodeKind::IdentifierReference as u8,
+    TsQualifiedName(TsQualifiedName<B>) = NodeKind::TsQualifiedName as u8,
+}
+impl<B> ::core::clone::Clone for TsTypeNameData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsTypeNameData<B> {}
+impl<B> ::core::cmp::PartialEq for TsTypeNameData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierReference(v) => v.node_id(),
+                Self::TsQualifiedName(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierReference(v) => v.node_id(),
+                Self::TsQualifiedName(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsTypeNameData<B> {}
+impl<B> ::core::hash::Hash for TsTypeNameData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierReference(v) => v.hash(state),
+            Self::TsQualifiedName(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsTypeNameData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierReference(v) => f.debug_tuple("IdentifierReference").field(v).finish(),
+            Self::TsQualifiedName(v) => f.debug_tuple("TsQualifiedName").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum TsQualifiedNameLeftData {
-    IdentifierReference(IdentifierReference) = NodeKind::IdentifierReference as u8,
-    IdentifierName(IdentifierName) = NodeKind::IdentifierName as u8,
-    BindingIdentifier(BindingIdentifier) = NodeKind::BindingIdentifier as u8,
-    ThisExpression(ThisExpression) = NodeKind::ThisExpression as u8,
-    TsQualifiedName(TsQualifiedName) = NodeKind::TsQualifiedName as u8,
+pub enum TsQualifiedNameLeftData<B = Brand<'static>> {
+    IdentifierReference(IdentifierReference<B>) = NodeKind::IdentifierReference as u8,
+    IdentifierName(IdentifierName<B>) = NodeKind::IdentifierName as u8,
+    BindingIdentifier(BindingIdentifier<B>) = NodeKind::BindingIdentifier as u8,
+    ThisExpression(ThisExpression<B>) = NodeKind::ThisExpression as u8,
+    TsQualifiedName(TsQualifiedName<B>) = NodeKind::TsQualifiedName as u8,
+}
+impl<B> ::core::clone::Clone for TsQualifiedNameLeftData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsQualifiedNameLeftData<B> {}
+impl<B> ::core::cmp::PartialEq for TsQualifiedNameLeftData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierReference(v) => v.node_id(),
+                Self::IdentifierName(v) => v.node_id(),
+                Self::BindingIdentifier(v) => v.node_id(),
+                Self::ThisExpression(v) => v.node_id(),
+                Self::TsQualifiedName(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierReference(v) => v.node_id(),
+                Self::IdentifierName(v) => v.node_id(),
+                Self::BindingIdentifier(v) => v.node_id(),
+                Self::ThisExpression(v) => v.node_id(),
+                Self::TsQualifiedName(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsQualifiedNameLeftData<B> {}
+impl<B> ::core::hash::Hash for TsQualifiedNameLeftData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierReference(v) => v.hash(state),
+            Self::IdentifierName(v) => v.hash(state),
+            Self::BindingIdentifier(v) => v.hash(state),
+            Self::ThisExpression(v) => v.hash(state),
+            Self::TsQualifiedName(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsQualifiedNameLeftData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierReference(v) => f.debug_tuple("IdentifierReference").field(v).finish(),
+            Self::IdentifierName(v) => f.debug_tuple("IdentifierName").field(v).finish(),
+            Self::BindingIdentifier(v) => f.debug_tuple("BindingIdentifier").field(v).finish(),
+            Self::ThisExpression(v) => f.debug_tuple("ThisExpression").field(v).finish(),
+            Self::TsQualifiedName(v) => f.debug_tuple("TsQualifiedName").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum TsImportTypeQualifierData {
-    IdentifierName(IdentifierName) = NodeKind::IdentifierName as u8,
-    TsQualifiedName(TsQualifiedName) = NodeKind::TsQualifiedName as u8,
+pub enum TsImportTypeQualifierData<B = Brand<'static>> {
+    IdentifierName(IdentifierName<B>) = NodeKind::IdentifierName as u8,
+    TsQualifiedName(TsQualifiedName<B>) = NodeKind::TsQualifiedName as u8,
+}
+impl<B> ::core::clone::Clone for TsImportTypeQualifierData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsImportTypeQualifierData<B> {}
+impl<B> ::core::cmp::PartialEq for TsImportTypeQualifierData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::TsQualifiedName(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::TsQualifiedName(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsImportTypeQualifierData<B> {}
+impl<B> ::core::hash::Hash for TsImportTypeQualifierData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierName(v) => v.hash(state),
+            Self::TsQualifiedName(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsImportTypeQualifierData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierName(v) => f.debug_tuple("IdentifierName").field(v).finish(),
+            Self::TsQualifiedName(v) => f.debug_tuple("TsQualifiedName").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum TsTypeQueryExprNameData {
-    TsTypeName(TsTypeName) = 1u32,
-    ThisExpression(ThisExpression) = 2u32,
-    TsImportType(TsImportType) = 3u32,
+pub enum TsTypeQueryExprNameData<B = Brand<'static>> {
+    TsTypeName(TsTypeName<B>) = 1u32,
+    ThisExpression(ThisExpression<B>) = 2u32,
+    TsImportType(TsImportType<B>) = 3u32,
+}
+impl<B> ::core::clone::Clone for TsTypeQueryExprNameData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsTypeQueryExprNameData<B> {}
+impl<B> ::core::cmp::PartialEq for TsTypeQueryExprNameData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::TsTypeName(v) => v.node_id(),
+                Self::ThisExpression(v) => v.node_id(),
+                Self::TsImportType(v) => v.node_id(),
+            } == match other {
+                Self::TsTypeName(v) => v.node_id(),
+                Self::ThisExpression(v) => v.node_id(),
+                Self::TsImportType(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsTypeQueryExprNameData<B> {}
+impl<B> ::core::hash::Hash for TsTypeQueryExprNameData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::TsTypeName(v) => v.hash(state),
+            Self::ThisExpression(v) => v.hash(state),
+            Self::TsImportType(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsTypeQueryExprNameData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::TsTypeName(v) => f.debug_tuple("TsTypeName").field(v).finish(),
+            Self::ThisExpression(v) => f.debug_tuple("ThisExpression").field(v).finish(),
+            Self::TsImportType(v) => f.debug_tuple("TsImportType").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum TsLiteralData {
-    StringLiteral(StringLiteral) = NodeKind::StringLiteral as u8,
-    NumericLiteral(NumericLiteral) = NodeKind::NumericLiteral as u8,
-    BigIntLiteral(BigIntLiteral) = NodeKind::BigIntLiteral as u8,
-    BooleanLiteral(BooleanLiteral) = NodeKind::BooleanLiteral as u8,
-    TemplateLiteral(TemplateLiteral) = NodeKind::TemplateLiteral as u8,
-    UnaryExpression(UnaryExpression) = NodeKind::UnaryExpression as u8,
+pub enum TsLiteralData<B = Brand<'static>> {
+    StringLiteral(StringLiteral<B>) = NodeKind::StringLiteral as u8,
+    NumericLiteral(NumericLiteral<B>) = NodeKind::NumericLiteral as u8,
+    BigIntLiteral(BigIntLiteral<B>) = NodeKind::BigIntLiteral as u8,
+    BooleanLiteral(BooleanLiteral<B>) = NodeKind::BooleanLiteral as u8,
+    TemplateLiteral(TemplateLiteral<B>) = NodeKind::TemplateLiteral as u8,
+    UnaryExpression(UnaryExpression<B>) = NodeKind::UnaryExpression as u8,
+}
+impl<B> ::core::clone::Clone for TsLiteralData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsLiteralData<B> {}
+impl<B> ::core::cmp::PartialEq for TsLiteralData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::StringLiteral(v) => v.node_id(),
+                Self::NumericLiteral(v) => v.node_id(),
+                Self::BigIntLiteral(v) => v.node_id(),
+                Self::BooleanLiteral(v) => v.node_id(),
+                Self::TemplateLiteral(v) => v.node_id(),
+                Self::UnaryExpression(v) => v.node_id(),
+            } == match other {
+                Self::StringLiteral(v) => v.node_id(),
+                Self::NumericLiteral(v) => v.node_id(),
+                Self::BigIntLiteral(v) => v.node_id(),
+                Self::BooleanLiteral(v) => v.node_id(),
+                Self::TemplateLiteral(v) => v.node_id(),
+                Self::UnaryExpression(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsLiteralData<B> {}
+impl<B> ::core::hash::Hash for TsLiteralData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::StringLiteral(v) => v.hash(state),
+            Self::NumericLiteral(v) => v.hash(state),
+            Self::BigIntLiteral(v) => v.hash(state),
+            Self::BooleanLiteral(v) => v.hash(state),
+            Self::TemplateLiteral(v) => v.hash(state),
+            Self::UnaryExpression(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsLiteralData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::StringLiteral(v) => f.debug_tuple("StringLiteral").field(v).finish(),
+            Self::NumericLiteral(v) => f.debug_tuple("NumericLiteral").field(v).finish(),
+            Self::BigIntLiteral(v) => f.debug_tuple("BigIntLiteral").field(v).finish(),
+            Self::BooleanLiteral(v) => f.debug_tuple("BooleanLiteral").field(v).finish(),
+            Self::TemplateLiteral(v) => f.debug_tuple("TemplateLiteral").field(v).finish(),
+            Self::UnaryExpression(v) => f.debug_tuple("UnaryExpression").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum TsTupleElementData {
-    TsType(TsType) = 1u32,
-    TsNamedTupleMember(TsNamedTupleMember) = 2u32,
+pub enum TsTupleElementData<B = Brand<'static>> {
+    TsType(TsType<B>) = 1u32,
+    TsNamedTupleMember(TsNamedTupleMember<B>) = 2u32,
+}
+impl<B> ::core::clone::Clone for TsTupleElementData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsTupleElementData<B> {}
+impl<B> ::core::cmp::PartialEq for TsTupleElementData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::TsType(v) => v.node_id(),
+                Self::TsNamedTupleMember(v) => v.node_id(),
+            } == match other {
+                Self::TsType(v) => v.node_id(),
+                Self::TsNamedTupleMember(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsTupleElementData<B> {}
+impl<B> ::core::hash::Hash for TsTupleElementData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::TsType(v) => v.hash(state),
+            Self::TsNamedTupleMember(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsTupleElementData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::TsType(v) => f.debug_tuple("TsType").field(v).finish(),
+            Self::TsNamedTupleMember(v) => f.debug_tuple("TsNamedTupleMember").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum TsTypeElementData {
-    TsPropertySignature(TsPropertySignature) = NodeKind::TsPropertySignature as u8,
-    TsMethodSignature(TsMethodSignature) = NodeKind::TsMethodSignature as u8,
-    TsCallSignatureDeclaration(TsCallSignatureDeclaration) =
+pub enum TsTypeElementData<B = Brand<'static>> {
+    TsPropertySignature(TsPropertySignature<B>) = NodeKind::TsPropertySignature as u8,
+    TsMethodSignature(TsMethodSignature<B>) = NodeKind::TsMethodSignature as u8,
+    TsCallSignatureDeclaration(TsCallSignatureDeclaration<B>) =
         NodeKind::TsCallSignatureDeclaration as u8,
-    TsConstructSignatureDeclaration(TsConstructSignatureDeclaration) =
+    TsConstructSignatureDeclaration(TsConstructSignatureDeclaration<B>) =
         NodeKind::TsConstructSignatureDeclaration as u8,
-    TsIndexSignature(TsIndexSignature) = NodeKind::TsIndexSignature as u8,
+    TsIndexSignature(TsIndexSignature<B>) = NodeKind::TsIndexSignature as u8,
+}
+impl<B> ::core::clone::Clone for TsTypeElementData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsTypeElementData<B> {}
+impl<B> ::core::cmp::PartialEq for TsTypeElementData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::TsPropertySignature(v) => v.node_id(),
+                Self::TsMethodSignature(v) => v.node_id(),
+                Self::TsCallSignatureDeclaration(v) => v.node_id(),
+                Self::TsConstructSignatureDeclaration(v) => v.node_id(),
+                Self::TsIndexSignature(v) => v.node_id(),
+            } == match other {
+                Self::TsPropertySignature(v) => v.node_id(),
+                Self::TsMethodSignature(v) => v.node_id(),
+                Self::TsCallSignatureDeclaration(v) => v.node_id(),
+                Self::TsConstructSignatureDeclaration(v) => v.node_id(),
+                Self::TsIndexSignature(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsTypeElementData<B> {}
+impl<B> ::core::hash::Hash for TsTypeElementData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::TsPropertySignature(v) => v.hash(state),
+            Self::TsMethodSignature(v) => v.hash(state),
+            Self::TsCallSignatureDeclaration(v) => v.hash(state),
+            Self::TsConstructSignatureDeclaration(v) => v.hash(state),
+            Self::TsIndexSignature(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsTypeElementData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::TsPropertySignature(v) => f.debug_tuple("TsPropertySignature").field(v).finish(),
+            Self::TsMethodSignature(v) => f.debug_tuple("TsMethodSignature").field(v).finish(),
+            Self::TsCallSignatureDeclaration(v) => f
+                .debug_tuple("TsCallSignatureDeclaration")
+                .field(v)
+                .finish(),
+            Self::TsConstructSignatureDeclaration(v) => f
+                .debug_tuple("TsConstructSignatureDeclaration")
+                .field(v)
+                .finish(),
+            Self::TsIndexSignature(v) => f.debug_tuple("TsIndexSignature").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum TsTypePredicateNameData {
-    IdentifierName(IdentifierName) = NodeKind::IdentifierName as u8,
-    TsThisType(TsThisType) = NodeKind::TsThisType as u8,
+pub enum TsTypePredicateNameData<B = Brand<'static>> {
+    IdentifierName(IdentifierName<B>) = NodeKind::IdentifierName as u8,
+    TsThisType(TsThisType<B>) = NodeKind::TsThisType as u8,
+}
+impl<B> ::core::clone::Clone for TsTypePredicateNameData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsTypePredicateNameData<B> {}
+impl<B> ::core::cmp::PartialEq for TsTypePredicateNameData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::TsThisType(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::TsThisType(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsTypePredicateNameData<B> {}
+impl<B> ::core::hash::Hash for TsTypePredicateNameData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierName(v) => v.hash(state),
+            Self::TsThisType(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsTypePredicateNameData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierName(v) => f.debug_tuple("IdentifierName").field(v).finish(),
+            Self::TsThisType(v) => f.debug_tuple("TsThisType").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum TsEnumMemberNameData {
-    IdentifierName(IdentifierName) = NodeKind::IdentifierName as u8,
-    StringLiteral(StringLiteral) = NodeKind::StringLiteral as u8,
-    TemplateLiteral(TemplateLiteral) = NodeKind::TemplateLiteral as u8,
+pub enum TsEnumMemberNameData<B = Brand<'static>> {
+    IdentifierName(IdentifierName<B>) = NodeKind::IdentifierName as u8,
+    StringLiteral(StringLiteral<B>) = NodeKind::StringLiteral as u8,
+    TemplateLiteral(TemplateLiteral<B>) = NodeKind::TemplateLiteral as u8,
+}
+impl<B> ::core::clone::Clone for TsEnumMemberNameData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsEnumMemberNameData<B> {}
+impl<B> ::core::cmp::PartialEq for TsEnumMemberNameData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::StringLiteral(v) => v.node_id(),
+                Self::TemplateLiteral(v) => v.node_id(),
+            } == match other {
+                Self::IdentifierName(v) => v.node_id(),
+                Self::StringLiteral(v) => v.node_id(),
+                Self::TemplateLiteral(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsEnumMemberNameData<B> {}
+impl<B> ::core::hash::Hash for TsEnumMemberNameData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::IdentifierName(v) => v.hash(state),
+            Self::StringLiteral(v) => v.hash(state),
+            Self::TemplateLiteral(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsEnumMemberNameData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::IdentifierName(v) => f.debug_tuple("IdentifierName").field(v).finish(),
+            Self::StringLiteral(v) => f.debug_tuple("StringLiteral").field(v).finish(),
+            Self::TemplateLiteral(v) => f.debug_tuple("TemplateLiteral").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum TsModuleNameData {
-    BindingIdentifier(BindingIdentifier) = NodeKind::BindingIdentifier as u8,
-    StringLiteral(StringLiteral) = NodeKind::StringLiteral as u8,
-    TsQualifiedName(TsQualifiedName) = NodeKind::TsQualifiedName as u8,
+pub enum TsModuleNameData<B = Brand<'static>> {
+    BindingIdentifier(BindingIdentifier<B>) = NodeKind::BindingIdentifier as u8,
+    StringLiteral(StringLiteral<B>) = NodeKind::StringLiteral as u8,
+    TsQualifiedName(TsQualifiedName<B>) = NodeKind::TsQualifiedName as u8,
+}
+impl<B> ::core::clone::Clone for TsModuleNameData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsModuleNameData<B> {}
+impl<B> ::core::cmp::PartialEq for TsModuleNameData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::BindingIdentifier(v) => v.node_id(),
+                Self::StringLiteral(v) => v.node_id(),
+                Self::TsQualifiedName(v) => v.node_id(),
+            } == match other {
+                Self::BindingIdentifier(v) => v.node_id(),
+                Self::StringLiteral(v) => v.node_id(),
+                Self::TsQualifiedName(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsModuleNameData<B> {}
+impl<B> ::core::hash::Hash for TsModuleNameData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::BindingIdentifier(v) => v.hash(state),
+            Self::StringLiteral(v) => v.hash(state),
+            Self::TsQualifiedName(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsModuleNameData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::BindingIdentifier(v) => f.debug_tuple("BindingIdentifier").field(v).finish(),
+            Self::StringLiteral(v) => f.debug_tuple("StringLiteral").field(v).finish(),
+            Self::TsQualifiedName(v) => f.debug_tuple("TsQualifiedName").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum TsModuleBodyData {
-    TsModuleBlock(TsModuleBlock) = NodeKind::TsModuleBlock as u8,
-    TsModuleDeclaration(TsModuleDeclaration) = NodeKind::TsModuleDeclaration as u8,
+pub enum TsModuleBodyData<B = Brand<'static>> {
+    TsModuleBlock(TsModuleBlock<B>) = NodeKind::TsModuleBlock as u8,
+    TsModuleDeclaration(TsModuleDeclaration<B>) = NodeKind::TsModuleDeclaration as u8,
+}
+impl<B> ::core::clone::Clone for TsModuleBodyData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsModuleBodyData<B> {}
+impl<B> ::core::cmp::PartialEq for TsModuleBodyData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::TsModuleBlock(v) => v.node_id(),
+                Self::TsModuleDeclaration(v) => v.node_id(),
+            } == match other {
+                Self::TsModuleBlock(v) => v.node_id(),
+                Self::TsModuleDeclaration(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsModuleBodyData<B> {}
+impl<B> ::core::hash::Hash for TsModuleBodyData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::TsModuleBlock(v) => v.hash(state),
+            Self::TsModuleDeclaration(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsModuleBodyData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::TsModuleBlock(v) => f.debug_tuple("TsModuleBlock").field(v).finish(),
+            Self::TsModuleDeclaration(v) => f.debug_tuple("TsModuleDeclaration").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum TsModuleReferenceData {
-    TsTypeName(TsTypeName) = 1u32,
-    TsExternalModuleReference(TsExternalModuleReference) = 2u32,
+pub enum TsModuleReferenceData<B = Brand<'static>> {
+    TsTypeName(TsTypeName<B>) = 1u32,
+    TsExternalModuleReference(TsExternalModuleReference<B>) = 2u32,
+}
+impl<B> ::core::clone::Clone for TsModuleReferenceData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for TsModuleReferenceData<B> {}
+impl<B> ::core::cmp::PartialEq for TsModuleReferenceData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::TsTypeName(v) => v.node_id(),
+                Self::TsExternalModuleReference(v) => v.node_id(),
+            } == match other {
+                Self::TsTypeName(v) => v.node_id(),
+                Self::TsExternalModuleReference(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for TsModuleReferenceData<B> {}
+impl<B> ::core::hash::Hash for TsModuleReferenceData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::TsTypeName(v) => v.hash(state),
+            Self::TsExternalModuleReference(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for TsModuleReferenceData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::TsTypeName(v) => f.debug_tuple("TsTypeName").field(v).finish(),
+            Self::TsExternalModuleReference(v) => {
+                f.debug_tuple("TsExternalModuleReference").field(v).finish()
+            }
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum JsxElementNameData {
-    JsxIdentifier(JsxIdentifier) = NodeKind::JsxIdentifier as u8,
-    JsxNamespacedName(JsxNamespacedName) = NodeKind::JsxNamespacedName as u8,
-    JsxMemberExpression(JsxMemberExpression) = NodeKind::JsxMemberExpression as u8,
+pub enum JsxElementNameData<B = Brand<'static>> {
+    JsxIdentifier(JsxIdentifier<B>) = NodeKind::JsxIdentifier as u8,
+    JsxNamespacedName(JsxNamespacedName<B>) = NodeKind::JsxNamespacedName as u8,
+    JsxMemberExpression(JsxMemberExpression<B>) = NodeKind::JsxMemberExpression as u8,
+}
+impl<B> ::core::clone::Clone for JsxElementNameData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for JsxElementNameData<B> {}
+impl<B> ::core::cmp::PartialEq for JsxElementNameData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::JsxIdentifier(v) => v.node_id(),
+                Self::JsxNamespacedName(v) => v.node_id(),
+                Self::JsxMemberExpression(v) => v.node_id(),
+            } == match other {
+                Self::JsxIdentifier(v) => v.node_id(),
+                Self::JsxNamespacedName(v) => v.node_id(),
+                Self::JsxMemberExpression(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for JsxElementNameData<B> {}
+impl<B> ::core::hash::Hash for JsxElementNameData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::JsxIdentifier(v) => v.hash(state),
+            Self::JsxNamespacedName(v) => v.hash(state),
+            Self::JsxMemberExpression(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for JsxElementNameData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::JsxIdentifier(v) => f.debug_tuple("JsxIdentifier").field(v).finish(),
+            Self::JsxNamespacedName(v) => f.debug_tuple("JsxNamespacedName").field(v).finish(),
+            Self::JsxMemberExpression(v) => f.debug_tuple("JsxMemberExpression").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum JsxMemberExpressionObjectData {
-    JsxIdentifier(JsxIdentifier) = NodeKind::JsxIdentifier as u8,
-    JsxMemberExpression(JsxMemberExpression) = NodeKind::JsxMemberExpression as u8,
+pub enum JsxMemberExpressionObjectData<B = Brand<'static>> {
+    JsxIdentifier(JsxIdentifier<B>) = NodeKind::JsxIdentifier as u8,
+    JsxMemberExpression(JsxMemberExpression<B>) = NodeKind::JsxMemberExpression as u8,
+}
+impl<B> ::core::clone::Clone for JsxMemberExpressionObjectData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for JsxMemberExpressionObjectData<B> {}
+impl<B> ::core::cmp::PartialEq for JsxMemberExpressionObjectData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::JsxIdentifier(v) => v.node_id(),
+                Self::JsxMemberExpression(v) => v.node_id(),
+            } == match other {
+                Self::JsxIdentifier(v) => v.node_id(),
+                Self::JsxMemberExpression(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for JsxMemberExpressionObjectData<B> {}
+impl<B> ::core::hash::Hash for JsxMemberExpressionObjectData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::JsxIdentifier(v) => v.hash(state),
+            Self::JsxMemberExpression(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for JsxMemberExpressionObjectData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::JsxIdentifier(v) => f.debug_tuple("JsxIdentifier").field(v).finish(),
+            Self::JsxMemberExpression(v) => f.debug_tuple("JsxMemberExpression").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum JsxAttributeNameData {
-    JsxIdentifier(JsxIdentifier) = NodeKind::JsxIdentifier as u8,
-    JsxNamespacedName(JsxNamespacedName) = NodeKind::JsxNamespacedName as u8,
+pub enum JsxAttributeNameData<B = Brand<'static>> {
+    JsxIdentifier(JsxIdentifier<B>) = NodeKind::JsxIdentifier as u8,
+    JsxNamespacedName(JsxNamespacedName<B>) = NodeKind::JsxNamespacedName as u8,
+}
+impl<B> ::core::clone::Clone for JsxAttributeNameData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for JsxAttributeNameData<B> {}
+impl<B> ::core::cmp::PartialEq for JsxAttributeNameData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::JsxIdentifier(v) => v.node_id(),
+                Self::JsxNamespacedName(v) => v.node_id(),
+            } == match other {
+                Self::JsxIdentifier(v) => v.node_id(),
+                Self::JsxNamespacedName(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for JsxAttributeNameData<B> {}
+impl<B> ::core::hash::Hash for JsxAttributeNameData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::JsxIdentifier(v) => v.hash(state),
+            Self::JsxNamespacedName(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for JsxAttributeNameData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::JsxIdentifier(v) => f.debug_tuple("JsxIdentifier").field(v).finish(),
+            Self::JsxNamespacedName(v) => f.debug_tuple("JsxNamespacedName").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum JsxAttributeItemData {
-    JsxAttribute(JsxAttribute) = NodeKind::JsxAttribute as u8,
-    JsxSpreadAttribute(JsxSpreadAttribute) = NodeKind::JsxSpreadAttribute as u8,
+pub enum JsxAttributeItemData<B = Brand<'static>> {
+    JsxAttribute(JsxAttribute<B>) = NodeKind::JsxAttribute as u8,
+    JsxSpreadAttribute(JsxSpreadAttribute<B>) = NodeKind::JsxSpreadAttribute as u8,
+}
+impl<B> ::core::clone::Clone for JsxAttributeItemData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for JsxAttributeItemData<B> {}
+impl<B> ::core::cmp::PartialEq for JsxAttributeItemData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::JsxAttribute(v) => v.node_id(),
+                Self::JsxSpreadAttribute(v) => v.node_id(),
+            } == match other {
+                Self::JsxAttribute(v) => v.node_id(),
+                Self::JsxSpreadAttribute(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for JsxAttributeItemData<B> {}
+impl<B> ::core::hash::Hash for JsxAttributeItemData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::JsxAttribute(v) => v.hash(state),
+            Self::JsxSpreadAttribute(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for JsxAttributeItemData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::JsxAttribute(v) => f.debug_tuple("JsxAttribute").field(v).finish(),
+            Self::JsxSpreadAttribute(v) => f.debug_tuple("JsxSpreadAttribute").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum JsxAttributeValueData {
-    StringLiteral(StringLiteral) = NodeKind::StringLiteral as u8,
-    JsxExpressionContainer(JsxExpressionContainer) = NodeKind::JsxExpressionContainer as u8,
-    JsxElement(JsxElement) = NodeKind::JsxElement as u8,
-    JsxFragment(JsxFragment) = NodeKind::JsxFragment as u8,
+pub enum JsxAttributeValueData<B = Brand<'static>> {
+    StringLiteral(StringLiteral<B>) = NodeKind::StringLiteral as u8,
+    JsxExpressionContainer(JsxExpressionContainer<B>) = NodeKind::JsxExpressionContainer as u8,
+    JsxElement(JsxElement<B>) = NodeKind::JsxElement as u8,
+    JsxFragment(JsxFragment<B>) = NodeKind::JsxFragment as u8,
+}
+impl<B> ::core::clone::Clone for JsxAttributeValueData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for JsxAttributeValueData<B> {}
+impl<B> ::core::cmp::PartialEq for JsxAttributeValueData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::StringLiteral(v) => v.node_id(),
+                Self::JsxExpressionContainer(v) => v.node_id(),
+                Self::JsxElement(v) => v.node_id(),
+                Self::JsxFragment(v) => v.node_id(),
+            } == match other {
+                Self::StringLiteral(v) => v.node_id(),
+                Self::JsxExpressionContainer(v) => v.node_id(),
+                Self::JsxElement(v) => v.node_id(),
+                Self::JsxFragment(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for JsxAttributeValueData<B> {}
+impl<B> ::core::hash::Hash for JsxAttributeValueData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::StringLiteral(v) => v.hash(state),
+            Self::JsxExpressionContainer(v) => v.hash(state),
+            Self::JsxElement(v) => v.hash(state),
+            Self::JsxFragment(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for JsxAttributeValueData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::StringLiteral(v) => f.debug_tuple("StringLiteral").field(v).finish(),
+            Self::JsxExpressionContainer(v) => {
+                f.debug_tuple("JsxExpressionContainer").field(v).finish()
+            }
+            Self::JsxElement(v) => f.debug_tuple("JsxElement").field(v).finish(),
+            Self::JsxFragment(v) => f.debug_tuple("JsxFragment").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u32)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum JsxExpressionData {
-    Expr(Expr) = 1u32,
-    JsxEmptyExpression(JsxEmptyExpression) = 2u32,
+pub enum JsxExpressionData<B = Brand<'static>> {
+    Expr(Expr<B>) = 1u32,
+    JsxEmptyExpression(JsxEmptyExpression<B>) = 2u32,
+}
+impl<B> ::core::clone::Clone for JsxExpressionData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for JsxExpressionData<B> {}
+impl<B> ::core::cmp::PartialEq for JsxExpressionData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::Expr(v) => v.node_id(),
+                Self::JsxEmptyExpression(v) => v.node_id(),
+            } == match other {
+                Self::Expr(v) => v.node_id(),
+                Self::JsxEmptyExpression(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for JsxExpressionData<B> {}
+impl<B> ::core::hash::Hash for JsxExpressionData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::Expr(v) => v.hash(state),
+            Self::JsxEmptyExpression(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for JsxExpressionData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::Expr(v) => f.debug_tuple("Expr").field(v).finish(),
+            Self::JsxEmptyExpression(v) => f.debug_tuple("JsxEmptyExpression").field(v).finish(),
+        }
+    }
 }
 #[repr(C, u8)]
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
-pub enum JsxChildData {
-    JsxText(JsxText) = NodeKind::JsxText as u8,
-    JsxExpressionContainer(JsxExpressionContainer) = NodeKind::JsxExpressionContainer as u8,
-    JsxSpreadChild(JsxSpreadChild) = NodeKind::JsxSpreadChild as u8,
-    JsxElement(JsxElement) = NodeKind::JsxElement as u8,
-    JsxFragment(JsxFragment) = NodeKind::JsxFragment as u8,
+pub enum JsxChildData<B = Brand<'static>> {
+    JsxText(JsxText<B>) = NodeKind::JsxText as u8,
+    JsxExpressionContainer(JsxExpressionContainer<B>) = NodeKind::JsxExpressionContainer as u8,
+    JsxSpreadChild(JsxSpreadChild<B>) = NodeKind::JsxSpreadChild as u8,
+    JsxElement(JsxElement<B>) = NodeKind::JsxElement as u8,
+    JsxFragment(JsxFragment<B>) = NodeKind::JsxFragment as u8,
+}
+impl<B> ::core::clone::Clone for JsxChildData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for JsxChildData<B> {}
+impl<B> ::core::cmp::PartialEq for JsxChildData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && match self {
+                Self::JsxText(v) => v.node_id(),
+                Self::JsxExpressionContainer(v) => v.node_id(),
+                Self::JsxSpreadChild(v) => v.node_id(),
+                Self::JsxElement(v) => v.node_id(),
+                Self::JsxFragment(v) => v.node_id(),
+            } == match other {
+                Self::JsxText(v) => v.node_id(),
+                Self::JsxExpressionContainer(v) => v.node_id(),
+                Self::JsxSpreadChild(v) => v.node_id(),
+                Self::JsxElement(v) => v.node_id(),
+                Self::JsxFragment(v) => v.node_id(),
+            }
+    }
+}
+impl<B> ::core::cmp::Eq for JsxChildData<B> {}
+impl<B> ::core::hash::Hash for JsxChildData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        match self {
+            Self::JsxText(v) => v.hash(state),
+            Self::JsxExpressionContainer(v) => v.hash(state),
+            Self::JsxSpreadChild(v) => v.hash(state),
+            Self::JsxElement(v) => v.hash(state),
+            Self::JsxFragment(v) => v.hash(state),
+        }
+    }
+}
+impl<B> ::core::fmt::Debug for JsxChildData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::JsxText(v) => f.debug_tuple("JsxText").field(v).finish(),
+            Self::JsxExpressionContainer(v) => {
+                f.debug_tuple("JsxExpressionContainer").field(v).finish()
+            }
+            Self::JsxSpreadChild(v) => f.debug_tuple("JsxSpreadChild").field(v).finish(),
+            Self::JsxElement(v) => f.debug_tuple("JsxElement").field(v).finish(),
+            Self::JsxFragment(v) => f.debug_tuple("JsxFragment").field(v).finish(),
+        }
+    }
 }
 #[repr(C)]
-struct AstEnumDataRepr {
+struct AstEnumDataRepr<B> {
     kind: NodeKind,
-    node_id: NodeId,
+    node_id: NodeId<B>,
 }
 /// The typed wrapper for the concrete node stored at a node ID.
 #[repr(C, u8)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum NodeKindData {
-    Program(Program) = NodeKind::Program as u8,
-    Super(Super) = NodeKind::Super as u8,
-    ThisExpression(ThisExpression) = NodeKind::ThisExpression as u8,
-    StringLiteral(StringLiteral) = NodeKind::StringLiteral as u8,
-    NumericLiteral(NumericLiteral) = NodeKind::NumericLiteral as u8,
-    BigIntLiteral(BigIntLiteral) = NodeKind::BigIntLiteral as u8,
-    BooleanLiteral(BooleanLiteral) = NodeKind::BooleanLiteral as u8,
-    NullLiteral(NullLiteral) = NodeKind::NullLiteral as u8,
-    RegExpLiteral(RegExpLiteral) = NodeKind::RegExpLiteral as u8,
-    TemplateLiteral(TemplateLiteral) = NodeKind::TemplateLiteral as u8,
-    TemplateElement(TemplateElement) = NodeKind::TemplateElement as u8,
-    IdentifierReference(IdentifierReference) = NodeKind::IdentifierReference as u8,
-    PrivateIdentifier(PrivateIdentifier) = NodeKind::PrivateIdentifier as u8,
-    BindingIdentifier(BindingIdentifier) = NodeKind::BindingIdentifier as u8,
-    IdentifierName(IdentifierName) = NodeKind::IdentifierName as u8,
-    LabelIdentifier(LabelIdentifier) = NodeKind::LabelIdentifier as u8,
-    AssignmentPattern(AssignmentPattern) = NodeKind::AssignmentPattern as u8,
-    BindingRestElement(BindingRestElement) = NodeKind::BindingRestElement as u8,
-    ArrayPattern(ArrayPattern) = NodeKind::ArrayPattern as u8,
-    ObjectPattern(ObjectPattern) = NodeKind::ObjectPattern as u8,
-    BindingProperty(BindingProperty) = NodeKind::BindingProperty as u8,
-    BinaryExpression(BinaryExpression) = NodeKind::BinaryExpression as u8,
-    LogicalExpression(LogicalExpression) = NodeKind::LogicalExpression as u8,
-    ConditionalExpression(ConditionalExpression) = NodeKind::ConditionalExpression as u8,
-    UnaryExpression(UnaryExpression) = NodeKind::UnaryExpression as u8,
-    UpdateExpression(UpdateExpression) = NodeKind::UpdateExpression as u8,
-    AssignmentExpression(AssignmentExpression) = NodeKind::AssignmentExpression as u8,
-    VariableDeclaration(VariableDeclaration) = NodeKind::VariableDeclaration as u8,
-    VariableDeclarator(VariableDeclarator) = NodeKind::VariableDeclarator as u8,
-    IfStatement(IfStatement) = NodeKind::IfStatement as u8,
-    SwitchStatement(SwitchStatement) = NodeKind::SwitchStatement as u8,
-    SwitchCase(SwitchCase) = NodeKind::SwitchCase as u8,
-    ForStatement(ForStatement) = NodeKind::ForStatement as u8,
-    ForInStatement(ForInStatement) = NodeKind::ForInStatement as u8,
-    ForOfStatement(ForOfStatement) = NodeKind::ForOfStatement as u8,
-    TryStatement(TryStatement) = NodeKind::TryStatement as u8,
-    CatchClause(CatchClause) = NodeKind::CatchClause as u8,
-    BreakStatement(BreakStatement) = NodeKind::BreakStatement as u8,
-    ContinueStatement(ContinueStatement) = NodeKind::ContinueStatement as u8,
-    LabeledStatement(LabeledStatement) = NodeKind::LabeledStatement as u8,
-    ExpressionStatement(ExpressionStatement) = NodeKind::ExpressionStatement as u8,
-    ReturnStatement(ReturnStatement) = NodeKind::ReturnStatement as u8,
-    ThrowStatement(ThrowStatement) = NodeKind::ThrowStatement as u8,
-    DebuggerStatement(DebuggerStatement) = NodeKind::DebuggerStatement as u8,
-    EmptyStatement(EmptyStatement) = NodeKind::EmptyStatement as u8,
-    Directive(Directive) = NodeKind::Directive as u8,
-    Decorator(Decorator) = NodeKind::Decorator as u8,
-    Class(Class) = NodeKind::Class as u8,
-    ClassBody(ClassBody) = NodeKind::ClassBody as u8,
-    MethodDefinition(MethodDefinition) = NodeKind::MethodDefinition as u8,
-    PropertyDefinition(PropertyDefinition) = NodeKind::PropertyDefinition as u8,
-    StaticBlock(StaticBlock) = NodeKind::StaticBlock as u8,
-    Function(Function) = NodeKind::Function as u8,
-    FunctionBody(FunctionBody) = NodeKind::FunctionBody as u8,
-    BlockStatement(BlockStatement) = NodeKind::BlockStatement as u8,
-    WhileStatement(WhileStatement) = NodeKind::WhileStatement as u8,
-    DoWhileStatement(DoWhileStatement) = NodeKind::DoWhileStatement as u8,
-    WithStatement(WithStatement) = NodeKind::WithStatement as u8,
-    FormalParameters(FormalParameters) = NodeKind::FormalParameters as u8,
-    FormalParameter(FormalParameter) = NodeKind::FormalParameter as u8,
-    FormalParameterRest(FormalParameterRest) = NodeKind::FormalParameterRest as u8,
-    ArrayExpression(ArrayExpression) = NodeKind::ArrayExpression as u8,
-    ObjectExpression(ObjectExpression) = NodeKind::ObjectExpression as u8,
-    SpreadElement(SpreadElement) = NodeKind::SpreadElement as u8,
-    ObjectProperty(ObjectProperty) = NodeKind::ObjectProperty as u8,
-    ParenthesizedExpression(ParenthesizedExpression) = NodeKind::ParenthesizedExpression as u8,
-    ArrowFunctionExpression(ArrowFunctionExpression) = NodeKind::ArrowFunctionExpression as u8,
-    SequenceExpression(SequenceExpression) = NodeKind::SequenceExpression as u8,
-    MemberExpression(MemberExpression) = NodeKind::MemberExpression as u8,
-    CallExpression(CallExpression) = NodeKind::CallExpression as u8,
-    ChainExpression(ChainExpression) = NodeKind::ChainExpression as u8,
-    TaggedTemplateExpression(TaggedTemplateExpression) = NodeKind::TaggedTemplateExpression as u8,
-    NewExpression(NewExpression) = NodeKind::NewExpression as u8,
-    AwaitExpression(AwaitExpression) = NodeKind::AwaitExpression as u8,
-    YieldExpression(YieldExpression) = NodeKind::YieldExpression as u8,
-    MetaProperty(MetaProperty) = NodeKind::MetaProperty as u8,
-    ImportExpression(ImportExpression) = NodeKind::ImportExpression as u8,
-    ImportDeclaration(ImportDeclaration) = NodeKind::ImportDeclaration as u8,
-    ImportSpecifier(ImportSpecifier) = NodeKind::ImportSpecifier as u8,
-    ImportDefaultSpecifier(ImportDefaultSpecifier) = NodeKind::ImportDefaultSpecifier as u8,
-    ImportNamespaceSpecifier(ImportNamespaceSpecifier) = NodeKind::ImportNamespaceSpecifier as u8,
-    ImportAttribute(ImportAttribute) = NodeKind::ImportAttribute as u8,
-    ExportNamedDeclaration(ExportNamedDeclaration) = NodeKind::ExportNamedDeclaration as u8,
-    ExportDefaultDeclaration(ExportDefaultDeclaration) = NodeKind::ExportDefaultDeclaration as u8,
-    ExportAllDeclaration(ExportAllDeclaration) = NodeKind::ExportAllDeclaration as u8,
-    ExportSpecifier(ExportSpecifier) = NodeKind::ExportSpecifier as u8,
-    Hashbang(Hashbang) = NodeKind::Hashbang as u8,
-    TsFunction(TsFunction) = NodeKind::TsFunction as u8,
-    TsMethodDefinition(TsMethodDefinition) = NodeKind::TsMethodDefinition as u8,
-    TsTypeAnnotation(TsTypeAnnotation) = NodeKind::TsTypeAnnotation as u8,
-    TsAnyKeyword(TsAnyKeyword) = NodeKind::TsAnyKeyword as u8,
-    TsUnknownKeyword(TsUnknownKeyword) = NodeKind::TsUnknownKeyword as u8,
-    TsNeverKeyword(TsNeverKeyword) = NodeKind::TsNeverKeyword as u8,
-    TsVoidKeyword(TsVoidKeyword) = NodeKind::TsVoidKeyword as u8,
-    TsNullKeyword(TsNullKeyword) = NodeKind::TsNullKeyword as u8,
-    TsUndefinedKeyword(TsUndefinedKeyword) = NodeKind::TsUndefinedKeyword as u8,
-    TsStringKeyword(TsStringKeyword) = NodeKind::TsStringKeyword as u8,
-    TsNumberKeyword(TsNumberKeyword) = NodeKind::TsNumberKeyword as u8,
-    TsBigIntKeyword(TsBigIntKeyword) = NodeKind::TsBigIntKeyword as u8,
-    TsBooleanKeyword(TsBooleanKeyword) = NodeKind::TsBooleanKeyword as u8,
-    TsSymbolKeyword(TsSymbolKeyword) = NodeKind::TsSymbolKeyword as u8,
-    TsObjectKeyword(TsObjectKeyword) = NodeKind::TsObjectKeyword as u8,
-    TsIntrinsicKeyword(TsIntrinsicKeyword) = NodeKind::TsIntrinsicKeyword as u8,
-    TsThisType(TsThisType) = NodeKind::TsThisType as u8,
-    TsTypeReference(TsTypeReference) = NodeKind::TsTypeReference as u8,
-    TsQualifiedName(TsQualifiedName) = NodeKind::TsQualifiedName as u8,
-    TsTypeQuery(TsTypeQuery) = NodeKind::TsTypeQuery as u8,
-    TsImportType(TsImportType) = NodeKind::TsImportType as u8,
-    TsTypeParameter(TsTypeParameter) = NodeKind::TsTypeParameter as u8,
-    TsTypeParameterDeclaration(TsTypeParameterDeclaration) =
+pub enum NodeKindData<B = Brand<'static>> {
+    Program(Program<B>) = NodeKind::Program as u8,
+    Super(Super<B>) = NodeKind::Super as u8,
+    ThisExpression(ThisExpression<B>) = NodeKind::ThisExpression as u8,
+    StringLiteral(StringLiteral<B>) = NodeKind::StringLiteral as u8,
+    NumericLiteral(NumericLiteral<B>) = NodeKind::NumericLiteral as u8,
+    BigIntLiteral(BigIntLiteral<B>) = NodeKind::BigIntLiteral as u8,
+    BooleanLiteral(BooleanLiteral<B>) = NodeKind::BooleanLiteral as u8,
+    NullLiteral(NullLiteral<B>) = NodeKind::NullLiteral as u8,
+    RegExpLiteral(RegExpLiteral<B>) = NodeKind::RegExpLiteral as u8,
+    TemplateLiteral(TemplateLiteral<B>) = NodeKind::TemplateLiteral as u8,
+    TemplateElement(TemplateElement<B>) = NodeKind::TemplateElement as u8,
+    IdentifierReference(IdentifierReference<B>) = NodeKind::IdentifierReference as u8,
+    PrivateIdentifier(PrivateIdentifier<B>) = NodeKind::PrivateIdentifier as u8,
+    BindingIdentifier(BindingIdentifier<B>) = NodeKind::BindingIdentifier as u8,
+    IdentifierName(IdentifierName<B>) = NodeKind::IdentifierName as u8,
+    LabelIdentifier(LabelIdentifier<B>) = NodeKind::LabelIdentifier as u8,
+    AssignmentPattern(AssignmentPattern<B>) = NodeKind::AssignmentPattern as u8,
+    BindingRestElement(BindingRestElement<B>) = NodeKind::BindingRestElement as u8,
+    ArrayPattern(ArrayPattern<B>) = NodeKind::ArrayPattern as u8,
+    ObjectPattern(ObjectPattern<B>) = NodeKind::ObjectPattern as u8,
+    BindingProperty(BindingProperty<B>) = NodeKind::BindingProperty as u8,
+    BinaryExpression(BinaryExpression<B>) = NodeKind::BinaryExpression as u8,
+    LogicalExpression(LogicalExpression<B>) = NodeKind::LogicalExpression as u8,
+    ConditionalExpression(ConditionalExpression<B>) = NodeKind::ConditionalExpression as u8,
+    UnaryExpression(UnaryExpression<B>) = NodeKind::UnaryExpression as u8,
+    UpdateExpression(UpdateExpression<B>) = NodeKind::UpdateExpression as u8,
+    AssignmentExpression(AssignmentExpression<B>) = NodeKind::AssignmentExpression as u8,
+    VariableDeclaration(VariableDeclaration<B>) = NodeKind::VariableDeclaration as u8,
+    VariableDeclarator(VariableDeclarator<B>) = NodeKind::VariableDeclarator as u8,
+    IfStatement(IfStatement<B>) = NodeKind::IfStatement as u8,
+    SwitchStatement(SwitchStatement<B>) = NodeKind::SwitchStatement as u8,
+    SwitchCase(SwitchCase<B>) = NodeKind::SwitchCase as u8,
+    ForStatement(ForStatement<B>) = NodeKind::ForStatement as u8,
+    ForInStatement(ForInStatement<B>) = NodeKind::ForInStatement as u8,
+    ForOfStatement(ForOfStatement<B>) = NodeKind::ForOfStatement as u8,
+    TryStatement(TryStatement<B>) = NodeKind::TryStatement as u8,
+    CatchClause(CatchClause<B>) = NodeKind::CatchClause as u8,
+    BreakStatement(BreakStatement<B>) = NodeKind::BreakStatement as u8,
+    ContinueStatement(ContinueStatement<B>) = NodeKind::ContinueStatement as u8,
+    LabeledStatement(LabeledStatement<B>) = NodeKind::LabeledStatement as u8,
+    ExpressionStatement(ExpressionStatement<B>) = NodeKind::ExpressionStatement as u8,
+    ReturnStatement(ReturnStatement<B>) = NodeKind::ReturnStatement as u8,
+    ThrowStatement(ThrowStatement<B>) = NodeKind::ThrowStatement as u8,
+    DebuggerStatement(DebuggerStatement<B>) = NodeKind::DebuggerStatement as u8,
+    EmptyStatement(EmptyStatement<B>) = NodeKind::EmptyStatement as u8,
+    Directive(Directive<B>) = NodeKind::Directive as u8,
+    Decorator(Decorator<B>) = NodeKind::Decorator as u8,
+    Class(Class<B>) = NodeKind::Class as u8,
+    ClassBody(ClassBody<B>) = NodeKind::ClassBody as u8,
+    MethodDefinition(MethodDefinition<B>) = NodeKind::MethodDefinition as u8,
+    PropertyDefinition(PropertyDefinition<B>) = NodeKind::PropertyDefinition as u8,
+    StaticBlock(StaticBlock<B>) = NodeKind::StaticBlock as u8,
+    Function(Function<B>) = NodeKind::Function as u8,
+    FunctionBody(FunctionBody<B>) = NodeKind::FunctionBody as u8,
+    BlockStatement(BlockStatement<B>) = NodeKind::BlockStatement as u8,
+    WhileStatement(WhileStatement<B>) = NodeKind::WhileStatement as u8,
+    DoWhileStatement(DoWhileStatement<B>) = NodeKind::DoWhileStatement as u8,
+    WithStatement(WithStatement<B>) = NodeKind::WithStatement as u8,
+    FormalParameters(FormalParameters<B>) = NodeKind::FormalParameters as u8,
+    FormalParameter(FormalParameter<B>) = NodeKind::FormalParameter as u8,
+    FormalParameterRest(FormalParameterRest<B>) = NodeKind::FormalParameterRest as u8,
+    ArrayExpression(ArrayExpression<B>) = NodeKind::ArrayExpression as u8,
+    ObjectExpression(ObjectExpression<B>) = NodeKind::ObjectExpression as u8,
+    SpreadElement(SpreadElement<B>) = NodeKind::SpreadElement as u8,
+    ObjectProperty(ObjectProperty<B>) = NodeKind::ObjectProperty as u8,
+    ParenthesizedExpression(ParenthesizedExpression<B>) = NodeKind::ParenthesizedExpression as u8,
+    ArrowFunctionExpression(ArrowFunctionExpression<B>) = NodeKind::ArrowFunctionExpression as u8,
+    SequenceExpression(SequenceExpression<B>) = NodeKind::SequenceExpression as u8,
+    MemberExpression(MemberExpression<B>) = NodeKind::MemberExpression as u8,
+    CallExpression(CallExpression<B>) = NodeKind::CallExpression as u8,
+    ChainExpression(ChainExpression<B>) = NodeKind::ChainExpression as u8,
+    TaggedTemplateExpression(TaggedTemplateExpression<B>) =
+        NodeKind::TaggedTemplateExpression as u8,
+    NewExpression(NewExpression<B>) = NodeKind::NewExpression as u8,
+    AwaitExpression(AwaitExpression<B>) = NodeKind::AwaitExpression as u8,
+    YieldExpression(YieldExpression<B>) = NodeKind::YieldExpression as u8,
+    MetaProperty(MetaProperty<B>) = NodeKind::MetaProperty as u8,
+    ImportExpression(ImportExpression<B>) = NodeKind::ImportExpression as u8,
+    ImportDeclaration(ImportDeclaration<B>) = NodeKind::ImportDeclaration as u8,
+    ImportSpecifier(ImportSpecifier<B>) = NodeKind::ImportSpecifier as u8,
+    ImportDefaultSpecifier(ImportDefaultSpecifier<B>) = NodeKind::ImportDefaultSpecifier as u8,
+    ImportNamespaceSpecifier(ImportNamespaceSpecifier<B>) =
+        NodeKind::ImportNamespaceSpecifier as u8,
+    ImportAttribute(ImportAttribute<B>) = NodeKind::ImportAttribute as u8,
+    ExportNamedDeclaration(ExportNamedDeclaration<B>) = NodeKind::ExportNamedDeclaration as u8,
+    ExportDefaultDeclaration(ExportDefaultDeclaration<B>) =
+        NodeKind::ExportDefaultDeclaration as u8,
+    ExportAllDeclaration(ExportAllDeclaration<B>) = NodeKind::ExportAllDeclaration as u8,
+    ExportSpecifier(ExportSpecifier<B>) = NodeKind::ExportSpecifier as u8,
+    Hashbang(Hashbang<B>) = NodeKind::Hashbang as u8,
+    TsFunction(TsFunction<B>) = NodeKind::TsFunction as u8,
+    TsMethodDefinition(TsMethodDefinition<B>) = NodeKind::TsMethodDefinition as u8,
+    TsTypeAnnotation(TsTypeAnnotation<B>) = NodeKind::TsTypeAnnotation as u8,
+    TsAnyKeyword(TsAnyKeyword<B>) = NodeKind::TsAnyKeyword as u8,
+    TsUnknownKeyword(TsUnknownKeyword<B>) = NodeKind::TsUnknownKeyword as u8,
+    TsNeverKeyword(TsNeverKeyword<B>) = NodeKind::TsNeverKeyword as u8,
+    TsVoidKeyword(TsVoidKeyword<B>) = NodeKind::TsVoidKeyword as u8,
+    TsNullKeyword(TsNullKeyword<B>) = NodeKind::TsNullKeyword as u8,
+    TsUndefinedKeyword(TsUndefinedKeyword<B>) = NodeKind::TsUndefinedKeyword as u8,
+    TsStringKeyword(TsStringKeyword<B>) = NodeKind::TsStringKeyword as u8,
+    TsNumberKeyword(TsNumberKeyword<B>) = NodeKind::TsNumberKeyword as u8,
+    TsBigIntKeyword(TsBigIntKeyword<B>) = NodeKind::TsBigIntKeyword as u8,
+    TsBooleanKeyword(TsBooleanKeyword<B>) = NodeKind::TsBooleanKeyword as u8,
+    TsSymbolKeyword(TsSymbolKeyword<B>) = NodeKind::TsSymbolKeyword as u8,
+    TsObjectKeyword(TsObjectKeyword<B>) = NodeKind::TsObjectKeyword as u8,
+    TsIntrinsicKeyword(TsIntrinsicKeyword<B>) = NodeKind::TsIntrinsicKeyword as u8,
+    TsThisType(TsThisType<B>) = NodeKind::TsThisType as u8,
+    TsTypeReference(TsTypeReference<B>) = NodeKind::TsTypeReference as u8,
+    TsQualifiedName(TsQualifiedName<B>) = NodeKind::TsQualifiedName as u8,
+    TsTypeQuery(TsTypeQuery<B>) = NodeKind::TsTypeQuery as u8,
+    TsImportType(TsImportType<B>) = NodeKind::TsImportType as u8,
+    TsTypeParameter(TsTypeParameter<B>) = NodeKind::TsTypeParameter as u8,
+    TsTypeParameterDeclaration(TsTypeParameterDeclaration<B>) =
         NodeKind::TsTypeParameterDeclaration as u8,
-    TsTypeParameterInstantiation(TsTypeParameterInstantiation) =
+    TsTypeParameterInstantiation(TsTypeParameterInstantiation<B>) =
         NodeKind::TsTypeParameterInstantiation as u8,
-    TsLiteralType(TsLiteralType) = NodeKind::TsLiteralType as u8,
-    TsTemplateLiteralType(TsTemplateLiteralType) = NodeKind::TsTemplateLiteralType as u8,
-    TsArrayType(TsArrayType) = NodeKind::TsArrayType as u8,
-    TsIndexedAccessType(TsIndexedAccessType) = NodeKind::TsIndexedAccessType as u8,
-    TsTupleType(TsTupleType) = NodeKind::TsTupleType as u8,
-    TsNamedTupleMember(TsNamedTupleMember) = NodeKind::TsNamedTupleMember as u8,
-    TsOptionalType(TsOptionalType) = NodeKind::TsOptionalType as u8,
-    TsRestType(TsRestType) = NodeKind::TsRestType as u8,
-    TsJsDocNullableType(TsJsDocNullableType) = NodeKind::TsJsDocNullableType as u8,
-    TsJsDocNonNullableType(TsJsDocNonNullableType) = NodeKind::TsJsDocNonNullableType as u8,
-    TsJsDocUnknownType(TsJsDocUnknownType) = NodeKind::TsJsDocUnknownType as u8,
-    TsUnionType(TsUnionType) = NodeKind::TsUnionType as u8,
-    TsIntersectionType(TsIntersectionType) = NodeKind::TsIntersectionType as u8,
-    TsConditionalType(TsConditionalType) = NodeKind::TsConditionalType as u8,
-    TsInferType(TsInferType) = NodeKind::TsInferType as u8,
-    TsTypeOperator(TsTypeOperator) = NodeKind::TsTypeOperator as u8,
-    TsParenthesizedType(TsParenthesizedType) = NodeKind::TsParenthesizedType as u8,
-    TsFunctionType(TsFunctionType) = NodeKind::TsFunctionType as u8,
-    TsConstructorType(TsConstructorType) = NodeKind::TsConstructorType as u8,
-    TsTypePredicate(TsTypePredicate) = NodeKind::TsTypePredicate as u8,
-    TsTypeLiteral(TsTypeLiteral) = NodeKind::TsTypeLiteral as u8,
-    TsMappedType(TsMappedType) = NodeKind::TsMappedType as u8,
-    TsPropertySignature(TsPropertySignature) = NodeKind::TsPropertySignature as u8,
-    TsMethodSignature(TsMethodSignature) = NodeKind::TsMethodSignature as u8,
-    TsCallSignatureDeclaration(TsCallSignatureDeclaration) =
+    TsLiteralType(TsLiteralType<B>) = NodeKind::TsLiteralType as u8,
+    TsTemplateLiteralType(TsTemplateLiteralType<B>) = NodeKind::TsTemplateLiteralType as u8,
+    TsArrayType(TsArrayType<B>) = NodeKind::TsArrayType as u8,
+    TsIndexedAccessType(TsIndexedAccessType<B>) = NodeKind::TsIndexedAccessType as u8,
+    TsTupleType(TsTupleType<B>) = NodeKind::TsTupleType as u8,
+    TsNamedTupleMember(TsNamedTupleMember<B>) = NodeKind::TsNamedTupleMember as u8,
+    TsOptionalType(TsOptionalType<B>) = NodeKind::TsOptionalType as u8,
+    TsRestType(TsRestType<B>) = NodeKind::TsRestType as u8,
+    TsJsDocNullableType(TsJsDocNullableType<B>) = NodeKind::TsJsDocNullableType as u8,
+    TsJsDocNonNullableType(TsJsDocNonNullableType<B>) = NodeKind::TsJsDocNonNullableType as u8,
+    TsJsDocUnknownType(TsJsDocUnknownType<B>) = NodeKind::TsJsDocUnknownType as u8,
+    TsUnionType(TsUnionType<B>) = NodeKind::TsUnionType as u8,
+    TsIntersectionType(TsIntersectionType<B>) = NodeKind::TsIntersectionType as u8,
+    TsConditionalType(TsConditionalType<B>) = NodeKind::TsConditionalType as u8,
+    TsInferType(TsInferType<B>) = NodeKind::TsInferType as u8,
+    TsTypeOperator(TsTypeOperator<B>) = NodeKind::TsTypeOperator as u8,
+    TsParenthesizedType(TsParenthesizedType<B>) = NodeKind::TsParenthesizedType as u8,
+    TsFunctionType(TsFunctionType<B>) = NodeKind::TsFunctionType as u8,
+    TsConstructorType(TsConstructorType<B>) = NodeKind::TsConstructorType as u8,
+    TsTypePredicate(TsTypePredicate<B>) = NodeKind::TsTypePredicate as u8,
+    TsTypeLiteral(TsTypeLiteral<B>) = NodeKind::TsTypeLiteral as u8,
+    TsMappedType(TsMappedType<B>) = NodeKind::TsMappedType as u8,
+    TsPropertySignature(TsPropertySignature<B>) = NodeKind::TsPropertySignature as u8,
+    TsMethodSignature(TsMethodSignature<B>) = NodeKind::TsMethodSignature as u8,
+    TsCallSignatureDeclaration(TsCallSignatureDeclaration<B>) =
         NodeKind::TsCallSignatureDeclaration as u8,
-    TsConstructSignatureDeclaration(TsConstructSignatureDeclaration) =
+    TsConstructSignatureDeclaration(TsConstructSignatureDeclaration<B>) =
         NodeKind::TsConstructSignatureDeclaration as u8,
-    TsIndexSignature(TsIndexSignature) = NodeKind::TsIndexSignature as u8,
-    TsTypeAliasDeclaration(TsTypeAliasDeclaration) = NodeKind::TsTypeAliasDeclaration as u8,
-    TsInterfaceDeclaration(TsInterfaceDeclaration) = NodeKind::TsInterfaceDeclaration as u8,
-    TsInterfaceBody(TsInterfaceBody) = NodeKind::TsInterfaceBody as u8,
-    TsInterfaceHeritage(TsInterfaceHeritage) = NodeKind::TsInterfaceHeritage as u8,
-    TsClassImplements(TsClassImplements) = NodeKind::TsClassImplements as u8,
-    TsEnumDeclaration(TsEnumDeclaration) = NodeKind::TsEnumDeclaration as u8,
-    TsEnumBody(TsEnumBody) = NodeKind::TsEnumBody as u8,
-    TsEnumMember(TsEnumMember) = NodeKind::TsEnumMember as u8,
-    TsModuleDeclaration(TsModuleDeclaration) = NodeKind::TsModuleDeclaration as u8,
-    TsModuleBlock(TsModuleBlock) = NodeKind::TsModuleBlock as u8,
-    TsGlobalDeclaration(TsGlobalDeclaration) = NodeKind::TsGlobalDeclaration as u8,
-    TsParameterProperty(TsParameterProperty) = NodeKind::TsParameterProperty as u8,
-    TsThisParameter(TsThisParameter) = NodeKind::TsThisParameter as u8,
-    TsAsExpression(TsAsExpression) = NodeKind::TsAsExpression as u8,
-    TsSatisfiesExpression(TsSatisfiesExpression) = NodeKind::TsSatisfiesExpression as u8,
-    TsTypeAssertion(TsTypeAssertion) = NodeKind::TsTypeAssertion as u8,
-    TsNonNullExpression(TsNonNullExpression) = NodeKind::TsNonNullExpression as u8,
-    TsInstantiationExpression(TsInstantiationExpression) =
+    TsIndexSignature(TsIndexSignature<B>) = NodeKind::TsIndexSignature as u8,
+    TsTypeAliasDeclaration(TsTypeAliasDeclaration<B>) = NodeKind::TsTypeAliasDeclaration as u8,
+    TsInterfaceDeclaration(TsInterfaceDeclaration<B>) = NodeKind::TsInterfaceDeclaration as u8,
+    TsInterfaceBody(TsInterfaceBody<B>) = NodeKind::TsInterfaceBody as u8,
+    TsInterfaceHeritage(TsInterfaceHeritage<B>) = NodeKind::TsInterfaceHeritage as u8,
+    TsClassImplements(TsClassImplements<B>) = NodeKind::TsClassImplements as u8,
+    TsEnumDeclaration(TsEnumDeclaration<B>) = NodeKind::TsEnumDeclaration as u8,
+    TsEnumBody(TsEnumBody<B>) = NodeKind::TsEnumBody as u8,
+    TsEnumMember(TsEnumMember<B>) = NodeKind::TsEnumMember as u8,
+    TsModuleDeclaration(TsModuleDeclaration<B>) = NodeKind::TsModuleDeclaration as u8,
+    TsModuleBlock(TsModuleBlock<B>) = NodeKind::TsModuleBlock as u8,
+    TsGlobalDeclaration(TsGlobalDeclaration<B>) = NodeKind::TsGlobalDeclaration as u8,
+    TsParameterProperty(TsParameterProperty<B>) = NodeKind::TsParameterProperty as u8,
+    TsThisParameter(TsThisParameter<B>) = NodeKind::TsThisParameter as u8,
+    TsAsExpression(TsAsExpression<B>) = NodeKind::TsAsExpression as u8,
+    TsSatisfiesExpression(TsSatisfiesExpression<B>) = NodeKind::TsSatisfiesExpression as u8,
+    TsTypeAssertion(TsTypeAssertion<B>) = NodeKind::TsTypeAssertion as u8,
+    TsNonNullExpression(TsNonNullExpression<B>) = NodeKind::TsNonNullExpression as u8,
+    TsInstantiationExpression(TsInstantiationExpression<B>) =
         NodeKind::TsInstantiationExpression as u8,
-    TsExportAssignment(TsExportAssignment) = NodeKind::TsExportAssignment as u8,
-    TsNamespaceExportDeclaration(TsNamespaceExportDeclaration) =
+    TsExportAssignment(TsExportAssignment<B>) = NodeKind::TsExportAssignment as u8,
+    TsNamespaceExportDeclaration(TsNamespaceExportDeclaration<B>) =
         NodeKind::TsNamespaceExportDeclaration as u8,
-    TsImportEqualsDeclaration(TsImportEqualsDeclaration) =
+    TsImportEqualsDeclaration(TsImportEqualsDeclaration<B>) =
         NodeKind::TsImportEqualsDeclaration as u8,
-    TsExternalModuleReference(TsExternalModuleReference) =
+    TsExternalModuleReference(TsExternalModuleReference<B>) =
         NodeKind::TsExternalModuleReference as u8,
-    TsIndexSignatureParameter(TsIndexSignatureParameter) =
+    TsIndexSignatureParameter(TsIndexSignatureParameter<B>) =
         NodeKind::TsIndexSignatureParameter as u8,
-    JsxElement(JsxElement) = NodeKind::JsxElement as u8,
-    JsxOpeningElement(JsxOpeningElement) = NodeKind::JsxOpeningElement as u8,
-    JsxClosingElement(JsxClosingElement) = NodeKind::JsxClosingElement as u8,
-    JsxFragment(JsxFragment) = NodeKind::JsxFragment as u8,
-    JsxOpeningFragment(JsxOpeningFragment) = NodeKind::JsxOpeningFragment as u8,
-    JsxClosingFragment(JsxClosingFragment) = NodeKind::JsxClosingFragment as u8,
-    JsxIdentifier(JsxIdentifier) = NodeKind::JsxIdentifier as u8,
-    JsxNamespacedName(JsxNamespacedName) = NodeKind::JsxNamespacedName as u8,
-    JsxMemberExpression(JsxMemberExpression) = NodeKind::JsxMemberExpression as u8,
-    JsxAttribute(JsxAttribute) = NodeKind::JsxAttribute as u8,
-    JsxSpreadAttribute(JsxSpreadAttribute) = NodeKind::JsxSpreadAttribute as u8,
-    JsxExpressionContainer(JsxExpressionContainer) = NodeKind::JsxExpressionContainer as u8,
-    JsxEmptyExpression(JsxEmptyExpression) = NodeKind::JsxEmptyExpression as u8,
-    JsxText(JsxText) = NodeKind::JsxText as u8,
-    JsxSpreadChild(JsxSpreadChild) = NodeKind::JsxSpreadChild as u8,
-}
-impl NodeKindData {
-    #[inline]
-    pub fn node_id(self) -> NodeId {
-        unsafe { std::mem::transmute::<Self, AstEnumDataRepr>(self).node_id }
-    }
-}
-impl Program {
-    #[inline]
-    pub fn node_id(self) -> NodeId {
-        self.0
-    }
-}
-impl SealedAstNode for Program {}
-impl AstNode for Program {
-    #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
-        Self(node_id)
-    }
-    #[inline]
-    fn node_id(self) -> NodeId {
-        self.0
-    }
-}
-impl GetSpan for Program {
-    #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
-    }
-}
-impl SetSpan for Program {
-    #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
-        unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
-        }
-    }
-}
-impl Stmt {
-    #[inline]
-    pub fn node_id(self) -> NodeId {
-        self.0
-    }
-}
-impl SealedAstNode for Stmt {}
-impl AstNode for Stmt {
-    #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
-        Self(node_id)
-    }
-    #[inline]
-    fn node_id(self) -> NodeId {
-        self.0
-    }
-}
-impl GetSpan for Stmt {
-    #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
-    }
-}
-impl SetSpan for Stmt {
-    #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
-        unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
-        }
-    }
-}
-impl Stmt {
-    #[allow(non_snake_case)]
-    #[inline]
-    pub fn BlockStatement(node: BlockStatement) -> Self {
-        Self(node.node_id())
-    }
-    #[allow(non_snake_case)]
-    #[inline]
-    pub fn BreakStatement(node: BreakStatement) -> Self {
-        Self(node.node_id())
-    }
-    #[allow(non_snake_case)]
-    #[inline]
-    pub fn ContinueStatement(node: ContinueStatement) -> Self {
-        Self(node.node_id())
-    }
-    #[allow(non_snake_case)]
-    #[inline]
-    pub fn DebuggerStatement(node: DebuggerStatement) -> Self {
-        Self(node.node_id())
-    }
-    #[allow(non_snake_case)]
-    #[inline]
-    pub fn DoWhileStatement(node: DoWhileStatement) -> Self {
-        Self(node.node_id())
+    JsxElement(JsxElement<B>) = NodeKind::JsxElement as u8,
+    JsxOpeningElement(JsxOpeningElement<B>) = NodeKind::JsxOpeningElement as u8,
+    JsxClosingElement(JsxClosingElement<B>) = NodeKind::JsxClosingElement as u8,
+    JsxFragment(JsxFragment<B>) = NodeKind::JsxFragment as u8,
+    JsxOpeningFragment(JsxOpeningFragment<B>) = NodeKind::JsxOpeningFragment as u8,
+    JsxClosingFragment(JsxClosingFragment<B>) = NodeKind::JsxClosingFragment as u8,
+    JsxIdentifier(JsxIdentifier<B>) = NodeKind::JsxIdentifier as u8,
+    JsxNamespacedName(JsxNamespacedName<B>) = NodeKind::JsxNamespacedName as u8,
+    JsxMemberExpression(JsxMemberExpression<B>) = NodeKind::JsxMemberExpression as u8,
+    JsxAttribute(JsxAttribute<B>) = NodeKind::JsxAttribute as u8,
+    JsxSpreadAttribute(JsxSpreadAttribute<B>) = NodeKind::JsxSpreadAttribute as u8,
+    JsxExpressionContainer(JsxExpressionContainer<B>) = NodeKind::JsxExpressionContainer as u8,
+    JsxEmptyExpression(JsxEmptyExpression<B>) = NodeKind::JsxEmptyExpression as u8,
+    JsxText(JsxText<B>) = NodeKind::JsxText as u8,
+    JsxSpreadChild(JsxSpreadChild<B>) = NodeKind::JsxSpreadChild as u8,
+}
+impl<B> ::core::clone::Clone for NodeKindData<B> {
+    #[inline(always)]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<B> ::core::marker::Copy for NodeKindData<B> {}
+impl<B> ::core::cmp::PartialEq for NodeKindData<B> {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        ::core::mem::discriminant(self) == ::core::mem::discriminant(other)
+            && self.node_id() == other.node_id()
+    }
+}
+impl<B> ::core::cmp::Eq for NodeKindData<B> {}
+impl<B> ::core::hash::Hash for NodeKindData<B> {
+    #[inline]
+    fn hash<H: ::core::hash::Hasher>(&self, state: &mut H) {
+        ::core::mem::discriminant(self).hash(state);
+        self.node_id().hash(state);
+    }
+}
+impl<B> ::core::fmt::Debug for NodeKindData<B> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        match self {
+            Self::Program(v) => f.debug_tuple("Program").field(v).finish(),
+            Self::Super(v) => f.debug_tuple("Super").field(v).finish(),
+            Self::ThisExpression(v) => f.debug_tuple("ThisExpression").field(v).finish(),
+            Self::StringLiteral(v) => f.debug_tuple("StringLiteral").field(v).finish(),
+            Self::NumericLiteral(v) => f.debug_tuple("NumericLiteral").field(v).finish(),
+            Self::BigIntLiteral(v) => f.debug_tuple("BigIntLiteral").field(v).finish(),
+            Self::BooleanLiteral(v) => f.debug_tuple("BooleanLiteral").field(v).finish(),
+            Self::NullLiteral(v) => f.debug_tuple("NullLiteral").field(v).finish(),
+            Self::RegExpLiteral(v) => f.debug_tuple("RegExpLiteral").field(v).finish(),
+            Self::TemplateLiteral(v) => f.debug_tuple("TemplateLiteral").field(v).finish(),
+            Self::TemplateElement(v) => f.debug_tuple("TemplateElement").field(v).finish(),
+            Self::IdentifierReference(v) => f.debug_tuple("IdentifierReference").field(v).finish(),
+            Self::PrivateIdentifier(v) => f.debug_tuple("PrivateIdentifier").field(v).finish(),
+            Self::BindingIdentifier(v) => f.debug_tuple("BindingIdentifier").field(v).finish(),
+            Self::IdentifierName(v) => f.debug_tuple("IdentifierName").field(v).finish(),
+            Self::LabelIdentifier(v) => f.debug_tuple("LabelIdentifier").field(v).finish(),
+            Self::AssignmentPattern(v) => f.debug_tuple("AssignmentPattern").field(v).finish(),
+            Self::BindingRestElement(v) => f.debug_tuple("BindingRestElement").field(v).finish(),
+            Self::ArrayPattern(v) => f.debug_tuple("ArrayPattern").field(v).finish(),
+            Self::ObjectPattern(v) => f.debug_tuple("ObjectPattern").field(v).finish(),
+            Self::BindingProperty(v) => f.debug_tuple("BindingProperty").field(v).finish(),
+            Self::BinaryExpression(v) => f.debug_tuple("BinaryExpression").field(v).finish(),
+            Self::LogicalExpression(v) => f.debug_tuple("LogicalExpression").field(v).finish(),
+            Self::ConditionalExpression(v) => {
+                f.debug_tuple("ConditionalExpression").field(v).finish()
+            }
+            Self::UnaryExpression(v) => f.debug_tuple("UnaryExpression").field(v).finish(),
+            Self::UpdateExpression(v) => f.debug_tuple("UpdateExpression").field(v).finish(),
+            Self::AssignmentExpression(v) => {
+                f.debug_tuple("AssignmentExpression").field(v).finish()
+            }
+            Self::VariableDeclaration(v) => f.debug_tuple("VariableDeclaration").field(v).finish(),
+            Self::VariableDeclarator(v) => f.debug_tuple("VariableDeclarator").field(v).finish(),
+            Self::IfStatement(v) => f.debug_tuple("IfStatement").field(v).finish(),
+            Self::SwitchStatement(v) => f.debug_tuple("SwitchStatement").field(v).finish(),
+            Self::SwitchCase(v) => f.debug_tuple("SwitchCase").field(v).finish(),
+            Self::ForStatement(v) => f.debug_tuple("ForStatement").field(v).finish(),
+            Self::ForInStatement(v) => f.debug_tuple("ForInStatement").field(v).finish(),
+            Self::ForOfStatement(v) => f.debug_tuple("ForOfStatement").field(v).finish(),
+            Self::TryStatement(v) => f.debug_tuple("TryStatement").field(v).finish(),
+            Self::CatchClause(v) => f.debug_tuple("CatchClause").field(v).finish(),
+            Self::BreakStatement(v) => f.debug_tuple("BreakStatement").field(v).finish(),
+            Self::ContinueStatement(v) => f.debug_tuple("ContinueStatement").field(v).finish(),
+            Self::LabeledStatement(v) => f.debug_tuple("LabeledStatement").field(v).finish(),
+            Self::ExpressionStatement(v) => f.debug_tuple("ExpressionStatement").field(v).finish(),
+            Self::ReturnStatement(v) => f.debug_tuple("ReturnStatement").field(v).finish(),
+            Self::ThrowStatement(v) => f.debug_tuple("ThrowStatement").field(v).finish(),
+            Self::DebuggerStatement(v) => f.debug_tuple("DebuggerStatement").field(v).finish(),
+            Self::EmptyStatement(v) => f.debug_tuple("EmptyStatement").field(v).finish(),
+            Self::Directive(v) => f.debug_tuple("Directive").field(v).finish(),
+            Self::Decorator(v) => f.debug_tuple("Decorator").field(v).finish(),
+            Self::Class(v) => f.debug_tuple("Class").field(v).finish(),
+            Self::ClassBody(v) => f.debug_tuple("ClassBody").field(v).finish(),
+            Self::MethodDefinition(v) => f.debug_tuple("MethodDefinition").field(v).finish(),
+            Self::PropertyDefinition(v) => f.debug_tuple("PropertyDefinition").field(v).finish(),
+            Self::StaticBlock(v) => f.debug_tuple("StaticBlock").field(v).finish(),
+            Self::Function(v) => f.debug_tuple("Function").field(v).finish(),
+            Self::FunctionBody(v) => f.debug_tuple("FunctionBody").field(v).finish(),
+            Self::BlockStatement(v) => f.debug_tuple("BlockStatement").field(v).finish(),
+            Self::WhileStatement(v) => f.debug_tuple("WhileStatement").field(v).finish(),
+            Self::DoWhileStatement(v) => f.debug_tuple("DoWhileStatement").field(v).finish(),
+            Self::WithStatement(v) => f.debug_tuple("WithStatement").field(v).finish(),
+            Self::FormalParameters(v) => f.debug_tuple("FormalParameters").field(v).finish(),
+            Self::FormalParameter(v) => f.debug_tuple("FormalParameter").field(v).finish(),
+            Self::FormalParameterRest(v) => f.debug_tuple("FormalParameterRest").field(v).finish(),
+            Self::ArrayExpression(v) => f.debug_tuple("ArrayExpression").field(v).finish(),
+            Self::ObjectExpression(v) => f.debug_tuple("ObjectExpression").field(v).finish(),
+            Self::SpreadElement(v) => f.debug_tuple("SpreadElement").field(v).finish(),
+            Self::ObjectProperty(v) => f.debug_tuple("ObjectProperty").field(v).finish(),
+            Self::ParenthesizedExpression(v) => {
+                f.debug_tuple("ParenthesizedExpression").field(v).finish()
+            }
+            Self::ArrowFunctionExpression(v) => {
+                f.debug_tuple("ArrowFunctionExpression").field(v).finish()
+            }
+            Self::SequenceExpression(v) => f.debug_tuple("SequenceExpression").field(v).finish(),
+            Self::MemberExpression(v) => f.debug_tuple("MemberExpression").field(v).finish(),
+            Self::CallExpression(v) => f.debug_tuple("CallExpression").field(v).finish(),
+            Self::ChainExpression(v) => f.debug_tuple("ChainExpression").field(v).finish(),
+            Self::TaggedTemplateExpression(v) => {
+                f.debug_tuple("TaggedTemplateExpression").field(v).finish()
+            }
+            Self::NewExpression(v) => f.debug_tuple("NewExpression").field(v).finish(),
+            Self::AwaitExpression(v) => f.debug_tuple("AwaitExpression").field(v).finish(),
+            Self::YieldExpression(v) => f.debug_tuple("YieldExpression").field(v).finish(),
+            Self::MetaProperty(v) => f.debug_tuple("MetaProperty").field(v).finish(),
+            Self::ImportExpression(v) => f.debug_tuple("ImportExpression").field(v).finish(),
+            Self::ImportDeclaration(v) => f.debug_tuple("ImportDeclaration").field(v).finish(),
+            Self::ImportSpecifier(v) => f.debug_tuple("ImportSpecifier").field(v).finish(),
+            Self::ImportDefaultSpecifier(v) => {
+                f.debug_tuple("ImportDefaultSpecifier").field(v).finish()
+            }
+            Self::ImportNamespaceSpecifier(v) => {
+                f.debug_tuple("ImportNamespaceSpecifier").field(v).finish()
+            }
+            Self::ImportAttribute(v) => f.debug_tuple("ImportAttribute").field(v).finish(),
+            Self::ExportNamedDeclaration(v) => {
+                f.debug_tuple("ExportNamedDeclaration").field(v).finish()
+            }
+            Self::ExportDefaultDeclaration(v) => {
+                f.debug_tuple("ExportDefaultDeclaration").field(v).finish()
+            }
+            Self::ExportAllDeclaration(v) => {
+                f.debug_tuple("ExportAllDeclaration").field(v).finish()
+            }
+            Self::ExportSpecifier(v) => f.debug_tuple("ExportSpecifier").field(v).finish(),
+            Self::Hashbang(v) => f.debug_tuple("Hashbang").field(v).finish(),
+            Self::TsFunction(v) => f.debug_tuple("TsFunction").field(v).finish(),
+            Self::TsMethodDefinition(v) => f.debug_tuple("TsMethodDefinition").field(v).finish(),
+            Self::TsTypeAnnotation(v) => f.debug_tuple("TsTypeAnnotation").field(v).finish(),
+            Self::TsAnyKeyword(v) => f.debug_tuple("TsAnyKeyword").field(v).finish(),
+            Self::TsUnknownKeyword(v) => f.debug_tuple("TsUnknownKeyword").field(v).finish(),
+            Self::TsNeverKeyword(v) => f.debug_tuple("TsNeverKeyword").field(v).finish(),
+            Self::TsVoidKeyword(v) => f.debug_tuple("TsVoidKeyword").field(v).finish(),
+            Self::TsNullKeyword(v) => f.debug_tuple("TsNullKeyword").field(v).finish(),
+            Self::TsUndefinedKeyword(v) => f.debug_tuple("TsUndefinedKeyword").field(v).finish(),
+            Self::TsStringKeyword(v) => f.debug_tuple("TsStringKeyword").field(v).finish(),
+            Self::TsNumberKeyword(v) => f.debug_tuple("TsNumberKeyword").field(v).finish(),
+            Self::TsBigIntKeyword(v) => f.debug_tuple("TsBigIntKeyword").field(v).finish(),
+            Self::TsBooleanKeyword(v) => f.debug_tuple("TsBooleanKeyword").field(v).finish(),
+            Self::TsSymbolKeyword(v) => f.debug_tuple("TsSymbolKeyword").field(v).finish(),
+            Self::TsObjectKeyword(v) => f.debug_tuple("TsObjectKeyword").field(v).finish(),
+            Self::TsIntrinsicKeyword(v) => f.debug_tuple("TsIntrinsicKeyword").field(v).finish(),
+            Self::TsThisType(v) => f.debug_tuple("TsThisType").field(v).finish(),
+            Self::TsTypeReference(v) => f.debug_tuple("TsTypeReference").field(v).finish(),
+            Self::TsQualifiedName(v) => f.debug_tuple("TsQualifiedName").field(v).finish(),
+            Self::TsTypeQuery(v) => f.debug_tuple("TsTypeQuery").field(v).finish(),
+            Self::TsImportType(v) => f.debug_tuple("TsImportType").field(v).finish(),
+            Self::TsTypeParameter(v) => f.debug_tuple("TsTypeParameter").field(v).finish(),
+            Self::TsTypeParameterDeclaration(v) => f
+                .debug_tuple("TsTypeParameterDeclaration")
+                .field(v)
+                .finish(),
+            Self::TsTypeParameterInstantiation(v) => f
+                .debug_tuple("TsTypeParameterInstantiation")
+                .field(v)
+                .finish(),
+            Self::TsLiteralType(v) => f.debug_tuple("TsLiteralType").field(v).finish(),
+            Self::TsTemplateLiteralType(v) => {
+                f.debug_tuple("TsTemplateLiteralType").field(v).finish()
+            }
+            Self::TsArrayType(v) => f.debug_tuple("TsArrayType").field(v).finish(),
+            Self::TsIndexedAccessType(v) => f.debug_tuple("TsIndexedAccessType").field(v).finish(),
+            Self::TsTupleType(v) => f.debug_tuple("TsTupleType").field(v).finish(),
+            Self::TsNamedTupleMember(v) => f.debug_tuple("TsNamedTupleMember").field(v).finish(),
+            Self::TsOptionalType(v) => f.debug_tuple("TsOptionalType").field(v).finish(),
+            Self::TsRestType(v) => f.debug_tuple("TsRestType").field(v).finish(),
+            Self::TsJsDocNullableType(v) => f.debug_tuple("TsJsDocNullableType").field(v).finish(),
+            Self::TsJsDocNonNullableType(v) => {
+                f.debug_tuple("TsJsDocNonNullableType").field(v).finish()
+            }
+            Self::TsJsDocUnknownType(v) => f.debug_tuple("TsJsDocUnknownType").field(v).finish(),
+            Self::TsUnionType(v) => f.debug_tuple("TsUnionType").field(v).finish(),
+            Self::TsIntersectionType(v) => f.debug_tuple("TsIntersectionType").field(v).finish(),
+            Self::TsConditionalType(v) => f.debug_tuple("TsConditionalType").field(v).finish(),
+            Self::TsInferType(v) => f.debug_tuple("TsInferType").field(v).finish(),
+            Self::TsTypeOperator(v) => f.debug_tuple("TsTypeOperator").field(v).finish(),
+            Self::TsParenthesizedType(v) => f.debug_tuple("TsParenthesizedType").field(v).finish(),
+            Self::TsFunctionType(v) => f.debug_tuple("TsFunctionType").field(v).finish(),
+            Self::TsConstructorType(v) => f.debug_tuple("TsConstructorType").field(v).finish(),
+            Self::TsTypePredicate(v) => f.debug_tuple("TsTypePredicate").field(v).finish(),
+            Self::TsTypeLiteral(v) => f.debug_tuple("TsTypeLiteral").field(v).finish(),
+            Self::TsMappedType(v) => f.debug_tuple("TsMappedType").field(v).finish(),
+            Self::TsPropertySignature(v) => f.debug_tuple("TsPropertySignature").field(v).finish(),
+            Self::TsMethodSignature(v) => f.debug_tuple("TsMethodSignature").field(v).finish(),
+            Self::TsCallSignatureDeclaration(v) => f
+                .debug_tuple("TsCallSignatureDeclaration")
+                .field(v)
+                .finish(),
+            Self::TsConstructSignatureDeclaration(v) => f
+                .debug_tuple("TsConstructSignatureDeclaration")
+                .field(v)
+                .finish(),
+            Self::TsIndexSignature(v) => f.debug_tuple("TsIndexSignature").field(v).finish(),
+            Self::TsTypeAliasDeclaration(v) => {
+                f.debug_tuple("TsTypeAliasDeclaration").field(v).finish()
+            }
+            Self::TsInterfaceDeclaration(v) => {
+                f.debug_tuple("TsInterfaceDeclaration").field(v).finish()
+            }
+            Self::TsInterfaceBody(v) => f.debug_tuple("TsInterfaceBody").field(v).finish(),
+            Self::TsInterfaceHeritage(v) => f.debug_tuple("TsInterfaceHeritage").field(v).finish(),
+            Self::TsClassImplements(v) => f.debug_tuple("TsClassImplements").field(v).finish(),
+            Self::TsEnumDeclaration(v) => f.debug_tuple("TsEnumDeclaration").field(v).finish(),
+            Self::TsEnumBody(v) => f.debug_tuple("TsEnumBody").field(v).finish(),
+            Self::TsEnumMember(v) => f.debug_tuple("TsEnumMember").field(v).finish(),
+            Self::TsModuleDeclaration(v) => f.debug_tuple("TsModuleDeclaration").field(v).finish(),
+            Self::TsModuleBlock(v) => f.debug_tuple("TsModuleBlock").field(v).finish(),
+            Self::TsGlobalDeclaration(v) => f.debug_tuple("TsGlobalDeclaration").field(v).finish(),
+            Self::TsParameterProperty(v) => f.debug_tuple("TsParameterProperty").field(v).finish(),
+            Self::TsThisParameter(v) => f.debug_tuple("TsThisParameter").field(v).finish(),
+            Self::TsAsExpression(v) => f.debug_tuple("TsAsExpression").field(v).finish(),
+            Self::TsSatisfiesExpression(v) => {
+                f.debug_tuple("TsSatisfiesExpression").field(v).finish()
+            }
+            Self::TsTypeAssertion(v) => f.debug_tuple("TsTypeAssertion").field(v).finish(),
+            Self::TsNonNullExpression(v) => f.debug_tuple("TsNonNullExpression").field(v).finish(),
+            Self::TsInstantiationExpression(v) => {
+                f.debug_tuple("TsInstantiationExpression").field(v).finish()
+            }
+            Self::TsExportAssignment(v) => f.debug_tuple("TsExportAssignment").field(v).finish(),
+            Self::TsNamespaceExportDeclaration(v) => f
+                .debug_tuple("TsNamespaceExportDeclaration")
+                .field(v)
+                .finish(),
+            Self::TsImportEqualsDeclaration(v) => {
+                f.debug_tuple("TsImportEqualsDeclaration").field(v).finish()
+            }
+            Self::TsExternalModuleReference(v) => {
+                f.debug_tuple("TsExternalModuleReference").field(v).finish()
+            }
+            Self::TsIndexSignatureParameter(v) => {
+                f.debug_tuple("TsIndexSignatureParameter").field(v).finish()
+            }
+            Self::JsxElement(v) => f.debug_tuple("JsxElement").field(v).finish(),
+            Self::JsxOpeningElement(v) => f.debug_tuple("JsxOpeningElement").field(v).finish(),
+            Self::JsxClosingElement(v) => f.debug_tuple("JsxClosingElement").field(v).finish(),
+            Self::JsxFragment(v) => f.debug_tuple("JsxFragment").field(v).finish(),
+            Self::JsxOpeningFragment(v) => f.debug_tuple("JsxOpeningFragment").field(v).finish(),
+            Self::JsxClosingFragment(v) => f.debug_tuple("JsxClosingFragment").field(v).finish(),
+            Self::JsxIdentifier(v) => f.debug_tuple("JsxIdentifier").field(v).finish(),
+            Self::JsxNamespacedName(v) => f.debug_tuple("JsxNamespacedName").field(v).finish(),
+            Self::JsxMemberExpression(v) => f.debug_tuple("JsxMemberExpression").field(v).finish(),
+            Self::JsxAttribute(v) => f.debug_tuple("JsxAttribute").field(v).finish(),
+            Self::JsxSpreadAttribute(v) => f.debug_tuple("JsxSpreadAttribute").field(v).finish(),
+            Self::JsxExpressionContainer(v) => {
+                f.debug_tuple("JsxExpressionContainer").field(v).finish()
+            }
+            Self::JsxEmptyExpression(v) => f.debug_tuple("JsxEmptyExpression").field(v).finish(),
+            Self::JsxText(v) => f.debug_tuple("JsxText").field(v).finish(),
+            Self::JsxSpreadChild(v) => f.debug_tuple("JsxSpreadChild").field(v).finish(),
+        }
+    }
+}
+const _: () = {
+    assert!(
+        std::mem::size_of::<NodeKindData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<NodeKindData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<DeclData>() == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<DeclData>() == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<ExprData>() == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<ExprData>() == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<SimpleAssignmentTargetData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<SimpleAssignmentTargetData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<ModuleExportNameData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<ModuleExportNameData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<ObjectPropertyKindData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<ObjectPropertyKindData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<FormalParameterItemData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<FormalParameterItemData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<FormalParameterPatternData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<FormalParameterPatternData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<ClassElementData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<ClassElementData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<ImportDeclarationSpecifierData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<ImportDeclarationSpecifierData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<TsTypeData>() == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<TsTypeData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<TsTypeNameData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<TsTypeNameData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<TsQualifiedNameLeftData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<TsQualifiedNameLeftData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<TsImportTypeQualifierData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<TsImportTypeQualifierData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<TsLiteralData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<TsLiteralData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<TsTypeElementData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<TsTypeElementData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<TsTypePredicateNameData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<TsTypePredicateNameData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<TsEnumMemberNameData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<TsEnumMemberNameData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<TsModuleNameData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<TsModuleNameData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<TsModuleBodyData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<TsModuleBodyData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<JsxElementNameData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<JsxElementNameData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<JsxMemberExpressionObjectData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<JsxMemberExpressionObjectData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<JsxAttributeNameData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<JsxAttributeNameData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<JsxAttributeItemData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<JsxAttributeItemData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<JsxAttributeValueData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<JsxAttributeValueData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::size_of::<JsxChildData>()
+            == std::mem::size_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+    assert!(
+        std::mem::align_of::<JsxChildData>()
+            == std::mem::align_of::<AstEnumDataRepr<Brand<'static>>>()
+    );
+};
+impl<B> NodeKindData<B> {
+    #[inline]
+    pub fn node_id(self) -> NodeId<B> {
+        unsafe {
+            (&raw const self)
+                .cast::<AstEnumDataRepr<B>>()
+                .read()
+                .node_id
+        }
+    }
+}
+impl<B> Program<B> {
+    #[inline]
+    pub fn node_id(self) -> NodeId<B> {
+        self.0
+    }
+}
+impl<B> SealedAstNode for Program<B> {}
+impl<B> AstNode<B> for Program<B> {
+    #[inline]
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
+        Self(node_id)
+    }
+    #[inline]
+    fn node_id(self) -> NodeId<B> {
+        self.0
+    }
+}
+impl<B> GetSpan<B> for Program<B> {
+    #[inline]
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+    }
+}
+impl<B> SetSpan<B> for Program<B> {
+    #[inline]
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
+        unsafe {
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+        }
+    }
+}
+impl<B> Stmt<B> {
+    #[inline]
+    pub fn node_id(self) -> NodeId<B> {
+        self.0
+    }
+}
+impl<B> SealedAstNode for Stmt<B> {}
+impl<B> AstNode<B> for Stmt<B> {
+    #[inline]
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
+        Self(node_id)
+    }
+    #[inline]
+    fn node_id(self) -> NodeId<B> {
+        self.0
+    }
+}
+impl<B> GetSpan<B> for Stmt<B> {
+    #[inline]
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
+    }
+}
+impl<B> SetSpan<B> for Stmt<B> {
+    #[inline]
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
+        unsafe {
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
+        }
+    }
+}
+impl<B> Stmt<B> {
+    #[allow(non_snake_case)]
+    #[inline]
+    pub fn BlockStatement(node: BlockStatement<B>) -> Self {
+        Self(node.node_id())
+    }
+    #[allow(non_snake_case)]
+    #[inline]
+    pub fn BreakStatement(node: BreakStatement<B>) -> Self {
+        Self(node.node_id())
+    }
+    #[allow(non_snake_case)]
+    #[inline]
+    pub fn ContinueStatement(node: ContinueStatement<B>) -> Self {
+        Self(node.node_id())
+    }
+    #[allow(non_snake_case)]
+    #[inline]
+    pub fn DebuggerStatement(node: DebuggerStatement<B>) -> Self {
+        Self(node.node_id())
+    }
+    #[allow(non_snake_case)]
+    #[inline]
+    pub fn DoWhileStatement(node: DoWhileStatement<B>) -> Self {
+        Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn EmptyStatement(node: EmptyStatement) -> Self {
+    pub fn EmptyStatement(node: EmptyStatement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ExpressionStatement(node: ExpressionStatement) -> Self {
+    pub fn ExpressionStatement(node: ExpressionStatement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ForInStatement(node: ForInStatement) -> Self {
+    pub fn ForInStatement(node: ForInStatement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ForOfStatement(node: ForOfStatement) -> Self {
+    pub fn ForOfStatement(node: ForOfStatement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ForStatement(node: ForStatement) -> Self {
+    pub fn ForStatement(node: ForStatement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn IfStatement(node: IfStatement) -> Self {
+    pub fn IfStatement(node: IfStatement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn LabeledStatement(node: LabeledStatement) -> Self {
+    pub fn LabeledStatement(node: LabeledStatement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ReturnStatement(node: ReturnStatement) -> Self {
+    pub fn ReturnStatement(node: ReturnStatement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn SwitchStatement(node: SwitchStatement) -> Self {
+    pub fn SwitchStatement(node: SwitchStatement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ThrowStatement(node: ThrowStatement) -> Self {
+    pub fn ThrowStatement(node: ThrowStatement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TryStatement(node: TryStatement) -> Self {
+    pub fn TryStatement(node: TryStatement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn WhileStatement(node: WhileStatement) -> Self {
+    pub fn WhileStatement(node: WhileStatement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn WithStatement(node: WithStatement) -> Self {
+    pub fn WithStatement(node: WithStatement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn Declaration(node: Decl) -> Self {
+    pub fn Declaration(node: Decl<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ImportDeclaration(node: ImportDeclaration) -> Self {
+    pub fn ImportDeclaration(node: ImportDeclaration<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ExportNamedDeclaration(node: ExportNamedDeclaration) -> Self {
+    pub fn ExportNamedDeclaration(node: ExportNamedDeclaration<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ExportDefaultDeclaration(node: ExportDefaultDeclaration) -> Self {
+    pub fn ExportDefaultDeclaration(node: ExportDefaultDeclaration<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ExportAllDeclaration(node: ExportAllDeclaration) -> Self {
+    pub fn ExportAllDeclaration(node: ExportAllDeclaration<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsExportAssignment(node: TsExportAssignment) -> Self {
+    pub fn TsExportAssignment(node: TsExportAssignment<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsNamespaceExportDeclaration(node: TsNamespaceExportDeclaration) -> Self {
+    pub fn TsNamespaceExportDeclaration(node: TsNamespaceExportDeclaration<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl Decl {
+impl<B> Decl<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for Decl {}
-impl AstNode for Decl {
+impl<B> SealedAstNode for Decl<B> {}
+impl<B> AstNode<B> for Decl<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for Decl {
+impl<B> GetSpan<B> for Decl<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for Decl {
+impl<B> SetSpan<B> for Decl<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl Decl {
+impl<B> Decl<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn VariableDeclaration(node: VariableDeclaration) -> Self {
+    pub fn VariableDeclaration(node: VariableDeclaration<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn Function(node: Function) -> Self {
+    pub fn Function(node: Function<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn Class(node: Class) -> Self {
+    pub fn Class(node: Class<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsFunction(node: TsFunction) -> Self {
+    pub fn TsFunction(node: TsFunction<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsTypeAliasDeclaration(node: TsTypeAliasDeclaration) -> Self {
+    pub fn TsTypeAliasDeclaration(node: TsTypeAliasDeclaration<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsInterfaceDeclaration(node: TsInterfaceDeclaration) -> Self {
+    pub fn TsInterfaceDeclaration(node: TsInterfaceDeclaration<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsEnumDeclaration(node: TsEnumDeclaration) -> Self {
+    pub fn TsEnumDeclaration(node: TsEnumDeclaration<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsModuleDeclaration(node: TsModuleDeclaration) -> Self {
+    pub fn TsModuleDeclaration(node: TsModuleDeclaration<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsGlobalDeclaration(node: TsGlobalDeclaration) -> Self {
+    pub fn TsGlobalDeclaration(node: TsGlobalDeclaration<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsImportEqualsDeclaration(node: TsImportEqualsDeclaration) -> Self {
+    pub fn TsImportEqualsDeclaration(node: TsImportEqualsDeclaration<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl Expr {
+impl<B> Expr<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for Expr {}
-impl AstNode for Expr {
+impl<B> SealedAstNode for Expr<B> {}
+impl<B> AstNode<B> for Expr<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for Expr {
+impl<B> GetSpan<B> for Expr<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for Expr {
+impl<B> SetSpan<B> for Expr<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl Expr {
+impl<B> Expr<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn IdentifierReference(node: IdentifierReference) -> Self {
+    pub fn IdentifierReference(node: IdentifierReference<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ThisExpression(node: ThisExpression) -> Self {
+    pub fn ThisExpression(node: ThisExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn Super(node: Super) -> Self {
+    pub fn Super(node: Super<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn MetaProperty(node: MetaProperty) -> Self {
+    pub fn MetaProperty(node: MetaProperty<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn StringLiteral(node: StringLiteral) -> Self {
+    pub fn StringLiteral(node: StringLiteral<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn NumericLiteral(node: NumericLiteral) -> Self {
+    pub fn NumericLiteral(node: NumericLiteral<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn BigIntLiteral(node: BigIntLiteral) -> Self {
+    pub fn BigIntLiteral(node: BigIntLiteral<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn BooleanLiteral(node: BooleanLiteral) -> Self {
+    pub fn BooleanLiteral(node: BooleanLiteral<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn NullLiteral(node: NullLiteral) -> Self {
+    pub fn NullLiteral(node: NullLiteral<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn RegExpLiteral(node: RegExpLiteral) -> Self {
+    pub fn RegExpLiteral(node: RegExpLiteral<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TemplateLiteral(node: TemplateLiteral) -> Self {
+    pub fn TemplateLiteral(node: TemplateLiteral<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn BinaryExpression(node: BinaryExpression) -> Self {
+    pub fn BinaryExpression(node: BinaryExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn LogicalExpression(node: LogicalExpression) -> Self {
+    pub fn LogicalExpression(node: LogicalExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn UnaryExpression(node: UnaryExpression) -> Self {
+    pub fn UnaryExpression(node: UnaryExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn UpdateExpression(node: UpdateExpression) -> Self {
+    pub fn UpdateExpression(node: UpdateExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn AssignmentExpression(node: AssignmentExpression) -> Self {
+    pub fn AssignmentExpression(node: AssignmentExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ConditionalExpression(node: ConditionalExpression) -> Self {
+    pub fn ConditionalExpression(node: ConditionalExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn SequenceExpression(node: SequenceExpression) -> Self {
+    pub fn SequenceExpression(node: SequenceExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn MemberExpression(node: MemberExpression) -> Self {
+    pub fn MemberExpression(node: MemberExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn CallExpression(node: CallExpression) -> Self {
+    pub fn CallExpression(node: CallExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ChainExpression(node: ChainExpression) -> Self {
+    pub fn ChainExpression(node: ChainExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn NewExpression(node: NewExpression) -> Self {
+    pub fn NewExpression(node: NewExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TaggedTemplateExpression(node: TaggedTemplateExpression) -> Self {
+    pub fn TaggedTemplateExpression(node: TaggedTemplateExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ArrowFunctionExpression(node: ArrowFunctionExpression) -> Self {
+    pub fn ArrowFunctionExpression(node: ArrowFunctionExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ArrayExpression(node: ArrayExpression) -> Self {
+    pub fn ArrayExpression(node: ArrayExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ObjectExpression(node: ObjectExpression) -> Self {
+    pub fn ObjectExpression(node: ObjectExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ParenthesizedExpression(node: ParenthesizedExpression) -> Self {
+    pub fn ParenthesizedExpression(node: ParenthesizedExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn Function(node: Function) -> Self {
+    pub fn Function(node: Function<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn Class(node: Class) -> Self {
+    pub fn Class(node: Class<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ImportExpression(node: ImportExpression) -> Self {
+    pub fn ImportExpression(node: ImportExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn AwaitExpression(node: AwaitExpression) -> Self {
+    pub fn AwaitExpression(node: AwaitExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn YieldExpression(node: YieldExpression) -> Self {
+    pub fn YieldExpression(node: YieldExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn PrivateIdentifier(node: PrivateIdentifier) -> Self {
+    pub fn PrivateIdentifier(node: PrivateIdentifier<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsAsExpression(node: TsAsExpression) -> Self {
+    pub fn TsAsExpression(node: TsAsExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsSatisfiesExpression(node: TsSatisfiesExpression) -> Self {
+    pub fn TsSatisfiesExpression(node: TsSatisfiesExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsTypeAssertion(node: TsTypeAssertion) -> Self {
+    pub fn TsTypeAssertion(node: TsTypeAssertion<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsNonNullExpression(node: TsNonNullExpression) -> Self {
+    pub fn TsNonNullExpression(node: TsNonNullExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsInstantiationExpression(node: TsInstantiationExpression) -> Self {
+    pub fn TsInstantiationExpression(node: TsInstantiationExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxElement(node: JsxElement) -> Self {
+    pub fn JsxElement(node: JsxElement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxFragment(node: JsxFragment) -> Self {
+    pub fn JsxFragment(node: JsxFragment<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl BindingPattern {
+impl<B> BindingPattern<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for BindingPattern {}
-impl AstNode for BindingPattern {
+impl<B> SealedAstNode for BindingPattern<B> {}
+impl<B> AstNode<B> for BindingPattern<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for BindingPattern {
+impl<B> GetSpan<B> for BindingPattern<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for BindingPattern {
+impl<B> SetSpan<B> for BindingPattern<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl BindingPattern {
+impl<B> BindingPattern<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn BindingIdentifier(node: BindingIdentifier) -> Self {
+    pub fn BindingIdentifier(node: BindingIdentifier<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn SimpleAssignmentTarget(node: SimpleAssignmentTarget) -> Self {
+    pub fn SimpleAssignmentTarget(node: SimpleAssignmentTarget<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn AssignmentPattern(node: AssignmentPattern) -> Self {
+    pub fn AssignmentPattern(node: AssignmentPattern<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn BindingRestElement(node: BindingRestElement) -> Self {
+    pub fn BindingRestElement(node: BindingRestElement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ArrayPattern(node: ArrayPattern) -> Self {
+    pub fn ArrayPattern(node: ArrayPattern<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ObjectPattern(node: ObjectPattern) -> Self {
+    pub fn ObjectPattern(node: ObjectPattern<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl AssignmentTarget {
+impl<B> AssignmentTarget<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for AssignmentTarget {}
-impl AstNode for AssignmentTarget {
+impl<B> SealedAstNode for AssignmentTarget<B> {}
+impl<B> AstNode<B> for AssignmentTarget<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for AssignmentTarget {
+impl<B> GetSpan<B> for AssignmentTarget<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for AssignmentTarget {
+impl<B> SetSpan<B> for AssignmentTarget<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl AssignmentTarget {
+impl<B> AssignmentTarget<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn SimpleAssignmentTarget(node: SimpleAssignmentTarget) -> Self {
+    pub fn SimpleAssignmentTarget(node: SimpleAssignmentTarget<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ArrayAssignmentTarget(node: ArrayPattern) -> Self {
+    pub fn ArrayAssignmentTarget(node: ArrayPattern<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ObjectAssignmentTarget(node: ObjectPattern) -> Self {
+    pub fn ObjectAssignmentTarget(node: ObjectPattern<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl SimpleAssignmentTarget {
+impl<B> SimpleAssignmentTarget<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for SimpleAssignmentTarget {}
-impl AstNode for SimpleAssignmentTarget {
+impl<B> SealedAstNode for SimpleAssignmentTarget<B> {}
+impl<B> AstNode<B> for SimpleAssignmentTarget<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for SimpleAssignmentTarget {
+impl<B> GetSpan<B> for SimpleAssignmentTarget<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for SimpleAssignmentTarget {
+impl<B> SetSpan<B> for SimpleAssignmentTarget<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl SimpleAssignmentTarget {
+impl<B> SimpleAssignmentTarget<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn IdentifierReference(node: IdentifierReference) -> Self {
+    pub fn IdentifierReference(node: IdentifierReference<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn MemberExpression(node: MemberExpression) -> Self {
+    pub fn MemberExpression(node: MemberExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsAsExpression(node: TsAsExpression) -> Self {
+    pub fn TsAsExpression(node: TsAsExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsSatisfiesExpression(node: TsSatisfiesExpression) -> Self {
+    pub fn TsSatisfiesExpression(node: TsSatisfiesExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsTypeAssertion(node: TsTypeAssertion) -> Self {
+    pub fn TsTypeAssertion(node: TsTypeAssertion<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsNonNullExpression(node: TsNonNullExpression) -> Self {
+    pub fn TsNonNullExpression(node: TsNonNullExpression<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl PropertyKey {
+impl<B> PropertyKey<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for PropertyKey {}
-impl AstNode for PropertyKey {
+impl<B> SealedAstNode for PropertyKey<B> {}
+impl<B> AstNode<B> for PropertyKey<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for PropertyKey {
+impl<B> GetSpan<B> for PropertyKey<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for PropertyKey {
+impl<B> SetSpan<B> for PropertyKey<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl PropertyKey {
+impl<B> PropertyKey<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn IdentifierName(node: IdentifierName) -> Self {
+    pub fn IdentifierName(node: IdentifierName<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn Expr(node: Expr) -> Self {
+    pub fn Expr(node: Expr<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl ModuleExportName {
+impl<B> ModuleExportName<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ModuleExportName {}
-impl AstNode for ModuleExportName {
+impl<B> SealedAstNode for ModuleExportName<B> {}
+impl<B> AstNode<B> for ModuleExportName<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ModuleExportName {
+impl<B> GetSpan<B> for ModuleExportName<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ModuleExportName {
+impl<B> SetSpan<B> for ModuleExportName<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ModuleExportName {
+impl<B> ModuleExportName<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn IdentifierName(node: IdentifierName) -> Self {
+    pub fn IdentifierName(node: IdentifierName<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn StringLiteral(node: StringLiteral) -> Self {
+    pub fn StringLiteral(node: StringLiteral<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl Argument {
+impl<B> Argument<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for Argument {}
-impl AstNode for Argument {
+impl<B> SealedAstNode for Argument<B> {}
+impl<B> AstNode<B> for Argument<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for Argument {
+impl<B> GetSpan<B> for Argument<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for Argument {
+impl<B> SetSpan<B> for Argument<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl Argument {
+impl<B> Argument<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn Expr(node: Expr) -> Self {
+    pub fn Expr(node: Expr<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn SpreadElement(node: SpreadElement) -> Self {
+    pub fn SpreadElement(node: SpreadElement<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl ObjectPropertyKind {
+impl<B> ObjectPropertyKind<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ObjectPropertyKind {}
-impl AstNode for ObjectPropertyKind {
+impl<B> SealedAstNode for ObjectPropertyKind<B> {}
+impl<B> AstNode<B> for ObjectPropertyKind<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ObjectPropertyKind {
+impl<B> GetSpan<B> for ObjectPropertyKind<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ObjectPropertyKind {
+impl<B> SetSpan<B> for ObjectPropertyKind<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ObjectPropertyKind {
+impl<B> ObjectPropertyKind<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ObjectProperty(node: ObjectProperty) -> Self {
+    pub fn ObjectProperty(node: ObjectProperty<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn SpreadElement(node: SpreadElement) -> Self {
+    pub fn SpreadElement(node: SpreadElement<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl ForStatementInit {
+impl<B> ForStatementInit<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ForStatementInit {}
-impl AstNode for ForStatementInit {
+impl<B> SealedAstNode for ForStatementInit<B> {}
+impl<B> AstNode<B> for ForStatementInit<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ForStatementInit {
+impl<B> GetSpan<B> for ForStatementInit<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ForStatementInit {
+impl<B> SetSpan<B> for ForStatementInit<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ForStatementInit {
+impl<B> ForStatementInit<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn VariableDeclaration(node: VariableDeclaration) -> Self {
+    pub fn VariableDeclaration(node: VariableDeclaration<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn Expr(node: Expr) -> Self {
+    pub fn Expr(node: Expr<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl ForStatementLeft {
+impl<B> ForStatementLeft<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ForStatementLeft {}
-impl AstNode for ForStatementLeft {
+impl<B> SealedAstNode for ForStatementLeft<B> {}
+impl<B> AstNode<B> for ForStatementLeft<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ForStatementLeft {
+impl<B> GetSpan<B> for ForStatementLeft<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ForStatementLeft {
+impl<B> SetSpan<B> for ForStatementLeft<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ForStatementLeft {
+impl<B> ForStatementLeft<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn VariableDeclaration(node: VariableDeclaration) -> Self {
+    pub fn VariableDeclaration(node: VariableDeclaration<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn AssignmentTarget(node: AssignmentTarget) -> Self {
+    pub fn AssignmentTarget(node: AssignmentTarget<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl ArrowFunctionBody {
+impl<B> ArrowFunctionBody<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ArrowFunctionBody {}
-impl AstNode for ArrowFunctionBody {
+impl<B> SealedAstNode for ArrowFunctionBody<B> {}
+impl<B> AstNode<B> for ArrowFunctionBody<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ArrowFunctionBody {
+impl<B> GetSpan<B> for ArrowFunctionBody<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ArrowFunctionBody {
+impl<B> SetSpan<B> for ArrowFunctionBody<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ArrowFunctionBody {
+impl<B> ArrowFunctionBody<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn FunctionBody(node: FunctionBody) -> Self {
+    pub fn FunctionBody(node: FunctionBody<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn Expr(node: Expr) -> Self {
+    pub fn Expr(node: Expr<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl FormalParameterItem {
+impl<B> FormalParameterItem<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for FormalParameterItem {}
-impl AstNode for FormalParameterItem {
+impl<B> SealedAstNode for FormalParameterItem<B> {}
+impl<B> AstNode<B> for FormalParameterItem<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for FormalParameterItem {
+impl<B> GetSpan<B> for FormalParameterItem<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for FormalParameterItem {
+impl<B> SetSpan<B> for FormalParameterItem<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl FormalParameterItem {
+impl<B> FormalParameterItem<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn FormalParameter(node: FormalParameter) -> Self {
+    pub fn FormalParameter(node: FormalParameter<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsParameterProperty(node: TsParameterProperty) -> Self {
+    pub fn TsParameterProperty(node: TsParameterProperty<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl FormalParameterPattern {
+impl<B> FormalParameterPattern<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for FormalParameterPattern {}
-impl AstNode for FormalParameterPattern {
+impl<B> SealedAstNode for FormalParameterPattern<B> {}
+impl<B> AstNode<B> for FormalParameterPattern<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for FormalParameterPattern {
+impl<B> GetSpan<B> for FormalParameterPattern<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for FormalParameterPattern {
+impl<B> SetSpan<B> for FormalParameterPattern<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl FormalParameterPattern {
+impl<B> FormalParameterPattern<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn BindingIdentifier(node: BindingIdentifier) -> Self {
+    pub fn BindingIdentifier(node: BindingIdentifier<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ArrayPattern(node: ArrayPattern) -> Self {
+    pub fn ArrayPattern(node: ArrayPattern<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ObjectPattern(node: ObjectPattern) -> Self {
+    pub fn ObjectPattern(node: ObjectPattern<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl ClassElement {
+impl<B> ClassElement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ClassElement {}
-impl AstNode for ClassElement {
+impl<B> SealedAstNode for ClassElement<B> {}
+impl<B> AstNode<B> for ClassElement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ClassElement {
+impl<B> GetSpan<B> for ClassElement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ClassElement {
+impl<B> SetSpan<B> for ClassElement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ClassElement {
+impl<B> ClassElement<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn MethodDefinition(node: MethodDefinition) -> Self {
+    pub fn MethodDefinition(node: MethodDefinition<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn PropertyDefinition(node: PropertyDefinition) -> Self {
+    pub fn PropertyDefinition(node: PropertyDefinition<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn StaticBlock(node: StaticBlock) -> Self {
+    pub fn StaticBlock(node: StaticBlock<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsMethodDefinition(node: TsMethodDefinition) -> Self {
+    pub fn TsMethodDefinition(node: TsMethodDefinition<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsIndexSignature(node: TsIndexSignature) -> Self {
+    pub fn TsIndexSignature(node: TsIndexSignature<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl ImportDeclarationSpecifier {
+impl<B> ImportDeclarationSpecifier<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ImportDeclarationSpecifier {}
-impl AstNode for ImportDeclarationSpecifier {
+impl<B> SealedAstNode for ImportDeclarationSpecifier<B> {}
+impl<B> AstNode<B> for ImportDeclarationSpecifier<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ImportDeclarationSpecifier {
+impl<B> GetSpan<B> for ImportDeclarationSpecifier<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ImportDeclarationSpecifier {
+impl<B> SetSpan<B> for ImportDeclarationSpecifier<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ImportDeclarationSpecifier {
+impl<B> ImportDeclarationSpecifier<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ImportSpecifier(node: ImportSpecifier) -> Self {
+    pub fn ImportSpecifier(node: ImportSpecifier<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ImportDefaultSpecifier(node: ImportDefaultSpecifier) -> Self {
+    pub fn ImportDefaultSpecifier(node: ImportDefaultSpecifier<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ImportNamespaceSpecifier(node: ImportNamespaceSpecifier) -> Self {
+    pub fn ImportNamespaceSpecifier(node: ImportNamespaceSpecifier<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl ExportDefaultDeclarationKind {
+impl<B> ExportDefaultDeclarationKind<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ExportDefaultDeclarationKind {}
-impl AstNode for ExportDefaultDeclarationKind {
+impl<B> SealedAstNode for ExportDefaultDeclarationKind<B> {}
+impl<B> AstNode<B> for ExportDefaultDeclarationKind<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ExportDefaultDeclarationKind {
+impl<B> GetSpan<B> for ExportDefaultDeclarationKind<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ExportDefaultDeclarationKind {
+impl<B> SetSpan<B> for ExportDefaultDeclarationKind<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ExportDefaultDeclarationKind {
+impl<B> ExportDefaultDeclarationKind<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn Expr(node: Expr) -> Self {
+    pub fn Expr(node: Expr<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn Function(node: Function) -> Self {
+    pub fn Function(node: Function<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn Class(node: Class) -> Self {
+    pub fn Class(node: Class<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsFunction(node: TsFunction) -> Self {
+    pub fn TsFunction(node: TsFunction<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsInterfaceDeclaration(node: TsInterfaceDeclaration) -> Self {
+    pub fn TsInterfaceDeclaration(node: TsInterfaceDeclaration<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl Super {
+impl<B> Super<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for Super {}
-impl AstNode for Super {
+impl<B> SealedAstNode for Super<B> {}
+impl<B> AstNode<B> for Super<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for Super {
+impl<B> GetSpan<B> for Super<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for Super {
+impl<B> SetSpan<B> for Super<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ThisExpression {
+impl<B> ThisExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ThisExpression {}
-impl AstNode for ThisExpression {
+impl<B> SealedAstNode for ThisExpression<B> {}
+impl<B> AstNode<B> for ThisExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ThisExpression {
+impl<B> GetSpan<B> for ThisExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ThisExpression {
+impl<B> SetSpan<B> for ThisExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl StringLiteral {
+impl<B> StringLiteral<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for StringLiteral {}
-impl AstNode for StringLiteral {
+impl<B> SealedAstNode for StringLiteral<B> {}
+impl<B> AstNode<B> for StringLiteral<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for StringLiteral {
+impl<B> GetSpan<B> for StringLiteral<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for StringLiteral {
+impl<B> SetSpan<B> for StringLiteral<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl NumericLiteral {
+impl<B> NumericLiteral<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for NumericLiteral {}
-impl AstNode for NumericLiteral {
+impl<B> SealedAstNode for NumericLiteral<B> {}
+impl<B> AstNode<B> for NumericLiteral<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for NumericLiteral {
+impl<B> GetSpan<B> for NumericLiteral<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for NumericLiteral {
+impl<B> SetSpan<B> for NumericLiteral<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl BigIntLiteral {
+impl<B> BigIntLiteral<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for BigIntLiteral {}
-impl AstNode for BigIntLiteral {
+impl<B> SealedAstNode for BigIntLiteral<B> {}
+impl<B> AstNode<B> for BigIntLiteral<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for BigIntLiteral {
+impl<B> GetSpan<B> for BigIntLiteral<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for BigIntLiteral {
+impl<B> SetSpan<B> for BigIntLiteral<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl BooleanLiteral {
+impl<B> BooleanLiteral<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for BooleanLiteral {}
-impl AstNode for BooleanLiteral {
+impl<B> SealedAstNode for BooleanLiteral<B> {}
+impl<B> AstNode<B> for BooleanLiteral<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for BooleanLiteral {
+impl<B> GetSpan<B> for BooleanLiteral<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for BooleanLiteral {
+impl<B> SetSpan<B> for BooleanLiteral<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl NullLiteral {
+impl<B> NullLiteral<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for NullLiteral {}
-impl AstNode for NullLiteral {
+impl<B> SealedAstNode for NullLiteral<B> {}
+impl<B> AstNode<B> for NullLiteral<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for NullLiteral {
+impl<B> GetSpan<B> for NullLiteral<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for NullLiteral {
+impl<B> SetSpan<B> for NullLiteral<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl RegExpLiteral {
+impl<B> RegExpLiteral<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for RegExpLiteral {}
-impl AstNode for RegExpLiteral {
+impl<B> SealedAstNode for RegExpLiteral<B> {}
+impl<B> AstNode<B> for RegExpLiteral<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for RegExpLiteral {
+impl<B> GetSpan<B> for RegExpLiteral<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for RegExpLiteral {
+impl<B> SetSpan<B> for RegExpLiteral<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TemplateLiteral {
+impl<B> TemplateLiteral<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TemplateLiteral {}
-impl AstNode for TemplateLiteral {
+impl<B> SealedAstNode for TemplateLiteral<B> {}
+impl<B> AstNode<B> for TemplateLiteral<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TemplateLiteral {
+impl<B> GetSpan<B> for TemplateLiteral<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TemplateLiteral {
+impl<B> SetSpan<B> for TemplateLiteral<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TemplateElement {
+impl<B> TemplateElement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TemplateElement {}
-impl AstNode for TemplateElement {
+impl<B> SealedAstNode for TemplateElement<B> {}
+impl<B> AstNode<B> for TemplateElement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TemplateElement {
+impl<B> GetSpan<B> for TemplateElement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TemplateElement {
+impl<B> SetSpan<B> for TemplateElement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl IdentifierReference {
+impl<B> IdentifierReference<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for IdentifierReference {}
-impl AstNode for IdentifierReference {
+impl<B> SealedAstNode for IdentifierReference<B> {}
+impl<B> AstNode<B> for IdentifierReference<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for IdentifierReference {
+impl<B> GetSpan<B> for IdentifierReference<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for IdentifierReference {
+impl<B> SetSpan<B> for IdentifierReference<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl PrivateIdentifier {
+impl<B> PrivateIdentifier<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for PrivateIdentifier {}
-impl AstNode for PrivateIdentifier {
+impl<B> SealedAstNode for PrivateIdentifier<B> {}
+impl<B> AstNode<B> for PrivateIdentifier<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for PrivateIdentifier {
+impl<B> GetSpan<B> for PrivateIdentifier<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for PrivateIdentifier {
+impl<B> SetSpan<B> for PrivateIdentifier<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl BindingIdentifier {
+impl<B> BindingIdentifier<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for BindingIdentifier {}
-impl AstNode for BindingIdentifier {
+impl<B> SealedAstNode for BindingIdentifier<B> {}
+impl<B> AstNode<B> for BindingIdentifier<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for BindingIdentifier {
+impl<B> GetSpan<B> for BindingIdentifier<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for BindingIdentifier {
+impl<B> SetSpan<B> for BindingIdentifier<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl IdentifierName {
+impl<B> IdentifierName<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for IdentifierName {}
-impl AstNode for IdentifierName {
+impl<B> SealedAstNode for IdentifierName<B> {}
+impl<B> AstNode<B> for IdentifierName<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for IdentifierName {
+impl<B> GetSpan<B> for IdentifierName<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for IdentifierName {
+impl<B> SetSpan<B> for IdentifierName<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl LabelIdentifier {
+impl<B> LabelIdentifier<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for LabelIdentifier {}
-impl AstNode for LabelIdentifier {
+impl<B> SealedAstNode for LabelIdentifier<B> {}
+impl<B> AstNode<B> for LabelIdentifier<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for LabelIdentifier {
+impl<B> GetSpan<B> for LabelIdentifier<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for LabelIdentifier {
+impl<B> SetSpan<B> for LabelIdentifier<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl AssignmentPattern {
+impl<B> AssignmentPattern<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for AssignmentPattern {}
-impl AstNode for AssignmentPattern {
+impl<B> SealedAstNode for AssignmentPattern<B> {}
+impl<B> AstNode<B> for AssignmentPattern<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for AssignmentPattern {
+impl<B> GetSpan<B> for AssignmentPattern<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for AssignmentPattern {
+impl<B> SetSpan<B> for AssignmentPattern<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl BindingRestElement {
+impl<B> BindingRestElement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for BindingRestElement {}
-impl AstNode for BindingRestElement {
+impl<B> SealedAstNode for BindingRestElement<B> {}
+impl<B> AstNode<B> for BindingRestElement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for BindingRestElement {
+impl<B> GetSpan<B> for BindingRestElement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for BindingRestElement {
+impl<B> SetSpan<B> for BindingRestElement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ArrayPattern {
+impl<B> ArrayPattern<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ArrayPattern {}
-impl AstNode for ArrayPattern {
+impl<B> SealedAstNode for ArrayPattern<B> {}
+impl<B> AstNode<B> for ArrayPattern<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ArrayPattern {
+impl<B> GetSpan<B> for ArrayPattern<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ArrayPattern {
+impl<B> SetSpan<B> for ArrayPattern<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ObjectPattern {
+impl<B> ObjectPattern<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ObjectPattern {}
-impl AstNode for ObjectPattern {
+impl<B> SealedAstNode for ObjectPattern<B> {}
+impl<B> AstNode<B> for ObjectPattern<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ObjectPattern {
+impl<B> GetSpan<B> for ObjectPattern<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ObjectPattern {
+impl<B> SetSpan<B> for ObjectPattern<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl BindingProperty {
+impl<B> BindingProperty<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for BindingProperty {}
-impl AstNode for BindingProperty {
+impl<B> SealedAstNode for BindingProperty<B> {}
+impl<B> AstNode<B> for BindingProperty<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for BindingProperty {
+impl<B> GetSpan<B> for BindingProperty<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for BindingProperty {
+impl<B> SetSpan<B> for BindingProperty<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl BinaryExpression {
+impl<B> BinaryExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for BinaryExpression {}
-impl AstNode for BinaryExpression {
+impl<B> SealedAstNode for BinaryExpression<B> {}
+impl<B> AstNode<B> for BinaryExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for BinaryExpression {
+impl<B> GetSpan<B> for BinaryExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for BinaryExpression {
+impl<B> SetSpan<B> for BinaryExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl LogicalExpression {
+impl<B> LogicalExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for LogicalExpression {}
-impl AstNode for LogicalExpression {
+impl<B> SealedAstNode for LogicalExpression<B> {}
+impl<B> AstNode<B> for LogicalExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for LogicalExpression {
+impl<B> GetSpan<B> for LogicalExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for LogicalExpression {
+impl<B> SetSpan<B> for LogicalExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ConditionalExpression {
+impl<B> ConditionalExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ConditionalExpression {}
-impl AstNode for ConditionalExpression {
+impl<B> SealedAstNode for ConditionalExpression<B> {}
+impl<B> AstNode<B> for ConditionalExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ConditionalExpression {
+impl<B> GetSpan<B> for ConditionalExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ConditionalExpression {
+impl<B> SetSpan<B> for ConditionalExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl UnaryExpression {
+impl<B> UnaryExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for UnaryExpression {}
-impl AstNode for UnaryExpression {
+impl<B> SealedAstNode for UnaryExpression<B> {}
+impl<B> AstNode<B> for UnaryExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for UnaryExpression {
+impl<B> GetSpan<B> for UnaryExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for UnaryExpression {
+impl<B> SetSpan<B> for UnaryExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl UpdateExpression {
+impl<B> UpdateExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for UpdateExpression {}
-impl AstNode for UpdateExpression {
+impl<B> SealedAstNode for UpdateExpression<B> {}
+impl<B> AstNode<B> for UpdateExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for UpdateExpression {
+impl<B> GetSpan<B> for UpdateExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for UpdateExpression {
+impl<B> SetSpan<B> for UpdateExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl AssignmentExpression {
+impl<B> AssignmentExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for AssignmentExpression {}
-impl AstNode for AssignmentExpression {
+impl<B> SealedAstNode for AssignmentExpression<B> {}
+impl<B> AstNode<B> for AssignmentExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for AssignmentExpression {
+impl<B> GetSpan<B> for AssignmentExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for AssignmentExpression {
+impl<B> SetSpan<B> for AssignmentExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl VariableDeclaration {
+impl<B> VariableDeclaration<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for VariableDeclaration {}
-impl AstNode for VariableDeclaration {
+impl<B> SealedAstNode for VariableDeclaration<B> {}
+impl<B> AstNode<B> for VariableDeclaration<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for VariableDeclaration {
+impl<B> GetSpan<B> for VariableDeclaration<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for VariableDeclaration {
+impl<B> SetSpan<B> for VariableDeclaration<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl VariableDeclarator {
+impl<B> VariableDeclarator<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for VariableDeclarator {}
-impl AstNode for VariableDeclarator {
+impl<B> SealedAstNode for VariableDeclarator<B> {}
+impl<B> AstNode<B> for VariableDeclarator<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for VariableDeclarator {
+impl<B> GetSpan<B> for VariableDeclarator<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for VariableDeclarator {
+impl<B> SetSpan<B> for VariableDeclarator<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl IfStatement {
+impl<B> IfStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for IfStatement {}
-impl AstNode for IfStatement {
+impl<B> SealedAstNode for IfStatement<B> {}
+impl<B> AstNode<B> for IfStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for IfStatement {
+impl<B> GetSpan<B> for IfStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for IfStatement {
+impl<B> SetSpan<B> for IfStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl SwitchStatement {
+impl<B> SwitchStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for SwitchStatement {}
-impl AstNode for SwitchStatement {
+impl<B> SealedAstNode for SwitchStatement<B> {}
+impl<B> AstNode<B> for SwitchStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for SwitchStatement {
+impl<B> GetSpan<B> for SwitchStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for SwitchStatement {
+impl<B> SetSpan<B> for SwitchStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl SwitchCase {
+impl<B> SwitchCase<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for SwitchCase {}
-impl AstNode for SwitchCase {
+impl<B> SealedAstNode for SwitchCase<B> {}
+impl<B> AstNode<B> for SwitchCase<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for SwitchCase {
+impl<B> GetSpan<B> for SwitchCase<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for SwitchCase {
+impl<B> SetSpan<B> for SwitchCase<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ForStatement {
+impl<B> ForStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ForStatement {}
-impl AstNode for ForStatement {
+impl<B> SealedAstNode for ForStatement<B> {}
+impl<B> AstNode<B> for ForStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ForStatement {
+impl<B> GetSpan<B> for ForStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ForStatement {
+impl<B> SetSpan<B> for ForStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ForInStatement {
+impl<B> ForInStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ForInStatement {}
-impl AstNode for ForInStatement {
+impl<B> SealedAstNode for ForInStatement<B> {}
+impl<B> AstNode<B> for ForInStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ForInStatement {
+impl<B> GetSpan<B> for ForInStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ForInStatement {
+impl<B> SetSpan<B> for ForInStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ForOfStatement {
+impl<B> ForOfStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ForOfStatement {}
-impl AstNode for ForOfStatement {
+impl<B> SealedAstNode for ForOfStatement<B> {}
+impl<B> AstNode<B> for ForOfStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ForOfStatement {
+impl<B> GetSpan<B> for ForOfStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ForOfStatement {
+impl<B> SetSpan<B> for ForOfStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TryStatement {
+impl<B> TryStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TryStatement {}
-impl AstNode for TryStatement {
+impl<B> SealedAstNode for TryStatement<B> {}
+impl<B> AstNode<B> for TryStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TryStatement {
+impl<B> GetSpan<B> for TryStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TryStatement {
+impl<B> SetSpan<B> for TryStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl CatchClause {
+impl<B> CatchClause<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for CatchClause {}
-impl AstNode for CatchClause {
+impl<B> SealedAstNode for CatchClause<B> {}
+impl<B> AstNode<B> for CatchClause<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for CatchClause {
+impl<B> GetSpan<B> for CatchClause<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for CatchClause {
+impl<B> SetSpan<B> for CatchClause<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl BreakStatement {
+impl<B> BreakStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for BreakStatement {}
-impl AstNode for BreakStatement {
+impl<B> SealedAstNode for BreakStatement<B> {}
+impl<B> AstNode<B> for BreakStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for BreakStatement {
+impl<B> GetSpan<B> for BreakStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for BreakStatement {
+impl<B> SetSpan<B> for BreakStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ContinueStatement {
+impl<B> ContinueStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ContinueStatement {}
-impl AstNode for ContinueStatement {
+impl<B> SealedAstNode for ContinueStatement<B> {}
+impl<B> AstNode<B> for ContinueStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ContinueStatement {
+impl<B> GetSpan<B> for ContinueStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ContinueStatement {
+impl<B> SetSpan<B> for ContinueStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl LabeledStatement {
+impl<B> LabeledStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for LabeledStatement {}
-impl AstNode for LabeledStatement {
+impl<B> SealedAstNode for LabeledStatement<B> {}
+impl<B> AstNode<B> for LabeledStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for LabeledStatement {
+impl<B> GetSpan<B> for LabeledStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for LabeledStatement {
+impl<B> SetSpan<B> for LabeledStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ExpressionStatement {
+impl<B> ExpressionStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ExpressionStatement {}
-impl AstNode for ExpressionStatement {
+impl<B> SealedAstNode for ExpressionStatement<B> {}
+impl<B> AstNode<B> for ExpressionStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ExpressionStatement {
+impl<B> GetSpan<B> for ExpressionStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ExpressionStatement {
+impl<B> SetSpan<B> for ExpressionStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ReturnStatement {
+impl<B> ReturnStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ReturnStatement {}
-impl AstNode for ReturnStatement {
+impl<B> SealedAstNode for ReturnStatement<B> {}
+impl<B> AstNode<B> for ReturnStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ReturnStatement {
+impl<B> GetSpan<B> for ReturnStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ReturnStatement {
+impl<B> SetSpan<B> for ReturnStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ThrowStatement {
+impl<B> ThrowStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ThrowStatement {}
-impl AstNode for ThrowStatement {
+impl<B> SealedAstNode for ThrowStatement<B> {}
+impl<B> AstNode<B> for ThrowStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ThrowStatement {
+impl<B> GetSpan<B> for ThrowStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ThrowStatement {
+impl<B> SetSpan<B> for ThrowStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl DebuggerStatement {
+impl<B> DebuggerStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for DebuggerStatement {}
-impl AstNode for DebuggerStatement {
+impl<B> SealedAstNode for DebuggerStatement<B> {}
+impl<B> AstNode<B> for DebuggerStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for DebuggerStatement {
+impl<B> GetSpan<B> for DebuggerStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for DebuggerStatement {
+impl<B> SetSpan<B> for DebuggerStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl EmptyStatement {
+impl<B> EmptyStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for EmptyStatement {}
-impl AstNode for EmptyStatement {
+impl<B> SealedAstNode for EmptyStatement<B> {}
+impl<B> AstNode<B> for EmptyStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for EmptyStatement {
+impl<B> GetSpan<B> for EmptyStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for EmptyStatement {
+impl<B> SetSpan<B> for EmptyStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl Directive {
+impl<B> Directive<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for Directive {}
-impl AstNode for Directive {
+impl<B> SealedAstNode for Directive<B> {}
+impl<B> AstNode<B> for Directive<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for Directive {
+impl<B> GetSpan<B> for Directive<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for Directive {
+impl<B> SetSpan<B> for Directive<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl Decorator {
+impl<B> Decorator<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for Decorator {}
-impl AstNode for Decorator {
+impl<B> SealedAstNode for Decorator<B> {}
+impl<B> AstNode<B> for Decorator<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for Decorator {
+impl<B> GetSpan<B> for Decorator<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for Decorator {
+impl<B> SetSpan<B> for Decorator<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl Class {
+impl<B> Class<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for Class {}
-impl AstNode for Class {
+impl<B> SealedAstNode for Class<B> {}
+impl<B> AstNode<B> for Class<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for Class {
+impl<B> GetSpan<B> for Class<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for Class {
+impl<B> SetSpan<B> for Class<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ClassBody {
+impl<B> ClassBody<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ClassBody {}
-impl AstNode for ClassBody {
+impl<B> SealedAstNode for ClassBody<B> {}
+impl<B> AstNode<B> for ClassBody<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ClassBody {
+impl<B> GetSpan<B> for ClassBody<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ClassBody {
+impl<B> SetSpan<B> for ClassBody<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl MethodDefinition {
+impl<B> MethodDefinition<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for MethodDefinition {}
-impl AstNode for MethodDefinition {
+impl<B> SealedAstNode for MethodDefinition<B> {}
+impl<B> AstNode<B> for MethodDefinition<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for MethodDefinition {
+impl<B> GetSpan<B> for MethodDefinition<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for MethodDefinition {
+impl<B> SetSpan<B> for MethodDefinition<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl PropertyDefinition {
+impl<B> PropertyDefinition<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for PropertyDefinition {}
-impl AstNode for PropertyDefinition {
+impl<B> SealedAstNode for PropertyDefinition<B> {}
+impl<B> AstNode<B> for PropertyDefinition<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for PropertyDefinition {
+impl<B> GetSpan<B> for PropertyDefinition<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for PropertyDefinition {
+impl<B> SetSpan<B> for PropertyDefinition<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl StaticBlock {
+impl<B> StaticBlock<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for StaticBlock {}
-impl AstNode for StaticBlock {
+impl<B> SealedAstNode for StaticBlock<B> {}
+impl<B> AstNode<B> for StaticBlock<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for StaticBlock {
+impl<B> GetSpan<B> for StaticBlock<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for StaticBlock {
+impl<B> SetSpan<B> for StaticBlock<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl Function {
+impl<B> Function<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for Function {}
-impl AstNode for Function {
+impl<B> SealedAstNode for Function<B> {}
+impl<B> AstNode<B> for Function<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for Function {
+impl<B> GetSpan<B> for Function<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for Function {
+impl<B> SetSpan<B> for Function<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl FunctionBody {
+impl<B> FunctionBody<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for FunctionBody {}
-impl AstNode for FunctionBody {
+impl<B> SealedAstNode for FunctionBody<B> {}
+impl<B> AstNode<B> for FunctionBody<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for FunctionBody {
+impl<B> GetSpan<B> for FunctionBody<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for FunctionBody {
+impl<B> SetSpan<B> for FunctionBody<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl BlockStatement {
+impl<B> BlockStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for BlockStatement {}
-impl AstNode for BlockStatement {
+impl<B> SealedAstNode for BlockStatement<B> {}
+impl<B> AstNode<B> for BlockStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for BlockStatement {
+impl<B> GetSpan<B> for BlockStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for BlockStatement {
+impl<B> SetSpan<B> for BlockStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl WhileStatement {
+impl<B> WhileStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for WhileStatement {}
-impl AstNode for WhileStatement {
+impl<B> SealedAstNode for WhileStatement<B> {}
+impl<B> AstNode<B> for WhileStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for WhileStatement {
+impl<B> GetSpan<B> for WhileStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for WhileStatement {
+impl<B> SetSpan<B> for WhileStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl DoWhileStatement {
+impl<B> DoWhileStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for DoWhileStatement {}
-impl AstNode for DoWhileStatement {
+impl<B> SealedAstNode for DoWhileStatement<B> {}
+impl<B> AstNode<B> for DoWhileStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for DoWhileStatement {
+impl<B> GetSpan<B> for DoWhileStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for DoWhileStatement {
+impl<B> SetSpan<B> for DoWhileStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl WithStatement {
+impl<B> WithStatement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for WithStatement {}
-impl AstNode for WithStatement {
+impl<B> SealedAstNode for WithStatement<B> {}
+impl<B> AstNode<B> for WithStatement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for WithStatement {
+impl<B> GetSpan<B> for WithStatement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for WithStatement {
+impl<B> SetSpan<B> for WithStatement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl FormalParameters {
+impl<B> FormalParameters<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for FormalParameters {}
-impl AstNode for FormalParameters {
+impl<B> SealedAstNode for FormalParameters<B> {}
+impl<B> AstNode<B> for FormalParameters<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for FormalParameters {
+impl<B> GetSpan<B> for FormalParameters<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for FormalParameters {
+impl<B> SetSpan<B> for FormalParameters<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl FormalParameter {
+impl<B> FormalParameter<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for FormalParameter {}
-impl AstNode for FormalParameter {
+impl<B> SealedAstNode for FormalParameter<B> {}
+impl<B> AstNode<B> for FormalParameter<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for FormalParameter {
+impl<B> GetSpan<B> for FormalParameter<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for FormalParameter {
+impl<B> SetSpan<B> for FormalParameter<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl FormalParameterRest {
+impl<B> FormalParameterRest<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for FormalParameterRest {}
-impl AstNode for FormalParameterRest {
+impl<B> SealedAstNode for FormalParameterRest<B> {}
+impl<B> AstNode<B> for FormalParameterRest<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for FormalParameterRest {
+impl<B> GetSpan<B> for FormalParameterRest<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for FormalParameterRest {
+impl<B> SetSpan<B> for FormalParameterRest<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ArrayExpression {
+impl<B> ArrayExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ArrayExpression {}
-impl AstNode for ArrayExpression {
+impl<B> SealedAstNode for ArrayExpression<B> {}
+impl<B> AstNode<B> for ArrayExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ArrayExpression {
+impl<B> GetSpan<B> for ArrayExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ArrayExpression {
+impl<B> SetSpan<B> for ArrayExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ObjectExpression {
+impl<B> ObjectExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ObjectExpression {}
-impl AstNode for ObjectExpression {
+impl<B> SealedAstNode for ObjectExpression<B> {}
+impl<B> AstNode<B> for ObjectExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ObjectExpression {
+impl<B> GetSpan<B> for ObjectExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ObjectExpression {
+impl<B> SetSpan<B> for ObjectExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl SpreadElement {
+impl<B> SpreadElement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for SpreadElement {}
-impl AstNode for SpreadElement {
+impl<B> SealedAstNode for SpreadElement<B> {}
+impl<B> AstNode<B> for SpreadElement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for SpreadElement {
+impl<B> GetSpan<B> for SpreadElement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for SpreadElement {
+impl<B> SetSpan<B> for SpreadElement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ObjectProperty {
+impl<B> ObjectProperty<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ObjectProperty {}
-impl AstNode for ObjectProperty {
+impl<B> SealedAstNode for ObjectProperty<B> {}
+impl<B> AstNode<B> for ObjectProperty<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ObjectProperty {
+impl<B> GetSpan<B> for ObjectProperty<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ObjectProperty {
+impl<B> SetSpan<B> for ObjectProperty<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ParenthesizedExpression {
+impl<B> ParenthesizedExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ParenthesizedExpression {}
-impl AstNode for ParenthesizedExpression {
+impl<B> SealedAstNode for ParenthesizedExpression<B> {}
+impl<B> AstNode<B> for ParenthesizedExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ParenthesizedExpression {
+impl<B> GetSpan<B> for ParenthesizedExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ParenthesizedExpression {
+impl<B> SetSpan<B> for ParenthesizedExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ArrowFunctionExpression {
+impl<B> ArrowFunctionExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ArrowFunctionExpression {}
-impl AstNode for ArrowFunctionExpression {
+impl<B> SealedAstNode for ArrowFunctionExpression<B> {}
+impl<B> AstNode<B> for ArrowFunctionExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ArrowFunctionExpression {
+impl<B> GetSpan<B> for ArrowFunctionExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ArrowFunctionExpression {
+impl<B> SetSpan<B> for ArrowFunctionExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl SequenceExpression {
+impl<B> SequenceExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for SequenceExpression {}
-impl AstNode for SequenceExpression {
+impl<B> SealedAstNode for SequenceExpression<B> {}
+impl<B> AstNode<B> for SequenceExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for SequenceExpression {
+impl<B> GetSpan<B> for SequenceExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for SequenceExpression {
+impl<B> SetSpan<B> for SequenceExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl MemberExpression {
+impl<B> MemberExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for MemberExpression {}
-impl AstNode for MemberExpression {
+impl<B> SealedAstNode for MemberExpression<B> {}
+impl<B> AstNode<B> for MemberExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for MemberExpression {
+impl<B> GetSpan<B> for MemberExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for MemberExpression {
+impl<B> SetSpan<B> for MemberExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl CallExpression {
+impl<B> CallExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for CallExpression {}
-impl AstNode for CallExpression {
+impl<B> SealedAstNode for CallExpression<B> {}
+impl<B> AstNode<B> for CallExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for CallExpression {
+impl<B> GetSpan<B> for CallExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for CallExpression {
+impl<B> SetSpan<B> for CallExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ChainExpression {
+impl<B> ChainExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ChainExpression {}
-impl AstNode for ChainExpression {
+impl<B> SealedAstNode for ChainExpression<B> {}
+impl<B> AstNode<B> for ChainExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ChainExpression {
+impl<B> GetSpan<B> for ChainExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ChainExpression {
+impl<B> SetSpan<B> for ChainExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TaggedTemplateExpression {
+impl<B> TaggedTemplateExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TaggedTemplateExpression {}
-impl AstNode for TaggedTemplateExpression {
+impl<B> SealedAstNode for TaggedTemplateExpression<B> {}
+impl<B> AstNode<B> for TaggedTemplateExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TaggedTemplateExpression {
+impl<B> GetSpan<B> for TaggedTemplateExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TaggedTemplateExpression {
+impl<B> SetSpan<B> for TaggedTemplateExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl NewExpression {
+impl<B> NewExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for NewExpression {}
-impl AstNode for NewExpression {
+impl<B> SealedAstNode for NewExpression<B> {}
+impl<B> AstNode<B> for NewExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for NewExpression {
+impl<B> GetSpan<B> for NewExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for NewExpression {
+impl<B> SetSpan<B> for NewExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl AwaitExpression {
+impl<B> AwaitExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for AwaitExpression {}
-impl AstNode for AwaitExpression {
+impl<B> SealedAstNode for AwaitExpression<B> {}
+impl<B> AstNode<B> for AwaitExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for AwaitExpression {
+impl<B> GetSpan<B> for AwaitExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for AwaitExpression {
+impl<B> SetSpan<B> for AwaitExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl YieldExpression {
+impl<B> YieldExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for YieldExpression {}
-impl AstNode for YieldExpression {
+impl<B> SealedAstNode for YieldExpression<B> {}
+impl<B> AstNode<B> for YieldExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for YieldExpression {
+impl<B> GetSpan<B> for YieldExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for YieldExpression {
+impl<B> SetSpan<B> for YieldExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl MetaProperty {
+impl<B> MetaProperty<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for MetaProperty {}
-impl AstNode for MetaProperty {
+impl<B> SealedAstNode for MetaProperty<B> {}
+impl<B> AstNode<B> for MetaProperty<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for MetaProperty {
+impl<B> GetSpan<B> for MetaProperty<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for MetaProperty {
+impl<B> SetSpan<B> for MetaProperty<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ImportExpression {
+impl<B> ImportExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ImportExpression {}
-impl AstNode for ImportExpression {
+impl<B> SealedAstNode for ImportExpression<B> {}
+impl<B> AstNode<B> for ImportExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ImportExpression {
+impl<B> GetSpan<B> for ImportExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ImportExpression {
+impl<B> SetSpan<B> for ImportExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ImportDeclaration {
+impl<B> ImportDeclaration<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ImportDeclaration {}
-impl AstNode for ImportDeclaration {
+impl<B> SealedAstNode for ImportDeclaration<B> {}
+impl<B> AstNode<B> for ImportDeclaration<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ImportDeclaration {
+impl<B> GetSpan<B> for ImportDeclaration<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ImportDeclaration {
+impl<B> SetSpan<B> for ImportDeclaration<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ImportSpecifier {
+impl<B> ImportSpecifier<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ImportSpecifier {}
-impl AstNode for ImportSpecifier {
+impl<B> SealedAstNode for ImportSpecifier<B> {}
+impl<B> AstNode<B> for ImportSpecifier<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ImportSpecifier {
+impl<B> GetSpan<B> for ImportSpecifier<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ImportSpecifier {
+impl<B> SetSpan<B> for ImportSpecifier<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ImportDefaultSpecifier {
+impl<B> ImportDefaultSpecifier<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ImportDefaultSpecifier {}
-impl AstNode for ImportDefaultSpecifier {
+impl<B> SealedAstNode for ImportDefaultSpecifier<B> {}
+impl<B> AstNode<B> for ImportDefaultSpecifier<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ImportDefaultSpecifier {
+impl<B> GetSpan<B> for ImportDefaultSpecifier<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ImportDefaultSpecifier {
+impl<B> SetSpan<B> for ImportDefaultSpecifier<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ImportNamespaceSpecifier {
+impl<B> ImportNamespaceSpecifier<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ImportNamespaceSpecifier {}
-impl AstNode for ImportNamespaceSpecifier {
+impl<B> SealedAstNode for ImportNamespaceSpecifier<B> {}
+impl<B> AstNode<B> for ImportNamespaceSpecifier<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ImportNamespaceSpecifier {
+impl<B> GetSpan<B> for ImportNamespaceSpecifier<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ImportNamespaceSpecifier {
+impl<B> SetSpan<B> for ImportNamespaceSpecifier<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ImportAttribute {
+impl<B> ImportAttribute<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ImportAttribute {}
-impl AstNode for ImportAttribute {
+impl<B> SealedAstNode for ImportAttribute<B> {}
+impl<B> AstNode<B> for ImportAttribute<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ImportAttribute {
+impl<B> GetSpan<B> for ImportAttribute<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ImportAttribute {
+impl<B> SetSpan<B> for ImportAttribute<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ExportNamedDeclaration {
+impl<B> ExportNamedDeclaration<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ExportNamedDeclaration {}
-impl AstNode for ExportNamedDeclaration {
+impl<B> SealedAstNode for ExportNamedDeclaration<B> {}
+impl<B> AstNode<B> for ExportNamedDeclaration<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ExportNamedDeclaration {
+impl<B> GetSpan<B> for ExportNamedDeclaration<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ExportNamedDeclaration {
+impl<B> SetSpan<B> for ExportNamedDeclaration<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ExportDefaultDeclaration {
+impl<B> ExportDefaultDeclaration<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ExportDefaultDeclaration {}
-impl AstNode for ExportDefaultDeclaration {
+impl<B> SealedAstNode for ExportDefaultDeclaration<B> {}
+impl<B> AstNode<B> for ExportDefaultDeclaration<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ExportDefaultDeclaration {
+impl<B> GetSpan<B> for ExportDefaultDeclaration<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ExportDefaultDeclaration {
+impl<B> SetSpan<B> for ExportDefaultDeclaration<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ExportAllDeclaration {
+impl<B> ExportAllDeclaration<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ExportAllDeclaration {}
-impl AstNode for ExportAllDeclaration {
+impl<B> SealedAstNode for ExportAllDeclaration<B> {}
+impl<B> AstNode<B> for ExportAllDeclaration<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ExportAllDeclaration {
+impl<B> GetSpan<B> for ExportAllDeclaration<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ExportAllDeclaration {
+impl<B> SetSpan<B> for ExportAllDeclaration<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl ExportSpecifier {
+impl<B> ExportSpecifier<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for ExportSpecifier {}
-impl AstNode for ExportSpecifier {
+impl<B> SealedAstNode for ExportSpecifier<B> {}
+impl<B> AstNode<B> for ExportSpecifier<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for ExportSpecifier {
+impl<B> GetSpan<B> for ExportSpecifier<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for ExportSpecifier {
+impl<B> SetSpan<B> for ExportSpecifier<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl Hashbang {
+impl<B> Hashbang<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for Hashbang {}
-impl AstNode for Hashbang {
+impl<B> SealedAstNode for Hashbang<B> {}
+impl<B> AstNode<B> for Hashbang<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for Hashbang {
+impl<B> GetSpan<B> for Hashbang<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for Hashbang {
+impl<B> SetSpan<B> for Hashbang<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsType {
+impl<B> TsType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsType {}
-impl AstNode for TsType {
+impl<B> SealedAstNode for TsType<B> {}
+impl<B> AstNode<B> for TsType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsType {
+impl<B> GetSpan<B> for TsType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsType {
+impl<B> SetSpan<B> for TsType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsType {
+impl<B> TsType<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsAnyKeyword(node: TsAnyKeyword) -> Self {
+    pub fn TsAnyKeyword(node: TsAnyKeyword<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsUnknownKeyword(node: TsUnknownKeyword) -> Self {
+    pub fn TsUnknownKeyword(node: TsUnknownKeyword<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsNeverKeyword(node: TsNeverKeyword) -> Self {
+    pub fn TsNeverKeyword(node: TsNeverKeyword<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsVoidKeyword(node: TsVoidKeyword) -> Self {
+    pub fn TsVoidKeyword(node: TsVoidKeyword<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsNullKeyword(node: TsNullKeyword) -> Self {
+    pub fn TsNullKeyword(node: TsNullKeyword<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsUndefinedKeyword(node: TsUndefinedKeyword) -> Self {
+    pub fn TsUndefinedKeyword(node: TsUndefinedKeyword<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsStringKeyword(node: TsStringKeyword) -> Self {
+    pub fn TsStringKeyword(node: TsStringKeyword<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsNumberKeyword(node: TsNumberKeyword) -> Self {
+    pub fn TsNumberKeyword(node: TsNumberKeyword<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsBigIntKeyword(node: TsBigIntKeyword) -> Self {
+    pub fn TsBigIntKeyword(node: TsBigIntKeyword<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsBooleanKeyword(node: TsBooleanKeyword) -> Self {
+    pub fn TsBooleanKeyword(node: TsBooleanKeyword<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsSymbolKeyword(node: TsSymbolKeyword) -> Self {
+    pub fn TsSymbolKeyword(node: TsSymbolKeyword<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsObjectKeyword(node: TsObjectKeyword) -> Self {
+    pub fn TsObjectKeyword(node: TsObjectKeyword<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsIntrinsicKeyword(node: TsIntrinsicKeyword) -> Self {
+    pub fn TsIntrinsicKeyword(node: TsIntrinsicKeyword<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsThisType(node: TsThisType) -> Self {
+    pub fn TsThisType(node: TsThisType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsTypeReference(node: TsTypeReference) -> Self {
+    pub fn TsTypeReference(node: TsTypeReference<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsTypeQuery(node: TsTypeQuery) -> Self {
+    pub fn TsTypeQuery(node: TsTypeQuery<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsImportType(node: TsImportType) -> Self {
+    pub fn TsImportType(node: TsImportType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsLiteralType(node: TsLiteralType) -> Self {
+    pub fn TsLiteralType(node: TsLiteralType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsTemplateLiteralType(node: TsTemplateLiteralType) -> Self {
+    pub fn TsTemplateLiteralType(node: TsTemplateLiteralType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsArrayType(node: TsArrayType) -> Self {
+    pub fn TsArrayType(node: TsArrayType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsIndexedAccessType(node: TsIndexedAccessType) -> Self {
+    pub fn TsIndexedAccessType(node: TsIndexedAccessType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsTupleType(node: TsTupleType) -> Self {
+    pub fn TsTupleType(node: TsTupleType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsOptionalType(node: TsOptionalType) -> Self {
+    pub fn TsOptionalType(node: TsOptionalType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsRestType(node: TsRestType) -> Self {
+    pub fn TsRestType(node: TsRestType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsJsDocNullableType(node: TsJsDocNullableType) -> Self {
+    pub fn TsJsDocNullableType(node: TsJsDocNullableType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsJsDocNonNullableType(node: TsJsDocNonNullableType) -> Self {
+    pub fn TsJsDocNonNullableType(node: TsJsDocNonNullableType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsJsDocUnknownType(node: TsJsDocUnknownType) -> Self {
+    pub fn TsJsDocUnknownType(node: TsJsDocUnknownType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsUnionType(node: TsUnionType) -> Self {
+    pub fn TsUnionType(node: TsUnionType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsIntersectionType(node: TsIntersectionType) -> Self {
+    pub fn TsIntersectionType(node: TsIntersectionType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsConditionalType(node: TsConditionalType) -> Self {
+    pub fn TsConditionalType(node: TsConditionalType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsInferType(node: TsInferType) -> Self {
+    pub fn TsInferType(node: TsInferType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsTypeOperator(node: TsTypeOperator) -> Self {
+    pub fn TsTypeOperator(node: TsTypeOperator<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsParenthesizedType(node: TsParenthesizedType) -> Self {
+    pub fn TsParenthesizedType(node: TsParenthesizedType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsFunctionType(node: TsFunctionType) -> Self {
+    pub fn TsFunctionType(node: TsFunctionType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsConstructorType(node: TsConstructorType) -> Self {
+    pub fn TsConstructorType(node: TsConstructorType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsTypePredicate(node: TsTypePredicate) -> Self {
+    pub fn TsTypePredicate(node: TsTypePredicate<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsTypeLiteral(node: TsTypeLiteral) -> Self {
+    pub fn TsTypeLiteral(node: TsTypeLiteral<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsMappedType(node: TsMappedType) -> Self {
+    pub fn TsMappedType(node: TsMappedType<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl TsTypeName {
+impl<B> TsTypeName<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTypeName {}
-impl AstNode for TsTypeName {
+impl<B> SealedAstNode for TsTypeName<B> {}
+impl<B> AstNode<B> for TsTypeName<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTypeName {
+impl<B> GetSpan<B> for TsTypeName<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTypeName {
+impl<B> SetSpan<B> for TsTypeName<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTypeName {
+impl<B> TsTypeName<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn IdentifierReference(node: IdentifierReference) -> Self {
+    pub fn IdentifierReference(node: IdentifierReference<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsQualifiedName(node: TsQualifiedName) -> Self {
+    pub fn TsQualifiedName(node: TsQualifiedName<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl TsQualifiedNameLeft {
+impl<B> TsQualifiedNameLeft<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsQualifiedNameLeft {}
-impl AstNode for TsQualifiedNameLeft {
+impl<B> SealedAstNode for TsQualifiedNameLeft<B> {}
+impl<B> AstNode<B> for TsQualifiedNameLeft<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsQualifiedNameLeft {
+impl<B> GetSpan<B> for TsQualifiedNameLeft<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsQualifiedNameLeft {
+impl<B> SetSpan<B> for TsQualifiedNameLeft<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsQualifiedNameLeft {
+impl<B> TsQualifiedNameLeft<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn IdentifierReference(node: IdentifierReference) -> Self {
+    pub fn IdentifierReference(node: IdentifierReference<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn IdentifierName(node: IdentifierName) -> Self {
+    pub fn IdentifierName(node: IdentifierName<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn BindingIdentifier(node: BindingIdentifier) -> Self {
+    pub fn BindingIdentifier(node: BindingIdentifier<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ThisExpression(node: ThisExpression) -> Self {
+    pub fn ThisExpression(node: ThisExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsQualifiedName(node: TsQualifiedName) -> Self {
+    pub fn TsQualifiedName(node: TsQualifiedName<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl TsImportTypeQualifier {
+impl<B> TsImportTypeQualifier<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsImportTypeQualifier {}
-impl AstNode for TsImportTypeQualifier {
+impl<B> SealedAstNode for TsImportTypeQualifier<B> {}
+impl<B> AstNode<B> for TsImportTypeQualifier<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsImportTypeQualifier {
+impl<B> GetSpan<B> for TsImportTypeQualifier<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsImportTypeQualifier {
+impl<B> SetSpan<B> for TsImportTypeQualifier<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsImportTypeQualifier {
+impl<B> TsImportTypeQualifier<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn IdentifierName(node: IdentifierName) -> Self {
+    pub fn IdentifierName(node: IdentifierName<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsQualifiedName(node: TsQualifiedName) -> Self {
+    pub fn TsQualifiedName(node: TsQualifiedName<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl TsTypeQueryExprName {
+impl<B> TsTypeQueryExprName<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTypeQueryExprName {}
-impl AstNode for TsTypeQueryExprName {
+impl<B> SealedAstNode for TsTypeQueryExprName<B> {}
+impl<B> AstNode<B> for TsTypeQueryExprName<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTypeQueryExprName {
+impl<B> GetSpan<B> for TsTypeQueryExprName<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTypeQueryExprName {
+impl<B> SetSpan<B> for TsTypeQueryExprName<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTypeQueryExprName {
+impl<B> TsTypeQueryExprName<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsTypeName(node: TsTypeName) -> Self {
+    pub fn TsTypeName(node: TsTypeName<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn ThisExpression(node: ThisExpression) -> Self {
+    pub fn ThisExpression(node: ThisExpression<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsImportType(node: TsImportType) -> Self {
+    pub fn TsImportType(node: TsImportType<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl TsLiteral {
+impl<B> TsLiteral<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsLiteral {}
-impl AstNode for TsLiteral {
+impl<B> SealedAstNode for TsLiteral<B> {}
+impl<B> AstNode<B> for TsLiteral<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsLiteral {
+impl<B> GetSpan<B> for TsLiteral<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsLiteral {
+impl<B> SetSpan<B> for TsLiteral<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsLiteral {
+impl<B> TsLiteral<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn StringLiteral(node: StringLiteral) -> Self {
+    pub fn StringLiteral(node: StringLiteral<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn NumericLiteral(node: NumericLiteral) -> Self {
+    pub fn NumericLiteral(node: NumericLiteral<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn BigIntLiteral(node: BigIntLiteral) -> Self {
+    pub fn BigIntLiteral(node: BigIntLiteral<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn BooleanLiteral(node: BooleanLiteral) -> Self {
+    pub fn BooleanLiteral(node: BooleanLiteral<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TemplateLiteral(node: TemplateLiteral) -> Self {
+    pub fn TemplateLiteral(node: TemplateLiteral<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn UnaryExpression(node: UnaryExpression) -> Self {
+    pub fn UnaryExpression(node: UnaryExpression<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl TsTupleElement {
+impl<B> TsTupleElement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTupleElement {}
-impl AstNode for TsTupleElement {
+impl<B> SealedAstNode for TsTupleElement<B> {}
+impl<B> AstNode<B> for TsTupleElement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTupleElement {
+impl<B> GetSpan<B> for TsTupleElement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTupleElement {
+impl<B> SetSpan<B> for TsTupleElement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTupleElement {
+impl<B> TsTupleElement<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsType(node: TsType) -> Self {
+    pub fn TsType(node: TsType<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsNamedTupleMember(node: TsNamedTupleMember) -> Self {
+    pub fn TsNamedTupleMember(node: TsNamedTupleMember<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl TsTypeElement {
+impl<B> TsTypeElement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTypeElement {}
-impl AstNode for TsTypeElement {
+impl<B> SealedAstNode for TsTypeElement<B> {}
+impl<B> AstNode<B> for TsTypeElement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTypeElement {
+impl<B> GetSpan<B> for TsTypeElement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTypeElement {
+impl<B> SetSpan<B> for TsTypeElement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTypeElement {
+impl<B> TsTypeElement<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsPropertySignature(node: TsPropertySignature) -> Self {
+    pub fn TsPropertySignature(node: TsPropertySignature<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsMethodSignature(node: TsMethodSignature) -> Self {
+    pub fn TsMethodSignature(node: TsMethodSignature<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsCallSignatureDeclaration(node: TsCallSignatureDeclaration) -> Self {
+    pub fn TsCallSignatureDeclaration(node: TsCallSignatureDeclaration<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsConstructSignatureDeclaration(node: TsConstructSignatureDeclaration) -> Self {
+    pub fn TsConstructSignatureDeclaration(node: TsConstructSignatureDeclaration<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsIndexSignature(node: TsIndexSignature) -> Self {
+    pub fn TsIndexSignature(node: TsIndexSignature<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl TsTypePredicateName {
+impl<B> TsTypePredicateName<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTypePredicateName {}
-impl AstNode for TsTypePredicateName {
+impl<B> SealedAstNode for TsTypePredicateName<B> {}
+impl<B> AstNode<B> for TsTypePredicateName<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTypePredicateName {
+impl<B> GetSpan<B> for TsTypePredicateName<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTypePredicateName {
+impl<B> SetSpan<B> for TsTypePredicateName<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTypePredicateName {
+impl<B> TsTypePredicateName<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn IdentifierName(node: IdentifierName) -> Self {
+    pub fn IdentifierName(node: IdentifierName<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsThisType(node: TsThisType) -> Self {
+    pub fn TsThisType(node: TsThisType<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl TsEnumMemberName {
+impl<B> TsEnumMemberName<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsEnumMemberName {}
-impl AstNode for TsEnumMemberName {
+impl<B> SealedAstNode for TsEnumMemberName<B> {}
+impl<B> AstNode<B> for TsEnumMemberName<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsEnumMemberName {
+impl<B> GetSpan<B> for TsEnumMemberName<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsEnumMemberName {
+impl<B> SetSpan<B> for TsEnumMemberName<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsEnumMemberName {
+impl<B> TsEnumMemberName<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn IdentifierName(node: IdentifierName) -> Self {
+    pub fn IdentifierName(node: IdentifierName<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn StringLiteral(node: StringLiteral) -> Self {
+    pub fn StringLiteral(node: StringLiteral<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TemplateLiteral(node: TemplateLiteral) -> Self {
+    pub fn TemplateLiteral(node: TemplateLiteral<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl TsModuleName {
+impl<B> TsModuleName<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsModuleName {}
-impl AstNode for TsModuleName {
+impl<B> SealedAstNode for TsModuleName<B> {}
+impl<B> AstNode<B> for TsModuleName<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsModuleName {
+impl<B> GetSpan<B> for TsModuleName<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsModuleName {
+impl<B> SetSpan<B> for TsModuleName<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsModuleName {
+impl<B> TsModuleName<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn BindingIdentifier(node: BindingIdentifier) -> Self {
+    pub fn BindingIdentifier(node: BindingIdentifier<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn StringLiteral(node: StringLiteral) -> Self {
+    pub fn StringLiteral(node: StringLiteral<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsQualifiedName(node: TsQualifiedName) -> Self {
+    pub fn TsQualifiedName(node: TsQualifiedName<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl TsModuleBody {
+impl<B> TsModuleBody<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsModuleBody {}
-impl AstNode for TsModuleBody {
+impl<B> SealedAstNode for TsModuleBody<B> {}
+impl<B> AstNode<B> for TsModuleBody<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsModuleBody {
+impl<B> GetSpan<B> for TsModuleBody<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsModuleBody {
+impl<B> SetSpan<B> for TsModuleBody<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsModuleBody {
+impl<B> TsModuleBody<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsModuleBlock(node: TsModuleBlock) -> Self {
+    pub fn TsModuleBlock(node: TsModuleBlock<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsModuleDeclaration(node: TsModuleDeclaration) -> Self {
+    pub fn TsModuleDeclaration(node: TsModuleDeclaration<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl TsModuleReference {
+impl<B> TsModuleReference<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsModuleReference {}
-impl AstNode for TsModuleReference {
+impl<B> SealedAstNode for TsModuleReference<B> {}
+impl<B> AstNode<B> for TsModuleReference<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsModuleReference {
+impl<B> GetSpan<B> for TsModuleReference<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsModuleReference {
+impl<B> SetSpan<B> for TsModuleReference<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsModuleReference {
+impl<B> TsModuleReference<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsTypeName(node: TsTypeName) -> Self {
+    pub fn TsTypeName(node: TsTypeName<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn TsExternalModuleReference(node: TsExternalModuleReference) -> Self {
+    pub fn TsExternalModuleReference(node: TsExternalModuleReference<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl TsFunction {
+impl<B> TsFunction<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsFunction {}
-impl AstNode for TsFunction {
+impl<B> SealedAstNode for TsFunction<B> {}
+impl<B> AstNode<B> for TsFunction<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsFunction {
+impl<B> GetSpan<B> for TsFunction<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsFunction {
+impl<B> SetSpan<B> for TsFunction<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsMethodDefinition {
+impl<B> TsMethodDefinition<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsMethodDefinition {}
-impl AstNode for TsMethodDefinition {
+impl<B> SealedAstNode for TsMethodDefinition<B> {}
+impl<B> AstNode<B> for TsMethodDefinition<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsMethodDefinition {
+impl<B> GetSpan<B> for TsMethodDefinition<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsMethodDefinition {
+impl<B> SetSpan<B> for TsMethodDefinition<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTypeAnnotation {
+impl<B> TsTypeAnnotation<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTypeAnnotation {}
-impl AstNode for TsTypeAnnotation {
+impl<B> SealedAstNode for TsTypeAnnotation<B> {}
+impl<B> AstNode<B> for TsTypeAnnotation<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTypeAnnotation {
+impl<B> GetSpan<B> for TsTypeAnnotation<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTypeAnnotation {
+impl<B> SetSpan<B> for TsTypeAnnotation<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsAnyKeyword {
+impl<B> TsAnyKeyword<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsAnyKeyword {}
-impl AstNode for TsAnyKeyword {
+impl<B> SealedAstNode for TsAnyKeyword<B> {}
+impl<B> AstNode<B> for TsAnyKeyword<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsAnyKeyword {
+impl<B> GetSpan<B> for TsAnyKeyword<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsAnyKeyword {
+impl<B> SetSpan<B> for TsAnyKeyword<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsUnknownKeyword {
+impl<B> TsUnknownKeyword<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsUnknownKeyword {}
-impl AstNode for TsUnknownKeyword {
+impl<B> SealedAstNode for TsUnknownKeyword<B> {}
+impl<B> AstNode<B> for TsUnknownKeyword<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsUnknownKeyword {
+impl<B> GetSpan<B> for TsUnknownKeyword<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsUnknownKeyword {
+impl<B> SetSpan<B> for TsUnknownKeyword<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsNeverKeyword {
+impl<B> TsNeverKeyword<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsNeverKeyword {}
-impl AstNode for TsNeverKeyword {
+impl<B> SealedAstNode for TsNeverKeyword<B> {}
+impl<B> AstNode<B> for TsNeverKeyword<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsNeverKeyword {
+impl<B> GetSpan<B> for TsNeverKeyword<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsNeverKeyword {
+impl<B> SetSpan<B> for TsNeverKeyword<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsVoidKeyword {
+impl<B> TsVoidKeyword<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsVoidKeyword {}
-impl AstNode for TsVoidKeyword {
+impl<B> SealedAstNode for TsVoidKeyword<B> {}
+impl<B> AstNode<B> for TsVoidKeyword<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsVoidKeyword {
+impl<B> GetSpan<B> for TsVoidKeyword<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsVoidKeyword {
+impl<B> SetSpan<B> for TsVoidKeyword<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsNullKeyword {
+impl<B> TsNullKeyword<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsNullKeyword {}
-impl AstNode for TsNullKeyword {
+impl<B> SealedAstNode for TsNullKeyword<B> {}
+impl<B> AstNode<B> for TsNullKeyword<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsNullKeyword {
+impl<B> GetSpan<B> for TsNullKeyword<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsNullKeyword {
+impl<B> SetSpan<B> for TsNullKeyword<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsUndefinedKeyword {
+impl<B> TsUndefinedKeyword<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsUndefinedKeyword {}
-impl AstNode for TsUndefinedKeyword {
+impl<B> SealedAstNode for TsUndefinedKeyword<B> {}
+impl<B> AstNode<B> for TsUndefinedKeyword<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsUndefinedKeyword {
+impl<B> GetSpan<B> for TsUndefinedKeyword<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsUndefinedKeyword {
+impl<B> SetSpan<B> for TsUndefinedKeyword<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsStringKeyword {
+impl<B> TsStringKeyword<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsStringKeyword {}
-impl AstNode for TsStringKeyword {
+impl<B> SealedAstNode for TsStringKeyword<B> {}
+impl<B> AstNode<B> for TsStringKeyword<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsStringKeyword {
+impl<B> GetSpan<B> for TsStringKeyword<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsStringKeyword {
+impl<B> SetSpan<B> for TsStringKeyword<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsNumberKeyword {
+impl<B> TsNumberKeyword<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsNumberKeyword {}
-impl AstNode for TsNumberKeyword {
+impl<B> SealedAstNode for TsNumberKeyword<B> {}
+impl<B> AstNode<B> for TsNumberKeyword<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsNumberKeyword {
+impl<B> GetSpan<B> for TsNumberKeyword<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsNumberKeyword {
+impl<B> SetSpan<B> for TsNumberKeyword<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsBigIntKeyword {
+impl<B> TsBigIntKeyword<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsBigIntKeyword {}
-impl AstNode for TsBigIntKeyword {
+impl<B> SealedAstNode for TsBigIntKeyword<B> {}
+impl<B> AstNode<B> for TsBigIntKeyword<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsBigIntKeyword {
+impl<B> GetSpan<B> for TsBigIntKeyword<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsBigIntKeyword {
+impl<B> SetSpan<B> for TsBigIntKeyword<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsBooleanKeyword {
+impl<B> TsBooleanKeyword<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsBooleanKeyword {}
-impl AstNode for TsBooleanKeyword {
+impl<B> SealedAstNode for TsBooleanKeyword<B> {}
+impl<B> AstNode<B> for TsBooleanKeyword<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsBooleanKeyword {
+impl<B> GetSpan<B> for TsBooleanKeyword<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsBooleanKeyword {
+impl<B> SetSpan<B> for TsBooleanKeyword<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsSymbolKeyword {
+impl<B> TsSymbolKeyword<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsSymbolKeyword {}
-impl AstNode for TsSymbolKeyword {
+impl<B> SealedAstNode for TsSymbolKeyword<B> {}
+impl<B> AstNode<B> for TsSymbolKeyword<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsSymbolKeyword {
+impl<B> GetSpan<B> for TsSymbolKeyword<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsSymbolKeyword {
+impl<B> SetSpan<B> for TsSymbolKeyword<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsObjectKeyword {
+impl<B> TsObjectKeyword<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsObjectKeyword {}
-impl AstNode for TsObjectKeyword {
+impl<B> SealedAstNode for TsObjectKeyword<B> {}
+impl<B> AstNode<B> for TsObjectKeyword<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsObjectKeyword {
+impl<B> GetSpan<B> for TsObjectKeyword<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsObjectKeyword {
+impl<B> SetSpan<B> for TsObjectKeyword<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsIntrinsicKeyword {
+impl<B> TsIntrinsicKeyword<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsIntrinsicKeyword {}
-impl AstNode for TsIntrinsicKeyword {
+impl<B> SealedAstNode for TsIntrinsicKeyword<B> {}
+impl<B> AstNode<B> for TsIntrinsicKeyword<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsIntrinsicKeyword {
+impl<B> GetSpan<B> for TsIntrinsicKeyword<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsIntrinsicKeyword {
+impl<B> SetSpan<B> for TsIntrinsicKeyword<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsThisType {
+impl<B> TsThisType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsThisType {}
-impl AstNode for TsThisType {
+impl<B> SealedAstNode for TsThisType<B> {}
+impl<B> AstNode<B> for TsThisType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsThisType {
+impl<B> GetSpan<B> for TsThisType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsThisType {
+impl<B> SetSpan<B> for TsThisType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTypeReference {
+impl<B> TsTypeReference<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTypeReference {}
-impl AstNode for TsTypeReference {
+impl<B> SealedAstNode for TsTypeReference<B> {}
+impl<B> AstNode<B> for TsTypeReference<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTypeReference {
+impl<B> GetSpan<B> for TsTypeReference<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTypeReference {
+impl<B> SetSpan<B> for TsTypeReference<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsQualifiedName {
+impl<B> TsQualifiedName<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsQualifiedName {}
-impl AstNode for TsQualifiedName {
+impl<B> SealedAstNode for TsQualifiedName<B> {}
+impl<B> AstNode<B> for TsQualifiedName<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsQualifiedName {
+impl<B> GetSpan<B> for TsQualifiedName<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsQualifiedName {
+impl<B> SetSpan<B> for TsQualifiedName<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTypeQuery {
+impl<B> TsTypeQuery<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTypeQuery {}
-impl AstNode for TsTypeQuery {
+impl<B> SealedAstNode for TsTypeQuery<B> {}
+impl<B> AstNode<B> for TsTypeQuery<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTypeQuery {
+impl<B> GetSpan<B> for TsTypeQuery<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTypeQuery {
+impl<B> SetSpan<B> for TsTypeQuery<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsImportType {
+impl<B> TsImportType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsImportType {}
-impl AstNode for TsImportType {
+impl<B> SealedAstNode for TsImportType<B> {}
+impl<B> AstNode<B> for TsImportType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsImportType {
+impl<B> GetSpan<B> for TsImportType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsImportType {
+impl<B> SetSpan<B> for TsImportType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTypeParameter {
+impl<B> TsTypeParameter<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTypeParameter {}
-impl AstNode for TsTypeParameter {
+impl<B> SealedAstNode for TsTypeParameter<B> {}
+impl<B> AstNode<B> for TsTypeParameter<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTypeParameter {
+impl<B> GetSpan<B> for TsTypeParameter<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTypeParameter {
+impl<B> SetSpan<B> for TsTypeParameter<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTypeParameterDeclaration {
+impl<B> TsTypeParameterDeclaration<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTypeParameterDeclaration {}
-impl AstNode for TsTypeParameterDeclaration {
+impl<B> SealedAstNode for TsTypeParameterDeclaration<B> {}
+impl<B> AstNode<B> for TsTypeParameterDeclaration<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTypeParameterDeclaration {
+impl<B> GetSpan<B> for TsTypeParameterDeclaration<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTypeParameterDeclaration {
+impl<B> SetSpan<B> for TsTypeParameterDeclaration<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTypeParameterInstantiation {
+impl<B> TsTypeParameterInstantiation<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTypeParameterInstantiation {}
-impl AstNode for TsTypeParameterInstantiation {
+impl<B> SealedAstNode for TsTypeParameterInstantiation<B> {}
+impl<B> AstNode<B> for TsTypeParameterInstantiation<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTypeParameterInstantiation {
+impl<B> GetSpan<B> for TsTypeParameterInstantiation<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTypeParameterInstantiation {
+impl<B> SetSpan<B> for TsTypeParameterInstantiation<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsLiteralType {
+impl<B> TsLiteralType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsLiteralType {}
-impl AstNode for TsLiteralType {
+impl<B> SealedAstNode for TsLiteralType<B> {}
+impl<B> AstNode<B> for TsLiteralType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsLiteralType {
+impl<B> GetSpan<B> for TsLiteralType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsLiteralType {
+impl<B> SetSpan<B> for TsLiteralType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTemplateLiteralType {
+impl<B> TsTemplateLiteralType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTemplateLiteralType {}
-impl AstNode for TsTemplateLiteralType {
+impl<B> SealedAstNode for TsTemplateLiteralType<B> {}
+impl<B> AstNode<B> for TsTemplateLiteralType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTemplateLiteralType {
+impl<B> GetSpan<B> for TsTemplateLiteralType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTemplateLiteralType {
+impl<B> SetSpan<B> for TsTemplateLiteralType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsArrayType {
+impl<B> TsArrayType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsArrayType {}
-impl AstNode for TsArrayType {
+impl<B> SealedAstNode for TsArrayType<B> {}
+impl<B> AstNode<B> for TsArrayType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsArrayType {
+impl<B> GetSpan<B> for TsArrayType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsArrayType {
+impl<B> SetSpan<B> for TsArrayType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsIndexedAccessType {
+impl<B> TsIndexedAccessType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsIndexedAccessType {}
-impl AstNode for TsIndexedAccessType {
+impl<B> SealedAstNode for TsIndexedAccessType<B> {}
+impl<B> AstNode<B> for TsIndexedAccessType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsIndexedAccessType {
+impl<B> GetSpan<B> for TsIndexedAccessType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsIndexedAccessType {
+impl<B> SetSpan<B> for TsIndexedAccessType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTupleType {
+impl<B> TsTupleType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTupleType {}
-impl AstNode for TsTupleType {
+impl<B> SealedAstNode for TsTupleType<B> {}
+impl<B> AstNode<B> for TsTupleType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTupleType {
+impl<B> GetSpan<B> for TsTupleType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTupleType {
+impl<B> SetSpan<B> for TsTupleType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsNamedTupleMember {
+impl<B> TsNamedTupleMember<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsNamedTupleMember {}
-impl AstNode for TsNamedTupleMember {
+impl<B> SealedAstNode for TsNamedTupleMember<B> {}
+impl<B> AstNode<B> for TsNamedTupleMember<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsNamedTupleMember {
+impl<B> GetSpan<B> for TsNamedTupleMember<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsNamedTupleMember {
+impl<B> SetSpan<B> for TsNamedTupleMember<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsOptionalType {
+impl<B> TsOptionalType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsOptionalType {}
-impl AstNode for TsOptionalType {
+impl<B> SealedAstNode for TsOptionalType<B> {}
+impl<B> AstNode<B> for TsOptionalType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsOptionalType {
+impl<B> GetSpan<B> for TsOptionalType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsOptionalType {
+impl<B> SetSpan<B> for TsOptionalType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsRestType {
+impl<B> TsRestType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsRestType {}
-impl AstNode for TsRestType {
+impl<B> SealedAstNode for TsRestType<B> {}
+impl<B> AstNode<B> for TsRestType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsRestType {
+impl<B> GetSpan<B> for TsRestType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsRestType {
+impl<B> SetSpan<B> for TsRestType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsJsDocNullableType {
+impl<B> TsJsDocNullableType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsJsDocNullableType {}
-impl AstNode for TsJsDocNullableType {
+impl<B> SealedAstNode for TsJsDocNullableType<B> {}
+impl<B> AstNode<B> for TsJsDocNullableType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsJsDocNullableType {
+impl<B> GetSpan<B> for TsJsDocNullableType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsJsDocNullableType {
+impl<B> SetSpan<B> for TsJsDocNullableType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsJsDocNonNullableType {
+impl<B> TsJsDocNonNullableType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsJsDocNonNullableType {}
-impl AstNode for TsJsDocNonNullableType {
+impl<B> SealedAstNode for TsJsDocNonNullableType<B> {}
+impl<B> AstNode<B> for TsJsDocNonNullableType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsJsDocNonNullableType {
+impl<B> GetSpan<B> for TsJsDocNonNullableType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsJsDocNonNullableType {
+impl<B> SetSpan<B> for TsJsDocNonNullableType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsJsDocUnknownType {
+impl<B> TsJsDocUnknownType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsJsDocUnknownType {}
-impl AstNode for TsJsDocUnknownType {
+impl<B> SealedAstNode for TsJsDocUnknownType<B> {}
+impl<B> AstNode<B> for TsJsDocUnknownType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsJsDocUnknownType {
+impl<B> GetSpan<B> for TsJsDocUnknownType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsJsDocUnknownType {
+impl<B> SetSpan<B> for TsJsDocUnknownType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsUnionType {
+impl<B> TsUnionType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsUnionType {}
-impl AstNode for TsUnionType {
+impl<B> SealedAstNode for TsUnionType<B> {}
+impl<B> AstNode<B> for TsUnionType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsUnionType {
+impl<B> GetSpan<B> for TsUnionType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsUnionType {
+impl<B> SetSpan<B> for TsUnionType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsIntersectionType {
+impl<B> TsIntersectionType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsIntersectionType {}
-impl AstNode for TsIntersectionType {
+impl<B> SealedAstNode for TsIntersectionType<B> {}
+impl<B> AstNode<B> for TsIntersectionType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsIntersectionType {
+impl<B> GetSpan<B> for TsIntersectionType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsIntersectionType {
+impl<B> SetSpan<B> for TsIntersectionType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsConditionalType {
+impl<B> TsConditionalType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsConditionalType {}
-impl AstNode for TsConditionalType {
+impl<B> SealedAstNode for TsConditionalType<B> {}
+impl<B> AstNode<B> for TsConditionalType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsConditionalType {
+impl<B> GetSpan<B> for TsConditionalType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsConditionalType {
+impl<B> SetSpan<B> for TsConditionalType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsInferType {
+impl<B> TsInferType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsInferType {}
-impl AstNode for TsInferType {
+impl<B> SealedAstNode for TsInferType<B> {}
+impl<B> AstNode<B> for TsInferType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsInferType {
+impl<B> GetSpan<B> for TsInferType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsInferType {
+impl<B> SetSpan<B> for TsInferType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTypeOperator {
+impl<B> TsTypeOperator<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTypeOperator {}
-impl AstNode for TsTypeOperator {
+impl<B> SealedAstNode for TsTypeOperator<B> {}
+impl<B> AstNode<B> for TsTypeOperator<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTypeOperator {
+impl<B> GetSpan<B> for TsTypeOperator<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTypeOperator {
+impl<B> SetSpan<B> for TsTypeOperator<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsParenthesizedType {
+impl<B> TsParenthesizedType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsParenthesizedType {}
-impl AstNode for TsParenthesizedType {
+impl<B> SealedAstNode for TsParenthesizedType<B> {}
+impl<B> AstNode<B> for TsParenthesizedType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsParenthesizedType {
+impl<B> GetSpan<B> for TsParenthesizedType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsParenthesizedType {
+impl<B> SetSpan<B> for TsParenthesizedType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsFunctionType {
+impl<B> TsFunctionType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsFunctionType {}
-impl AstNode for TsFunctionType {
+impl<B> SealedAstNode for TsFunctionType<B> {}
+impl<B> AstNode<B> for TsFunctionType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsFunctionType {
+impl<B> GetSpan<B> for TsFunctionType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsFunctionType {
+impl<B> SetSpan<B> for TsFunctionType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsConstructorType {
+impl<B> TsConstructorType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsConstructorType {}
-impl AstNode for TsConstructorType {
+impl<B> SealedAstNode for TsConstructorType<B> {}
+impl<B> AstNode<B> for TsConstructorType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsConstructorType {
+impl<B> GetSpan<B> for TsConstructorType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsConstructorType {
+impl<B> SetSpan<B> for TsConstructorType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTypePredicate {
+impl<B> TsTypePredicate<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTypePredicate {}
-impl AstNode for TsTypePredicate {
+impl<B> SealedAstNode for TsTypePredicate<B> {}
+impl<B> AstNode<B> for TsTypePredicate<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTypePredicate {
+impl<B> GetSpan<B> for TsTypePredicate<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTypePredicate {
+impl<B> SetSpan<B> for TsTypePredicate<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTypeLiteral {
+impl<B> TsTypeLiteral<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTypeLiteral {}
-impl AstNode for TsTypeLiteral {
+impl<B> SealedAstNode for TsTypeLiteral<B> {}
+impl<B> AstNode<B> for TsTypeLiteral<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTypeLiteral {
+impl<B> GetSpan<B> for TsTypeLiteral<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTypeLiteral {
+impl<B> SetSpan<B> for TsTypeLiteral<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsMappedType {
+impl<B> TsMappedType<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsMappedType {}
-impl AstNode for TsMappedType {
+impl<B> SealedAstNode for TsMappedType<B> {}
+impl<B> AstNode<B> for TsMappedType<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsMappedType {
+impl<B> GetSpan<B> for TsMappedType<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsMappedType {
+impl<B> SetSpan<B> for TsMappedType<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsPropertySignature {
+impl<B> TsPropertySignature<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsPropertySignature {}
-impl AstNode for TsPropertySignature {
+impl<B> SealedAstNode for TsPropertySignature<B> {}
+impl<B> AstNode<B> for TsPropertySignature<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsPropertySignature {
+impl<B> GetSpan<B> for TsPropertySignature<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsPropertySignature {
+impl<B> SetSpan<B> for TsPropertySignature<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsMethodSignature {
+impl<B> TsMethodSignature<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsMethodSignature {}
-impl AstNode for TsMethodSignature {
+impl<B> SealedAstNode for TsMethodSignature<B> {}
+impl<B> AstNode<B> for TsMethodSignature<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsMethodSignature {
+impl<B> GetSpan<B> for TsMethodSignature<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsMethodSignature {
+impl<B> SetSpan<B> for TsMethodSignature<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsCallSignatureDeclaration {
+impl<B> TsCallSignatureDeclaration<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsCallSignatureDeclaration {}
-impl AstNode for TsCallSignatureDeclaration {
+impl<B> SealedAstNode for TsCallSignatureDeclaration<B> {}
+impl<B> AstNode<B> for TsCallSignatureDeclaration<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsCallSignatureDeclaration {
+impl<B> GetSpan<B> for TsCallSignatureDeclaration<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsCallSignatureDeclaration {
+impl<B> SetSpan<B> for TsCallSignatureDeclaration<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsConstructSignatureDeclaration {
+impl<B> TsConstructSignatureDeclaration<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsConstructSignatureDeclaration {}
-impl AstNode for TsConstructSignatureDeclaration {
+impl<B> SealedAstNode for TsConstructSignatureDeclaration<B> {}
+impl<B> AstNode<B> for TsConstructSignatureDeclaration<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsConstructSignatureDeclaration {
+impl<B> GetSpan<B> for TsConstructSignatureDeclaration<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsConstructSignatureDeclaration {
+impl<B> SetSpan<B> for TsConstructSignatureDeclaration<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsIndexSignature {
+impl<B> TsIndexSignature<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsIndexSignature {}
-impl AstNode for TsIndexSignature {
+impl<B> SealedAstNode for TsIndexSignature<B> {}
+impl<B> AstNode<B> for TsIndexSignature<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsIndexSignature {
+impl<B> GetSpan<B> for TsIndexSignature<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsIndexSignature {
+impl<B> SetSpan<B> for TsIndexSignature<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTypeAliasDeclaration {
+impl<B> TsTypeAliasDeclaration<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTypeAliasDeclaration {}
-impl AstNode for TsTypeAliasDeclaration {
+impl<B> SealedAstNode for TsTypeAliasDeclaration<B> {}
+impl<B> AstNode<B> for TsTypeAliasDeclaration<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTypeAliasDeclaration {
+impl<B> GetSpan<B> for TsTypeAliasDeclaration<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTypeAliasDeclaration {
+impl<B> SetSpan<B> for TsTypeAliasDeclaration<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsInterfaceDeclaration {
+impl<B> TsInterfaceDeclaration<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsInterfaceDeclaration {}
-impl AstNode for TsInterfaceDeclaration {
+impl<B> SealedAstNode for TsInterfaceDeclaration<B> {}
+impl<B> AstNode<B> for TsInterfaceDeclaration<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsInterfaceDeclaration {
+impl<B> GetSpan<B> for TsInterfaceDeclaration<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsInterfaceDeclaration {
+impl<B> SetSpan<B> for TsInterfaceDeclaration<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsInterfaceBody {
+impl<B> TsInterfaceBody<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsInterfaceBody {}
-impl AstNode for TsInterfaceBody {
+impl<B> SealedAstNode for TsInterfaceBody<B> {}
+impl<B> AstNode<B> for TsInterfaceBody<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsInterfaceBody {
+impl<B> GetSpan<B> for TsInterfaceBody<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsInterfaceBody {
+impl<B> SetSpan<B> for TsInterfaceBody<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsInterfaceHeritage {
+impl<B> TsInterfaceHeritage<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsInterfaceHeritage {}
-impl AstNode for TsInterfaceHeritage {
+impl<B> SealedAstNode for TsInterfaceHeritage<B> {}
+impl<B> AstNode<B> for TsInterfaceHeritage<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsInterfaceHeritage {
+impl<B> GetSpan<B> for TsInterfaceHeritage<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsInterfaceHeritage {
+impl<B> SetSpan<B> for TsInterfaceHeritage<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsClassImplements {
+impl<B> TsClassImplements<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsClassImplements {}
-impl AstNode for TsClassImplements {
+impl<B> SealedAstNode for TsClassImplements<B> {}
+impl<B> AstNode<B> for TsClassImplements<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsClassImplements {
+impl<B> GetSpan<B> for TsClassImplements<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsClassImplements {
+impl<B> SetSpan<B> for TsClassImplements<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsEnumDeclaration {
+impl<B> TsEnumDeclaration<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsEnumDeclaration {}
-impl AstNode for TsEnumDeclaration {
+impl<B> SealedAstNode for TsEnumDeclaration<B> {}
+impl<B> AstNode<B> for TsEnumDeclaration<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsEnumDeclaration {
+impl<B> GetSpan<B> for TsEnumDeclaration<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsEnumDeclaration {
+impl<B> SetSpan<B> for TsEnumDeclaration<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsEnumBody {
+impl<B> TsEnumBody<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsEnumBody {}
-impl AstNode for TsEnumBody {
+impl<B> SealedAstNode for TsEnumBody<B> {}
+impl<B> AstNode<B> for TsEnumBody<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsEnumBody {
+impl<B> GetSpan<B> for TsEnumBody<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsEnumBody {
+impl<B> SetSpan<B> for TsEnumBody<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsEnumMember {
+impl<B> TsEnumMember<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsEnumMember {}
-impl AstNode for TsEnumMember {
+impl<B> SealedAstNode for TsEnumMember<B> {}
+impl<B> AstNode<B> for TsEnumMember<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsEnumMember {
+impl<B> GetSpan<B> for TsEnumMember<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsEnumMember {
+impl<B> SetSpan<B> for TsEnumMember<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsModuleDeclaration {
+impl<B> TsModuleDeclaration<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsModuleDeclaration {}
-impl AstNode for TsModuleDeclaration {
+impl<B> SealedAstNode for TsModuleDeclaration<B> {}
+impl<B> AstNode<B> for TsModuleDeclaration<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsModuleDeclaration {
+impl<B> GetSpan<B> for TsModuleDeclaration<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsModuleDeclaration {
+impl<B> SetSpan<B> for TsModuleDeclaration<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsModuleBlock {
+impl<B> TsModuleBlock<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsModuleBlock {}
-impl AstNode for TsModuleBlock {
+impl<B> SealedAstNode for TsModuleBlock<B> {}
+impl<B> AstNode<B> for TsModuleBlock<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsModuleBlock {
+impl<B> GetSpan<B> for TsModuleBlock<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsModuleBlock {
+impl<B> SetSpan<B> for TsModuleBlock<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsGlobalDeclaration {
+impl<B> TsGlobalDeclaration<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsGlobalDeclaration {}
-impl AstNode for TsGlobalDeclaration {
+impl<B> SealedAstNode for TsGlobalDeclaration<B> {}
+impl<B> AstNode<B> for TsGlobalDeclaration<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsGlobalDeclaration {
+impl<B> GetSpan<B> for TsGlobalDeclaration<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsGlobalDeclaration {
+impl<B> SetSpan<B> for TsGlobalDeclaration<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsParameterProperty {
+impl<B> TsParameterProperty<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsParameterProperty {}
-impl AstNode for TsParameterProperty {
+impl<B> SealedAstNode for TsParameterProperty<B> {}
+impl<B> AstNode<B> for TsParameterProperty<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsParameterProperty {
+impl<B> GetSpan<B> for TsParameterProperty<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsParameterProperty {
+impl<B> SetSpan<B> for TsParameterProperty<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsThisParameter {
+impl<B> TsThisParameter<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsThisParameter {}
-impl AstNode for TsThisParameter {
+impl<B> SealedAstNode for TsThisParameter<B> {}
+impl<B> AstNode<B> for TsThisParameter<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsThisParameter {
+impl<B> GetSpan<B> for TsThisParameter<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsThisParameter {
+impl<B> SetSpan<B> for TsThisParameter<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsAsExpression {
+impl<B> TsAsExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsAsExpression {}
-impl AstNode for TsAsExpression {
+impl<B> SealedAstNode for TsAsExpression<B> {}
+impl<B> AstNode<B> for TsAsExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsAsExpression {
+impl<B> GetSpan<B> for TsAsExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsAsExpression {
+impl<B> SetSpan<B> for TsAsExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsSatisfiesExpression {
+impl<B> TsSatisfiesExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsSatisfiesExpression {}
-impl AstNode for TsSatisfiesExpression {
+impl<B> SealedAstNode for TsSatisfiesExpression<B> {}
+impl<B> AstNode<B> for TsSatisfiesExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsSatisfiesExpression {
+impl<B> GetSpan<B> for TsSatisfiesExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsSatisfiesExpression {
+impl<B> SetSpan<B> for TsSatisfiesExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsTypeAssertion {
+impl<B> TsTypeAssertion<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsTypeAssertion {}
-impl AstNode for TsTypeAssertion {
+impl<B> SealedAstNode for TsTypeAssertion<B> {}
+impl<B> AstNode<B> for TsTypeAssertion<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsTypeAssertion {
+impl<B> GetSpan<B> for TsTypeAssertion<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsTypeAssertion {
+impl<B> SetSpan<B> for TsTypeAssertion<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsNonNullExpression {
+impl<B> TsNonNullExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsNonNullExpression {}
-impl AstNode for TsNonNullExpression {
+impl<B> SealedAstNode for TsNonNullExpression<B> {}
+impl<B> AstNode<B> for TsNonNullExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsNonNullExpression {
+impl<B> GetSpan<B> for TsNonNullExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsNonNullExpression {
+impl<B> SetSpan<B> for TsNonNullExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsInstantiationExpression {
+impl<B> TsInstantiationExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsInstantiationExpression {}
-impl AstNode for TsInstantiationExpression {
+impl<B> SealedAstNode for TsInstantiationExpression<B> {}
+impl<B> AstNode<B> for TsInstantiationExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsInstantiationExpression {
+impl<B> GetSpan<B> for TsInstantiationExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsInstantiationExpression {
+impl<B> SetSpan<B> for TsInstantiationExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsExportAssignment {
+impl<B> TsExportAssignment<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsExportAssignment {}
-impl AstNode for TsExportAssignment {
+impl<B> SealedAstNode for TsExportAssignment<B> {}
+impl<B> AstNode<B> for TsExportAssignment<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsExportAssignment {
+impl<B> GetSpan<B> for TsExportAssignment<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsExportAssignment {
+impl<B> SetSpan<B> for TsExportAssignment<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsNamespaceExportDeclaration {
+impl<B> TsNamespaceExportDeclaration<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsNamespaceExportDeclaration {}
-impl AstNode for TsNamespaceExportDeclaration {
+impl<B> SealedAstNode for TsNamespaceExportDeclaration<B> {}
+impl<B> AstNode<B> for TsNamespaceExportDeclaration<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsNamespaceExportDeclaration {
+impl<B> GetSpan<B> for TsNamespaceExportDeclaration<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsNamespaceExportDeclaration {
+impl<B> SetSpan<B> for TsNamespaceExportDeclaration<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsImportEqualsDeclaration {
+impl<B> TsImportEqualsDeclaration<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsImportEqualsDeclaration {}
-impl AstNode for TsImportEqualsDeclaration {
+impl<B> SealedAstNode for TsImportEqualsDeclaration<B> {}
+impl<B> AstNode<B> for TsImportEqualsDeclaration<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsImportEqualsDeclaration {
+impl<B> GetSpan<B> for TsImportEqualsDeclaration<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsImportEqualsDeclaration {
+impl<B> SetSpan<B> for TsImportEqualsDeclaration<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsExternalModuleReference {
+impl<B> TsExternalModuleReference<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsExternalModuleReference {}
-impl AstNode for TsExternalModuleReference {
+impl<B> SealedAstNode for TsExternalModuleReference<B> {}
+impl<B> AstNode<B> for TsExternalModuleReference<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsExternalModuleReference {
+impl<B> GetSpan<B> for TsExternalModuleReference<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsExternalModuleReference {
+impl<B> SetSpan<B> for TsExternalModuleReference<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl TsIndexSignatureParameter {
+impl<B> TsIndexSignatureParameter<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for TsIndexSignatureParameter {}
-impl AstNode for TsIndexSignatureParameter {
+impl<B> SealedAstNode for TsIndexSignatureParameter<B> {}
+impl<B> AstNode<B> for TsIndexSignatureParameter<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for TsIndexSignatureParameter {
+impl<B> GetSpan<B> for TsIndexSignatureParameter<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for TsIndexSignatureParameter {
+impl<B> SetSpan<B> for TsIndexSignatureParameter<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxElementName {
+impl<B> JsxElementName<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxElementName {}
-impl AstNode for JsxElementName {
+impl<B> SealedAstNode for JsxElementName<B> {}
+impl<B> AstNode<B> for JsxElementName<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxElementName {
+impl<B> GetSpan<B> for JsxElementName<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxElementName {
+impl<B> SetSpan<B> for JsxElementName<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxElementName {
+impl<B> JsxElementName<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxIdentifier(node: JsxIdentifier) -> Self {
+    pub fn JsxIdentifier(node: JsxIdentifier<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxNamespacedName(node: JsxNamespacedName) -> Self {
+    pub fn JsxNamespacedName(node: JsxNamespacedName<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxMemberExpression(node: JsxMemberExpression) -> Self {
+    pub fn JsxMemberExpression(node: JsxMemberExpression<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl JsxMemberExpressionObject {
+impl<B> JsxMemberExpressionObject<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxMemberExpressionObject {}
-impl AstNode for JsxMemberExpressionObject {
+impl<B> SealedAstNode for JsxMemberExpressionObject<B> {}
+impl<B> AstNode<B> for JsxMemberExpressionObject<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxMemberExpressionObject {
+impl<B> GetSpan<B> for JsxMemberExpressionObject<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxMemberExpressionObject {
+impl<B> SetSpan<B> for JsxMemberExpressionObject<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxMemberExpressionObject {
+impl<B> JsxMemberExpressionObject<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxIdentifier(node: JsxIdentifier) -> Self {
+    pub fn JsxIdentifier(node: JsxIdentifier<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxMemberExpression(node: JsxMemberExpression) -> Self {
+    pub fn JsxMemberExpression(node: JsxMemberExpression<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl JsxAttributeName {
+impl<B> JsxAttributeName<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxAttributeName {}
-impl AstNode for JsxAttributeName {
+impl<B> SealedAstNode for JsxAttributeName<B> {}
+impl<B> AstNode<B> for JsxAttributeName<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxAttributeName {
+impl<B> GetSpan<B> for JsxAttributeName<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxAttributeName {
+impl<B> SetSpan<B> for JsxAttributeName<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxAttributeName {
+impl<B> JsxAttributeName<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxIdentifier(node: JsxIdentifier) -> Self {
+    pub fn JsxIdentifier(node: JsxIdentifier<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxNamespacedName(node: JsxNamespacedName) -> Self {
+    pub fn JsxNamespacedName(node: JsxNamespacedName<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl JsxAttributeItem {
+impl<B> JsxAttributeItem<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxAttributeItem {}
-impl AstNode for JsxAttributeItem {
+impl<B> SealedAstNode for JsxAttributeItem<B> {}
+impl<B> AstNode<B> for JsxAttributeItem<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxAttributeItem {
+impl<B> GetSpan<B> for JsxAttributeItem<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxAttributeItem {
+impl<B> SetSpan<B> for JsxAttributeItem<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxAttributeItem {
+impl<B> JsxAttributeItem<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxAttribute(node: JsxAttribute) -> Self {
+    pub fn JsxAttribute(node: JsxAttribute<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxSpreadAttribute(node: JsxSpreadAttribute) -> Self {
+    pub fn JsxSpreadAttribute(node: JsxSpreadAttribute<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl JsxAttributeValue {
+impl<B> JsxAttributeValue<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxAttributeValue {}
-impl AstNode for JsxAttributeValue {
+impl<B> SealedAstNode for JsxAttributeValue<B> {}
+impl<B> AstNode<B> for JsxAttributeValue<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxAttributeValue {
+impl<B> GetSpan<B> for JsxAttributeValue<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxAttributeValue {
+impl<B> SetSpan<B> for JsxAttributeValue<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxAttributeValue {
+impl<B> JsxAttributeValue<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn StringLiteral(node: StringLiteral) -> Self {
+    pub fn StringLiteral(node: StringLiteral<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxExpressionContainer(node: JsxExpressionContainer) -> Self {
+    pub fn JsxExpressionContainer(node: JsxExpressionContainer<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxElement(node: JsxElement) -> Self {
+    pub fn JsxElement(node: JsxElement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxFragment(node: JsxFragment) -> Self {
+    pub fn JsxFragment(node: JsxFragment<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl JsxExpression {
+impl<B> JsxExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxExpression {}
-impl AstNode for JsxExpression {
+impl<B> SealedAstNode for JsxExpression<B> {}
+impl<B> AstNode<B> for JsxExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxExpression {
+impl<B> GetSpan<B> for JsxExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxExpression {
+impl<B> SetSpan<B> for JsxExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxExpression {
+impl<B> JsxExpression<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn Expr(node: Expr) -> Self {
+    pub fn Expr(node: Expr<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxEmptyExpression(node: JsxEmptyExpression) -> Self {
+    pub fn JsxEmptyExpression(node: JsxEmptyExpression<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl JsxChild {
+impl<B> JsxChild<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxChild {}
-impl AstNode for JsxChild {
+impl<B> SealedAstNode for JsxChild<B> {}
+impl<B> AstNode<B> for JsxChild<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxChild {
+impl<B> GetSpan<B> for JsxChild<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxChild {
+impl<B> SetSpan<B> for JsxChild<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxChild {
+impl<B> JsxChild<B> {
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxText(node: JsxText) -> Self {
+    pub fn JsxText(node: JsxText<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxExpressionContainer(node: JsxExpressionContainer) -> Self {
+    pub fn JsxExpressionContainer(node: JsxExpressionContainer<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxSpreadChild(node: JsxSpreadChild) -> Self {
+    pub fn JsxSpreadChild(node: JsxSpreadChild<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxElement(node: JsxElement) -> Self {
+    pub fn JsxElement(node: JsxElement<B>) -> Self {
         Self(node.node_id())
     }
     #[allow(non_snake_case)]
     #[inline]
-    pub fn JsxFragment(node: JsxFragment) -> Self {
+    pub fn JsxFragment(node: JsxFragment<B>) -> Self {
         Self(node.node_id())
     }
 }
-impl JsxElement {
+impl<B> JsxElement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxElement {}
-impl AstNode for JsxElement {
+impl<B> SealedAstNode for JsxElement<B> {}
+impl<B> AstNode<B> for JsxElement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxElement {
+impl<B> GetSpan<B> for JsxElement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxElement {
+impl<B> SetSpan<B> for JsxElement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxOpeningElement {
+impl<B> JsxOpeningElement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxOpeningElement {}
-impl AstNode for JsxOpeningElement {
+impl<B> SealedAstNode for JsxOpeningElement<B> {}
+impl<B> AstNode<B> for JsxOpeningElement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxOpeningElement {
+impl<B> GetSpan<B> for JsxOpeningElement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxOpeningElement {
+impl<B> SetSpan<B> for JsxOpeningElement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxClosingElement {
+impl<B> JsxClosingElement<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxClosingElement {}
-impl AstNode for JsxClosingElement {
+impl<B> SealedAstNode for JsxClosingElement<B> {}
+impl<B> AstNode<B> for JsxClosingElement<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxClosingElement {
+impl<B> GetSpan<B> for JsxClosingElement<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxClosingElement {
+impl<B> SetSpan<B> for JsxClosingElement<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxFragment {
+impl<B> JsxFragment<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxFragment {}
-impl AstNode for JsxFragment {
+impl<B> SealedAstNode for JsxFragment<B> {}
+impl<B> AstNode<B> for JsxFragment<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxFragment {
+impl<B> GetSpan<B> for JsxFragment<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxFragment {
+impl<B> SetSpan<B> for JsxFragment<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxOpeningFragment {
+impl<B> JsxOpeningFragment<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxOpeningFragment {}
-impl AstNode for JsxOpeningFragment {
+impl<B> SealedAstNode for JsxOpeningFragment<B> {}
+impl<B> AstNode<B> for JsxOpeningFragment<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxOpeningFragment {
+impl<B> GetSpan<B> for JsxOpeningFragment<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxOpeningFragment {
+impl<B> SetSpan<B> for JsxOpeningFragment<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxClosingFragment {
+impl<B> JsxClosingFragment<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxClosingFragment {}
-impl AstNode for JsxClosingFragment {
+impl<B> SealedAstNode for JsxClosingFragment<B> {}
+impl<B> AstNode<B> for JsxClosingFragment<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxClosingFragment {
+impl<B> GetSpan<B> for JsxClosingFragment<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxClosingFragment {
+impl<B> SetSpan<B> for JsxClosingFragment<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxIdentifier {
+impl<B> JsxIdentifier<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxIdentifier {}
-impl AstNode for JsxIdentifier {
+impl<B> SealedAstNode for JsxIdentifier<B> {}
+impl<B> AstNode<B> for JsxIdentifier<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxIdentifier {
+impl<B> GetSpan<B> for JsxIdentifier<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxIdentifier {
+impl<B> SetSpan<B> for JsxIdentifier<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxNamespacedName {
+impl<B> JsxNamespacedName<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxNamespacedName {}
-impl AstNode for JsxNamespacedName {
+impl<B> SealedAstNode for JsxNamespacedName<B> {}
+impl<B> AstNode<B> for JsxNamespacedName<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxNamespacedName {
+impl<B> GetSpan<B> for JsxNamespacedName<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxNamespacedName {
+impl<B> SetSpan<B> for JsxNamespacedName<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxMemberExpression {
+impl<B> JsxMemberExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxMemberExpression {}
-impl AstNode for JsxMemberExpression {
+impl<B> SealedAstNode for JsxMemberExpression<B> {}
+impl<B> AstNode<B> for JsxMemberExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxMemberExpression {
+impl<B> GetSpan<B> for JsxMemberExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxMemberExpression {
+impl<B> SetSpan<B> for JsxMemberExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxAttribute {
+impl<B> JsxAttribute<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxAttribute {}
-impl AstNode for JsxAttribute {
+impl<B> SealedAstNode for JsxAttribute<B> {}
+impl<B> AstNode<B> for JsxAttribute<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxAttribute {
+impl<B> GetSpan<B> for JsxAttribute<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxAttribute {
+impl<B> SetSpan<B> for JsxAttribute<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxSpreadAttribute {
+impl<B> JsxSpreadAttribute<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxSpreadAttribute {}
-impl AstNode for JsxSpreadAttribute {
+impl<B> SealedAstNode for JsxSpreadAttribute<B> {}
+impl<B> AstNode<B> for JsxSpreadAttribute<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxSpreadAttribute {
+impl<B> GetSpan<B> for JsxSpreadAttribute<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxSpreadAttribute {
+impl<B> SetSpan<B> for JsxSpreadAttribute<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxExpressionContainer {
+impl<B> JsxExpressionContainer<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxExpressionContainer {}
-impl AstNode for JsxExpressionContainer {
+impl<B> SealedAstNode for JsxExpressionContainer<B> {}
+impl<B> AstNode<B> for JsxExpressionContainer<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxExpressionContainer {
+impl<B> GetSpan<B> for JsxExpressionContainer<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxExpressionContainer {
+impl<B> SetSpan<B> for JsxExpressionContainer<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxEmptyExpression {
+impl<B> JsxEmptyExpression<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxEmptyExpression {}
-impl AstNode for JsxEmptyExpression {
+impl<B> SealedAstNode for JsxEmptyExpression<B> {}
+impl<B> AstNode<B> for JsxEmptyExpression<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxEmptyExpression {
+impl<B> GetSpan<B> for JsxEmptyExpression<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxEmptyExpression {
+impl<B> SetSpan<B> for JsxEmptyExpression<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxText {
+impl<B> JsxText<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxText {}
-impl AstNode for JsxText {
+impl<B> SealedAstNode for JsxText<B> {}
+impl<B> AstNode<B> for JsxText<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxText {
+impl<B> GetSpan<B> for JsxText<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxText {
+impl<B> SetSpan<B> for JsxText<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl JsxSpreadChild {
+impl<B> JsxSpreadChild<B> {
     #[inline]
-    pub fn node_id(self) -> NodeId {
+    pub fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl SealedAstNode for JsxSpreadChild {}
-impl AstNode for JsxSpreadChild {
+impl<B> SealedAstNode for JsxSpreadChild<B> {}
+impl<B> AstNode<B> for JsxSpreadChild<B> {
     #[inline]
-    unsafe fn from_node_id_unchecked(node_id: NodeId) -> Self {
+    unsafe fn from_node_id_unchecked(node_id: NodeId<B>) -> Self {
         Self(node_id)
     }
     #[inline]
-    fn node_id(self) -> NodeId {
+    fn node_id(self) -> NodeId<B> {
         self.0
     }
 }
-impl GetSpan for JsxSpreadChild {
+impl<B> GetSpan<B> for JsxSpreadChild<B> {
     #[inline]
-    fn span(self, ast: &Ast<'_>) -> crate::Span {
-        unsafe { *ast.nodes.span_unchecked(self.0) }
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
+        unsafe { *ast.nodes.span_unchecked(self.0.into_raw()) }
     }
 }
-impl SetSpan for JsxSpreadChild {
+impl<B> SetSpan<B> for JsxSpreadChild<B> {
     #[inline]
-    fn set_span(self, ast: &mut Ast<'_>, span: crate::Span) {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span) {
         unsafe {
-            *ast.nodes.span_mut_unchecked(self.0) = span;
+            *ast.nodes.span_mut_unchecked(self.0.into_raw()) = span;
         }
     }
 }
-impl<'a> Ast<'a> {
+impl<'a, B> Ast<'a, B> {
     /// Returns the typed wrapper for the concrete node stored at `node_id`.
     #[inline]
-    pub fn kind_data(&self, node_id: NodeId) -> NodeKindData {
+    pub fn kind_data(&self, node_id: NodeId<B>) -> NodeKindData<B> {
         let kind = self.node_kind(node_id);
-        unsafe { std::mem::transmute(AstEnumDataRepr { kind, node_id }) }
+        let repr = AstEnumDataRepr { kind, node_id };
+        unsafe { (&raw const repr).cast::<NodeKindData<B>>().read() }
     }
     #[inline]
-    pub fn stmt_data(&self, node: Stmt) -> StmtData {
-        match unsafe { *self.nodes.kind_unchecked(node.0) } {
+    pub fn stmt_data(&self, node: Stmt<B>) -> StmtData<B> {
+        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::BlockStatement => StmtData::BlockStatement(BlockStatement(node.0)),
             NodeKind::BreakStatement => StmtData::BreakStatement(BreakStatement(node.0)),
             NodeKind::ContinueStatement => StmtData::ContinueStatement(ContinueStatement(node.0)),
@@ -9305,30 +11847,28 @@ impl<'a> Ast<'a> {
         }
     }
     #[inline]
-    pub fn decl_data(&self, node: Decl) -> DeclData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn decl_data(&self, node: Decl<B>) -> DeclData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_decl());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<DeclData<B>>().read() }
     }
     #[inline]
-    pub fn expr_data(&self, node: Expr) -> ExprData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn expr_data(&self, node: Expr<B>) -> ExprData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_expr());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<ExprData<B>>().read() }
     }
     #[inline]
-    pub fn binding_pattern_data(&self, node: BindingPattern) -> BindingPatternData {
-        match unsafe { *self.nodes.kind_unchecked(node.0) } {
+    pub fn binding_pattern_data(&self, node: BindingPattern<B>) -> BindingPatternData<B> {
+        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::BindingIdentifier => {
                 BindingPatternData::BindingIdentifier(BindingIdentifier(node.0))
             }
@@ -9362,8 +11902,8 @@ impl<'a> Ast<'a> {
         }
     }
     #[inline]
-    pub fn assignment_target_data(&self, node: AssignmentTarget) -> AssignmentTargetData {
-        match unsafe { *self.nodes.kind_unchecked(node.0) } {
+    pub fn assignment_target_data(&self, node: AssignmentTarget<B>) -> AssignmentTargetData<B> {
+        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::IdentifierReference => {
                 AssignmentTargetData::SimpleAssignmentTarget(SimpleAssignmentTarget(node.0))
             }
@@ -9394,20 +11934,23 @@ impl<'a> Ast<'a> {
     #[inline]
     pub fn simple_assignment_target_data(
         &self,
-        node: SimpleAssignmentTarget,
-    ) -> SimpleAssignmentTargetData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+        node: SimpleAssignmentTarget<B>,
+    ) -> SimpleAssignmentTargetData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_simple_assignment_target());
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
         unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
+            (&raw const repr)
+                .cast::<SimpleAssignmentTargetData<B>>()
+                .read()
         }
     }
     #[inline]
-    pub fn property_key_data(&self, node: PropertyKey) -> PropertyKeyData {
-        match unsafe { *self.nodes.kind_unchecked(node.0) } {
+    pub fn property_key_data(&self, node: PropertyKey<B>) -> PropertyKeyData<B> {
+        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::IdentifierName => PropertyKeyData::IdentifierName(IdentifierName(node.0)),
             NodeKind::IdentifierReference => PropertyKeyData::Expr(Expr(node.0)),
             NodeKind::ThisExpression => PropertyKeyData::Expr(Expr(node.0)),
@@ -9453,19 +11996,18 @@ impl<'a> Ast<'a> {
         }
     }
     #[inline]
-    pub fn module_export_name_data(&self, node: ModuleExportName) -> ModuleExportNameData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn module_export_name_data(&self, node: ModuleExportName<B>) -> ModuleExportNameData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_module_export_name());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<ModuleExportNameData<B>>().read() }
     }
     #[inline]
-    pub fn argument_data(&self, node: Argument) -> ArgumentData {
-        match unsafe { *self.nodes.kind_unchecked(node.0) } {
+    pub fn argument_data(&self, node: Argument<B>) -> ArgumentData<B> {
+        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::IdentifierReference => ArgumentData::Expr(Expr(node.0)),
             NodeKind::ThisExpression => ArgumentData::Expr(Expr(node.0)),
             NodeKind::Super => ArgumentData::Expr(Expr(node.0)),
@@ -9511,19 +12053,21 @@ impl<'a> Ast<'a> {
         }
     }
     #[inline]
-    pub fn object_property_kind_data(&self, node: ObjectPropertyKind) -> ObjectPropertyKindData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn object_property_kind_data(
+        &self,
+        node: ObjectPropertyKind<B>,
+    ) -> ObjectPropertyKindData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_object_property_kind());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<ObjectPropertyKindData<B>>().read() }
     }
     #[inline]
-    pub fn for_statement_init_data(&self, node: ForStatementInit) -> ForStatementInitData {
-        match unsafe { *self.nodes.kind_unchecked(node.0) } {
+    pub fn for_statement_init_data(&self, node: ForStatementInit<B>) -> ForStatementInitData<B> {
+        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::VariableDeclaration => {
                 ForStatementInitData::VariableDeclaration(VariableDeclaration(node.0))
             }
@@ -9571,8 +12115,8 @@ impl<'a> Ast<'a> {
         }
     }
     #[inline]
-    pub fn for_statement_left_data(&self, node: ForStatementLeft) -> ForStatementLeftData {
-        match unsafe { *self.nodes.kind_unchecked(node.0) } {
+    pub fn for_statement_left_data(&self, node: ForStatementLeft<B>) -> ForStatementLeftData<B> {
+        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::VariableDeclaration => {
                 ForStatementLeftData::VariableDeclaration(VariableDeclaration(node.0))
             }
@@ -9604,8 +12148,8 @@ impl<'a> Ast<'a> {
         }
     }
     #[inline]
-    pub fn arrow_function_body_data(&self, node: ArrowFunctionBody) -> ArrowFunctionBodyData {
-        match unsafe { *self.nodes.kind_unchecked(node.0) } {
+    pub fn arrow_function_body_data(&self, node: ArrowFunctionBody<B>) -> ArrowFunctionBodyData<B> {
+        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::FunctionBody => ArrowFunctionBodyData::FunctionBody(FunctionBody(node.0)),
             NodeKind::IdentifierReference => ArrowFunctionBodyData::Expr(Expr(node.0)),
             NodeKind::ThisExpression => ArrowFunctionBodyData::Expr(Expr(node.0)),
@@ -9651,61 +12195,72 @@ impl<'a> Ast<'a> {
         }
     }
     #[inline]
-    pub fn formal_parameter_item_data(&self, node: FormalParameterItem) -> FormalParameterItemData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn formal_parameter_item_data(
+        &self,
+        node: FormalParameterItem<B>,
+    ) -> FormalParameterItemData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_formal_parameter_item());
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
         unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
+            (&raw const repr)
+                .cast::<FormalParameterItemData<B>>()
+                .read()
         }
     }
     #[inline]
     pub fn formal_parameter_pattern_data(
         &self,
-        node: FormalParameterPattern,
-    ) -> FormalParameterPatternData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+        node: FormalParameterPattern<B>,
+    ) -> FormalParameterPatternData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_formal_parameter_pattern());
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
         unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
+            (&raw const repr)
+                .cast::<FormalParameterPatternData<B>>()
+                .read()
         }
     }
     #[inline]
-    pub fn class_element_data(&self, node: ClassElement) -> ClassElementData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn class_element_data(&self, node: ClassElement<B>) -> ClassElementData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_class_element());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<ClassElementData<B>>().read() }
     }
     #[inline]
     pub fn import_declaration_specifier_data(
         &self,
-        node: ImportDeclarationSpecifier,
-    ) -> ImportDeclarationSpecifierData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+        node: ImportDeclarationSpecifier<B>,
+    ) -> ImportDeclarationSpecifierData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_import_declaration_specifier());
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
         unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
+            (&raw const repr)
+                .cast::<ImportDeclarationSpecifierData<B>>()
+                .read()
         }
     }
     #[inline]
     pub fn export_default_declaration_kind_data(
         &self,
-        node: ExportDefaultDeclarationKind,
-    ) -> ExportDefaultDeclarationKindData {
-        match unsafe { *self.nodes.kind_unchecked(node.0) } {
+        node: ExportDefaultDeclarationKind<B>,
+    ) -> ExportDefaultDeclarationKindData<B> {
+        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::IdentifierReference => ExportDefaultDeclarationKindData::Expr(Expr(node.0)),
             NodeKind::ThisExpression => ExportDefaultDeclarationKindData::Expr(Expr(node.0)),
             NodeKind::Super => ExportDefaultDeclarationKindData::Expr(Expr(node.0)),
@@ -9780,61 +12335,65 @@ impl<'a> Ast<'a> {
         }
     }
     #[inline]
-    pub fn ts_type_data(&self, node: TsType) -> TsTypeData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn ts_type_data(&self, node: TsType<B>) -> TsTypeData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_type());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<TsTypeData<B>>().read() }
     }
     #[inline]
-    pub fn ts_type_name_data(&self, node: TsTypeName) -> TsTypeNameData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn ts_type_name_data(&self, node: TsTypeName<B>) -> TsTypeNameData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_type_name());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<TsTypeNameData<B>>().read() }
     }
     #[inline]
     pub fn ts_qualified_name_left_data(
         &self,
-        node: TsQualifiedNameLeft,
-    ) -> TsQualifiedNameLeftData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+        node: TsQualifiedNameLeft<B>,
+    ) -> TsQualifiedNameLeftData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_qualified_name_left());
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
         unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
+            (&raw const repr)
+                .cast::<TsQualifiedNameLeftData<B>>()
+                .read()
         }
     }
     #[inline]
     pub fn ts_import_type_qualifier_data(
         &self,
-        node: TsImportTypeQualifier,
-    ) -> TsImportTypeQualifierData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+        node: TsImportTypeQualifier<B>,
+    ) -> TsImportTypeQualifierData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_import_type_qualifier());
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
         unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
+            (&raw const repr)
+                .cast::<TsImportTypeQualifierData<B>>()
+                .read()
         }
     }
     #[inline]
     pub fn ts_type_query_expr_name_data(
         &self,
-        node: TsTypeQueryExprName,
-    ) -> TsTypeQueryExprNameData {
-        match unsafe { *self.nodes.kind_unchecked(node.0) } {
+        node: TsTypeQueryExprName<B>,
+    ) -> TsTypeQueryExprNameData<B> {
+        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::IdentifierReference => {
                 TsTypeQueryExprNameData::TsTypeName(TsTypeName(node.0))
             }
@@ -9847,19 +12406,18 @@ impl<'a> Ast<'a> {
         }
     }
     #[inline]
-    pub fn ts_literal_data(&self, node: TsLiteral) -> TsLiteralData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn ts_literal_data(&self, node: TsLiteral<B>) -> TsLiteralData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_literal());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<TsLiteralData<B>>().read() }
     }
     #[inline]
-    pub fn ts_tuple_element_data(&self, node: TsTupleElement) -> TsTupleElementData {
-        match unsafe { *self.nodes.kind_unchecked(node.0) } {
+    pub fn ts_tuple_element_data(&self, node: TsTupleElement<B>) -> TsTupleElementData<B> {
+        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::TsAnyKeyword => TsTupleElementData::TsType(TsType(node.0)),
             NodeKind::TsUnknownKeyword => TsTupleElementData::TsType(TsType(node.0)),
             NodeKind::TsNeverKeyword => TsTupleElementData::TsType(TsType(node.0)),
@@ -9905,66 +12463,65 @@ impl<'a> Ast<'a> {
         }
     }
     #[inline]
-    pub fn ts_type_element_data(&self, node: TsTypeElement) -> TsTypeElementData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn ts_type_element_data(&self, node: TsTypeElement<B>) -> TsTypeElementData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_type_element());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<TsTypeElementData<B>>().read() }
     }
     #[inline]
     pub fn ts_type_predicate_name_data(
         &self,
-        node: TsTypePredicateName,
-    ) -> TsTypePredicateNameData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+        node: TsTypePredicateName<B>,
+    ) -> TsTypePredicateNameData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_type_predicate_name());
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
         unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
+            (&raw const repr)
+                .cast::<TsTypePredicateNameData<B>>()
+                .read()
         }
     }
     #[inline]
-    pub fn ts_enum_member_name_data(&self, node: TsEnumMemberName) -> TsEnumMemberNameData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn ts_enum_member_name_data(&self, node: TsEnumMemberName<B>) -> TsEnumMemberNameData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_enum_member_name());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<TsEnumMemberNameData<B>>().read() }
     }
     #[inline]
-    pub fn ts_module_name_data(&self, node: TsModuleName) -> TsModuleNameData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn ts_module_name_data(&self, node: TsModuleName<B>) -> TsModuleNameData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_module_name());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<TsModuleNameData<B>>().read() }
     }
     #[inline]
-    pub fn ts_module_body_data(&self, node: TsModuleBody) -> TsModuleBodyData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn ts_module_body_data(&self, node: TsModuleBody<B>) -> TsModuleBodyData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_ts_module_body());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<TsModuleBodyData<B>>().read() }
     }
     #[inline]
-    pub fn ts_module_reference_data(&self, node: TsModuleReference) -> TsModuleReferenceData {
-        match unsafe { *self.nodes.kind_unchecked(node.0) } {
+    pub fn ts_module_reference_data(&self, node: TsModuleReference<B>) -> TsModuleReferenceData<B> {
+        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::IdentifierReference => TsModuleReferenceData::TsTypeName(TsTypeName(node.0)),
             NodeKind::TsQualifiedName => TsModuleReferenceData::TsTypeName(TsTypeName(node.0)),
             NodeKind::TsExternalModuleReference => {
@@ -9974,66 +12531,65 @@ impl<'a> Ast<'a> {
         }
     }
     #[inline]
-    pub fn jsx_element_name_data(&self, node: JsxElementName) -> JsxElementNameData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn jsx_element_name_data(&self, node: JsxElementName<B>) -> JsxElementNameData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_jsx_element_name());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<JsxElementNameData<B>>().read() }
     }
     #[inline]
     pub fn jsx_member_expression_object_data(
         &self,
-        node: JsxMemberExpressionObject,
-    ) -> JsxMemberExpressionObjectData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+        node: JsxMemberExpressionObject<B>,
+    ) -> JsxMemberExpressionObjectData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_jsx_member_expression_object());
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
         unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
+            (&raw const repr)
+                .cast::<JsxMemberExpressionObjectData<B>>()
+                .read()
         }
     }
     #[inline]
-    pub fn jsx_attribute_name_data(&self, node: JsxAttributeName) -> JsxAttributeNameData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn jsx_attribute_name_data(&self, node: JsxAttributeName<B>) -> JsxAttributeNameData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_jsx_attribute_name());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<JsxAttributeNameData<B>>().read() }
     }
     #[inline]
-    pub fn jsx_attribute_item_data(&self, node: JsxAttributeItem) -> JsxAttributeItemData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn jsx_attribute_item_data(&self, node: JsxAttributeItem<B>) -> JsxAttributeItemData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_jsx_attribute_item());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<JsxAttributeItemData<B>>().read() }
     }
     #[inline]
-    pub fn jsx_attribute_value_data(&self, node: JsxAttributeValue) -> JsxAttributeValueData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn jsx_attribute_value_data(&self, node: JsxAttributeValue<B>) -> JsxAttributeValueData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_jsx_attribute_value());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<JsxAttributeValueData<B>>().read() }
     }
     #[inline]
-    pub fn jsx_expression_data(&self, node: JsxExpression) -> JsxExpressionData {
-        match unsafe { *self.nodes.kind_unchecked(node.0) } {
+    pub fn jsx_expression_data(&self, node: JsxExpression<B>) -> JsxExpressionData<B> {
+        match unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) } {
             NodeKind::IdentifierReference => JsxExpressionData::Expr(Expr(node.0)),
             NodeKind::ThisExpression => JsxExpressionData::Expr(Expr(node.0)),
             NodeKind::Super => JsxExpressionData::Expr(Expr(node.0)),
@@ -10081,14 +12637,13 @@ impl<'a> Ast<'a> {
         }
     }
     #[inline]
-    pub fn jsx_child_data(&self, node: JsxChild) -> JsxChildData {
-        let kind = unsafe { *self.nodes.kind_unchecked(node.0) };
+    pub fn jsx_child_data(&self, node: JsxChild<B>) -> JsxChildData<B> {
+        let kind = unsafe { *self.nodes.kind_unchecked(node.0.into_raw()) };
         debug_assert!(kind.is_jsx_child());
-        unsafe {
-            std::mem::transmute(AstEnumDataRepr {
-                kind,
-                node_id: node.0,
-            })
-        }
+        let repr = AstEnumDataRepr {
+            kind,
+            node_id: node.0,
+        };
+        unsafe { (&raw const repr).cast::<JsxChildData<B>>().read() }
     }
 }

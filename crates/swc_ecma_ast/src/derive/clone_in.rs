@@ -3,22 +3,22 @@ use crate::{
     FormalParameterKind, FunctionType, ImportOrExportKind, ImportPhase, LogicalOperator,
     MethodDefinitionKind, PropertyKind, SourceType, Span, SubRange, TsMappedTypeModifier,
     TsMethodSignatureKind, TsModuleDeclarationKind, TsTypeOperatorKind, UnaryOperator,
-    UpdateOperator, VariableKind, node_id::SubRangeNode,
+    UpdateOperator, VariableKind, brand::Brand, node_id::SubRangeNode,
 };
 
-pub trait CloneIn<'a>: Sized {
+pub trait CloneIn<'a, B = Brand<'static>>: Sized {
     type Cloned;
 
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned;
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned;
 }
 
 macro_rules! impl_clone_in_trivial {
     ($i:ident) => {
-        impl<'a> CloneIn<'a> for $i {
+        impl<'a, B> CloneIn<'a, B> for $i {
             type Cloned = $i;
 
-            fn clone_in(&self, _ast: &mut Ast<'a>) -> Self::Cloned {
-                self.clone()
+            fn clone_in(&self, _ast: &mut Ast<'a, B>) -> Self::Cloned {
+                *self
             }
         }
     };
@@ -46,10 +46,11 @@ impl_clone_in_trivial!(TsTypeOperatorKind);
 impl_clone_in_trivial!(TsMethodSignatureKind);
 impl_clone_in_trivial!(TsModuleDeclarationKind);
 impl_clone_in_trivial!(TsMappedTypeModifier);
-impl<'a, C, T: CloneIn<'a, Cloned = C>> CloneIn<'a> for Vec<T> {
+
+impl<'a, B, C, T: CloneIn<'a, B, Cloned = C>> CloneIn<'a, B> for Vec<T> {
     type Cloned = Vec<C>;
 
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let mut cloned = Vec::with_capacity(self.len());
         for item in self {
             cloned.push(item.clone_in(ast));
@@ -58,22 +59,22 @@ impl<'a, C, T: CloneIn<'a, Cloned = C>> CloneIn<'a> for Vec<T> {
     }
 }
 
-impl<'a, C, T: CloneIn<'a, Cloned = C>> CloneIn<'a> for Option<T> {
+impl<'a, B, C, T: CloneIn<'a, B, Cloned = C>> CloneIn<'a, B> for Option<T> {
     type Cloned = Option<C>;
 
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         self.as_ref().map(|it| it.clone_in(ast))
     }
 }
 
-impl<'a, C, T> CloneIn<'a> for SubRange<T>
+impl<'a, B, C, T> CloneIn<'a, B> for SubRange<T>
 where
-    C: SubRangeNode,
-    T: CloneIn<'a, Cloned = C> + SubRangeNode,
+    C: SubRangeNode<B>,
+    T: CloneIn<'a, B, Cloned = C> + SubRangeNode<B>,
 {
     type Cloned = SubRange<C>;
 
-    fn clone_in(&self, ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, ast: &mut Ast<'a, B>) -> Self::Cloned {
         let mut ids = Vec::with_capacity(self.len());
         for id in self.iter() {
             let node = ast.get_node_in_sub_range(id);
@@ -83,18 +84,18 @@ where
     }
 }
 
-impl<'a> CloneIn<'a> for AstUtf8 {
+impl<'a, B> CloneIn<'a, B> for AstUtf8<B> {
     type Cloned = Self;
 
-    fn clone_in(&self, _ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, _ast: &mut Ast<'a, B>) -> Self::Cloned {
         *self
     }
 }
 
-impl<'a> CloneIn<'a> for AstWtf8 {
+impl<'a, B> CloneIn<'a, B> for AstWtf8<B> {
     type Cloned = Self;
 
-    fn clone_in(&self, _ast: &mut Ast<'a>) -> Self::Cloned {
+    fn clone_in(&self, _ast: &mut Ast<'a, B>) -> Self::Cloned {
         *self
     }
 }

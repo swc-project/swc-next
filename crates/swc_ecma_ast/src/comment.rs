@@ -35,8 +35,7 @@ impl Comment {
     }
 
     pub fn value(&self, source: &[u8]) -> AstUtf8 {
-        let start = self.span.start;
-        let head = match source[start as usize] {
+        let head = match source[self.span.start as usize] {
             b'<' => 4,
             b'-' => 3,
             _ => 2,
@@ -46,10 +45,21 @@ impl Comment {
         } else {
             0
         };
+        AstUtf8::new(self.span.start + head, self.span.end - tail)
+    }
 
-        AstUtf8 {
-            start: self.span.start + head,
-            end: self.span.end - tail,
+    /// Returns the comment's text inside `source` if `self.span` identifies a
+    /// valid UTF-8 comment range in `source`.
+    #[inline]
+    pub fn text<'a>(&self, source: &'a str) -> Option<&'a str> {
+        let raw = source.get(self.span.start as usize..self.span.end as usize)?;
+        match self.kind {
+            CommentKind::Block => raw.strip_prefix("/*")?.strip_suffix("*/"),
+            CommentKind::Line => raw
+                .strip_prefix("//")
+                .or_else(|| raw.strip_prefix("<!--"))
+                .or_else(|| raw.strip_prefix("-->"))
+                .or_else(|| raw.strip_prefix("#!")),
         }
     }
 }

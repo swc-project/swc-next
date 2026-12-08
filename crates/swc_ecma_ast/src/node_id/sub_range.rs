@@ -1,14 +1,18 @@
 use std::marker::PhantomData;
 
-use crate::{Ast, AstNode, ExtraDataId, ExtraDataUnit, NodeId};
+use crate::{
+    Ast, ExtraDataId, ExtraDataUnit,
+    brand::Brand,
+    node_id::{AstNode, NodeId},
+};
 
-use super::sealed::SubRangeNode as SealedSubRangeNode;
+use super::sealed::{AstNode as SealedAstNode, SubRangeNode as SealedSubRangeNode};
 
 /// Internal dispatch for node and optional-node entries in extra-data lists.
 ///
 /// Implementations are restricted to nodes and optional nodes in this crate.
 /// This trait is not re-exported from the AST crate.
-pub trait SubRangeNode: Sized + SealedSubRangeNode {
+pub trait SubRangeNode<B = Brand<'static>>: Sized + SealedSubRangeNode {
     fn into_raw_node_id(self) -> u32;
 
     /// # Safety
@@ -16,38 +20,38 @@ pub trait SubRangeNode: Sized + SealedSubRangeNode {
     unsafe fn from_raw_node_id(raw: u32) -> Self;
 }
 
-impl<T: AstNode> SealedSubRangeNode for T {}
+impl<T: SealedAstNode> SealedSubRangeNode for T {}
 
-impl<T: AstNode> SubRangeNode for T {
+impl<B, T: AstNode<B>> SubRangeNode<B> for T {
     #[inline]
     fn into_raw_node_id(self) -> u32 {
-        self.node_id().index() as u32
+        self.node_id().raw()
     }
 
     #[inline]
     unsafe fn from_raw_node_id(raw: u32) -> Self {
-        unsafe { T::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) }
+        unsafe { T::from_node_id_unchecked(NodeId::new(raw)) }
     }
 }
 
-impl<T: AstNode> SealedSubRangeNode for Option<T> {}
+impl<T: SealedAstNode> SealedSubRangeNode for Option<T> {}
 
-impl<T: AstNode> SubRangeNode for Option<T> {
+impl<B, T: AstNode<B>> SubRangeNode<B> for Option<T> {
     #[inline]
     fn into_raw_node_id(self) -> u32 {
-        self.map_or(u32::MAX, |node| node.node_id().index() as u32)
+        self.map_or(u32::MAX, |node| node.node_id().raw())
     }
 
     #[inline]
     unsafe fn from_raw_node_id(raw: u32) -> Self {
-        (raw != u32::MAX)
-            .then(|| unsafe { T::from_node_id_unchecked(NodeId::from_raw_unchecked(raw)) })
+        (raw != u32::MAX).then(|| unsafe { T::from_node_id_unchecked(NodeId::new(raw)) })
     }
 }
 
 /// A typed range of values in the AST extra-data arena.
 ///
-/// It only contains the start and end of the range in [crate::ast_list::NodeList].
+/// Because AST node types `T` carry an invariant brand `'id`, `SubRange<T>` is
+/// automatically invariant in `'id` without an extra lifetime parameter.
 #[repr(C)]
 #[derive(Debug, Hash)]
 pub struct SubRange<T> {
@@ -57,6 +61,7 @@ pub struct SubRange<T> {
 }
 
 impl<T> Clone for SubRange<T> {
+    #[inline]
     fn clone(&self) -> Self {
         *self
     }
@@ -65,6 +70,7 @@ impl<T> Clone for SubRange<T> {
 impl<T> Copy for SubRange<T> {}
 
 impl<T> SubRange<T> {
+    #[inline]
     pub(crate) fn new(start: ExtraDataId, end: ExtraDataId) -> Self {
         Self {
             start,
@@ -73,6 +79,16 @@ impl<T> SubRange<T> {
         }
     }
 
+    #[inline]
+    pub(crate) fn rebrand<U>(self) -> SubRange<U> {
+        SubRange {
+            start: self.start,
+            end: self.end,
+            _phantom: PhantomData,
+        }
+    }
+
+    #[inline]
     pub fn empty() -> Self {
         Self {
             start: ExtraDataId::from_raw(0),
@@ -81,15 +97,18 @@ impl<T> SubRange<T> {
         }
     }
 
+    #[inline]
     pub fn len(self) -> usize {
         self.end.index() - self.start.index()
     }
 
+    #[inline]
     pub fn is_empty(self) -> bool {
         self.len() == 0
     }
 
     /// Similar to `Vec::remove(0)`.
+    #[inline]
     pub fn remove_first(&mut self) -> NodeExtraDataId<T> {
         assert!(!self.is_empty());
         let start = self.start;
@@ -100,6 +119,7 @@ impl<T> SubRange<T> {
         }
     }
 
+    #[inline]
     pub fn get(self, index: usize) -> Option<NodeExtraDataId<T>> {
         if index < self.len() {
             let id = self.start + index;
@@ -111,6 +131,7 @@ impl<T> SubRange<T> {
         None
     }
 
+    #[inline]
     pub fn first(self) -> Option<NodeExtraDataId<T>> {
         if self.is_empty() {
             return None;
@@ -122,6 +143,7 @@ impl<T> SubRange<T> {
         })
     }
 
+    #[inline]
     pub fn last(self) -> Option<NodeExtraDataId<T>> {
         if self.is_empty() {
             return None;
@@ -133,6 +155,7 @@ impl<T> SubRange<T> {
         })
     }
 
+    #[inline]
     pub fn iter(self) -> SubRangeIterator<T> {
         SubRangeIterator {
             cur: self.start,
@@ -141,6 +164,7 @@ impl<T> SubRange<T> {
         }
     }
 
+    #[inline]
     pub fn split_off(&mut self, at: usize) -> Self {
         if at > self.len() {
             panic!(
@@ -161,9 +185,12 @@ impl<T> SubRange<T> {
     }
 }
 
-impl<T: SubRangeNode> SubRange<T> {
+impl<T> SubRange<T> {
     #[inline]
-    pub fn replace_slot<'a>(self, ast: &mut Ast<'a>, at: NodeExtraDataId<T>, new: T) {
+    pub fn replace_slot<'a, B>(self, ast: &mut Ast<'a, B>, at: NodeExtraDataId<T>, new: T)
+    where
+        T: SubRangeNode<B>,
+    {
         // SAFETY: A typed sub-range index identifies a slot assigned to `T`.
         unsafe {
             *ast.extra_data.get_unchecked_mut(at.inner) =
@@ -172,16 +199,29 @@ impl<T: SubRangeNode> SubRange<T> {
     }
 
     #[inline]
-    pub fn get_node<'a>(self, ast: &Ast<'a>, index: usize) -> Option<T> {
+    pub fn get_node<'a, B>(self, ast: &Ast<'a, B>, index: usize) -> Option<T>
+    where
+        T: SubRangeNode<B>,
+    {
         self.get(index).map(|id| ast.get_node_in_sub_range(id))
     }
 }
 
-#[derive(Clone)]
 pub struct SubRangeIterator<T> {
     cur: ExtraDataId,
     end: ExtraDataId,
     _phantom: PhantomData<T>,
+}
+
+impl<T> Clone for SubRangeIterator<T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        Self {
+            cur: self.cur,
+            end: self.end,
+            _phantom: PhantomData,
+        }
+    }
 }
 
 impl<T> Iterator for SubRangeIterator<T> {
@@ -203,7 +243,15 @@ impl<T> Iterator for SubRangeIterator<T> {
             _phantom: PhantomData,
         })
     }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let len = self.end.index() - self.cur.index();
+        (len, Some(len))
+    }
 }
+
+impl<T> ExactSizeIterator for SubRangeIterator<T> {}
 
 impl<T> DoubleEndedIterator for SubRangeIterator<T> {
     fn next_back(&mut self) -> Option<Self::Item> {
@@ -225,14 +273,24 @@ impl<T> DoubleEndedIterator for SubRangeIterator<T> {
 }
 
 /// A typed index for a value inside a [`SubRange`].
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 pub struct NodeExtraDataId<T> {
     inner: ExtraDataId,
     _phantom: PhantomData<T>,
 }
 
-impl<'a> Ast<'a> {
-    pub fn get_node_in_sub_range<T: SubRangeNode>(&self, id: NodeExtraDataId<T>) -> T {
+impl<T> Clone for NodeExtraDataId<T> {
+    #[inline]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T> Copy for NodeExtraDataId<T> {}
+
+impl<'a, B> Ast<'a, B> {
+    #[inline]
+    pub fn get_node_in_sub_range<T: SubRangeNode<B>>(&self, id: NodeExtraDataId<T>) -> T {
         // SAFETY: A typed sub-range index identifies a slot containing `T`.
         unsafe { T::from_raw_node_id(self.extra_data.get_unchecked(id.inner).optional_node_id) }
     }

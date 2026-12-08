@@ -1,29 +1,29 @@
-use crate::DUMMY_SP;
+use crate::{Ast, DUMMY_SP, brand::Brand};
 
-pub trait GetSpan: Copy {
-    fn span(self, ast: &crate::Ast<'_>) -> crate::Span;
+pub trait GetSpan<B = Brand<'static>>: Copy {
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span;
 
     #[inline]
-    fn span_lo(self, ast: &crate::Ast<'_>) -> u32 {
+    fn span_lo(self, ast: &Ast<'_, B>) -> u32 {
         self.span(ast).start
     }
 
     #[inline]
-    fn span_hi(self, ast: &crate::Ast<'_>) -> u32 {
+    fn span_hi(self, ast: &Ast<'_, B>) -> u32 {
         self.span(ast).end
     }
 }
 
-pub trait SetSpan: Copy {
-    fn set_span(self, ast: &mut crate::Ast<'_>, span: crate::Span);
+pub trait SetSpan<B = Brand<'static>>: Copy {
+    fn set_span(self, ast: &mut Ast<'_, B>, span: crate::Span);
 }
 
-impl<S> GetSpan for Option<S>
+impl<B, S> GetSpan<B> for Option<S>
 where
-    S: GetSpan,
+    S: GetSpan<B>,
 {
     #[inline]
-    fn span(self, ast: &crate::Ast<'_>) -> crate::Span {
+    fn span(self, ast: &Ast<'_, B>) -> crate::Span {
         match self {
             Some(s) => s.span(ast),
             None => DUMMY_SP,

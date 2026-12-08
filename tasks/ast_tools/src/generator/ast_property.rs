@@ -5,7 +5,7 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
 use super::ast_node::concrete_node_kinds;
-use super::ast_payload::{direct_payload_field, payload_member};
+use super::ast_payload::{direct_payload_field, direct_to_raw, payload_member, raw_to_direct};
 use crate::{
     AST_CRATE_PATH,
     output::{RawOutput, RustOutput, output_path},
@@ -73,7 +73,7 @@ fn generate_property_for_struct(ast: &AstStruct, schema: &Schema) -> TokenStream
     );
 
     quote! {
-        impl #name {
+        impl<B> #name<B> {
             #field_getters
             #field_setters
         }
@@ -93,16 +93,16 @@ fn generate_flags_property_accessors(
         let field_name = format_ident!("{}", field.name);
         let field_ty = &schema.types[field.type_id];
         let getter_name = safe_ident(&field.name.to_case(Case::Snake));
-        let ret_ty = field_ty.repr_ident(schema);
+        let ret_ty = field_ty.branded_repr_ident(schema);
 
         assert!(
             field.attrs.invalidates.is_empty(),
             "flags fields do not support invalidations"
         );
         let raw_expr = if shift == 0 {
-            quote!(unsafe { *ast.nodes.flags_unchecked(self.0) } & #mask)
+            quote!(unsafe { *ast.nodes.flags_unchecked(self.0.into_raw()) } & #mask)
         } else {
-            quote!((unsafe { *ast.nodes.flags_unchecked(self.0) } >> #shift) & #mask)
+            quote!((unsafe { *ast.nodes.flags_unchecked(self.0.into_raw()) } >> #shift) & #mask)
         };
         let read_expr = match field_ty {
             AstType::Primitive(p) if p.name == "bool" => quote!((#raw_expr) != 0),
@@ -114,7 +114,7 @@ fn generate_flags_property_accessors(
 
         field_getters.extend(quote! {
             #[inline]
-            pub fn #getter_name<'a>(self, ast: &crate::Ast<'a>) -> #ret_ty {
+            pub fn #getter_name<'a>(self, ast: &Ast<'a, B>) -> #ret_ty {
                 #read_expr
             }
         });
@@ -128,8 +128,8 @@ fn generate_flags_property_accessors(
         };
         field_setters.extend(quote! {
             #[inline]
-            pub fn #setter_name<'a>(self, ast: &mut crate::Ast<'a>, #field_name: #ret_ty) {
-                let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0) };
+            pub fn #setter_name<'a>(self, ast: &mut Ast<'a, B>, #field_name: #ret_ty) {
+                let slot = unsafe { ast.nodes.flags_mut_unchecked(self.0.into_raw()) };
                 *slot = (*slot & #clear_mask) | #shifted_val;
             }
         });
@@ -149,14 +149,14 @@ fn generate_inline_property_accessors(
         let field_name = format_ident!("{}", field.name);
         let field_ty = &schema.types[field.type_id];
         let getter_name = safe_ident(&field.name.to_case(Case::Snake));
-        let ret_ty = field_ty.repr_ident(schema);
+        let ret_ty = field_ty.branded_repr_ident(schema);
 
         let member = payload_member(ast);
         let stored_field = safe_ident(&field.name);
         let read_expr = generate_inline_read(field_ty, schema, &member, &stored_field, byte_size);
         field_getters.extend(quote! {
             #[inline]
-            pub fn #getter_name<'a>(self, ast: &crate::Ast<'a>) -> #ret_ty {
+            pub fn #getter_name<'a>(self, ast: &Ast<'a, B>) -> #ret_ty {
                 #read_expr
             }
         });
@@ -174,7 +174,7 @@ fn generate_inline_property_accessors(
         );
         field_setters.extend(quote! {
             #[inline]
-            pub fn #setter_name<'a>(self, ast: &mut crate::Ast<'a>, #field_name: #ret_ty) {
+            pub fn #setter_name<'a>(self, ast: &mut Ast<'a, B>, #field_name: #ret_ty) {
                 #write_expr
             }
         });
@@ -190,9 +190,10 @@ fn generate_inline_read(
     byte_size: usize,
 ) -> TokenStream {
     if direct_payload_field(field_ty, schema) {
-        return quote! {
-            unsafe { ast.nodes.data_unchecked(self.0).#member.#stored_field }
-        };
+        return raw_to_direct(
+            field_ty,
+            quote!(unsafe { ast.nodes.data_unchecked(self.0.into_raw()).#member.#stored_field }),
+        );
     }
     let extract_expr = generate_extract_bits(member, stored_field, byte_size);
     let cast_expr = if byte_size == std::mem::size_of::<u64>() {
@@ -215,17 +216,17 @@ fn generate_extract_bits(
 ) -> TokenStream {
     if byte_size == std::mem::size_of::<u64>() {
         return quote! {
-            let raw = unsafe { ast.nodes.data_unchecked(self.0).#member.#stored_field };
+            let raw = unsafe { ast.nodes.data_unchecked(self.0.into_raw()).#member.#stored_field };
         };
     }
 
     if byte_size == 4 {
         quote! {
-            let raw = unsafe { ast.nodes.data_unchecked(self.0).#member.#stored_field };
+            let raw = unsafe { ast.nodes.data_unchecked(self.0.into_raw()).#member.#stored_field };
         }
     } else {
         quote! {
-            let raw = unsafe { ast.nodes.data_unchecked(self.0).#member.#stored_field as u32 };
+            let raw = unsafe { ast.nodes.data_unchecked(self.0.into_raw()).#member.#stored_field as u32 };
         }
     }
 }
@@ -246,25 +247,26 @@ fn generate_inline_write(
         } else {
             assert!(matches!(field_ty, AstType::Primitive(primitive) if primitive.name == "f64"));
             quote! {
-                if unsafe { ast.nodes.data_unchecked(self.0).#member.#stored_field }.to_bits()
+                if unsafe { ast.nodes.data_unchecked(self.0.into_raw()).#member.#stored_field }.to_bits()
                     == #field_name.to_bits() {
                     return;
                 }
             }
         };
+        let raw_val = direct_to_raw(field_ty, quote!(#field_name));
         return quote! {
             #change_guard
-            unsafe { ast.nodes.data_mut_unchecked(self.0).#member.#stored_field = #field_name; }
+            unsafe { ast.nodes.data_mut_unchecked(self.0.into_raw()).#member.#stored_field = #raw_val; }
             #invalidations
         };
     }
     let insert_expr = if byte_size >= 4 {
         quote! {
-            unsafe { ast.nodes.data_mut_unchecked(self.0).#member.#stored_field = field_val; }
+            unsafe { ast.nodes.data_mut_unchecked(self.0.into_raw()).#member.#stored_field = field_val; }
         }
     } else {
         quote! {
-            unsafe { ast.nodes.data_mut_unchecked(self.0).#member.#stored_field = field_val as _; }
+            unsafe { ast.nodes.data_mut_unchecked(self.0.into_raw()).#member.#stored_field = field_val as _; }
         }
     };
     let change_guard = (!invalidations.is_empty()).then(|| {
@@ -308,7 +310,7 @@ fn generate_extra_data_property_accessors(
     for (field_index, offset) in layout.extra_fields() {
         let field = &ast.fields[field_index];
         let field_name = format_ident!("{}", field.name);
-        let field_ty = &schema.types[field.type_id].repr_ident(schema);
+        let field_ty = &schema.types[field.type_id].branded_repr_ident(schema);
         let unit_count = extra_data_unit_count(&schema.types[field.type_id], schema);
         let data = if unit_count == 2 {
             quote!(ast.read_extra_data(offset))
@@ -321,7 +323,7 @@ fn generate_extra_data_property_accessors(
 
         field_getters.extend(quote! {
             #[inline]
-            pub fn #getter_name<'a>(self, ast: &crate::Ast<'a>) -> #field_ty {
+            pub fn #getter_name<'a>(self, ast: &Ast<'a, B>) -> #field_ty {
                 #offset_expr
                 unsafe {
                     #read_expr
@@ -351,7 +353,7 @@ fn generate_extra_data_offset(
         quote!(offset + #unit_count <= ast.extra_data.len())
     };
     quote! {
-        let start = unsafe { ast.nodes.data_unchecked(self.0).#member.extra_data_start.index() };
+        let start = unsafe { ast.nodes.data_unchecked(self.0.into_raw()).#member.extra_data_start.index() };
         let offset = unsafe { start.unchecked_add(#field_offset) };
         debug_assert!(#bounds_check);
         let offset = ExtraDataId::from_usize_unchecked(offset);
@@ -388,7 +390,7 @@ fn generate_extra_data_setter(
         let write = write(value);
         return quote! {
             #[inline]
-            pub fn #setter_name<'a>(self, ast: &mut crate::Ast<'a>, #field_name: #field_ty) {
+            pub fn #setter_name<'a>(self, ast: &mut Ast<'a, B>, #field_name: #field_ty) {
                 #extra_offset
                 unsafe { #write }
             }
@@ -405,7 +407,7 @@ fn generate_extra_data_setter(
     };
     quote! {
         #[inline]
-        pub fn #setter_name<'a>(self, ast: &mut crate::Ast<'a>, #field_name: #field_ty) {
+        pub fn #setter_name<'a>(self, ast: &mut Ast<'a, B>, #field_name: #field_ty) {
             let field_value = #value;
             #extra_offset
             let previous = unsafe {
@@ -457,10 +459,10 @@ fn generate_property_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
             }
         };
         let kind_load = has_contextual_variants
-            .then(|| quote!(let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };));
+            .then(|| quote!(let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };));
         is_variant.extend(quote! {
             #[inline]
-            pub fn #is_fn_name(self, ast: &Ast<'_>) -> bool {
+            pub fn #is_fn_name(self, ast: &Ast<'_, B>) -> bool {
                 #kind_load
                 #kind_check
             }
@@ -468,6 +470,8 @@ fn generate_property_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
 
         let as_fn_name = format_ident!("as_{}", variant.name.to_case(Case::Snake));
         let variant_type = schema.types[variant.type_id.unwrap()].repr_ident(schema);
+        let variant_branded_type =
+            schema.types[variant.type_id.unwrap()].branded_repr_ident(schema);
         let classified_kinds: Vec<_> = node_kind_names
             .into_iter()
             .filter(|node_kind| classified_node_kinds.insert(node_kind.clone()))
@@ -480,8 +484,8 @@ fn generate_property_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
         };
         as_variant.extend(quote! {
             #[inline]
-            pub fn #as_fn_name(self, ast: &Ast<'_>) -> Option<#variant_type> {
-                let kind = unsafe { *ast.nodes.kind_unchecked(self.0) };
+            pub fn #as_fn_name(self, ast: &Ast<'_, B>) -> Option<#variant_branded_type> {
+                let kind = unsafe { *ast.nodes.kind_unchecked(self.0.into_raw()) };
                 if #classified_check {
                     Some(#variant_type(self.0))
                 } else {
@@ -492,7 +496,7 @@ fn generate_property_for_enum(ast: &AstEnum, schema: &Schema) -> TokenStream {
     }
 
     quote! {
-        impl #name {
+        impl<B> #name<B> {
             #is_variant
             #as_variant
         }

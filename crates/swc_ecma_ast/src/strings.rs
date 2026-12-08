@@ -1,28 +1,78 @@
+use std::{
+    fmt,
+    hash::{Hash, Hasher},
+    marker::PhantomData,
+};
+
 use swc_next_allocator::{Allocator, hash_map::HashMap as ArenaHashMap, vec::ArenaVec, wtf8::Wtf8};
+
+use crate::brand::Brand;
 
 macro_rules! define_ast_string {
     ($name:ident) => {
         #[repr(C)]
-        #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-        pub struct $name {
+        pub struct $name<B = Brand<'static>> {
             pub(crate) start: u32,
             pub(crate) end: u32,
+            _brand: PhantomData<fn(B) -> B>,
         }
 
-        impl $name {
-            pub const EMPTY: Self = Self { start: 0, end: 0 };
+        impl<B> Clone for $name<B> {
+            #[inline(always)]
+            fn clone(&self) -> Self {
+                *self
+            }
+        }
 
-            /// Returns a string handle for the given source range.
-            ///
-            /// # Safety
-            ///
-            /// `start <= end <= source.len()` must hold, and both offsets must
-            /// be UTF-8 character boundaries. The handle must only be used with
-            /// an AST whose source is `source`.
+        impl<B> Copy for $name<B> {}
+
+        impl<B> PartialEq for $name<B> {
+            #[inline(always)]
+            fn eq(&self, other: &Self) -> bool {
+                self.start == other.start && self.end == other.end
+            }
+        }
+
+        impl<B> Eq for $name<B> {}
+
+        impl<B> Hash for $name<B> {
+            #[inline(always)]
+            fn hash<H: Hasher>(&self, state: &mut H) {
+                self.start.hash(state);
+                self.end.hash(state);
+            }
+        }
+
+        impl<B> fmt::Debug for $name<B> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.debug_struct(stringify!($name))
+                    .field("start", &self.start)
+                    .field("end", &self.end)
+                    .finish()
+            }
+        }
+
+        impl<B> Default for $name<B> {
             #[inline]
-            pub unsafe fn from_source_range(source: &str, start: u32, end: u32) -> Self {
-                debug_assert!(source.get(start as usize..end as usize).is_some());
-                Self { start, end }
+            fn default() -> Self {
+                Self::EMPTY
+            }
+        }
+
+        impl<B> $name<B> {
+            pub const EMPTY: Self = Self {
+                start: 0,
+                end: 0,
+                _brand: PhantomData,
+            };
+
+            #[inline]
+            pub(crate) const fn new(start: u32, end: u32) -> Self {
+                Self {
+                    start,
+                    end,
+                    _brand: PhantomData,
+                }
             }
 
             #[inline]
@@ -35,6 +85,26 @@ macro_rules! define_ast_string {
             pub const fn is_empty(self) -> bool {
                 self.start == self.end
             }
+
+            #[inline]
+            pub(crate) const fn rebrand<U>(self) -> $name<U> {
+                $name::new(self.start, self.end)
+            }
+        }
+
+        impl $name<Brand<'static>> {
+            /// Returns a string handle for the given source range.
+            ///
+            /// # Safety
+            ///
+            /// `start <= end <= source.len()` must hold, and both offsets must
+            /// be UTF-8 character boundaries. The handle must only be used with
+            /// an AST whose source is `source`.
+            #[inline]
+            pub unsafe fn from_source_range(source: &str, start: u32, end: u32) -> Self {
+                debug_assert!(source.get(start as usize..end as usize).is_some());
+                Self::new(start, end)
+            }
         }
     };
 }
@@ -43,13 +113,10 @@ define_ast_string!(AstUtf8);
 define_ast_string!(AstWtf8);
 
 #[allow(dead_code)]
-impl AstUtf8 {
+impl<B> AstUtf8<B> {
     #[inline]
     pub(crate) const fn from_raw(raw: u64) -> Self {
-        Self {
-            start: raw as u32,
-            end: (raw >> 32) as u32,
-        }
+        Self::new(raw as u32, (raw >> 32) as u32)
     }
 
     #[inline]
@@ -58,13 +125,10 @@ impl AstUtf8 {
     }
 }
 
-impl From<AstUtf8> for AstWtf8 {
+impl<B> From<AstUtf8<B>> for AstWtf8<B> {
     #[inline]
-    fn from(value: AstUtf8) -> Self {
-        Self {
-            start: value.start,
-            end: value.end,
-        }
+    fn from(value: AstUtf8<B>) -> Self {
+        Self::new(value.start, value.end)
     }
 }
 
@@ -87,13 +151,13 @@ impl<'a> StringPool<'a> {
     }
 
     #[inline]
-    pub fn get_utf8(&self, id: AstUtf8) -> &'a str {
+    pub fn get_utf8<B>(&self, id: AstUtf8<B>) -> &'a str {
         // SAFETY: `AstUtf8` is guaranteed to reference valid UTF-8.
         unsafe { std::str::from_utf8_unchecked(self.get_bytes(id.start, id.end)) }
     }
 
     #[inline]
-    pub fn get_wtf8(&self, id: AstWtf8) -> &'a Wtf8 {
+    pub fn get_wtf8<B>(&self, id: AstWtf8<B>) -> &'a Wtf8 {
         // SAFETY: `AstWtf8` is guaranteed to reference valid WTF-8.
         unsafe { Wtf8::from_bytes_unchecked(self.get_bytes(id.start, id.end)) }
     }
@@ -156,15 +220,15 @@ impl<'a> StringPool<'a> {
     }
 
     #[inline]
-    pub fn add_utf8(&mut self, text: &str) -> AstUtf8 {
+    pub fn add_utf8<B>(&mut self, text: &str) -> AstUtf8<B> {
         let (start, end) = self.add_bytes(text.as_bytes());
-        AstUtf8 { start, end }
+        AstUtf8::new(start, end)
     }
 
     #[inline]
-    pub fn add_wtf8(&mut self, text: &Wtf8) -> AstWtf8 {
+    pub fn add_wtf8<B>(&mut self, text: &Wtf8) -> AstWtf8<B> {
         let (start, end) = self.add_bytes(text.as_bytes());
-        AstWtf8 { start, end }
+        AstWtf8::new(start, end)
     }
 
     fn add_bytes(&mut self, text: &[u8]) -> (u32, u32) {
