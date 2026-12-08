@@ -1865,7 +1865,8 @@ impl Reduction {
         }
         let items = params.items(ast);
         let arguments = call.arguments(ast);
-        let mut values = FxHashMap::default();
+        // A nested call also reads the parameters of the calls around it.
+        let mut values = outer.clone();
         for index in 0..items.len().max(arguments.len()) {
             let argument = match arguments
                 .get_node(ast, index)
