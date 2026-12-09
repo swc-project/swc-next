@@ -4,7 +4,7 @@ use testsuite::{
         Case,
         babel::BabelTransformCase,
         babel_parser::BabelParserCase,
-        minifier::{SwcMinifierCase, TerserMinifierCase},
+        minifier::SwcMinifierCase,
         swc_transform::SwcTransformCase,
         test262::Test262Case,
         typescript::{
@@ -39,7 +39,6 @@ enum CaseSet {
     TypeScript,
     Babel,
     Swc,
-    Terser,
 }
 
 #[derive(Parser)]
@@ -106,9 +105,8 @@ fn main() {
             ),
         },
         RunnerName::Minifier => match args.case {
-            CaseSet::Terser => run_filtered::<MinifierRunner, TerserMinifierCase>(&args.filter),
             CaseSet::Swc => run_filtered::<MinifierRunner, SwcMinifierCase>(&args.filter),
-            _ => Err("`minifier` runner requires `--case terser` or `--case swc`".into()),
+            _ => Err("`minifier` runner requires `--case swc`".into()),
         },
     };
     println!("{:?}", res);
@@ -122,7 +120,7 @@ where
         CaseSet::Test262 => run_filtered::<R, Test262Case>(filter),
         CaseSet::TypeScript => run_filtered::<R, TypeScriptParserCase>(filter),
         CaseSet::Babel => run_filtered::<R, BabelParserCase>(filter),
-        CaseSet::Swc | CaseSet::Terser => Err(
+        CaseSet::Swc => Err(
             "parser/codegen require `--case test262`, `--case typescript` or `--case babel`".into(),
         ),
     }

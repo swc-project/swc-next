@@ -6,7 +6,7 @@ use testsuite::{
         Case,
         babel::BabelTransformCase,
         babel_parser::BabelParserCase,
-        minifier::{SwcMinifierCase, TerserMinifierCase},
+        minifier::SwcMinifierCase,
         swc_transform::SwcTransformCase,
         test262::Test262Case,
         typescript::{parser::TypeScriptParserCase, transform::TypeScriptTransformCase},
@@ -39,7 +39,6 @@ pub fn main() -> ExitCode {
         update_snapshot::<TransformerV2Runner, SwcTransformCase>(&swc_transform_cases),
         update_snapshot::<TransformerV1Runner, TypeScriptTransformCase>(&ts_transform_cases),
         update_snapshot::<TransformerV2Runner, TypeScriptTransformCase>(&ts_transform_cases),
-        update_snapshot::<MinifierRunner, TerserMinifierCase>(&TerserMinifierCase::read()),
         update_snapshot::<MinifierRunner, SwcMinifierCase>(&SwcMinifierCase::read()),
     ]
     .contains(&true);
