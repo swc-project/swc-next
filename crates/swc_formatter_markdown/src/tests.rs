@@ -683,22 +683,19 @@ fn prose() {
         assert_eq!(format(source, wide, syntax), source);
 
         let source = "[[hello\nworld\\]\n]]\n\n[hello world\\]]: target\n";
-        assert_eq!(
-            format(source, wide, syntax),
-            "[[hello world\\] ]]\n\n[hello world\\]]: target\n"
-        );
+        let folded = "[[hello world\\] ]]\n\n[hello world\\]]: target\n";
+        let expected = if syntax == preserve { source } else { folded };
+        assert_eq!(format(source, wide, syntax), expected);
 
         let source = "\\[[hello\nworld]]\n\n[hello world]: target\n";
-        assert_eq!(
-            format(source, wide, syntax),
-            "\\[[hello world]]\n\n[hello world]: target\n"
-        );
+        let folded = "\\[[hello world]]\n\n[hello world]: target\n";
+        let expected = if syntax == preserve { source } else { folded };
+        assert_eq!(format(source, wide, syntax), expected);
 
         let source = "[ [hello\nworld]]\n\n[hello world]: target\n";
-        assert_eq!(
-            format(source, wide, syntax),
-            "[ [hello world]]\n\n[hello world]: target\n"
-        );
+        let folded = "[ [hello world]]\n\n[hello world]: target\n";
+        let expected = if syntax == preserve { source } else { folded };
+        assert_eq!(format(source, wide, syntax), expected);
 
         let source = "\\ [[hello\nworld]]\n\n[hello world]: target\n";
         assert_eq!(format(source, wide, syntax), source);
@@ -1001,14 +998,37 @@ fn inline_links() {
         assert_eq!(format(source, layout, syntax), source);
 
         let source = "[hello\nworld][]\n\n[hello world]: target\n";
-        assert_eq!(
-            format(source, layout, syntax),
-            "[hello world][]\n\n[hello world]: target\n"
-        );
+        let folded = "[hello world][]\n\n[hello world]: target\n";
+        let expected = if prose_wrap == ProseWrap::Preserve {
+            source
+        } else {
+            folded
+        };
+        assert_eq!(format(source, layout, syntax), expected);
 
         let source = "[hello  \nworld][ref]\n\n[ref]: target\n";
         assert_eq!(format(source, layout, syntax), source);
     }
+
+    let source = "See *[Using\nderive]*.\n\n[Using derive]: https://serde.rs/derive.html\n";
+    let expected = "See _[Using\nderive]_.\n\n[Using derive]: https://serde.rs/derive.html\n";
+    assert_eq!(format(source, layout, options), expected);
+
+    let source = "- a [regular\n  expression] engine\n\n[regular expression]: target\n";
+    assert_eq!(format(source, layout, options), source);
+
+    let source = "A [regular expression \nengine].\n\n[regular expression engine]: target\n";
+    let expected = "A [regular expression\nengine].\n\n[regular expression engine]: target\n";
+    assert_eq!(format(source, layout, options), expected);
+
+    let source = "See [foo\\ \nbar].\n\n[foo\\ bar]: /x\n";
+    assert_eq!(format(source, layout, options), source);
+
+    let source = "![a\nb][]\n\n[a b]: image.png\n";
+    assert_eq!(
+        format(source, layout, options),
+        "![a b][]\n\n[a b]: image.png\n"
+    );
 }
 
 #[test]
