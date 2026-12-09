@@ -41,5 +41,5 @@ Run from the workspace root:
 
 ```sh
 cargo test -p swc_next_ecma_minifier --locked
-cargo test -p swc_next_ecma_minifier --test fixtures -- preserve/script
+cargo test -p swc_next_ecma_minifier --test fixtures --locked
 ```

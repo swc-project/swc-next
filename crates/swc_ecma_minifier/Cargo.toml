@@ -18,14 +18,8 @@ swc_next_ecma_ast      = { workspace = true }
 swc_next_ecma_semantic = { workspace = true }
 
 [dev-dependencies]
-libtest-mimic = { workspace = true }
-serde_json    = { workspace = true }
-swc_next      = { workspace = true, features = ["js_minifier", "serde"] }
+serde_json = { workspace = true }
+swc_next   = { workspace = true, features = ["js_minifier", "serde"] }
 
 swc_next_ecma_codegen = { workspace = true }
 swc_next_ecma_parser  = { workspace = true }
-
-[[test]]
-name    = "fixtures"
-path    = "tests/fixtures.rs"
-harness = false
