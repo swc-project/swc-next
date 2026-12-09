@@ -5,6 +5,10 @@ description: minifySync inputs, compression and mangling options, source maps, a
 
 # Minifier
 
+:::warning
+The minifier is under active development. Its optimizations, behavior, and options are incomplete and may change.
+:::
+
 `minifySync` parses, minifies, and prints JavaScript source in a single call. It is exported by `@swc-next/minifier`.
 
 ## Signature

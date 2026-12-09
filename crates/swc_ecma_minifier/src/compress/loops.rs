@@ -15,10 +15,10 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, BindingIdentifier, BlockStatement, BreakStatement, Class, ContinueStatement, DeclData,
-    DoWhileStatement, Expr, ForInStatement, ForOfStatement, ForStatement, Function, GetSpan,
-    IdentifierReference, LogicalOperator, Stmt, StmtData, SwitchStatement, VariableDeclaration,
-    VariableKind, Visit, VisitWith, WhileStatement,
+    Ast, BindingIdentifier, BlockStatement, BreakStatement, CallExpression, Class,
+    ContinueStatement, DeclData, DoWhileStatement, Expr, ForInStatement, ForOfStatement,
+    ForStatement, Function, GetSpan, IdentifierReference, LogicalOperator, Stmt, StmtData,
+    SwitchStatement, VariableDeclaration, VariableKind, Visit, VisitWith, WhileStatement,
 };
 
 use super::{
@@ -81,8 +81,8 @@ impl Compressor {
     ///
     /// The loop test runs right before the body, in the same iteration
     /// environment, so only the names that the body block declares could
-    /// resolve differently. A test that mentions one of them, or `eval`, is
-    /// kept in the body.
+    /// resolve differently. A test that mentions one of them or calls
+    /// `eval` directly stays in the body.
     fn move_leading_breaks(
         &mut self,
         ast: &mut Ast<'_>,
@@ -361,7 +361,7 @@ impl<'a> Visit<'a> for BindingNames<'a, '_> {
     }
 }
 
-/// Whether `expressions` reference one of `names`, or `eval`, which can
+/// Whether `expressions` reference one of `names` or call `eval` directly, which can
 /// reference any name. Nested functions are searched too, because they
 /// resolve names where they are written.
 pub(super) fn mentions(ast: &Ast<'_>, expressions: &[Expr], names: &[&str]) -> bool {
@@ -395,9 +395,14 @@ impl<'a> Visit<'a> for Mentions<'a, '_> {
         self.ast
     }
 
+    fn visit_call_expression(&mut self, node: CallExpression) {
+        self.found |= crate::dynamic::direct_eval(self.ast, node).is_some();
+        node.visit_children_with(self);
+    }
+
     fn visit_identifier_reference(&mut self, node: IdentifierReference) {
         let name = self.ast.get_utf8(node.name(self.ast));
-        if name == "eval" || self.names.contains(&name) {
+        if self.names.contains(&name) {
             self.found = true;
         }
     }

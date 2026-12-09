@@ -1578,7 +1578,10 @@ impl Compressor {
                 let callee = call.callee(ast);
                 // A `super` call evaluates its arguments first.
                 if !matches!(ast.expr_data(callee), ExprData::Super(_)) {
-                    if self.refuses(ast, search, callee, |value| !value.callee) {
+                    // Replacing an alias with bare `eval` would make the call direct.
+                    if self.refuses(ast, search, callee, |value| {
+                        !value.callee || crate::dynamic::eval_reference(ast, value.value).is_some()
+                    }) {
                         return Walk::Fail;
                     }
                     visit!(reference callee, new => call.set_callee(ast, new));

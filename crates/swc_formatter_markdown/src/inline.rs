@@ -6,10 +6,11 @@ use std::{
 
 use swc_next_formatter_core::Writer;
 use swc_next_markdown_parser::{
-    Block, Definition, Dialect, Document, Inline, InlineKind, Link, LinkTarget, ReferenceKind,
-    SourceLine, Span, can_continue_link_definition, html_interrupts_paragraph,
-    interrupts_paragraph, is_standalone_html_tag, is_table_delimiter_row, link_suffix_fields,
-    liquid_block_delimiter, starts_display_math, starts_footnote_definition,
+    Block, BlockKind, Definition, Dialect, Document, Inline, InlineExtension, InlineKind, Link,
+    LinkTarget, ReferenceKind, SourceLine, Span, can_continue_link_definition,
+    html_interrupts_paragraph, interrupts_paragraph, is_standalone_html_tag,
+    is_table_delimiter_row, link_suffix_fields, liquid_block_delimiter, starts_display_math,
+    starts_footnote_definition,
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
 
@@ -186,7 +187,12 @@ impl<'a> InlineSource<'a> {
     }
 
     // Inline nodes, including children of links and emphasis, are visited in source order.
-    fn paragraph_break_prefix(&self, end: usize, separation: Separation) -> Option<LinePrefix> {
+    fn paragraph_break_prefix(
+        &self,
+        end: usize,
+        separation: Separation,
+        following: Option<&Inline>,
+    ) -> Option<LinePrefix> {
         let mut index = self.line_index.get();
         while let [previous, next, ..] = &self.lines[index..] {
             if previous.ending.end >= end {
@@ -195,7 +201,16 @@ impl<'a> InlineSource<'a> {
                     return None;
                 }
                 let source = self.document.source;
-                if next.indent_protects_paragraph(source, *previous) {
+                // Prose after a Liquid closer keeps the node inline when dedented.
+                if next.indent_protects_paragraph(source, *previous)
+                    && !following.is_some_and(|inline| {
+                        matches!(inline.kind, InlineKind::Extension(InlineExtension::Liquid))
+                            && source[inline.span.end..]
+                                .split(['\r', '\n'])
+                                .next()
+                                .is_some_and(|rest| !rest.trim().is_empty())
+                    })
+                {
                     return Some(LinePrefix::Indent);
                 }
                 if next.normalization_opens_table(source, *previous) {
@@ -852,10 +867,11 @@ impl<'a> Formatter<'a, '_, '_> {
                         Separation::SpaceHardBreak
                     };
                     prose.separate(separation);
-                    if let Some(prefix) = prose
-                        .source
-                        .paragraph_break_prefix(node.span.end, separation)
-                    {
+                    if let Some(prefix) = prose.source.paragraph_break_prefix(
+                        node.span.end,
+                        separation,
+                        nodes.get(index + 1),
+                    ) {
                         prose.current.prefix = prefix;
                     }
                 }
@@ -871,6 +887,7 @@ impl<'a> Formatter<'a, '_, '_> {
                             *width,
                             node.span.start,
                             raw,
+                            matches!(block.kind, BlockKind::Table(_)),
                             prose,
                         );
                     }
@@ -989,7 +1006,15 @@ impl<'a> Formatter<'a, '_, '_> {
                 );
             prose.append(if image { "![" } else { "[" }, bracket_fragment);
             if fold && !preserve_break {
-                let label = collapse_label(label);
+                // Like Prettier, `ProseWrap::Preserve` keeps the line breaks of a label.
+                let label = if !image
+                    && self.options.prose_wrap == ProseWrap::Preserve
+                    && label.contains('\n')
+                {
+                    Cow::Owned(trim_line_ends(&label))
+                } else {
+                    collapse_label(label)
+                };
                 if wrap_label {
                     prose.text(&label);
                 } else {
@@ -1239,6 +1264,7 @@ fn write_code_span(
     original_width: usize,
     start: usize,
     raw: &str,
+    table_cell: bool,
     prose: &mut Prose<'_>,
 ) {
     let width = if let Some(first) = value.find('`') {
@@ -1268,10 +1294,15 @@ fn write_code_span(
         || (value.starts_with(' ')
             && value.ends_with(' ')
             && value.bytes().any(|byte| byte != b' '));
+    let spelling = if table_cell && value.contains('|') {
+        Cow::Owned(value.replace('|', r"\|"))
+    } else {
+        Cow::Borrowed(value)
+    };
     // A canonical source spelling can be emitted in one piece.
     if width == original_width
         && !pad
-        && raw.get(width..raw.len().saturating_sub(width)) == Some(value)
+        && raw.get(width..raw.len().saturating_sub(width)) == Some(&*spelling)
         && raw.ends_with(&*marker)
     {
         prose.atom(raw);
@@ -1281,7 +1312,7 @@ fn write_code_span(
     if pad {
         prose.atom(" ");
     }
-    prose.atom(value);
+    prose.atom(&spelling);
     if pad {
         prose.atom(" ");
     }
@@ -1330,6 +1361,21 @@ fn text_spacing(text: &str) -> TextSpacing {
 
 fn label_whitespace_is_normalized(label: &str) -> bool {
     normalized_spaces(label) && !label.as_bytes().contains(&0x0c)
+}
+
+fn trim_line_ends(label: &str) -> String {
+    let mut trimmed = String::with_capacity(label.len());
+    for ch in label.chars() {
+        if ch == '\n' {
+            trimmed.truncate(trimmed.trim_end_matches([' ', '\t']).len());
+            // A single trailing space keeps the source newline a soft break.
+            if ends_with_unescaped_backslash(&trimmed) {
+                trimmed.push(' ');
+            }
+        }
+        trimmed.push(ch);
+    }
+    trimmed
 }
 
 fn collapse_label(label: Cow<'_, str>) -> Cow<'_, str> {

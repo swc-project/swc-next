@@ -72,11 +72,12 @@ fn scan_link_part(text: &str, work: &mut usize, stop: impl Fn(char) -> bool) -> 
 }
 
 /// GFM literal links consume a single word; punctuation outside a balanced URL stays ordinary text.
-pub(super) fn literal(
+pub(super) fn literal<'a>(
     text: &str,
     previous: Option<u8>,
     dialect: Dialect,
     autolinks: LiteralAutolinks,
+    preceding_link: impl FnOnce() -> Option<&'a str>,
     work: &mut usize,
 ) -> Option<usize> {
     // An ASCII letter would extend the scheme, www prefix, or email name.
@@ -88,13 +89,25 @@ pub(super) fn literal(
     {
         return Some(size);
     }
-    if autolinks.emails && !previous.is_some_and(|byte| EMAIL_LOCAL_BYTES.contains(byte)) {
+    if autolinks.emails
+        && !previous.is_some_and(|byte| EMAIL_LOCAL_BYTES.contains(byte))
+        && (previous != Some(b'/') || preceding_link().is_some_and(is_bare_email))
+    {
         return bare_email(text, work);
     }
     None
 }
 
+#[cold]
+fn is_bare_email(text: &str) -> bool {
+    // A slash can separate immediately adjacent email links. In other
+    // contexts it keeps a possible email inside the surrounding path.
+    let mut work = text.len();
+    bare_email(text, &mut work) == Some(text.len())
+}
+
 fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize) -> Option<usize> {
+    const WWW_PREFIX: &str = "www.";
     let lower_prefix = |prefix: &str| {
         text.get(..prefix.len())
             .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
@@ -105,7 +118,7 @@ fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize
         7
     } else if dialect == Dialect::Extended && lower_prefix("ftp://") {
         6
-    } else if lower_prefix("www.") {
+    } else if lower_prefix(WWW_PREFIX) {
         if previous.is_some_and(|byte| {
             !byte.is_ascii_whitespace() && !matches!(byte, b'*' | b'_' | b'~' | b'(')
         }) {
@@ -157,8 +170,7 @@ fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize
     // when the name itself is unknown.
     let mut adjusted = url;
     while let Some(last) = adjusted.as_bytes().last() {
-        if dialect == Dialect::Extended
-            && *last == b';'
+        if *last == b';'
             && let Some(before) = adjusted[..adjusted.len() - 1]
                 .trim_end_matches(|c: char| c.is_ascii_alphanumeric())
                 .strip_suffix('&')
@@ -177,7 +189,7 @@ fn bare_url(text: &str, previous: Option<u8>, dialect: Dialect, work: &mut usize
             break;
         }
     }
-    Some(adjusted.len())
+    (scheme != 0 || adjusted.len() > WWW_PREFIX.len()).then_some(adjusted.len())
 }
 
 fn bare_email(text: &str, work: &mut usize) -> Option<usize> {

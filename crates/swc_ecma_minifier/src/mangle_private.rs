@@ -122,7 +122,7 @@ struct Collector<'a, 'b> {
     stack: Vec<usize>,
     /// Each private identifier with its class and the index of its name.
     uses: Vec<(PrivateIdentifier, usize, usize)>,
-    /// Whether the program reads `eval`.
+    /// Whether a direct `eval` can access private names.
     eval: bool,
     /// Whether a function or a class takes a private name that
     /// `keep_fn_names` or `keep_class_names` keeps, or a decorator receives
@@ -206,8 +206,8 @@ impl<'a> Visit<'a> for Collector<'a, '_> {
                     }
                 }
             }
-            NodeKindData::IdentifierReference(reference) => {
-                self.eval |= self.ast.get_utf8(reference.name(self.ast)) == "eval";
+            NodeKindData::CallExpression(call) if !self.stack.is_empty() => {
+                self.eval |= crate::dynamic::direct_eval(self.ast, call).is_some();
             }
             _ => {}
         }

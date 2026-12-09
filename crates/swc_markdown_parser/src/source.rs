@@ -291,10 +291,14 @@ impl SourceLine {
         self
     }
     /// Advance across an ASCII syntax marker with no preceding logical indentation.
-    pub(crate) fn marker(mut self, bytes: usize) -> Self {
+    pub(crate) fn marker(self, bytes: usize) -> Self {
+        self.marker_with_columns(bytes, bytes)
+    }
+    /// Advance across a syntax marker whose byte length and column width can differ.
+    pub(crate) fn marker_with_columns(mut self, bytes: usize, columns: usize) -> Self {
         debug_assert_eq!(self.virtual_spaces, 0);
         self.content.start += bytes;
-        self.column += bytes;
+        self.column += columns;
         self
     }
     pub(crate) fn clipped(&self, span: Span) -> Option<Self> {

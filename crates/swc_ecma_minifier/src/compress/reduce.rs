@@ -2386,17 +2386,42 @@ pub(super) fn keeps_heritage(ast: &Ast<'_>, semantic: &Semantic<'_>, class: Clas
     else {
         return false;
     };
-    let mut finder = References {
+    let mut finder = HeritageReads {
         ast,
         semantic,
-        found: Vec::new(),
+        symbol,
+        found: false,
     };
     heritage.visit_with(&mut finder);
-    finder.found.iter().any(|&id| {
-        let reference = semantic.reference(id);
-        matches!(reference.resolution(), NameResolution::Resolved(read) if read == symbol)
-            || ast.get_utf8(reference.name).as_bytes() == b"eval"
-    })
+    finder.found
+}
+
+struct HeritageReads<'a, 'b> {
+    ast: &'b Ast<'a>,
+    semantic: &'b Semantic<'a>,
+    symbol: SymbolId,
+    found: bool,
+}
+
+impl<'a> Visit<'a> for HeritageReads<'a, '_> {
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        self.found |= match node {
+            NodeKindData::CallExpression(call) => {
+                crate::dynamic::direct_eval(self.ast, call).is_some()
+            }
+            _ => self
+                .semantic
+                .reference_of(node.node_id())
+                .is_some_and(|id| {
+                    self.semantic.reference(id).resolution()
+                        == NameResolution::Resolved(self.symbol)
+                }),
+        };
+    }
 }
 
 /// Finds the references in the parts of `expr` that
