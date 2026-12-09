@@ -99,8 +99,7 @@ struct Candidates {
     removed_functions: IdSet<NodeId>,
     /// Unused names of function and class expressions that are removed.
     unused_names: IdSet<NodeId>,
-    /// The name references of plain writes, as in `a = b`, to removed
-    /// bindings. Each write is replaced with its value.
+    /// Assignments to dead bindings or their properties, replaced with their values.
     dropped_writes: IdSet<NodeId>,
     /// Names of class declarations that are replaced with their heritage.
     removed_classes: IdSet<NodeId>,
@@ -1615,27 +1614,6 @@ impl Compressor {
             Some(heritage) => ast.stmt_expression_statement(span, heritage),
             None => ast.stmt_empty_statement(span),
         })
-    }
-
-    /// The value of a plain write to a removed binding, which replaces the
-    /// write.
-    fn dropped_write(&self, ast: &Ast<'_>, node: Expr) -> Option<Expr> {
-        let ExprData::AssignmentExpression(assignment) = ast.expr_data(node) else {
-            return None;
-        };
-        let AssignmentTargetData::SimpleAssignmentTarget(target) =
-            ast.assignment_target_data(assignment.left(ast))
-        else {
-            return None;
-        };
-        let SimpleAssignmentTargetData::IdentifierReference(reference) =
-            ast.simple_assignment_target_data(target)
-        else {
-            return None;
-        };
-        (assignment.operator(ast) == AssignmentOperator::Assign
-            && self.candidates.dropped_writes.contains(reference.node_id()))
-        .then(|| assignment.right(ast))
     }
 
     fn global(&mut self, ast: &mut Ast<'_>, node: Expr) -> Option<Expr> {
@@ -3154,8 +3132,10 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             let span = node.span(ctx.ast);
             return TraverseAction::ReplaceSkip(undefined(ctx.ast, span));
         }
-        if let Some(value) = self.dropped_write(ctx.ast, node) {
-            return TraverseAction::ReplaceSkip(value);
+        if self.candidates.dropped_writes.contains(node.node_id())
+            && let ExprData::AssignmentExpression(assignment) = ctx.ast.expr_data(node)
+        {
+            return TraverseAction::ReplaceSkip(assignment.right(ctx.ast));
         }
         let replacement = self.compress_expr(ctx.ast, node, context);
         let replacement = self.keep_unnamed(ctx.ast, node, replacement);

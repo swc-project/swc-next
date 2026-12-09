@@ -41,7 +41,7 @@ const { code } = minifySync("export function add(first, second) { return first +
 | --- | --- | --- | --- |
 | `filename` | `string` | `"input.js"` | Set the `sources` entry of the generated source map. |
 | `sourceMap` | `boolean` | `false` | Emit a Source Map v3 object in `output.map`. |
-| `comments` | `"all" \| "none"` | `"none"` | Preserve or strip comments in the generated output. |
+| `comments` | `"all" \| "none"` | `"none"` | Preserve or strip comments in the generated output. Both modes read optimizer annotations such as `/*#__PURE__*/`. |
 | [`minifier`](#minifierconfig) | `MinifierConfig` | `{}` | Configure compression and name mangling. |
 | `generator` | [`GeneratorConfig`](/api/javascript/generator#generateapioptions) | `{}` | Configure code generation formatting. Compact printing requires `generator.minify: true`. |
 
@@ -83,7 +83,7 @@ Boolean options default to `true` unless noted.
 | `keepFnNames` | `boolean` | Keep the unused names of function expressions. Defaults to `false`. |
 | `loops` | `boolean` | Shorten loops, such as `while (true)` to `for (;;)`. |
 | `negateIife` | `boolean` | Negate immediately invoked function expressions in statement position. |
-| `pristineGlobals` | `boolean` | Assume standard global constructors, and call those that behave the same without `new`. |
+| `pristineGlobals` | `boolean` | Assume standard global constructors and prototypes. Drop redundant `new` and allow `unused` to remove writes to named properties of unused local functions. |
 | `properties` | `boolean` | Shorten property names, such as `a["b"]` to `a.b`. |
 | `pureFuncs` | `string[]` | Functions, such as `Math.floor`, whose calls have no side effects when their values are unused. Defaults to none. |
 | `reduceFuncs` | `boolean` | Move single-use local functions to their only reference. |
