@@ -65,14 +65,10 @@ pub(in crate::lexer) fn scan_ascii_identifier_continue<const JSX: bool>(
 
     // One load and one branch per batch; only the first byte that stops the identifier is
     // looked at again.
-    // SAFETY: `position <= source.len()` on entry and only advances by `IDENTIFIER_BATCH_SIZE`
-    // when at least `IDENTIFIER_BATCH_SIZE` bytes remain.
-    while let Some(chunk) =
-        unsafe { source.get_unchecked(position..) }.first_chunk::<IDENTIFIER_BATCH_SIZE>()
-    {
+    while let Some(chunk) = source.get(position..position + IDENTIFIER_BATCH_SIZE) {
+        let chunk: &[u8; IDENTIFIER_BATCH_SIZE] = chunk.try_into().unwrap();
         if let Some(lane) = first_identifier_stop::<JSX>(u8x16::from_array(*chunk)) {
-            // SAFETY: `lane` indexes the 16-byte chunk that starts at `position`.
-            let byte = unsafe { *source.get_unchecked(position + lane) };
+            let byte = chunk[lane];
             return ascii_identifier_end(byte, position + lane);
         }
         position += IDENTIFIER_BATCH_SIZE;
@@ -112,25 +108,20 @@ pub(super) fn scan_ascii_identifier_or_keyword(
     start: u32,
 ) -> Option<(u32, TokenTag)> {
     let position = start as usize;
-    debug_assert!(position < source.len());
-    // SAFETY: The caller read the identifier start byte at `start`, so `position < source.len()`.
-    let Some(chunk) =
-        unsafe { source.get_unchecked(position..) }.first_chunk::<IDENTIFIER_BATCH_SIZE>()
-    else {
+    let Some(chunk) = source.get(position..position + IDENTIFIER_BATCH_SIZE) else {
         return scan_ascii_identifier_or_keyword_slow(source, start);
     };
+    let chunk: &[u8; IDENTIFIER_BATCH_SIZE] = chunk.try_into().unwrap();
     let Some(lane) = first_identifier_stop::<false>(u8x16::from_array(*chunk)) else {
         // No keyword is this long.
         let end =
             scan_ascii_identifier_continue::<false>(source, start + IDENTIFIER_BATCH_SIZE as u32)?;
         return Some((end, TokenTag::Identifier));
     };
-    // SAFETY: `lane` indexes the 16-byte chunk that starts at `position`.
-    let byte = unsafe { *source.get_unchecked(position + lane) };
+    let byte = chunk[lane];
     let end = ascii_identifier_end(byte, position + lane)?;
     // Every keyword is at most 11 bytes, so a longer lexeme keeps a nonzero byte 11 in `hi`
     // and matches no table slot, which has zero there.
-    // SAFETY: `lane` is a bit index in a 16-lane mask, so `lane < IDENTIFIER_BATCH_SIZE`.
-    let word = u128::from_le_bytes(*chunk) & unsafe { *LEXEME_MASKS.get_unchecked(lane) };
+    let word = u128::from_le_bytes(*chunk) & LEXEME_MASKS[lane];
     Some((end, keyword_type_of_words(word as u64, (word >> 64) as u32)))
 }

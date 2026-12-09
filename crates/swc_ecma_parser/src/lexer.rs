@@ -417,14 +417,14 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     ) -> bool {
         debug_assert_eq!(self.source.get(start as usize), Some(&quote));
         let body = start as usize + 1;
-        // SAFETY: The caller read `quote` at `start`, so `body = start + 1 <= self.source.len()`.
-        let rest = unsafe { self.source.get_unchecked(body..) };
+        let Some(rest) = self.source.get(body..) else {
+            return false;
+        };
         // Escapes and unterminated strings still need the full string scanner.
         let Some(offset) = memchr4(quote, b'\\', b'\n', b'\r', rest) else {
             return false;
         };
-        // SAFETY: `memchr4` returns an index strictly within `rest`.
-        if unsafe { *rest.get_unchecked(offset) } != quote {
+        if rest.get(offset) != Some(&quote) {
             return false;
         }
         let end = (body + offset) as u32 + 1;
@@ -606,25 +606,28 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         if self.source.get(start) == Some(&b' ') {
             // Skip a run of spaces eight bytes at a time. The first byte that differs from a
             // space ends the run, wherever it falls in the word.
-            // SAFETY: `start < self.source.len()` and only advances within `word`.
-            while let Some(word) = unsafe { self.source.get_unchecked(start..) }.first_chunk::<8>()
-            {
+            let mut rest = self.source.get(start..)?;
+            while let Some((word, tail)) = rest.split_first_chunk::<8>() {
                 let differing = u64::from_le_bytes(*word) ^ 0x2020_2020_2020_2020;
                 start += (differing.trailing_zeros() / 8) as usize;
                 if differing != 0 {
                     break;
                 }
+                rest = tail;
             }
         } else if self.source.get(start) == Some(&b'\t') {
             #[cold]
             fn skip_tab_indentation(source: &[u8], mut start: usize) -> usize {
-                // SAFETY: `start < source.len()` and only advances within `word`.
-                while let Some(word) = unsafe { source.get_unchecked(start..) }.first_chunk::<8>() {
+                let Some(mut rest) = source.get(start..) else {
+                    return start;
+                };
+                while let Some((word, tail)) = rest.split_first_chunk::<8>() {
                     let differing = u64::from_le_bytes(*word) ^ 0x0909_0909_0909_0909;
                     start += (differing.trailing_zeros() / 8) as usize;
                     if differing != 0 {
                         break;
                     }
+                    rest = tail;
                 }
                 start
             }
@@ -635,19 +638,16 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             /// Bytes one [`u8x16`] batch covers.
             const BATCH_SIZE: usize = 16;
 
-            // SAFETY: `line_feed < self.source.len()`, so `start <= self.source.len()` on entry
-            // and only advances by `BATCH_SIZE` when at least `BATCH_SIZE` bytes remain.
-            while let Some(chunk) =
-                unsafe { self.source.get_unchecked(start..) }.first_chunk::<BATCH_SIZE>()
-            {
+            let mut rest = self.source.get(start..)?;
+            while let Some((chunk, tail)) = rest.split_first_chunk::<BATCH_SIZE>() {
                 let bytes = u8x16::from_array(*chunk);
                 let skipped = bytes.simd_eq(u8x16::splat(b' '))
                     | (bytes.simd_eq(u8x16::splat(b'\t')) | bytes.simd_eq(u8x16::splat(b'\n')));
                 if let Some(lane) = (!skipped).first_set() {
-                    // SAFETY: `lane` is a bit index in a 16-lane mask, so `lane < BATCH_SIZE`.
-                    return Some(((start + lane) as u32, unsafe { *chunk.get_unchecked(lane) }));
+                    return Some(((start + lane) as u32, chunk[lane & (BATCH_SIZE - 1)]));
                 }
                 start += BATCH_SIZE;
+                rest = tail;
             }
         }
         while matches!(self.source.get(start), Some(b' ' | b'\t' | b'\n')) {
