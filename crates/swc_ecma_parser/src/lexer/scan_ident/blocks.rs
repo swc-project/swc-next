@@ -128,7 +128,9 @@ impl IdentifierBlocks {
             return None;
         }
 
-        let tail = &source[start as usize..];
+        debug_assert!((start as usize) < source.len());
+        // SAFETY: The caller read the identifier start byte at `start`, so `start < source.len()`.
+        let tail = unsafe { source.get_unchecked(start as usize..) };
         let tag = if let Some(bytes) = tail.first_chunk::<12>() {
             keyword_at(bytes, len as usize)
         } else {
@@ -150,7 +152,8 @@ fn keyword_at(bytes: &[u8; 12], len: usize) -> TokenTag {
         }
         masks
     };
-    let (low_mask, high_mask) = MASKS[len.min(12)];
+    // SAFETY: `len.min(12) <= 12 < MASKS.len()`.
+    let (low_mask, high_mask) = unsafe { *MASKS.get_unchecked(len.min(12)) };
     let (low, high) = bytes.split_at(8);
     let low = u64::from_le_bytes(low.try_into().unwrap()) & low_mask;
     let high = u32::from_le_bytes(high.try_into().unwrap()) & high_mask;
