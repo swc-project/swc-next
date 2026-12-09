@@ -1,7 +1,7 @@
 {
   "minify": {
     "compress": {
-      "negate_iife": false
+      "negateIife": false
     }
   }
 }

@@ -11,7 +11,6 @@ version               = "0.10.1"
 [dependencies]
 regex      = { workspace = true }
 rustc-hash = { workspace = true }
-serde      = { workspace = true, features = ["derive"] }
 zmij_ecma  = { workspace = true }
 
 swc_next_allocator     = { workspace = true }
@@ -21,6 +20,7 @@ swc_next_ecma_semantic = { workspace = true }
 [dev-dependencies]
 libtest-mimic = { workspace = true }
 serde_json    = { workspace = true }
+swc_next      = { workspace = true, features = ["js_minifier", "serde"] }
 tempfile      = { workspace = true }
 
 swc_next_ecma_codegen     = { workspace = true }

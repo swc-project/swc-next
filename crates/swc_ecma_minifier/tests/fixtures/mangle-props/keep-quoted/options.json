@@ -1,1 +1,9 @@
-{"minify":{"mangle":{"props":{"keep_quoted":true}}}}
+{
+  "minify": {
+    "mangle": {
+      "props": {
+        "keepQuoted": true
+      }
+    }
+  }
+}

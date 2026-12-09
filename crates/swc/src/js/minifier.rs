@@ -61,6 +61,29 @@ impl From<JsMinifierConfig> for MinifierOptions {
     }
 }
 
+/// Constant value for `JsCompressConfig::defines`, written in JSON as `null`,
+/// a boolean, a number, or a string.
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(untagged))]
+#[derive(Clone, Debug, PartialEq)]
+pub enum JsDefineValue {
+    Null,
+    Boolean(bool),
+    Number(f64),
+    String(String),
+}
+
+impl From<JsDefineValue> for DefineValue {
+    fn from(value: JsDefineValue) -> Self {
+        match value {
+            JsDefineValue::Null => Self::Null,
+            JsDefineValue::Boolean(value) => Self::Boolean(value),
+            JsDefineValue::Number(value) => Self::Number(value),
+            JsDefineValue::String(value) => Self::String(value),
+        }
+    }
+}
+
 /// Compression options. All default to true unless noted.
 #[cfg_attr(feature = "bridge", bridge(object, js_name = "CompressConfig"))]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
@@ -93,7 +116,7 @@ pub struct JsCompressConfig {
         feature = "bridge",
         bridge(ts_type = "Record<string, null | boolean | number | string>")
     )]
-    pub defines: Option<BTreeMap<String, DefineValue>>,
+    pub defines: Option<BTreeMap<String, JsDefineValue>>,
     /// Remove `"use strict"` directives that have no effect.
     pub directives: Option<bool>,
     /// Replace calls of global `console` methods with `undefined`, without
@@ -175,7 +198,15 @@ impl From<JsCompressConfig> for CompressOptions {
             conditionals: options.conditionals.unwrap_or(defaults.conditionals),
             const_to_let: options.const_to_let.unwrap_or(defaults.const_to_let),
             dead_code: options.dead_code.unwrap_or(defaults.dead_code),
-            defines: options.defines.unwrap_or(defaults.defines),
+            defines: options
+                .defines
+                .map(|defines| {
+                    defines
+                        .into_iter()
+                        .map(|(key, value)| (key, value.into()))
+                        .collect()
+                })
+                .unwrap_or(defaults.defines),
             directives: options.directives.unwrap_or(defaults.directives),
             drop_console: options.drop_console.unwrap_or(defaults.drop_console),
             drop_debugger: options.drop_debugger.unwrap_or(defaults.drop_debugger),

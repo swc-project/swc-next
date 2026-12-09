@@ -1,1 +1,7 @@
-{ "minify": { "compress": { "unused": false } } }
+{
+  "minify": {
+    "compress": {
+      "unused": false
+    }
+  }
+}

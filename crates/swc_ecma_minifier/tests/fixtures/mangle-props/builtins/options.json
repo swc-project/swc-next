@@ -1,1 +1,9 @@
-{"minify":{"mangle":{"props":{"builtins":true}}}}
+{
+  "minify": {
+    "mangle": {
+      "props": {
+        "builtins": true
+      }
+    }
+  }
+}

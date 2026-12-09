@@ -1,1 +1,9 @@
-{"minify":{"compress":{"defines":{"process.env.NODE_ENV":"production"}}}}
+{
+  "minify": {
+    "compress": {
+      "defines": {
+        "process.env.NODE_ENV": "production"
+      }
+    }
+  }
+}

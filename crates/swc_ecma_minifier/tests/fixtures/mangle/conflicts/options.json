@@ -1,5 +1,5 @@
 {
   "minify": {
-    "compress": null
+    "compress": false
   }
 }

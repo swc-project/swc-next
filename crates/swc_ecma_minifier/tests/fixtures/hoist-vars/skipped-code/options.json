@@ -2,7 +2,7 @@
   "minify": {
     "mangle": false,
     "compress": {
-      "hoist_vars": true
+      "hoistVars": true
     }
   }
 }

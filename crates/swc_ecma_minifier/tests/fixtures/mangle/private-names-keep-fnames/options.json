@@ -1,1 +1,7 @@
-{"minify":{"mangle":{"keep_fnames":true}}}
+{
+  "minify": {
+    "mangle": {
+      "keepFnNames": true
+    }
+  }
+}

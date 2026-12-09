@@ -13,9 +13,11 @@ use std::collections::BTreeMap;
 #[cfg(not(target_family = "wasm"))]
 use swc_next_bridge::napi;
 use swc_next_bridge::{BridgeDecode, bridge};
-use swc_next_ecma_minifier::DefineValue;
 
-use super::{JsCompressConfig, JsMangleConfig, JsManglePropsConfig, JsMinifierConfig, minify_js};
+use super::{
+    JsCompressConfig, JsDefineValue, JsMangleConfig, JsManglePropsConfig, JsMinifierConfig,
+    minify_js,
+};
 use crate::{
     BoolOr,
     js::{
@@ -82,17 +84,17 @@ fn decode_strings(reader: &mut Reader<'_>) -> Option<Vec<String>> {
     Some(values)
 }
 
-fn decode_defines(reader: &mut Reader<'_>) -> Option<BTreeMap<String, DefineValue>> {
+fn decode_defines(reader: &mut Reader<'_>) -> Option<BTreeMap<String, JsDefineValue>> {
     let count = reader.read_u32()? as usize;
     let mut defines = BTreeMap::new();
     for _ in 0..count {
         let key = reader.read_string()?;
         let value = match reader.read_u8()? {
-            0 => DefineValue::Null,
-            1 => DefineValue::Boolean(false),
-            2 => DefineValue::Boolean(true),
-            3 => DefineValue::Number(reader.read_f64()?),
-            4 => DefineValue::String(reader.read_string()?),
+            0 => JsDefineValue::Null,
+            1 => JsDefineValue::Boolean(false),
+            2 => JsDefineValue::Boolean(true),
+            3 => JsDefineValue::Number(reader.read_f64()?),
+            4 => JsDefineValue::String(reader.read_string()?),
             _ => return None,
         };
         defines.insert(key, value);

@@ -1,1 +1,7 @@
-{"minify":{"compress":{"drop_console":true}}}
+{
+  "minify": {
+    "compress": {
+      "dropConsole": true
+    }
+  }
+}

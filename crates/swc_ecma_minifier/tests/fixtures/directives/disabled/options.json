@@ -1,1 +1,8 @@
-{"source_type":"script","minify":{"compress":{"directives":false}}}
+{
+  "source_type": "script",
+  "minify": {
+    "compress": {
+      "directives": false
+    }
+  }
+}

@@ -2,20 +2,12 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
 /// AST optimization options (does not control code generation).
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Debug)]
 pub struct MinifierOptions {
     /// Compression settings. `None` disables compression. Enabled by default.
     pub compress: Option<CompressOptions>,
-    /// Name mangling settings. `None` disables mangling; in JSON, `true` uses
-    /// defaults and `false` disables it. Enabled by default.
-    #[serde(
-        deserialize_with = "deserialize_bool_or",
-        serialize_with = "serialize_bool_or"
-    )]
+    /// Name mangling settings. `None` disables mangling. Enabled by default.
     pub mangle: Option<MangleOptions>,
 }
 
@@ -32,8 +24,7 @@ impl Default for MinifierOptions {
 ///
 /// Shortens local bindings and class private names (such as `#value` to `#a`),
 /// while keeping bindings visible to `eval` or `with`.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Debug, Default)]
 pub struct MangleOptions {
     /// Preserve class names (including bindings/keys naming anonymous classes).
     /// Pair with [`CompressOptions::keep_classnames`] to also keep them during
@@ -44,13 +35,8 @@ pub struct MangleOptions {
     /// [`CompressOptions::keep_fnames`] to also keep them during compression.
     /// Disabled by default.
     pub keep_fnames: bool,
-    /// Property mangling settings. `None` keeps property names; in JSON, `true`
-    /// uses defaults and `false` disables it. Disabled by default.
-    #[serde(
-        alias = "properties",
-        deserialize_with = "deserialize_bool_or",
-        serialize_with = "serialize_bool_or"
-    )]
+    /// Property mangling settings. `None` keeps property names. Disabled by
+    /// default.
     pub props: Option<PropertyMangleOptions>,
     /// Names that are never mangled and never generated as mangled names.
     /// Empty by default.
@@ -76,8 +62,7 @@ pub struct MangleOptions {
 ///   must be listed in `reserved` or excluded with `regex`.
 /// - No name cache is shared across separate minification runs; minify shared
 ///   chunks together or reserve shared property names.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Debug, Default)]
 pub struct PropertyMangleOptions {
     /// Also mangle DOM and JavaScript builtin property names (`constructor`
     /// and `__proto__` are always kept). Disabled by default.
@@ -107,37 +92,8 @@ impl PropertyMangleOptions {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum BoolOr<T> {
-    Bool(bool),
-    Options(T),
-}
-
-/// Reads `true` as the default settings and `false` as `None`.
-fn deserialize_bool_or<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(
-    deserializer: D,
-) -> Result<Option<T>, D::Error> {
-    Ok(match BoolOr::deserialize(deserializer)? {
-        BoolOr::Bool(true) => Some(T::default()),
-        BoolOr::Bool(false) => None,
-        BoolOr::Options(options) => Some(options),
-    })
-}
-
-fn serialize_bool_or<S: Serializer, T: Serialize>(
-    options: &Option<T>,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    match options {
-        Some(options) => options.serialize(serializer),
-        None => serializer.serialize_bool(false),
-    }
-}
-
 /// Settings for AST compression.
-#[derive(Clone, Debug, Deserialize, Serialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Debug)]
 pub struct CompressOptions {
     /// Shorten single-return arrow functions (`(a) => { return a.b; }` to
     /// `(a) => a.b`) and convert eligible object methods to arrow functions.
@@ -352,10 +308,8 @@ impl CompressOptions {
     }
 }
 
-/// A constant of `CompressOptions::defines`, written in JSON as `null`, a
-/// boolean, a number, or a string.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(untagged)]
+/// A constant value for [`CompressOptions::defines`].
+#[derive(Clone, Debug, PartialEq)]
 pub enum DefineValue {
     Null,
     Boolean(bool),

@@ -57,7 +57,7 @@ fn fixture_options() {
     assert!(
         with_options(
             directory.path(),
-            r#"{"minify":{"mangle":{"toplevel":true}}}"#
+            r#"{"minify":{"mangle":{"topLevel":true}}}"#
         )
         .is_ok()
     );

@@ -3,7 +3,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde::Deserialize;
+use serde_json::Value;
+use swc_next::js::minifier::JsMinifierConfig;
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::{Diagnostic, Lang, Severity, SourceType};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
@@ -11,15 +12,13 @@ use swc_next_ecma_minifier::{Minifier, MinifierOptions};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParseOptions, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
 
-#[derive(Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Default)]
 struct FixtureOptions {
     source_type: FixtureSourceType,
     minify: MinifierOptions,
 }
 
-#[derive(Clone, Copy, Default, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Clone, Copy, Default)]
 enum FixtureSourceType {
     #[default]
     Module,
@@ -33,6 +32,32 @@ impl From<FixtureSourceType> for SourceType {
             FixtureSourceType::Script => Self::Script,
         }
     }
+}
+
+fn parse_fixture_options(json: &str) -> Result<FixtureOptions, String> {
+    let value: Value = serde_json::from_str(json).map_err(|error| error.to_string())?;
+    let Value::Object(map) = value else {
+        return Err("expected options object".into());
+    };
+    let mut options = FixtureOptions::default();
+    for (key, value) in map {
+        match key.as_str() {
+            "source_type" => {
+                options.source_type = match value.as_str() {
+                    Some("module") => FixtureSourceType::Module,
+                    Some("script") => FixtureSourceType::Script,
+                    _ => return Err(format!("invalid source_type: {value}")),
+                };
+            }
+            "minify" => {
+                let config: JsMinifierConfig =
+                    serde_json::from_value(value).map_err(|error| error.to_string())?;
+                options.minify = config.into();
+            }
+            _ => return Err(format!("unknown fixture option `{key}`")),
+        }
+    }
+    Ok(options)
 }
 
 pub fn discover(root: &Path) -> Result<Vec<PathBuf>, String> {
@@ -74,7 +99,7 @@ pub fn run_fixture(directory: &Path) -> Result<(), String> {
     let expected = read(&directory.join("output.js"))?;
     let options_path = directory.join("options.json");
     let options = match fs::read_to_string(&options_path) {
-        Ok(json) => serde_json::from_str::<FixtureOptions>(&json)
+        Ok(json) => parse_fixture_options(&json)
             .map_err(|error| format!("{}: {error}", options_path.display()))?,
         Err(error) if error.kind() == io::ErrorKind::NotFound => FixtureOptions::default(),
         Err(error) => return Err(format!("read {}: {error}", options_path.display())),

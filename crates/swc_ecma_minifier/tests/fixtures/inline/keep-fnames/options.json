@@ -1,1 +1,8 @@
-{"minify":{"compress":{"keep_fnames":true},"mangle":false}}
+{
+  "minify": {
+    "compress": {
+      "keepFnames": true
+    },
+    "mangle": false
+  }
+}
