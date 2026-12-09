@@ -5,7 +5,7 @@ description: Core package exports for Node.js and browser WebAssembly.
 
 # Core
 
-The core packages provide synchronous parsing, code generation, and source transformation with the same function signatures and option types in Node.js and browsers.
+The core packages provide synchronous parsing, code generation, source transformation, and minification with the same function signatures and option types in Node.js and browsers.
 
 ## Packages
 
@@ -21,6 +21,7 @@ The core packages provide synchronous parsing, code generation, and source trans
 | `parseSync(source, options?)` | Parse source text into a program, comments, and diagnostics | [Parser](/api/javascript/parser) |
 | `generateSync(program, options?)` | Generate a `{ code }` result from a program | [Generator](/api/javascript/generator) |
 | `transformSync(source, options?)` | Parse, transform, and print JavaScript or TypeScript source | [Transformer](/api/javascript/transformer) |
+| `minifySync(source, options?)` | Parse, minify, and print JavaScript source | [Minifier](/api/javascript/minifier) |
 | `walk(root, hooks, state?)` | Traverse and edit an AST synchronously; exported by the Node.js package | [Walk](/api/javascript/walk) |
 | `langFromPath(path)` | Infer the parser language from a file path | [Parser helpers](/api/javascript/parser#path-helpers) |
 | `sourceTypeFromPath(path)` | Infer the source type from a file path | [Parser helpers](/api/javascript/parser#path-helpers) |
@@ -35,7 +36,7 @@ The browser package includes the WebAssembly binary and its JavaScript bindings.
 export default function init(): Promise<void>;
 ```
 
-Await `init()` before calling `parseSync`, `generateSync`, or `transformSync`. It loads the bundled `.wasm` file; after successful initialization, subsequent calls are idempotent no-ops. Serve the package with a bundler that resolves its WebAssembly asset.
+Await `init()` before calling `parseSync`, `generateSync`, `transformSync`, or `minifySync`. It loads the bundled `.wasm` file; after successful initialization, subsequent calls are idempotent no-ops. Serve the package with a bundler that resolves its WebAssembly asset.
 
 Parsing, transforming, and printing are synchronous after initialization. Run substantial workloads in a worker to keep the interface responsive.
 

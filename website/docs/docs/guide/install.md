@@ -56,6 +56,7 @@ Install these separately when you only need part of the pipeline:
 | `@swc-next/parser` | Parse source in Node.js | [Parser API](/api/javascript/parser) |
 | `@swc-next/generator` | Generate source in Node.js | [Generator API](/api/javascript/generator) |
 | `@swc-next/transformer` | Transform source in Node.js | [Transformer API](/api/javascript/transformer) |
+| `@swc-next/minifier` | Minify JavaScript in Node.js | [Minifier API](/api/javascript/minifier) |
 | `@swc-next/walker` | Traverse and edit ASTs in either runtime | [Walk API](/api/javascript/walk) |
 | `@swc-next/types` | Shared TypeScript AST declarations | [AST types](/api/javascript/types) |
 
