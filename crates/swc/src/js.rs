@@ -169,7 +169,7 @@ pub mod bridge {
 
     #[cfg(feature = "js_generator")]
     mod output;
-    #[cfg(feature = "js_transformer_v1")]
+    #[cfg(any(feature = "js_minifier", feature = "js_transformer_v1"))]
     pub(crate) mod reader;
 
     #[cfg(feature = "js_generator")]

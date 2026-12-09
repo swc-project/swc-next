@@ -1,6 +1,10 @@
 use std::collections::BTreeMap;
 
 use swc_next_allocator::Allocator;
+#[cfg(feature = "bridge")]
+use swc_next_bridge::bridge;
+#[cfg(all(feature = "bridge", not(target_family = "wasm")))]
+use swc_next_bridge::napi;
 use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Severity};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
 use swc_next_ecma_minifier::{
@@ -13,7 +17,11 @@ use super::{CommentsOption, JsMinifyApiOptions, JsOutput};
 
 use crate::BoolOr;
 
+#[cfg(feature = "bridge")]
+pub mod bridge;
+
 /// JavaScript minification options.
+#[cfg_attr(feature = "bridge", bridge(object, js_name = "MinifierConfig"))]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(
     feature = "serde",
@@ -24,10 +32,12 @@ pub struct JsMinifierConfig {
     /// `false` disables compression. `true` uses default options.
     ///
     /// @default true
+    #[cfg_attr(feature = "bridge", bridge(ts_type = "boolean | CompressConfig"))]
     pub compress: Option<BoolOr<JsCompressConfig>>,
     /// `false` disables mangling. `true` uses default options.
     ///
     /// @default true
+    #[cfg_attr(feature = "bridge", bridge(ts_type = "boolean | MangleConfig"))]
     pub mangle: Option<BoolOr<JsMangleConfig>>,
 }
 
@@ -52,6 +62,7 @@ impl From<JsMinifierConfig> for MinifierOptions {
 }
 
 /// Compression options. All default to true unless noted.
+#[cfg_attr(feature = "bridge", bridge(object, js_name = "CompressConfig"))]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(
     feature = "serde",
@@ -78,6 +89,10 @@ pub struct JsCompressConfig {
     /// Constants that replace reads of global names and property chains,
     /// such as `{ "process.env.NODE_ENV": "production" }`. Values are `null`,
     /// booleans, numbers, or strings. Defaults to none.
+    #[cfg_attr(
+        feature = "bridge",
+        bridge(ts_type = "Record<string, null | boolean | number | string>")
+    )]
     pub defines: Option<BTreeMap<String, DefineValue>>,
     /// Remove `"use strict"` directives that have no effect.
     pub directives: Option<bool>,
@@ -194,6 +209,7 @@ impl From<JsCompressConfig> for CompressOptions {
 }
 
 /// Mangling options.
+#[cfg_attr(feature = "bridge", bridge(object, js_name = "MangleConfig"))]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(
     feature = "serde",
@@ -216,6 +232,7 @@ pub struct JsMangleConfig {
     pub keep_fn_names: Option<bool>,
     /// Property name mangling. `true` uses default options. Defaults to
     /// false.
+    #[cfg_attr(feature = "bridge", bridge(ts_type = "boolean | ManglePropsConfig"))]
     pub props: Option<BoolOr<JsManglePropsConfig>>,
     /// Names that are never mangled and that mangled names never take.
     pub reserved: Option<Vec<String>>,
@@ -242,6 +259,7 @@ impl From<JsMangleConfig> for MangleOptions {
 }
 
 /// Property mangling options.
+#[cfg_attr(feature = "bridge", bridge(object, js_name = "ManglePropsConfig"))]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(
     feature = "serde",

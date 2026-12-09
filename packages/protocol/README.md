@@ -1,6 +1,6 @@
 # `@swc-next/protocol`
 
-Shared JavaScript source for SWC Next's internal native and WebAssembly protocols. Includes AST and document encoders, parser and generator configuration encoders, source transport, transform options and output, and formatter configuration and results.
+Shared JavaScript source for SWC Next's internal native and WebAssembly protocols. Includes AST and document encoders, parser and generator configuration encoders, source transport, transform and minify options and output, and formatter configuration and results.
 
 ```js
 import { encodeParserConfig } from "@swc-next/protocol/parser";
@@ -8,7 +8,7 @@ import { encodeFormatterConfig } from "@swc-next/protocol/formatter";
 import { decode } from "@swc-next/protocol/ast/decode";
 ```
 
-APIs and wire formats do not follow semantic versioning. JavaScript and native/Wasm code must use matching versions. Source, AST, and transform option encoders reuse scratch storage; consume borrowed buffers before calling the same encoder again. AST and transform option encoding are not reentrant. Formatter and document encoders return owned buffers. Conversion from SWCD documents to Prettier Docs belongs to the Prettier plugin.
+APIs and wire formats do not follow semantic versioning. JavaScript and native/Wasm code must use matching versions. Source, AST, transform option, and minify option encoders reuse scratch storage; consume borrowed buffers before calling the same encoder again. AST, transform option, and minify option encoding are not reentrant. Formatter and document encoders return owned buffers. Conversion from SWCD documents to Prettier Docs belongs to the Prettier plugin.
 
 ## Testing
 

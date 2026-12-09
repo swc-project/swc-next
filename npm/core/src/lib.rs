@@ -8,5 +8,6 @@
 static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 pub mod generator;
+pub mod minifier;
 pub mod parser;
 pub mod transformer;

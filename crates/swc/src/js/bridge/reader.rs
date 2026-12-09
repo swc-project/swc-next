@@ -34,6 +34,11 @@ impl<'a> Reader<'a> {
         self.read_array().map(u32::from_le_bytes)
     }
 
+    #[cfg(feature = "js_minifier")]
+    pub(crate) fn read_f64(&mut self) -> Option<f64> {
+        self.read_array().map(f64::from_le_bytes)
+    }
+
     pub(crate) fn read_string(&mut self) -> Option<String> {
         let length = self.read_u32()? as usize;
         let end = self.offset.checked_add(length)?;
