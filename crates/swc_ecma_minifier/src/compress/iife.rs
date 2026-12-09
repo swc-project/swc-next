@@ -254,8 +254,8 @@ fn arrow_value(ast: &Ast<'_>, arrow: ArrowFunctionExpression) -> Option<Expr> {
 /// a function expression without a name, that is not async or a
 /// generator, and that does not read `this`, `arguments`, `super`, or
 /// `new.target`, or an arrow function that is not async, which takes these
-/// from its surroundings. A function that reads `eval` stays, because a
-/// direct `eval` runs in its scope, and so does one that reads the names
+/// from its surroundings. A function that calls `eval` directly stays, because
+/// the call runs in its scope, and so does one that reads the names
 /// `await` or `yield`, which are keywords in an async function or a
 /// generator.
 pub(super) fn inlinable(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters, Expr)> {
@@ -498,7 +498,7 @@ impl<'a> Visit<'a> for Nested<'a, '_> {
     }
 }
 
-/// Finds reads of `eval`, and the names `await` and `yield`.
+/// Finds direct `eval` calls, and the names `await` and `yield`.
 struct Names<'a, 'b> {
     ast: &'b Ast<'a>,
     found: bool,
@@ -511,9 +511,12 @@ impl<'a> Visit<'a> for Names<'a, '_> {
 
     fn enter_node(&mut self, node: NodeKindData) {
         self.found |= match node {
+            NodeKindData::CallExpression(call) => {
+                crate::dynamic::direct_eval(self.ast, call).is_some()
+            }
             NodeKindData::IdentifierReference(reference) => matches!(
                 self.ast.get_utf8(reference.name(self.ast)),
-                "eval" | "await" | "yield"
+                "await" | "yield"
             ),
             NodeKindData::BindingIdentifier(binding) => {
                 matches!(self.ast.get_utf8(binding.name(self.ast)), "await" | "yield")
@@ -590,6 +593,15 @@ impl<'ast> TraverseMut<'ast> for Substitute<'_> {
         }
         if let Some(parent) = self.changed.last_mut() {
             *parent = true;
+        }
+        // The inlined body contained no direct eval. If its callee became
+        // the identifier `eval` through substitution, keep the call indirect.
+        if let ExprData::CallExpression(call) = ctx.ast.expr_data(node)
+            && crate::dynamic::direct_eval(ctx.ast, call).is_some()
+        {
+            let callee = call.callee(ctx.ast);
+            let indirect = super::unbound_value(ctx.ast, ctx.ast.span(callee.node_id()), callee);
+            call.set_callee(ctx.ast, indirect);
         }
         match self.compressor.recompress(ctx.ast, node, 0) {
             Some(new) => TraverseAction::ReplaceSkip(new),

@@ -1,0 +1,4 @@
+{
+  "source_type": "script",
+  "minify": { "mangle": false }
+}

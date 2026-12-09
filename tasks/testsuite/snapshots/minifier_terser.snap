@@ -1,6 +1,6 @@
 minifier * terser
 ========================
-Positive Passed: 278/1577 (17.63%)
+Positive Passed: 279/1577 (17.69%)
 Negative Passed: 594/610 (97.38%)
 Panicked: 0/2187 (0.00%)
 Skipped: 353/2187 (16.14%)
@@ -587,7 +587,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_973/th
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_973/this_binding_conditionals/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_973/this_binding_side_effects/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_976/eval_collapse_vars/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_976/eval_unused/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_979/issue979_reported/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_979/issue979_test_negated_is_best/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/issue_t120/issue_t120_1/input.js - output differs from reference output
