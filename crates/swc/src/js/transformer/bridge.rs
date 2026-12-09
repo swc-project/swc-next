@@ -5,15 +5,11 @@
 //! Binary source transformation bridge. Options use a 16-byte little-endian
 //! header, optionally followed by a length-prefixed UTF-8 filename and/or a
 //! binary-encoded transformer config. Empty options select defaults.
-//! Output starts with code length, optional mappings length (`u32::MAX` means
-//! absent), source map name count, and diagnostic count, followed by UTF-8
-//! code, mappings, length-prefixed name strings, and the parser bridge's
-//! packed diagnostic records.
+//! Output uses the shared [`crate::js::bridge`] output format.
 
 use std::collections::BTreeMap;
 
 use swc_next_bridge::{BridgeDecode, bridge};
-use swc_next_ecma_ast::ffi::ast::{diagnostics_buffer_size, serialize_diagnostics};
 
 use super::{
     JsAmdModuleConfig, JsAssumptions, JsCommonJsModuleConfig, JsDecoratorConfig,
@@ -26,31 +22,18 @@ use super::{
 use crate::{
     BoolOr,
     js::{
-        CommentsOption, JsOutput, JsTransformApiOptions, bridge::Diagnostic,
-        generator::JsGeneratorConfig, parser::JsParserConfig,
+        CommentsOption, JsTransformApiOptions,
+        bridge::{
+            output_to_vec,
+            reader::{Reader, decode_opt_bool},
+        },
+        generator::JsGeneratorConfig,
+        parser::JsParserConfig,
     },
 };
 
 #[cfg(not(target_family = "wasm"))]
 use swc_next_bridge::napi;
-
-/// Source map v3 object.
-#[bridge(object)]
-pub struct SourceMap {
-    pub version: u8,
-    pub sources: Vec<String>,
-    pub sources_content: Vec<String>,
-    pub names: Vec<String>,
-    pub mappings: String,
-}
-
-#[bridge(object, js_name = "JsOutput")]
-pub struct TransformOutput {
-    pub code: String,
-    /// Source map object. Absent when source maps are disabled.
-    pub map: Option<SourceMap>,
-    pub diagnostics: Vec<Diagnostic>,
-}
 
 /// Options for transforming JavaScript and TypeScript source.
 #[bridge(object)]
@@ -83,60 +66,6 @@ impl From<TransformApiOptions> for JsTransformApiOptions {
             generator: options.generator,
             transformer: options.transformer,
         }
-    }
-}
-
-struct Reader<'a> {
-    bytes: &'a [u8],
-    offset: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn new(bytes: &'a [u8], offset: usize) -> Self {
-        Self { bytes, offset }
-    }
-
-    fn read_u8(&mut self) -> Option<u8> {
-        let value = *self.bytes.get(self.offset)?;
-        self.offset += 1;
-        Some(value)
-    }
-
-    fn read_u16(&mut self) -> Option<u16> {
-        let slice: [u8; 2] = self
-            .bytes
-            .get(self.offset..self.offset + 2)?
-            .try_into()
-            .ok()?;
-        self.offset += 2;
-        Some(u16::from_le_bytes(slice))
-    }
-
-    fn read_u32(&mut self) -> Option<u32> {
-        let slice: [u8; 4] = self
-            .bytes
-            .get(self.offset..self.offset + 4)?
-            .try_into()
-            .ok()?;
-        self.offset += 4;
-        Some(u32::from_le_bytes(slice))
-    }
-
-    fn read_string(&mut self) -> Option<String> {
-        let length = self.read_u32()? as usize;
-        let end = self.offset.checked_add(length)?;
-        let value = std::str::from_utf8(self.bytes.get(self.offset..end)?).ok()?;
-        self.offset = end;
-        Some(value.to_owned())
-    }
-}
-
-fn decode_opt_bool(bits: u32) -> Option<Option<bool>> {
-    match bits & 3 {
-        0 => Some(None),
-        1 => Some(Some(false)),
-        2 => Some(Some(true)),
-        _ => None,
     }
 }
 
@@ -521,7 +450,7 @@ pub fn decode_options(bytes: &[u8]) -> Option<Option<TransformApiOptions>> {
     } else {
         None
     };
-    if reader.offset != bytes.len() {
+    if !reader.is_done() {
         return None;
     }
     Some(Some(TransformApiOptions {
@@ -532,61 +461,6 @@ pub fn decode_options(bytes: &[u8]) -> Option<Option<TransformApiOptions>> {
         transformer,
         generator,
     }))
-}
-
-/// Transform and serialize into a buffer allocated after its exact size is known.
-///
-/// # Safety
-/// `source` must be valid UTF-8 and `source_utf16_len` must match its UTF-16 length.
-fn output_to_buffer<T: AsMut<[u8]>, E>(
-    source: &str,
-    source_utf16_len: u32,
-    output: JsOutput,
-    allocate: impl FnOnce(usize) -> Result<T, E>,
-) -> Result<T, E> {
-    let (mappings, names): (&str, &[String]) = match &output.map {
-        Some(map) => (&map.mappings, &map.names),
-        None => ("", &[]),
-    };
-    let names_size: usize = names.iter().map(|name| 4 + name.len()).sum();
-    let size = 16
-        + output.code.len()
-        + mappings.len()
-        + names_size
-        + diagnostics_buffer_size(&output.diagnostics);
-    let mut buffer = allocate(size)?;
-    let bytes = buffer.as_mut();
-    let header = [
-        output.code.len() as u32,
-        output
-            .map
-            .as_ref()
-            .map_or(u32::MAX, |map| map.mappings.len() as u32),
-        names.len() as u32,
-        output.diagnostics.len() as u32,
-    ];
-    for (word, bytes) in header.into_iter().zip(bytes[..16].as_chunks_mut::<4>().0) {
-        bytes.copy_from_slice(&word.to_le_bytes());
-    }
-    let mut offset = 16;
-    bytes[offset..offset + output.code.len()].copy_from_slice(output.code.as_bytes());
-    offset += output.code.len();
-    bytes[offset..offset + mappings.len()].copy_from_slice(mappings.as_bytes());
-    offset += mappings.len();
-    for name in names {
-        let len = name.len() as u32;
-        bytes[offset..offset + 4].copy_from_slice(&len.to_le_bytes());
-        offset += 4;
-        bytes[offset..offset + name.len()].copy_from_slice(name.as_bytes());
-        offset += name.len();
-    }
-    serialize_diagnostics(
-        source,
-        &output.diagnostics,
-        &mut bytes[offset..],
-        source_utf16_len as usize,
-    );
-    Ok(buffer)
 }
 
 /// # Safety
@@ -600,25 +474,12 @@ pub unsafe fn transform_to_buffer(
         decode_options(options).ok_or_else(|| "invalid bridge value for `options`".to_owned())?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
     let output = transform_js(source, options.unwrap_or_default().into());
-    let Ok(buffer) = {
-        output_to_buffer(source, source_utf16_len, output, |size| {
-            Ok::<_, std::convert::Infallible>(vec![0; size])
-        })
-    };
-    Ok(buffer)
+    Ok(output_to_vec(source, source_utf16_len, output))
 }
 
 /// Native Node.js return value for [`transform_to_node_output`].
 #[cfg(not(target_family = "wasm"))]
-pub type NodeTransformOutput = napi::bindgen_prelude::Either3<
-    <String as swc_next_bridge::NativeAbi>::Abi,
-    (
-        <String as swc_next_bridge::NativeAbi>::Abi,
-        <String as swc_next_bridge::NativeAbi>::Abi,
-        Vec<<String as swc_next_bridge::NativeAbi>::Abi>,
-    ),
-    napi::bindgen_prelude::Buffer,
->;
+pub type NodeTransformOutput = crate::js::bridge::NodeJsOutput;
 
 /// Return code (and raw source map mappings/names) through the native string bridge
 /// when no diagnostics are present. Otherwise serialize into a Node-owned buffer.
@@ -640,23 +501,5 @@ pub unsafe fn transform_to_node_output(
     })?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
     let output = transform_js(source, options.unwrap_or_default().into());
-    if output.diagnostics.is_empty() {
-        return match output.map {
-            None => Ok(napi::bindgen_prelude::Either3::A(
-                <String as swc_next_bridge::NativeAbi>::into_native(output.code),
-            )),
-            Some(map) => Ok(napi::bindgen_prelude::Either3::B((
-                <String as swc_next_bridge::NativeAbi>::into_native(output.code),
-                <String as swc_next_bridge::NativeAbi>::into_native(map.mappings),
-                map.names
-                    .into_iter()
-                    .map(<String as swc_next_bridge::NativeAbi>::into_native)
-                    .collect(),
-            ))),
-        };
-    }
-    output_to_buffer(source, source_utf16_len, output, |size| {
-        swc_next_bridge::create_buffer(env, size)
-    })
-    .map(napi::bindgen_prelude::Either3::C)
+    crate::js::bridge::output_to_node(env, source, source_utf16_len, output)
 }
