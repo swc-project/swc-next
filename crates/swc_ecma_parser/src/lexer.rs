@@ -336,7 +336,9 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                     lexer.cursor = end;
                     *target = Token::new(start, end, OPERATOR_TAG[byte as usize], flags);
                 }
-                FastClass::Quote => return lexer.try_string_token::<LINE_BREAK>(target, start),
+                FastClass::Quote => {
+                    return lexer.try_string_token::<LINE_BREAK>(target, start, byte);
+                }
                 FastClass::Slash => {
                     let next = lexer.source.get(start as usize + 1).copied();
                     if matches!(next, Some(b'*' | b'/')) {
@@ -404,18 +406,25 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
 
     /// Reads a string literal without escapes at `start`. See [`Self::try_identifier_token`].
     #[inline(never)]
-    fn try_string_token<const LINE_BREAK: bool>(&mut self, target: &mut Token, start: u32) -> bool {
-        let quote = self.source[start as usize];
+    fn try_string_token<const LINE_BREAK: bool>(
+        &mut self,
+        target: &mut Token,
+        start: u32,
+        quote: u8,
+    ) -> bool {
+        debug_assert_eq!(self.source.get(start as usize), Some(&quote));
         let body = start as usize + 1;
+        // SAFETY: The caller read `quote` at `start`, so `body = start + 1 <= self.source.len()`.
+        let rest = unsafe { self.source.get_unchecked(body..) };
         // Escapes and unterminated strings still need the full string scanner.
-        let Some(offset) = memchr4(quote, b'\\', b'\n', b'\r', &self.source[body..]) else {
+        let Some(offset) = memchr4(quote, b'\\', b'\n', b'\r', rest) else {
             return false;
         };
-        let end = body + offset;
-        if self.source[end] != quote {
+        // SAFETY: `memchr4` returns an index strictly within `rest`.
+        if unsafe { *rest.get_unchecked(offset) } != quote {
             return false;
         }
-        let end = end as u32 + 1;
+        let end = (body + offset) as u32 + 1;
         self.cursor = end;
         *target = Token::new(
             start,
