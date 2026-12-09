@@ -413,7 +413,8 @@ impl PropertyRenames {
                 // reads it.
                 NodeKindData::ObjectProperty(property) => {
                     defines_method |= is_method_key(ast, property.key(ast));
-                    let named = takes_name(ast, property.value(ast), keep_fn_names, keep_class_names);
+                    let named =
+                        takes_name(ast, property.value(ast), keep_fn_names, keep_class_names);
                     occurrences.key(ast, options, property.key(ast), named, index);
                 }
                 NodeKindData::BindingProperty(property) => {
@@ -425,9 +426,9 @@ impl PropertyRenames {
                 }
                 NodeKindData::PropertyDefinition(property) => {
                     defines_method |= is_method_key(ast, property.key(ast));
-                    let named = property
-                        .value(ast)
-                        .is_some_and(|value| takes_name(ast, value, keep_fn_names, keep_class_names));
+                    let named = property.value(ast).is_some_and(|value| {
+                        takes_name(ast, value, keep_fn_names, keep_class_names)
+                    });
                     occurrences.key(ast, options, property.key(ast), named, index);
                 }
                 NodeKindData::BinaryExpression(binary)

@@ -1411,7 +1411,12 @@ impl Reduction {
         (options.side_effects
             && !self.dead.contains(declarator.node.node_id())
             && !may_become_constant(ast, context, init)
-            && !crate::mangle::takes_name(ast, init, options.keep_fn_names, options.keep_class_names))
+            && !crate::mangle::takes_name(
+                ast,
+                init,
+                options.keep_fn_names,
+                options.keep_class_names,
+            ))
         .then_some((Container::Effects(declarator.node), false))
     }
 

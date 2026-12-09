@@ -133,7 +133,11 @@ fn fixtures() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let mut inputs = Vec::new();
     collect_inputs(&root, &mut inputs);
-    assert!(!inputs.is_empty(), "no fixtures found in {}", root.display());
+    assert!(
+        !inputs.is_empty(),
+        "no fixtures found in {}",
+        root.display()
+    );
 
     let update = std::env::var_os("UPDATE").is_some();
     for path in inputs {
@@ -152,7 +156,12 @@ fn fixtures() {
             },
         };
         let repeated = minify_source(&path, &actual, &repeat_options);
-        assert_eq!(repeated, actual, "{}: minification is not stable", path.display());
+        assert_eq!(
+            repeated,
+            actual,
+            "{}: minification is not stable",
+            path.display()
+        );
 
         let output_path = directory.join("output.js");
         if update {

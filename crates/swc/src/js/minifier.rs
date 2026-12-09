@@ -218,7 +218,9 @@ impl From<JsCompressConfig> for CompressOptions {
             iife_params: options.iife_params.unwrap_or(defaults.iife_params),
             inline: options.inline.unwrap_or(defaults.inline),
             join_vars: options.join_vars.unwrap_or(defaults.join_vars),
-            keep_class_names: options.keep_class_names.unwrap_or(defaults.keep_class_names),
+            keep_class_names: options
+                .keep_class_names
+                .unwrap_or(defaults.keep_class_names),
             keep_fargs: options.keep_fargs.unwrap_or(defaults.keep_fargs),
             keep_fn_names: options.keep_fn_names.unwrap_or(defaults.keep_fn_names),
             loops: options.loops.unwrap_or(defaults.loops),
@@ -276,7 +278,9 @@ impl From<JsMangleConfig> for MangleOptions {
     fn from(options: JsMangleConfig) -> Self {
         let defaults = Self::default();
         Self {
-            keep_class_names: options.keep_class_names.unwrap_or(defaults.keep_class_names),
+            keep_class_names: options
+                .keep_class_names
+                .unwrap_or(defaults.keep_class_names),
             keep_fn_names: options.keep_fn_names.unwrap_or(defaults.keep_fn_names),
             props: match options.props {
                 None | Some(BoolOr::Bool(false)) => None,
