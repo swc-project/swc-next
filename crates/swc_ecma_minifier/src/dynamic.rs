@@ -10,8 +10,57 @@
 //! ```
 
 use swc_next_allocator::Idx;
-use swc_next_ecma_ast::{Ast, ScopeId, SymbolId};
+use swc_next_ecma_ast::{
+    Ast, CallExpression, Expr, ExprData, IdentifierReference, ScopeId, SymbolId, Visit, VisitWith,
+};
 use swc_next_ecma_semantic::{Semantic, scope::ScopeKind};
+
+/// An identifier named `eval`, including when wrapped in parentheses.
+pub(crate) fn eval_reference(ast: &Ast<'_>, expr: Expr) -> Option<IdentifierReference> {
+    let ExprData::IdentifierReference(reference) =
+        ast.expr_data(crate::compress::skip_parentheses(ast, expr))
+    else {
+        return None;
+    };
+    (ast.get_utf8(reference.name(ast)) == "eval").then_some(reference)
+}
+
+/// Returns the callee of a potentially direct eval call. A local binding
+/// named `eval` can also hold the intrinsic.
+pub(crate) fn direct_eval(ast: &Ast<'_>, call: CallExpression) -> Option<IdentifierReference> {
+    if call.optional(ast) {
+        return None;
+    }
+    eval_reference(ast, call.callee(ast))
+}
+
+struct EvalCalls<'a, 'b> {
+    ast: &'b Ast<'a>,
+    semantic: &'b Semantic<'a>,
+    scopes: &'b mut DynamicScopes,
+}
+
+impl<'a> Visit<'a> for EvalCalls<'a, '_> {
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn visit_call_expression(&mut self, call: CallExpression) {
+        if let Some(callee) = direct_eval(self.ast, call)
+            && let Some(id) = self.semantic.reference_of(callee.node_id())
+        {
+            let scope_id = self.semantic.reference(id).scope;
+            let scope = self.semantic.scope(scope_id);
+            // Strict eval creates its own environment for declarations.
+            self.scopes.mark(
+                self.semantic,
+                scope_id,
+                (!scope.flags.strict).then_some(scope.hoist_target),
+            );
+        }
+        call.visit_children_with(self);
+    }
+}
 
 /// Scopes whose names dynamic lookup can observe. Both lists are empty when
 /// the program has no dynamic lookup.
@@ -32,17 +81,15 @@ impl DynamicScopes {
                 scopes.mark(semantic, entry.id, Some(entry.id));
             }
         }
-        // Any reference named `eval` can be a direct call of the global
-        // `eval`, even one that resolves to a local binding that holds it.
-        for entry in semantic.iter_references() {
-            let reference = entry.reference;
-            if ast.get_utf8(reference.name).as_bytes() != b"eval" {
-                continue;
-            }
-            let scope = semantic.scope(reference.scope);
-            // Strict code evaluates declarations in a separate environment.
-            let shadowed = (!scope.flags.strict).then_some(scope.hoist_target);
-            scopes.mark(semantic, reference.scope, shadowed);
+        if semantic
+            .iter_references()
+            .any(|entry| ast.get_utf8(entry.reference.name) == "eval")
+        {
+            ast.root_program().visit_with(&mut EvalCalls {
+                ast,
+                semantic,
+                scopes: &mut scopes,
+            });
         }
         if scopes.shadowed.is_empty() {
             return scopes;

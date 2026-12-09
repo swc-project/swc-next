@@ -55,8 +55,8 @@ impl Minifier {
     /// do not reuse a model computed before minification.
     ///
     /// Semantic optimizations and mangling build their own model before the
-    /// single traversal. They skip the bindings of the scopes around an `eval`
-    /// reference or a `with` statement, and the unresolved names that such
+    /// single traversal. They skip the bindings of the scopes around a direct
+    /// `eval` call or a `with` statement, and the unresolved names that such
     /// dynamic lookup can shadow.
     ///
     /// With `compress: None` and `mangle: None`, the AST is left unchanged and
