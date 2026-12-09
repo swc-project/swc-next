@@ -288,6 +288,9 @@ importers:
       '@swc-next/helpers':
         specifier: workspace:*
         version: link:../../packages/helpers
+      '@swc-next/minifier':
+        specifier: workspace:*
+        version: link:../minifier
       '@swc-next/parser':
         specifier: workspace:*
         version: link:../parser
@@ -392,6 +395,18 @@ importers:
       '@swc-next/types':
         specifier: workspace:*
         version: link:../../packages/types
+    devDependencies:
+      '@napi-rs/cli':
+        specifier: 'catalog:'
+        version: 3.7.4(patch_hash=18575baf41240f923e90608e78bf31096a2443e0dd7d37deeb75c3580216599e)(@emnapi/runtime@1.11.2)(@types/node@26.6.11)
+      '@swc-next/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@types/node':
+        specifier: 'catalog:'
+        version: 26.6.11
+
+  npm/minifier:
     devDependencies:
       '@napi-rs/cli':
         specifier: 'catalog:'

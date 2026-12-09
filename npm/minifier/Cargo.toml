@@ -1,0 +1,25 @@
+[package]
+description.workspace = true
+edition               = "2024"
+homepage.workspace    = true
+keywords.workspace    = true
+license.workspace     = true
+name                  = "swc_next_minifier_bridge"
+repository.workspace  = true
+version               = "0.10.1"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+swc_next          = { workspace = true, features = ["bridge", "js_minifier"] }
+swc_next_bridge   = { workspace = true }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+mimalloc = { workspace = true, features = ["v2"] }
+
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = { workspace = true, features = ["v2", "local_dynamic_tls"] }
+
+[build-dependencies]
+napi-build = { workspace = true }

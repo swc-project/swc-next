@@ -7,6 +7,7 @@ const components = {
   parser: ["index"],
   generator: ["index"],
   transformer: ["index"],
+  minifier: ["index"],
   "core-browser": ["index"],
   formatter: ["index", "document"],
   "formatter-prettier-plugin": [

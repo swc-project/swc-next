@@ -4034,6 +4034,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "swc_next_minifier_bridge"
+version = "0.10.1"
+dependencies = [
+ "mimalloc",
+ "napi-build",
+ "swc_next",
+ "swc_next_bridge",
+]
+
+[[package]]
 name = "swc_next_parser_bridge"
 version = "0.10.1"
 dependencies = [

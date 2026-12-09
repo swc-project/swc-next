@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import test from "node:test";
 
 import { encodeSource } from "@swc-next/protocol/source";
@@ -6,6 +7,7 @@ import { encodeMinifyApiOptions } from "@swc-next/protocol/minify";
 import { decodeJsOutput } from "@swc-next/protocol/output";
 import { minifySync } from "@swc-next/core";
 import { minifySync as minifyNative } from "../dist/binding.js";
+import { minifySync as minifyStandalone } from "@swc-next/minifier";
 
 function minifyProtocol(source, options) {
   const config = encodeMinifyApiOptions(options);
@@ -16,7 +18,7 @@ function minifyProtocol(source, options) {
   );
 }
 
-const minifiers = [minifySync, minifyProtocol];
+const minifiers = [minifySync, minifyStandalone, minifyProtocol];
 const compact = { generator: { minify: true } };
 
 test("minify transports nested configurations", () => {
@@ -169,4 +171,23 @@ test("minify rejects malformed packed options", () => {
   const valid = encodeMinifyApiOptions({ minifier: { compress: { unused: true } } });
   assert.throws(() => minifyNative(source, 2, valid.subarray(0, valid.length - 1)));
   assert.throws(() => minifyNative(source, 2, new Uint8Array([...valid, 0])));
+});
+
+test("standalone minify loads without runtime protocol dependencies", () => {
+  const entry = import.meta.resolve("@swc-next/minifier");
+  execFileSync(process.execPath, ["--input-type=module", "--eval", `
+    import assert from "node:assert/strict";
+    import { registerHooks } from "node:module";
+    registerHooks({
+      load(url, context, nextLoad) {
+        assert(!url.includes("/packages/protocol/"));
+        return nextLoad(url, context);
+      },
+    });
+    const { minifySync } = await import(${JSON.stringify(entry)});
+    assert.deepEqual(minifySync("export const value = 1;", { generator: { minify: true } }), {
+      code: "export const value=1;",
+      diagnostics: [],
+    });
+  `], { stdio: "pipe" });
 });
