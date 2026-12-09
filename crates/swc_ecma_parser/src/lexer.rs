@@ -609,9 +609,10 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         if self.source.get(start) == Some(&b' ') {
             // Skip a run of spaces eight bytes at a time. The first byte that differs from a
             // space ends the run, wherever it falls in the word.
-            while let Some(word) = self.source.get(start..start + 8) {
-                let differing =
-                    u64::from_le_bytes(word.try_into().unwrap()) ^ 0x2020_2020_2020_2020;
+            // SAFETY: `start < self.source.len()` and only advances within `word`.
+            while let Some(word) = unsafe { self.source.get_unchecked(start..) }.first_chunk::<8>()
+            {
+                let differing = u64::from_le_bytes(*word) ^ 0x2020_2020_2020_2020;
                 start += (differing.trailing_zeros() / 8) as usize;
                 if differing != 0 {
                     break;
@@ -620,9 +621,9 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         } else if self.source.get(start) == Some(&b'\t') {
             #[cold]
             fn skip_tab_indentation(source: &[u8], mut start: usize) -> usize {
-                while let Some(word) = source.get(start..start + 8) {
-                    let differing =
-                        u64::from_le_bytes(word.try_into().unwrap()) ^ 0x0909_0909_0909_0909;
+                // SAFETY: `start < source.len()` and only advances within `word`.
+                while let Some(word) = unsafe { source.get_unchecked(start..) }.first_chunk::<8>() {
+                    let differing = u64::from_le_bytes(*word) ^ 0x0909_0909_0909_0909;
                     start += (differing.trailing_zeros() / 8) as usize;
                     if differing != 0 {
                         break;
@@ -637,13 +638,17 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             /// Bytes one [`u8x16`] batch covers.
             const BATCH_SIZE: usize = 16;
 
-            while let Some(chunk) = self.source.get(start..start + BATCH_SIZE) {
-                let chunk: &[u8; BATCH_SIZE] = chunk.try_into().unwrap();
+            // SAFETY: `line_feed < self.source.len()`, so `start <= self.source.len()` on entry
+            // and only advances by `BATCH_SIZE` when at least `BATCH_SIZE` bytes remain.
+            while let Some(chunk) =
+                unsafe { self.source.get_unchecked(start..) }.first_chunk::<BATCH_SIZE>()
+            {
                 let bytes = u8x16::from_array(*chunk);
                 let skipped = bytes.simd_eq(u8x16::splat(b' '))
                     | (bytes.simd_eq(u8x16::splat(b'\t')) | bytes.simd_eq(u8x16::splat(b'\n')));
                 if let Some(lane) = (!skipped).first_set() {
-                    return Some(((start + lane) as u32, chunk[lane]));
+                    // SAFETY: `lane` is a bit index in a 16-lane mask, so `lane < BATCH_SIZE`.
+                    return Some(((start + lane) as u32, unsafe { *chunk.get_unchecked(lane) }));
                 }
                 start += BATCH_SIZE;
             }
