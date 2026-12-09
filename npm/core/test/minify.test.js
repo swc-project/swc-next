@@ -53,11 +53,11 @@ test("minify forwards minifier options", () => {
     });
     assert.equal(dropConsole.code, "debugger;");
 
-    const keepFnames = minify("export const f = function named() {};", {
+    const keepFnNames = minify("export const f = function named() {};", {
       ...compact,
-      minifier: { compress: { keepFnames: true }, mangle: { keepFnNames: true } },
+      minifier: { compress: { keepFnNames: true }, mangle: { keepFnNames: true } },
     });
-    assert.equal(keepFnames.code, "export const f=function named(){};");
+    assert.equal(keepFnNames.code, "export const f=function named(){};");
 
     const unused = minify("export function f() { const value = 1; }", {
       ...compact,

@@ -2,8 +2,8 @@
 //!
 //! Shortens private identifiers per class hierarchy, reusing names across
 //! sibling classes while avoiding collisions with enclosing classes and
-//! reserved names. Skipped when `eval`, decorators, or `keep_fnames` /
-//! `keep_classnames` can observe the original name.
+//! reserved names. Skipped when `eval`, decorators, or `keep_fn_names` /
+//! `keep_class_names` can observe the original name.
 //!
 //! ```js
 //! // Before
@@ -32,14 +32,14 @@ const REST: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$0123
 /// Renames the private names of the program in place.
 pub(crate) fn rename(
     ast: &mut Ast<'_>,
-    keep_fnames: bool,
-    keep_classnames: bool,
+    keep_fn_names: bool,
+    keep_class_names: bool,
     reserved: &[String],
 ) {
     let mut collector = Collector {
         ast,
-        keep_fnames,
-        keep_classnames,
+        keep_fn_names,
+        keep_class_names,
         classes: Vec::new(),
         stack: Vec::new(),
         uses: Vec::new(),
@@ -115,8 +115,8 @@ struct Class {
 
 struct Collector<'a, 'b> {
     ast: &'b Ast<'a>,
-    keep_fnames: bool,
-    keep_classnames: bool,
+    keep_fn_names: bool,
+    keep_class_names: bool,
     classes: Vec<Class>,
     /// The class bodies around the current node, innermost last.
     stack: Vec<usize>,
@@ -125,7 +125,7 @@ struct Collector<'a, 'b> {
     /// Whether the program reads `eval`.
     eval: bool,
     /// Whether a function or a class takes a private name that
-    /// `keep_fnames` or `keep_classnames` keeps, or a decorator receives
+    /// `keep_fn_names` or `keep_class_names` keeps, or a decorator receives
     /// one.
     kept: bool,
 }
@@ -139,7 +139,7 @@ impl Collector<'_, '_> {
             let (key, named) = match ast.class_element_data(ast.get_node_in_sub_range(id)) {
                 ClassElementData::MethodDefinition(method) => (
                     method.key(ast),
-                    self.keep_fnames || !method.decorators(ast).is_empty(),
+                    self.keep_fn_names || !method.decorators(ast).is_empty(),
                 ),
                 ClassElementData::PropertyDefinition(property) => (
                     property.key(ast),
@@ -148,8 +148,8 @@ impl Collector<'_, '_> {
                             crate::mangle::takes_name(
                                 ast,
                                 value,
-                                self.keep_fnames,
-                                self.keep_classnames,
+                                self.keep_fn_names,
+                                self.keep_class_names,
                             )
                         }),
                 ),

@@ -169,7 +169,7 @@ impl Compressor {
             booleans: self.options.booleans,
             local_references: &self.candidates.local_references,
             removed_reads: &self.removed_reads,
-            keep_names: (self.options.keep_fnames, self.options.keep_classnames),
+            keep_names: (self.options.keep_fn_names, self.options.keep_class_names),
         }
     }
 
@@ -391,7 +391,7 @@ fn simplify(
 /// A logical assignment such as `||=` is kept: it would evaluate `a` only
 /// when it assigns. An anonymous function or class in `c` or `d` loses its
 /// inferred `name`, which the `conditionals` option documents; it is kept
-/// with `keep_fnames` or `keep_classnames`.
+/// with `keep_fn_names` or `keep_class_names`.
 fn hoist_assignment(
     ast: &mut Ast<'_>,
     branches: Branches<'_>,

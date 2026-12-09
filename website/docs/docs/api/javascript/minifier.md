@@ -74,9 +74,9 @@ Boolean options default to `true` unless noted.
 | `iifeParams` | `boolean` | Remove trailing parameters of immediately called function expressions that are unused or receive no argument. |
 | `inline` | `boolean` | Replace calls of functions that only return a value with the value. |
 | `joinVars` | `boolean` | Join adjacent declarations of the same kind. |
-| `keepClassnames` | `boolean` | Keep the unused names of class expressions. Defaults to `false`. |
+| `keepClassNames` | `boolean` | Keep the unused names of class expressions. Defaults to `false`. |
 | `keepFargs` | `boolean` | Keep unused trailing parameters of functions that are not called immediately. |
-| `keepFnames` | `boolean` | Keep the unused names of function expressions. Defaults to `false`. |
+| `keepFnNames` | `boolean` | Keep the unused names of function expressions. Defaults to `false`. |
 | `loops` | `boolean` | Shorten loops, such as `while (true)` to `for (;;)`. |
 | `negateIife` | `boolean` | Negate immediately invoked function expressions in statement position. |
 | `pristineGlobals` | `boolean` | Assume standard global constructors, and call those that behave the same without `new`. |
@@ -87,7 +87,7 @@ Boolean options default to `true` unless noted.
 | `sequences` | `boolean` | Join expression statements with comma operators. |
 | `sideEffects` | `boolean` | Remove unused computations that have no side effects. |
 | `typeofs` | `boolean` | Shorten `typeof` comparisons with `"undefined"`. |
-| `toplevel` | `boolean` | Remove unused top-level declarations and inline top-level constants. Exported bindings are kept. Defaults to `false`. |
+| `topLevel` | `boolean` | Remove unused top-level declarations and inline top-level constants. Exported bindings are kept. Defaults to `false`. |
 | `unused` | `boolean` | Remove unused variables whose initializers have no side effects. |
 
 ```js

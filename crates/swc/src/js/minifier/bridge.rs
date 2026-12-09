@@ -147,9 +147,9 @@ fn decode_compress(reader: &mut Reader<'_>) -> Option<JsCompressConfig> {
         iife_params,
         inline,
         join_vars,
-        keep_classnames,
+        keep_class_names,
         keep_fargs,
-        keep_fnames,
+        keep_fn_names,
         loops,
         negate_iife,
         pristine_globals,
@@ -159,7 +159,7 @@ fn decode_compress(reader: &mut Reader<'_>) -> Option<JsCompressConfig> {
         sequences,
         side_effects,
         typeofs,
-        toplevel,
+        top_level,
         unused,
     ] = flags;
     Some(JsCompressConfig {
@@ -183,9 +183,9 @@ fn decode_compress(reader: &mut Reader<'_>) -> Option<JsCompressConfig> {
         iife_params,
         inline,
         join_vars,
-        keep_classnames,
+        keep_class_names,
         keep_fargs,
-        keep_fnames,
+        keep_fn_names,
         loops,
         negate_iife,
         pristine_globals,
@@ -196,7 +196,7 @@ fn decode_compress(reader: &mut Reader<'_>) -> Option<JsCompressConfig> {
         sequences,
         side_effects,
         typeofs,
-        toplevel,
+        top_level,
         unused,
     })
 }

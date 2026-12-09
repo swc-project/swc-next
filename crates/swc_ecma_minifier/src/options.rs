@@ -27,14 +27,14 @@ impl Default for MinifierOptions {
 #[derive(Clone, Debug, Default)]
 pub struct MangleOptions {
     /// Preserve class names (including bindings/keys naming anonymous classes).
-    /// Pair with [`CompressOptions::keep_classnames`] to also keep them during
+    /// Pair with [`CompressOptions::keep_class_names`] to also keep them during
     /// compression. Disabled by default.
-    pub keep_classnames: bool,
+    pub keep_class_names: bool,
     /// Preserve function and method names (including bindings/keys naming
     /// anonymous functions and private methods). Pair with
-    /// [`CompressOptions::keep_fnames`] to also keep them during compression.
+    /// [`CompressOptions::keep_fn_names`] to also keep them during compression.
     /// Disabled by default.
-    pub keep_fnames: bool,
+    pub keep_fn_names: bool,
     /// Property mangling settings. `None` keeps property names. Disabled by
     /// default.
     pub props: Option<PropertyMangleOptions>,
@@ -44,7 +44,7 @@ pub struct MangleOptions {
     /// Mangle top-level bindings too (exported names are always kept).
     /// Enable only when no external code accesses top-level bindings.
     /// Disabled by default.
-    pub toplevel: bool,
+    pub top_level: bool,
 }
 
 /// Settings for property name mangling.
@@ -171,7 +171,7 @@ pub struct CompressOptions {
     /// Preserve class names during compression (disables removing unused class
     /// expression names and moving anonymous classes out of naming bindings).
     /// Disabled by default.
-    pub keep_classnames: bool,
+    pub keep_class_names: bool,
     /// Keep unused trailing function parameters (preserves `fn.length`). When
     /// disabled, drops them on functions that do not read `arguments`. Enabled
     /// by default.
@@ -179,7 +179,7 @@ pub struct CompressOptions {
     /// Preserve function names during compression (disables removing unused
     /// function expression names and moving anonymous functions out of naming
     /// bindings). Disabled by default.
-    pub keep_fnames: bool,
+    pub keep_fn_names: bool,
     /// Shorten loops (`while (true)` -> `for (;;)`, leading `if (b) break;`
     /// into the loop test, `do a; while (false)` -> `a`). Keeps `while (a)`
     /// for better gzip compression. Enabled by default.
@@ -216,7 +216,7 @@ pub struct CompressOptions {
     pub typeofs: bool,
     /// Optimize top-level bindings (remove unused declarations, inline
     /// constants). Exported bindings are always kept. Disabled by default.
-    pub toplevel: bool,
+    pub top_level: bool,
     /// Remove unused local declarations, unused function/class expression
     /// names, unused `catch` bindings (ES2019), and write-only `var`s,
     /// preserving initializer side effects. Enabled by default.
@@ -246,9 +246,9 @@ impl Default for CompressOptions {
             iife_params: true,
             inline: true,
             join_vars: true,
-            keep_classnames: false,
+            keep_class_names: false,
             keep_fargs: true,
-            keep_fnames: false,
+            keep_fn_names: false,
             loops: true,
             negate_iife: true,
             pristine_globals: true,
@@ -259,7 +259,7 @@ impl Default for CompressOptions {
             sequences: true,
             side_effects: true,
             typeofs: true,
-            toplevel: false,
+            top_level: false,
             unused: true,
         }
     }
@@ -289,9 +289,9 @@ impl CompressOptions {
             iife_params: false,
             inline: false,
             join_vars: false,
-            keep_classnames: false,
+            keep_class_names: false,
             keep_fargs: true,
-            keep_fnames: false,
+            keep_fn_names: false,
             loops: false,
             negate_iife: false,
             pristine_globals: false,
@@ -302,7 +302,7 @@ impl CompressOptions {
             sequences: false,
             side_effects: false,
             typeofs: false,
-            toplevel: false,
+            top_level: false,
             unused: false,
         }
     }

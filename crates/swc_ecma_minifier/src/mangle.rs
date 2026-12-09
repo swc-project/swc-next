@@ -3,7 +3,7 @@
 //! Assigns the shortest names to the most frequently used bindings using
 //! character frequencies from the rest of the file, reusing names in inner
 //! scopes that do not reference outer bindings. Top-level names stay intact
-//! unless `MangleOptions::toplevel` is enabled; exports are always kept.
+//! unless `MangleOptions::top_level` is enabled; exports are always kept.
 //!
 //! ```js
 //! // Before
@@ -474,18 +474,18 @@ fn keeps_name(
     semantic.linked_symbols(id).nth(1).is_some()
         // Top-level names are visible to other scripts and modules.
         || semantic.scope(home).node == program
-            && (!options.toplevel
+            && (!options.top_level
                 || semantic
                     .symbol(id)
                     .flags
                     .contains(SymbolFlags::EXPORTED))
         // The `name` property of a function or class reads its name.
-        || options.keep_fnames
+        || options.keep_fn_names
             && semantic
                 .symbol(id)
                 .flags
                 .intersects(SymbolFlags::FUNCTION | SymbolFlags::FUNCTION_EXPRESSION)
-        || options.keep_classnames
+        || options.keep_class_names
             && semantic
                 .symbol(id)
                 .flags
@@ -502,15 +502,15 @@ fn keeps_name(
 }
 
 /// The symbols whose bindings give their names to anonymous functions or
-/// classes, as in `const a = () => {}`, when `keep_fnames` or
-/// `keep_classnames` keeps the `name` property of these values.
+/// classes, as in `const a = () => {}`, when `keep_fn_names` or
+/// `keep_class_names` keeps the `name` property of these values.
 fn named_bindings(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     options: &MangleOptions,
 ) -> FxHashSet<SymbolId> {
     let mut named = FxHashSet::default();
-    if !options.keep_fnames && !options.keep_classnames {
+    if !options.keep_fn_names && !options.keep_class_names {
         return named;
     }
     for index in 0..ast.node_count() {
@@ -543,7 +543,7 @@ fn named_bindings(
             }
             _ => continue,
         };
-        if !takes_name(ast, value, options.keep_fnames, options.keep_classnames) {
+        if !takes_name(ast, value, options.keep_fn_names, options.keep_class_names) {
             continue;
         }
         let symbol = match ast.node_kind(target) {

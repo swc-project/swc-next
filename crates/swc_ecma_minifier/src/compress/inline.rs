@@ -234,13 +234,13 @@ impl MovedFunctions {
         // shadowed names, so this ends with decisions that agree with the
         // moves they assume.
         //
-        // With `keep_fnames`, a moved function declaration keeps its name,
+        // With `keep_fn_names`, a moved function declaration keeps its name,
         // which then binds inside the function and can shadow the free names
         // of functions that move into it. Its name still counts in its
         // scope, which holds the function's scope or is the declaration
         // scope of the functions that move into it.
         let keeps_name = |symbol: SymbolId| {
-            context.options.keep_fnames
+            context.options.keep_fn_names
                 && semantic
                     .symbol(symbol)
                     .flags
@@ -1164,7 +1164,7 @@ fn function_of(
     let init = declarator.init.ok_or(Found::Never)?;
     // An anonymous function takes its name from the binding, which it loses
     // when it moves.
-    if crate::mangle::takes_name(ast, init, context.options.keep_fnames, false) {
+    if crate::mangle::takes_name(ast, init, context.options.keep_fn_names, false) {
         return Err(Found::Never);
     }
     let init = folded(ast, context, init);

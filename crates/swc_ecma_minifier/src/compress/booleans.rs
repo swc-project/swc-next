@@ -377,7 +377,7 @@ pub(super) struct Branches<'a> {
     /// Receives the reads that `read_branch` removes.
     pub(super) removed_reads: &'a RefCell<RemovedReads>,
     /// Keep anonymous functions and classes in the assignments that name
-    /// them; see `CompressOptions::keep_fnames` and `keep_classnames`.
+    /// them; see `CompressOptions::keep_fn_names` and `keep_class_names`.
     pub(super) keep_names: (bool, bool),
 }
 

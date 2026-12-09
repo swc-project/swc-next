@@ -1164,8 +1164,8 @@ impl Compressor {
         if crate::mangle::takes_name(
             ast,
             init,
-            self.options.keep_fnames,
-            self.options.keep_classnames,
+            self.options.keep_fn_names,
+            self.options.keep_class_names,
         ) {
             return None;
         }

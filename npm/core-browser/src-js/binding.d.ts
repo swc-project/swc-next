@@ -116,7 +116,7 @@ export interface CompressConfig {
    * in the bindings that name them. Mangling still shortens these names
    * unless `mangle.keepClassNames` is set too. Defaults to false.
    */
-  keepClassnames?: boolean
+  keepClassNames?: boolean
   /**
    * Keep unused trailing parameters of functions that are not called
    * immediately.
@@ -128,7 +128,7 @@ export interface CompressConfig {
    * bindings that name them. Mangling still shortens these names unless
    * `mangle.keepFnNames` is set too. Defaults to false.
    */
-  keepFnames?: boolean
+  keepFnNames?: boolean
   /**
    * Shorten loops, such as `while (true)` to `for (;;)`, and move a
    * leading `if (a) break;` into the loop test.
@@ -162,7 +162,7 @@ export interface CompressConfig {
    * Remove unused top-level declarations and inline top-level constants.
    * Exported bindings are kept. Defaults to false.
    */
-  toplevel?: boolean
+  topLevel?: boolean
   /** Remove unused variables whose initializers have no side effects. */
   unused?: boolean
 }
@@ -294,7 +294,7 @@ export interface MangleConfig {
    * Keep class names, also the property keys that `props` would rename and
    * that name anonymous classes. Compression still removes the unused
    * names of class expressions, and moves anonymous classes out of the
-   * bindings that name them, unless `compress.keepClassnames` is set too.
+   * bindings that name them, unless `compress.keepClassNames` is set too.
    * Defaults to false.
    */
   keepClassNames?: boolean
@@ -303,7 +303,7 @@ export interface MangleConfig {
    * and that name anonymous functions and methods. Compression still
    * removes the unused names of function expressions and the names of
    * functions that move to their use, and moves anonymous functions out of
-   * the bindings that name them, unless `compress.keepFnames` is set too.
+   * the bindings that name them, unless `compress.keepFnNames` is set too.
    * Defaults to false.
    */
   keepFnNames?: boolean

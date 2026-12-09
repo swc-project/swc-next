@@ -212,13 +212,13 @@ impl Candidates {
         if let Some(mangle) = mangle {
             crate::mangle_private::rename(
                 ast,
-                mangle.keep_fnames,
-                mangle.keep_classnames,
+                mangle.keep_fn_names,
+                mangle.keep_class_names,
                 &mangle.reserved,
             );
             candidates.renames = Renames::build(ast, &semantic, &dynamic, mangle);
             if let Some(props) = &mangle.props {
-                let keep_names = (mangle.keep_fnames, mangle.keep_classnames);
+                let keep_names = (mangle.keep_fn_names, mangle.keep_class_names);
                 candidates.property_renames =
                     PropertyRenames::build(ast, &semantic, props, keep_names);
             }
@@ -289,12 +289,12 @@ impl Candidates {
             }
             let scope = semantic.scope(declaration.scope);
             if options.unused
-                && (!options.keep_fnames
+                && (!options.keep_fn_names
                     && entry
                         .symbol
                         .flags
                         .contains(SymbolFlags::FUNCTION_EXPRESSION)
-                    || !options.keep_classnames
+                    || !options.keep_class_names
                         && entry.symbol.flags.contains(SymbolFlags::CLASS_EXPRESSION))
             {
                 if semantic.uses(entry.id).is_empty() {
@@ -327,7 +327,7 @@ impl Candidates {
             // Exports and `export { a }` specifiers, which are not identifier
             // references, keep a top-level binding.
             if !top_level
-                || options.toplevel
+                || options.top_level
                     && !entry.symbol.flags.contains(SymbolFlags::EXPORTED)
                     && semantic.uses(entry.id).iter().all(|&id| {
                         ast.node_kind(semantic.reference(id).node) == NodeKind::IdentifierReference
@@ -589,7 +589,7 @@ impl Candidates {
                         && !reduction.removable.contains(entry.id)
                         // A function expression loses an unused name.
                         && !(options.unused
-                            && !options.keep_fnames
+                            && !options.keep_fn_names
                             && entry.symbol.flags.contains(SymbolFlags::FUNCTION_EXPRESSION))
                         // An unused `catch` binding is removed.
                         && !catch_params.contains(entry.id)
@@ -1313,8 +1313,8 @@ impl Compressor {
 
     /// Whether `declarator` binds an unused name with an initializer that
     /// can have side effects, which `removable` keeps. An initializer that
-    /// takes its name from the binding keeps it when `keep_fnames` or
-    /// `keep_classnames` keeps the name, as the class in
+    /// takes its name from the binding keeps it when `keep_fn_names` or
+    /// `keep_class_names` keeps the name, as the class in
     /// `let A = class { static { f(this.name) } }`.
     fn extractable(&self, ast: &Ast<'_>, declarator: VariableDeclarator) -> bool {
         matches!(ast.binding_pattern_data(declarator.id(ast)),
@@ -1324,8 +1324,8 @@ impl Compressor {
                 !crate::mangle::takes_name(
                     ast,
                     init,
-                    self.options.keep_fnames,
-                    self.options.keep_classnames,
+                    self.options.keep_fn_names,
+                    self.options.keep_class_names,
                 )
             })
             && !self.removable(ast, declarator)
@@ -1346,7 +1346,7 @@ impl Compressor {
     /// declarator past a kept `let` declarator without an initializer,
     /// which would initialize its binding before them, or into an
     /// initializer that gives its name to an anonymous function or class
-    /// whose name `keep_fnames` or `keep_classnames` keeps, as in
+    /// whose name `keep_fn_names` or `keep_class_names` keeps, as in
     /// `let a = function () {}`.
     fn mark_extracted(
         &mut self,
@@ -1370,7 +1370,7 @@ impl Compressor {
             .zip(&extractable)
             .all(|(declarator, extractable)| *extractable || self.removable(ast, *declarator));
         let lexical = kind != VariableKind::Var;
-        let (functions, classes) = (self.options.keep_fnames, self.options.keep_classnames);
+        let (functions, classes) = (self.options.keep_fn_names, self.options.keep_class_names);
         // Whether a kept initializer that can take the side effects follows.
         let mut followed = all;
         for (declarator, extractable) in declarators.iter().zip(extractable).rev() {
@@ -1689,14 +1689,14 @@ impl Compressor {
     /// function or class, as in `const a = b`, when `value` does not take
     /// the name; see `keep_unnamed`.
     ///
-    /// When `keep_fnames` or `keep_classnames` keeps the `name` of such
+    /// When `keep_fn_names` or `keep_class_names` keeps the `name` of such
     /// values, every such value is recorded. Otherwise only a sequence, a
     /// conditional, or a logical expression, whose fold must not name the
     /// anonymous function or class that it leaves, and a read, which keeps
     /// such a fold unnamed when it moves there; see `move_unnamed`.
     fn mark_naming_position(&mut self, ast: &Ast<'_>, value: Expr) {
         let value = skip_parentheses(ast, value);
-        let (functions, classes) = (self.options.keep_fnames, self.options.keep_classnames);
+        let (functions, classes) = (self.options.keep_fn_names, self.options.keep_class_names);
         let marked = if functions || classes {
             !crate::mangle::takes_name(ast, value, functions, classes)
         } else {
@@ -1723,7 +1723,7 @@ impl Compressor {
     /// its value unnamed with all options: ECMA-262 names only an anonymous
     /// function or class that is the value itself, so `(0, function () {})`
     /// gets no name, and folding it to `function () {}` would add one. Other
-    /// replacements are guarded only when `keep_fnames` or `keep_classnames`
+    /// replacements are guarded only when `keep_fn_names` or `keep_class_names`
     /// keeps names.
     fn keep_unnamed(
         &mut self,
@@ -1744,8 +1744,8 @@ impl Compressor {
         if !crate::mangle::takes_name(
             ast,
             value,
-            self.options.keep_fnames || folded,
-            self.options.keep_classnames || folded,
+            self.options.keep_fn_names || folded,
+            self.options.keep_class_names || folded,
         ) {
             if replacement.is_some() {
                 self.naming_positions.remove(node.node_id());
@@ -2115,7 +2115,7 @@ impl Compressor {
             booleans: self.options.booleans,
             local_references: &self.candidates.local_references,
             removed_reads: &self.removed_reads,
-            keep_names: (self.options.keep_fnames, self.options.keep_classnames),
+            keep_names: (self.options.keep_fn_names, self.options.keep_class_names),
         };
         let list = self.statement_list.compress(
             ast,
@@ -3124,7 +3124,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                 function.set_function_type(ctx.ast, FunctionType::FunctionExpression);
                 // The name of a function expression is visible only inside
                 // it and through `name`.
-                if !self.options.keep_fnames {
+                if !self.options.keep_fn_names {
                     function.set_id(ctx.ast, None);
                 }
             }

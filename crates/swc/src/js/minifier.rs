@@ -147,7 +147,7 @@ pub struct JsCompressConfig {
     /// Keep the unused names of class expressions, and keep anonymous classes
     /// in the bindings that name them. Mangling still shortens these names
     /// unless `mangle.keepClassNames` is set too. Defaults to false.
-    pub keep_classnames: Option<bool>,
+    pub keep_class_names: Option<bool>,
     /// Keep unused trailing parameters of functions that are not called
     /// immediately.
     pub keep_fargs: Option<bool>,
@@ -155,7 +155,7 @@ pub struct JsCompressConfig {
     /// functions that move to their use, and keep anonymous functions in the
     /// bindings that name them. Mangling still shortens these names unless
     /// `mangle.keepFnNames` is set too. Defaults to false.
-    pub keep_fnames: Option<bool>,
+    pub keep_fn_names: Option<bool>,
     /// Shorten loops, such as `while (true)` to `for (;;)`, and move a
     /// leading `if (a) break;` into the loop test.
     pub loops: Option<bool>,
@@ -181,7 +181,7 @@ pub struct JsCompressConfig {
     pub typeofs: Option<bool>,
     /// Remove unused top-level declarations and inline top-level constants.
     /// Exported bindings are kept. Defaults to false.
-    pub toplevel: Option<bool>,
+    pub top_level: Option<bool>,
     /// Remove unused variables whose initializers have no side effects.
     pub unused: Option<bool>,
 }
@@ -218,9 +218,9 @@ impl From<JsCompressConfig> for CompressOptions {
             iife_params: options.iife_params.unwrap_or(defaults.iife_params),
             inline: options.inline.unwrap_or(defaults.inline),
             join_vars: options.join_vars.unwrap_or(defaults.join_vars),
-            keep_classnames: options.keep_classnames.unwrap_or(defaults.keep_classnames),
+            keep_class_names: options.keep_class_names.unwrap_or(defaults.keep_class_names),
             keep_fargs: options.keep_fargs.unwrap_or(defaults.keep_fargs),
-            keep_fnames: options.keep_fnames.unwrap_or(defaults.keep_fnames),
+            keep_fn_names: options.keep_fn_names.unwrap_or(defaults.keep_fn_names),
             loops: options.loops.unwrap_or(defaults.loops),
             negate_iife: options.negate_iife.unwrap_or(defaults.negate_iife),
             pristine_globals: options
@@ -233,7 +233,7 @@ impl From<JsCompressConfig> for CompressOptions {
             sequences: options.sequences.unwrap_or(defaults.sequences),
             side_effects: options.side_effects.unwrap_or(defaults.side_effects),
             typeofs: options.typeofs.unwrap_or(defaults.typeofs),
-            toplevel: options.toplevel.unwrap_or(defaults.toplevel),
+            top_level: options.top_level.unwrap_or(defaults.top_level),
             unused: options.unused.unwrap_or(defaults.unused),
         }
     }
@@ -251,14 +251,14 @@ pub struct JsMangleConfig {
     /// Keep class names, also the property keys that `props` would rename and
     /// that name anonymous classes. Compression still removes the unused
     /// names of class expressions, and moves anonymous classes out of the
-    /// bindings that name them, unless `compress.keepClassnames` is set too.
+    /// bindings that name them, unless `compress.keepClassNames` is set too.
     /// Defaults to false.
     pub keep_class_names: Option<bool>,
     /// Keep function names, also the property keys that `props` would rename
     /// and that name anonymous functions and methods. Compression still
     /// removes the unused names of function expressions and the names of
     /// functions that move to their use, and moves anonymous functions out of
-    /// the bindings that name them, unless `compress.keepFnames` is set too.
+    /// the bindings that name them, unless `compress.keepFnNames` is set too.
     /// Defaults to false.
     pub keep_fn_names: Option<bool>,
     /// Property name mangling. `true` uses default options. Defaults to
@@ -276,15 +276,15 @@ impl From<JsMangleConfig> for MangleOptions {
     fn from(options: JsMangleConfig) -> Self {
         let defaults = Self::default();
         Self {
-            keep_classnames: options.keep_class_names.unwrap_or(defaults.keep_classnames),
-            keep_fnames: options.keep_fn_names.unwrap_or(defaults.keep_fnames),
+            keep_class_names: options.keep_class_names.unwrap_or(defaults.keep_class_names),
+            keep_fn_names: options.keep_fn_names.unwrap_or(defaults.keep_fn_names),
             props: match options.props {
                 None | Some(BoolOr::Bool(false)) => None,
                 Some(BoolOr::Bool(true)) => Some(PropertyMangleOptions::default()),
                 Some(BoolOr::Options(options)) => Some(options.into()),
             },
             reserved: options.reserved.unwrap_or(defaults.reserved),
-            toplevel: options.top_level.unwrap_or(defaults.toplevel),
+            top_level: options.top_level.unwrap_or(defaults.top_level),
         }
     }
 }

@@ -670,7 +670,7 @@ pub(super) struct Context<'s, 'a> {
     pub(super) semantic: &'s Semantic<'a>,
     pub(super) options: &'s CompressOptions,
     /// Symbols that only local code can see: those declared inside a
-    /// function, and with `toplevel`, top-level symbols that are not
+    /// function, and with `top_level`, top-level symbols that are not
     /// exported.
     pub(super) in_function: &'s IdSet<SymbolId>,
     /// Constants of global reads and property chains.
@@ -922,7 +922,7 @@ impl Reduction {
                     || self.inlined_symbols.contains(symbol)
                     // A function expression loses an unused name.
                     || context.options.unused
-                        && !context.options.keep_fnames
+                        && !context.options.keep_fn_names
                         && context
                             .semantic
                             .symbol(symbol)
@@ -1227,10 +1227,10 @@ impl Reduction {
     /// binding: `collapse_vars` moves writes into such positions, and a
     /// repeated pass would remove the bindings that it leaves. Removing a
     /// write changes which value an anonymous function or class takes its
-    /// name from, so `keep_fnames` and `keep_classnames` keep the writes.
+    /// name from, so `keep_fn_names` and `keep_class_names` keep the writes.
     fn collect_write_only(&mut self, context: &Context<'_, '_>, declarations: &Declarations) {
         let options = context.options;
-        if options.keep_fnames || options.keep_classnames {
+        if options.keep_fn_names || options.keep_class_names {
             return;
         }
         let semantic = context.semantic;
@@ -1411,7 +1411,7 @@ impl Reduction {
         (options.side_effects
             && !self.dead.contains(declarator.node.node_id())
             && !may_become_constant(ast, context, init)
-            && !crate::mangle::takes_name(ast, init, options.keep_fnames, options.keep_classnames))
+            && !crate::mangle::takes_name(ast, init, options.keep_fn_names, options.keep_class_names))
         .then_some((Container::Effects(declarator.node), false))
     }
 

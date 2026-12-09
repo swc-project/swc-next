@@ -371,7 +371,7 @@ impl PropertyRenames {
         &mut self,
         ast: &Ast<'a>,
         options: &PropertyMangleOptions,
-        (keep_fnames, keep_classnames): (bool, bool),
+        (keep_fn_names, keep_class_names): (bool, bool),
         undeclared: &IdSet<NodeId>,
         functions: &FunctionAliases,
         constants: &ConstantArrays,
@@ -413,7 +413,7 @@ impl PropertyRenames {
                 // reads it.
                 NodeKindData::ObjectProperty(property) => {
                     defines_method |= is_method_key(ast, property.key(ast));
-                    let named = takes_name(ast, property.value(ast), keep_fnames, keep_classnames);
+                    let named = takes_name(ast, property.value(ast), keep_fn_names, keep_class_names);
                     occurrences.key(ast, options, property.key(ast), named, index);
                 }
                 NodeKindData::BindingProperty(property) => {
@@ -421,13 +421,13 @@ impl PropertyRenames {
                 }
                 NodeKindData::MethodDefinition(method) => {
                     defines_method |= is_method_key(ast, method.key(ast));
-                    occurrences.key(ast, options, method.key(ast), keep_fnames, index);
+                    occurrences.key(ast, options, method.key(ast), keep_fn_names, index);
                 }
                 NodeKindData::PropertyDefinition(property) => {
                     defines_method |= is_method_key(ast, property.key(ast));
                     let named = property
                         .value(ast)
-                        .is_some_and(|value| takes_name(ast, value, keep_fnames, keep_classnames));
+                        .is_some_and(|value| takes_name(ast, value, keep_fn_names, keep_class_names));
                     occurrences.key(ast, options, property.key(ast), named, index);
                 }
                 NodeKindData::BinaryExpression(binary)

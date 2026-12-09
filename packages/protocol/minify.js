@@ -31,9 +31,9 @@ const compressFlags = [
   "iifeParams",
   "inline",
   "joinVars",
-  "keepClassnames",
+  "keepClassNames",
   "keepFargs",
-  "keepFnames",
+  "keepFnNames",
   "loops",
   "negateIife",
   "pristineGlobals",
@@ -43,7 +43,7 @@ const compressFlags = [
   "sequences",
   "sideEffects",
   "typeofs",
-  "toplevel",
+  "topLevel",
   "unused",
 ];
 const compressKeys = new Set([...compressFlags, "defines", "pureFuncs"]);
