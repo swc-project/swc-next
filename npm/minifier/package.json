@@ -1,0 +1,71 @@
+{
+  "name": "@swc-next/minifier",
+  "version": "0.10.1",
+  "description": "The focused JavaScript source minifier for SWC Next",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/swc-project/swc-next.git",
+    "directory": "npm/minifier"
+  },
+  "main": "dist/index.js",
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "files": [
+    "dist/binding.d.ts",
+    "dist/binding.js",
+    "dist/index.d.ts",
+    "dist/index.js"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
+  "scripts": {
+    "build": "napi build --platform --no-js --dts ../src-js/binding.d.ts --output-dir dist",
+    "build:js": "pnpm -w exec rslib build --lib minifier",
+    "build:wasm": "cargo run --quiet --locked -p bridge_cli -- build minifier --output-dir dist",
+    "prepack": "pnpm build:js"
+  },
+  "keywords": [
+    "javascript",
+    "minifier",
+    "swc"
+  ],
+  "license": "Apache-2.0",
+  "napi": {
+    "constEnum": false,
+    "binaryName": "swc-next-minifier",
+    "packageName": "@swc-next/minifier-binding",
+    "targets": [
+      "aarch64-apple-darwin",
+      "aarch64-pc-windows-msvc",
+      "aarch64-unknown-linux-gnu",
+      "aarch64-unknown-linux-musl",
+      "armv7-unknown-linux-gnueabihf",
+      "i686-pc-windows-msvc",
+      "powerpc64le-unknown-linux-gnu",
+      "riscv64gc-unknown-linux-gnu",
+      "riscv64gc-unknown-linux-musl",
+      "s390x-unknown-linux-gnu",
+      "x86_64-apple-darwin",
+      "x86_64-pc-windows-msvc",
+      "x86_64-unknown-linux-gnu",
+      "x86_64-unknown-linux-musl"
+    ]
+  },
+  "wasm": {
+    "binaryName": "swc-next-minifier",
+    "packageName": "@swc-next/minifier-binding-wasm"
+  },
+  "devDependencies": {
+    "@napi-rs/cli": "catalog:",
+    "@swc-next/protocol": "workspace:*",
+    "@types/node": "catalog:"
+  }
+}

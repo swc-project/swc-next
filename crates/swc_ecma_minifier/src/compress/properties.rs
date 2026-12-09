@@ -1,4 +1,14 @@
-//! Shortening of property names.
+//! Shortens static ASCII string property keys (`properties`).
+//!
+//! ```js
+//! // Before
+//! obj["foo"];
+//! const x = { "bar": 1 };
+//!
+//! // After
+//! obj.foo;
+//! const x = { bar: 1 };
+//! ```
 
 use swc_next_ecma_ast::{
     Ast, ExprData, MemberExpression, ObjectProperty, PropertyKey, PropertyKeyData,

@@ -84,6 +84,10 @@ export const sidebar = {
           "link": "/api/javascript/transformer"
         },
         {
+          "text": "Minifier",
+          "link": "/api/javascript/minifier"
+        },
+        {
           "text": "AST types",
           "link": "/api/javascript/types"
         }

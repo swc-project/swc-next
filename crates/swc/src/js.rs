@@ -167,6 +167,14 @@ pub mod bridge {
     #[cfg(not(target_family = "wasm"))]
     use swc_next_bridge::napi;
 
+    #[cfg(feature = "js_generator")]
+    mod output;
+    #[cfg(any(feature = "js_minifier", feature = "js_transformer_v1"))]
+    pub(crate) mod reader;
+
+    #[cfg(feature = "js_generator")]
+    pub use output::*;
+
     #[bridge(object)]
     pub struct DiagnosticLabel {
         pub message: String,

@@ -1,8 +1,19 @@
-//! Rewrites of `if` statements, conditional expressions, and comparisons.
+//! Rewrites `if` statements and conditional expressions (`conditionals`).
 //!
-//! The traversal exits the branches of an `if` statement before the
-//! statement itself, so a nested `if` has already become an expression when
-//! its parent is rewritten. Each rewrite inspects only nodes that are final.
+//! Converts expression/return `if` statements into logical or ternary
+//! expressions, merges nested `if` tests, and simplifies ternary branches.
+//!
+//! ```js
+//! // Before
+//! if (a) b();
+//! if (a) return b; else return c;
+//! const x = !a ? b : c;
+//!
+//! // After
+//! a && b();
+//! return a ? b : c;
+//! const x = a ? c : b;
+//! ```
 
 use swc_next_ecma_ast::{
     AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast, ConditionalExpression, Expr,
@@ -158,7 +169,7 @@ impl Compressor {
             booleans: self.options.booleans,
             local_references: &self.candidates.local_references,
             removed_reads: &self.removed_reads,
-            keep_names: (self.options.keep_fnames, self.options.keep_classnames),
+            keep_names: (self.options.keep_fn_names, self.options.keep_class_names),
         }
     }
 
@@ -380,7 +391,7 @@ fn simplify(
 /// A logical assignment such as `||=` is kept: it would evaluate `a` only
 /// when it assigns. An anonymous function or class in `c` or `d` loses its
 /// inferred `name`, which the `conditionals` option documents; it is kept
-/// with `keep_fnames` or `keep_classnames`.
+/// with `keep_fn_names` or `keep_class_names`.
 fn hoist_assignment(
     ast: &mut Ast<'_>,
     branches: Branches<'_>,

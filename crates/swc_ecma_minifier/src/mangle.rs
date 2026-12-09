@@ -1,17 +1,22 @@
-//! Name assignment for local bindings.
+//! Identifier mangling for local (and optional top-level) bindings.
 //!
-//! Each mangled symbol gets a slot, and slots get names. A symbol can take any
-//! slot except those of the other symbols of its scope and of the outer
-//! symbols that occur in its scope, so an inner name never captures a
-//! reference to an outer one, while inner scopes reuse the names of outer
-//! bindings they do not reference. A sloppy block function also avoids the
-//! names that its Annex B `var` binding could overwrite or shadow. The most
-//! frequently used slots get the shortest names, made of the characters that
-//! the rest of the output uses most. Generated names avoid every name that is
-//! not mangled, so they never capture a global or an unmangled binding either.
+//! Assigns the shortest names to the most frequently used bindings using
+//! character frequencies from the rest of the file, reusing names in inner
+//! scopes that do not reference outer bindings. Top-level names stay intact
+//! unless `MangleOptions::top_level` is enabled; exports are always kept.
 //!
-//! Top-level names are kept unless `MangleOptions::toplevel` is set; exported
-//! names are always kept.
+//! ```js
+//! // Before
+//! function sum(first, second) {
+//!   const total = first + second;
+//!   return total;
+//! }
+//!
+//! // After
+//! function sum(t, n) {
+//!   return t + n;
+//! }
+//! ```
 
 use std::cmp::Reverse;
 
@@ -469,18 +474,18 @@ fn keeps_name(
     semantic.linked_symbols(id).nth(1).is_some()
         // Top-level names are visible to other scripts and modules.
         || semantic.scope(home).node == program
-            && (!options.toplevel
+            && (!options.top_level
                 || semantic
                     .symbol(id)
                     .flags
                     .contains(SymbolFlags::EXPORTED))
         // The `name` property of a function or class reads its name.
-        || options.keep_fnames
+        || options.keep_fn_names
             && semantic
                 .symbol(id)
                 .flags
                 .intersects(SymbolFlags::FUNCTION | SymbolFlags::FUNCTION_EXPRESSION)
-        || options.keep_classnames
+        || options.keep_class_names
             && semantic
                 .symbol(id)
                 .flags
@@ -497,15 +502,15 @@ fn keeps_name(
 }
 
 /// The symbols whose bindings give their names to anonymous functions or
-/// classes, as in `const a = () => {}`, when `keep_fnames` or
-/// `keep_classnames` keeps the `name` property of these values.
+/// classes, as in `const a = () => {}`, when `keep_fn_names` or
+/// `keep_class_names` keeps the `name` property of these values.
 fn named_bindings(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     options: &MangleOptions,
 ) -> FxHashSet<SymbolId> {
     let mut named = FxHashSet::default();
-    if !options.keep_fnames && !options.keep_classnames {
+    if !options.keep_fn_names && !options.keep_class_names {
         return named;
     }
     for index in 0..ast.node_count() {
@@ -538,7 +543,7 @@ fn named_bindings(
             }
             _ => continue,
         };
-        if !takes_name(ast, value, options.keep_fnames, options.keep_classnames) {
+        if !takes_name(ast, value, options.keep_fn_names, options.keep_class_names) {
             continue;
         }
         let symbol = match ast.node_kind(target) {

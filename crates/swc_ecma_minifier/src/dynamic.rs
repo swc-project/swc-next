@@ -1,12 +1,13 @@
-//! Scopes that dynamic name lookup can reach.
+//! Detection of scopes exposed to dynamic name lookup (`eval` / `with`).
 //!
-//! A direct `eval` can read, write, and redeclare every binding of the scopes
-//! that enclose it, and outside strict code its `var` declarations bind names
-//! in the enclosing function. A `with` statement looks up the names in its
-//! body on an object before the enclosing scopes. Bindings of these scopes
-//! keep their names and declarations, and unresolved names that a binding
-//! created at run time can shadow are not replaced. Other scopes are optimized
-//! as usual.
+//! Bindings in scopes enclosing a direct `eval` or a `with` statement keep
+//! their names and declarations; unaffected scopes are optimized normally.
+//!
+//! ```js
+//! // `secret` is kept unmangled because `eval` can access it; `other` is mangled.
+//! function f(secret) { eval("secret"); }
+//! function g(other) { return other + 1; }
+//! ```
 
 use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{Ast, ScopeId, SymbolId};

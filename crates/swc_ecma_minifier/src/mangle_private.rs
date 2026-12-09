@@ -1,20 +1,23 @@
-//! Shortening the private names of classes, such as `#value` to `#a`.
+//! Mangling for class private names (`#field`, `#method`).
 //!
-//! A private name is visible only in the body of the class that declares it
-//! and in the classes nested in that body, so each reference resolves to the
-//! innermost class body around it that declares the name. The names of a
-//! class take the shortest names that the class bodies around it do not use,
-//! with the most used names first, so sibling classes reuse names. The
-//! heritage of a class is outside its body, as in the specification.
+//! Shortens private identifiers per class hierarchy, reusing names across
+//! sibling classes while avoiding collisions with enclosing classes and
+//! reserved names. Skipped when `eval`, decorators, or `keep_fn_names` /
+//! `keep_class_names` can observe the original name.
 //!
-//! A direct `eval` in a class body can read a private name, so no private
-//! name is renamed in a program that reads `eval`. A private method's
-//! `name` reads its key, as `#a`, and so does the `name` of an anonymous
-//! function or class that initializes a private field, so no private name is
-//! renamed either when `keep_fnames` or `keep_classnames` keeps such a name,
-//! or when a decorator, which receives the name, decorates a private
-//! element. A reserved name, as `a` for `#a`, keeps its name, and no other
-//! name takes it.
+//! ```js
+//! // Before
+//! class Counter {
+//!   #value = 0;
+//!   #increment() { this.#value++; }
+//! }
+//!
+//! // After
+//! class Counter {
+//!   #a = 0;
+//!   #b() { this.#a++; }
+//! }
+//! ```
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
@@ -29,14 +32,14 @@ const REST: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$0123
 /// Renames the private names of the program in place.
 pub(crate) fn rename(
     ast: &mut Ast<'_>,
-    keep_fnames: bool,
-    keep_classnames: bool,
+    keep_fn_names: bool,
+    keep_class_names: bool,
     reserved: &[String],
 ) {
     let mut collector = Collector {
         ast,
-        keep_fnames,
-        keep_classnames,
+        keep_fn_names,
+        keep_class_names,
         classes: Vec::new(),
         stack: Vec::new(),
         uses: Vec::new(),
@@ -112,8 +115,8 @@ struct Class {
 
 struct Collector<'a, 'b> {
     ast: &'b Ast<'a>,
-    keep_fnames: bool,
-    keep_classnames: bool,
+    keep_fn_names: bool,
+    keep_class_names: bool,
     classes: Vec<Class>,
     /// The class bodies around the current node, innermost last.
     stack: Vec<usize>,
@@ -122,7 +125,7 @@ struct Collector<'a, 'b> {
     /// Whether the program reads `eval`.
     eval: bool,
     /// Whether a function or a class takes a private name that
-    /// `keep_fnames` or `keep_classnames` keeps, or a decorator receives
+    /// `keep_fn_names` or `keep_class_names` keeps, or a decorator receives
     /// one.
     kept: bool,
 }
@@ -136,7 +139,7 @@ impl Collector<'_, '_> {
             let (key, named) = match ast.class_element_data(ast.get_node_in_sub_range(id)) {
                 ClassElementData::MethodDefinition(method) => (
                     method.key(ast),
-                    self.keep_fnames || !method.decorators(ast).is_empty(),
+                    self.keep_fn_names || !method.decorators(ast).is_empty(),
                 ),
                 ClassElementData::PropertyDefinition(property) => (
                     property.key(ast),
@@ -145,8 +148,8 @@ impl Collector<'_, '_> {
                             crate::mangle::takes_name(
                                 ast,
                                 value,
-                                self.keep_fnames,
-                                self.keep_classnames,
+                                self.keep_fn_names,
+                                self.keep_class_names,
                             )
                         }),
                 ),

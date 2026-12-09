@@ -1,9 +1,17 @@
-//! Calls that options remove: `console` calls with `drop_console`, and
-//! calls of `pure_funcs` whose values are unused.
+//! Removal of `console` calls (`drop_console`) and unused `pure_funcs` calls.
 //!
-//! Removed calls are found before the traversal, so the analysis of unused
-//! declarations sees that the reads in their arguments are removed, and the
-//! traversal removes exactly the calls that the analysis expects.
+//! Planned before traversal so unused-declaration analysis accounts for
+//! eliminated argument reads in the same pass.
+//!
+//! ```js
+//! // Before (drop_console: true, pure_funcs: ["invariant"])
+//! console.log(debugInfo());
+//! invariant(check(), "bad state");
+//!
+//! // After
+//! void 0;
+//! check();
+//! ```
 
 use swc_next_ecma_ast::{
     Ast, CallExpression, Expr, ExprData, IdentifierReference, MemberExpression, NodeId,

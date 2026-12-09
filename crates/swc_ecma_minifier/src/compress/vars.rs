@@ -1,18 +1,19 @@
-//! Moving the names of `var` declarations to one declaration per function.
+//! Merges `var` declarations into the first `var` in a function (`join_vars`,
+//! `hoist_vars`).
 //!
-//! A `var` binding belongs to its function wherever it is declared, so a
-//! declaration in the middle of a function can become an assignment, and its
-//! names can join the first `var` declaration of the function:
-//! `var a = 1; b(); var c = 2` becomes `var a = 1, c; b(), c = 2`. A
-//! declaration inside a block, a `switch`, a loop head, or a `catch` clause
-//! that declares block-scoped names is not used, because a moved name can
-//! conflict with them. With
-//! `join_vars`, only declarations without initializers move; `hoist_vars`
-//! also replaces initialized ones. Each decision depends only on the
-//! declaration itself, so a repeated pass sees the same declarations and
-//! makes the same decisions. The names that removed code declares are
-//! declared in the same place, so removed code does not leave `var`
-//! statements that a repeated pass would move.
+//! `join_vars` hoists uninitialized `var` declarations and `var`s from removed
+//! code; opt-in `hoist_vars` also turns initialized `var`s into assignments.
+//!
+//! ```js
+//! // Before (hoist_vars: true)
+//! var a = 1;
+//! b();
+//! var c = 2;
+//!
+//! // After
+//! var a = 1, c;
+//! b(), c = 2;
+//! ```
 
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{

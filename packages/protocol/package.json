@@ -26,6 +26,10 @@
       "types": "./generator.d.ts",
       "import": "./generator.js"
     },
+    "./minify": {
+      "types": "./minify.d.ts",
+      "import": "./minify.js"
+    },
     "./transform": {
       "types": "./transform.d.ts",
       "import": "./transform.js"
@@ -56,6 +60,8 @@
     "formatter.js",
     "generator.d.ts",
     "generator.js",
+    "minify.d.ts",
+    "minify.js",
     "output.d.ts",
     "output.js",
     "parser.d.ts",

@@ -1,31 +1,19 @@
-//! Property name mangling.
+//! Opt-in property name mangling (`MangleOptions::props`).
 //!
-//! The names are planned before the traversal from every property name in the
-//! program, and the traversal renames property keys by name when it exits
-//! them. A key that compression creates, as when `a["b"]` becomes `a.b` or an
-//! inlined string becomes a key, is renamed like the other occurrences of its
-//! name, unless it names a property of an external object, as
-//! `window[KEY]` does with `const KEY = "b"`.
+//! Renames statically referenced property keys while keeping builtins,
+//! `with`-object lookups, reserved names, and (unless `undeclared` is set)
+//! properties of undeclared globals and imports. Computed keys like `a[k]` are
+//! not renamed.
 //!
-//! Names that a property of an undeclared global or an import reads, such as
-//! `b` in `window.b`, `const { b } = window`, `"b" in window`, or `ns.b` for
-//! `import * as ns from "a"`, `const ns = await import("a")`, and
-//! `import("a").then(ns => ns.b)`, are kept,
-//! also through variables that such a value initializes, assigns, or
-//! destructures, as
-//! `app.b` for `const { app } = require("a")` and `(a ??= require("a")).b`,
-//! through objects that spread such a value, through a class that extends
-//! such a value, its instances, its subclasses, and `this` and `super` in
-//! it, and through the top-level `this` of a script, unless `undeclared` is
-//! set. So
-//! are the names that a `with` statement can look up on its object, the names
-//! of DOM and JavaScript builtins, and the names that the options reserve. Generated names avoid every kept name, every mangled name, and
-//! every string literal value, so a renamed property never takes the name of
-//! another one.
+//! ```js
+//! // Before
+//! const user = { firstName: "Ada" };
+//! console.log(user.firstName);
 //!
-//! Like terser's property mangling, this assumes that the program reads and
-//! writes properties only through static names: a computed key such as
-//! `a[name]` is not renamed.
+//! // After
+//! const user = { a: "Ada" };
+//! console.log(user.a);
+//! ```
 
 use std::{borrow::Cow, sync::OnceLock};
 
@@ -383,7 +371,7 @@ impl PropertyRenames {
         &mut self,
         ast: &Ast<'a>,
         options: &PropertyMangleOptions,
-        (keep_fnames, keep_classnames): (bool, bool),
+        (keep_fn_names, keep_class_names): (bool, bool),
         undeclared: &IdSet<NodeId>,
         functions: &FunctionAliases,
         constants: &ConstantArrays,
@@ -425,7 +413,8 @@ impl PropertyRenames {
                 // reads it.
                 NodeKindData::ObjectProperty(property) => {
                     defines_method |= is_method_key(ast, property.key(ast));
-                    let named = takes_name(ast, property.value(ast), keep_fnames, keep_classnames);
+                    let named =
+                        takes_name(ast, property.value(ast), keep_fn_names, keep_class_names);
                     occurrences.key(ast, options, property.key(ast), named, index);
                 }
                 NodeKindData::BindingProperty(property) => {
@@ -433,13 +422,13 @@ impl PropertyRenames {
                 }
                 NodeKindData::MethodDefinition(method) => {
                     defines_method |= is_method_key(ast, method.key(ast));
-                    occurrences.key(ast, options, method.key(ast), keep_fnames, index);
+                    occurrences.key(ast, options, method.key(ast), keep_fn_names, index);
                 }
                 NodeKindData::PropertyDefinition(property) => {
                     defines_method |= is_method_key(ast, property.key(ast));
-                    let named = property
-                        .value(ast)
-                        .is_some_and(|value| takes_name(ast, value, keep_fnames, keep_classnames));
+                    let named = property.value(ast).is_some_and(|value| {
+                        takes_name(ast, value, keep_fn_names, keep_class_names)
+                    });
                     occurrences.key(ast, options, property.key(ast), named, index);
                 }
                 NodeKindData::BinaryExpression(binary)

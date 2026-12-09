@@ -1,1 +1,7 @@
-{"minify":{"compress":{"inline":false}}}
+{
+  "minify": {
+    "compress": {
+      "inline": false
+    }
+  }
+}

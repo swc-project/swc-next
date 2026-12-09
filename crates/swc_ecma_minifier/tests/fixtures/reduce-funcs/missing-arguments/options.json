@@ -1,1 +1,5 @@
-{ "minify": { "mangle": false } }
+{
+  "minify": {
+    "mangle": false
+  }
+}

@@ -1,1 +1,7 @@
-{"minify":{"compress":{"side_effects":false}}}
+{
+  "minify": {
+    "compress": {
+      "sideEffects": false
+    }
+  }
+}

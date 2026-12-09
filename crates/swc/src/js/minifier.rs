@@ -1,6 +1,10 @@
 use std::collections::BTreeMap;
 
 use swc_next_allocator::Allocator;
+#[cfg(feature = "bridge")]
+use swc_next_bridge::bridge;
+#[cfg(all(feature = "bridge", not(target_family = "wasm")))]
+use swc_next_bridge::napi;
 use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Severity};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
 use swc_next_ecma_minifier::{
@@ -13,7 +17,11 @@ use super::{CommentsOption, JsMinifyApiOptions, JsOutput};
 
 use crate::BoolOr;
 
+#[cfg(feature = "bridge")]
+pub mod bridge;
+
 /// JavaScript minification options.
+#[cfg_attr(feature = "bridge", bridge(object, js_name = "MinifierConfig"))]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(
     feature = "serde",
@@ -24,10 +32,12 @@ pub struct JsMinifierConfig {
     /// `false` disables compression. `true` uses default options.
     ///
     /// @default true
+    #[cfg_attr(feature = "bridge", bridge(ts_type = "boolean | CompressConfig"))]
     pub compress: Option<BoolOr<JsCompressConfig>>,
     /// `false` disables mangling. `true` uses default options.
     ///
     /// @default true
+    #[cfg_attr(feature = "bridge", bridge(ts_type = "boolean | MangleConfig"))]
     pub mangle: Option<BoolOr<JsMangleConfig>>,
 }
 
@@ -51,7 +61,31 @@ impl From<JsMinifierConfig> for MinifierOptions {
     }
 }
 
+/// Constant value for `JsCompressConfig::defines`, written in JSON as `null`,
+/// a boolean, a number, or a string.
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(untagged))]
+#[derive(Clone, Debug, PartialEq)]
+pub enum JsDefineValue {
+    Null,
+    Boolean(bool),
+    Number(f64),
+    String(String),
+}
+
+impl From<JsDefineValue> for DefineValue {
+    fn from(value: JsDefineValue) -> Self {
+        match value {
+            JsDefineValue::Null => Self::Null,
+            JsDefineValue::Boolean(value) => Self::Boolean(value),
+            JsDefineValue::Number(value) => Self::Number(value),
+            JsDefineValue::String(value) => Self::String(value),
+        }
+    }
+}
+
 /// Compression options. All default to true unless noted.
+#[cfg_attr(feature = "bridge", bridge(object, js_name = "CompressConfig"))]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(
     feature = "serde",
@@ -78,7 +112,11 @@ pub struct JsCompressConfig {
     /// Constants that replace reads of global names and property chains,
     /// such as `{ "process.env.NODE_ENV": "production" }`. Values are `null`,
     /// booleans, numbers, or strings. Defaults to none.
-    pub defines: Option<BTreeMap<String, DefineValue>>,
+    #[cfg_attr(
+        feature = "bridge",
+        bridge(ts_type = "Record<string, null | boolean | number | string>")
+    )]
+    pub defines: Option<BTreeMap<String, JsDefineValue>>,
     /// Remove `"use strict"` directives that have no effect.
     pub directives: Option<bool>,
     /// Replace calls of global `console` methods with `undefined`, without
@@ -109,7 +147,7 @@ pub struct JsCompressConfig {
     /// Keep the unused names of class expressions, and keep anonymous classes
     /// in the bindings that name them. Mangling still shortens these names
     /// unless `mangle.keepClassNames` is set too. Defaults to false.
-    pub keep_classnames: Option<bool>,
+    pub keep_class_names: Option<bool>,
     /// Keep unused trailing parameters of functions that are not called
     /// immediately.
     pub keep_fargs: Option<bool>,
@@ -117,7 +155,7 @@ pub struct JsCompressConfig {
     /// functions that move to their use, and keep anonymous functions in the
     /// bindings that name them. Mangling still shortens these names unless
     /// `mangle.keepFnNames` is set too. Defaults to false.
-    pub keep_fnames: Option<bool>,
+    pub keep_fn_names: Option<bool>,
     /// Shorten loops, such as `while (true)` to `for (;;)`, and move a
     /// leading `if (a) break;` into the loop test.
     pub loops: Option<bool>,
@@ -143,7 +181,7 @@ pub struct JsCompressConfig {
     pub typeofs: Option<bool>,
     /// Remove unused top-level declarations and inline top-level constants.
     /// Exported bindings are kept. Defaults to false.
-    pub toplevel: Option<bool>,
+    pub top_level: Option<bool>,
     /// Remove unused variables whose initializers have no side effects.
     pub unused: Option<bool>,
 }
@@ -160,7 +198,15 @@ impl From<JsCompressConfig> for CompressOptions {
             conditionals: options.conditionals.unwrap_or(defaults.conditionals),
             const_to_let: options.const_to_let.unwrap_or(defaults.const_to_let),
             dead_code: options.dead_code.unwrap_or(defaults.dead_code),
-            defines: options.defines.unwrap_or(defaults.defines),
+            defines: options
+                .defines
+                .map(|defines| {
+                    defines
+                        .into_iter()
+                        .map(|(key, value)| (key, value.into()))
+                        .collect()
+                })
+                .unwrap_or(defaults.defines),
             directives: options.directives.unwrap_or(defaults.directives),
             drop_console: options.drop_console.unwrap_or(defaults.drop_console),
             drop_debugger: options.drop_debugger.unwrap_or(defaults.drop_debugger),
@@ -172,9 +218,11 @@ impl From<JsCompressConfig> for CompressOptions {
             iife_params: options.iife_params.unwrap_or(defaults.iife_params),
             inline: options.inline.unwrap_or(defaults.inline),
             join_vars: options.join_vars.unwrap_or(defaults.join_vars),
-            keep_classnames: options.keep_classnames.unwrap_or(defaults.keep_classnames),
+            keep_class_names: options
+                .keep_class_names
+                .unwrap_or(defaults.keep_class_names),
             keep_fargs: options.keep_fargs.unwrap_or(defaults.keep_fargs),
-            keep_fnames: options.keep_fnames.unwrap_or(defaults.keep_fnames),
+            keep_fn_names: options.keep_fn_names.unwrap_or(defaults.keep_fn_names),
             loops: options.loops.unwrap_or(defaults.loops),
             negate_iife: options.negate_iife.unwrap_or(defaults.negate_iife),
             pristine_globals: options
@@ -187,13 +235,14 @@ impl From<JsCompressConfig> for CompressOptions {
             sequences: options.sequences.unwrap_or(defaults.sequences),
             side_effects: options.side_effects.unwrap_or(defaults.side_effects),
             typeofs: options.typeofs.unwrap_or(defaults.typeofs),
-            toplevel: options.toplevel.unwrap_or(defaults.toplevel),
+            top_level: options.top_level.unwrap_or(defaults.top_level),
             unused: options.unused.unwrap_or(defaults.unused),
         }
     }
 }
 
 /// Mangling options.
+#[cfg_attr(feature = "bridge", bridge(object, js_name = "MangleConfig"))]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(
     feature = "serde",
@@ -204,18 +253,19 @@ pub struct JsMangleConfig {
     /// Keep class names, also the property keys that `props` would rename and
     /// that name anonymous classes. Compression still removes the unused
     /// names of class expressions, and moves anonymous classes out of the
-    /// bindings that name them, unless `compress.keepClassnames` is set too.
+    /// bindings that name them, unless `compress.keepClassNames` is set too.
     /// Defaults to false.
     pub keep_class_names: Option<bool>,
     /// Keep function names, also the property keys that `props` would rename
     /// and that name anonymous functions and methods. Compression still
     /// removes the unused names of function expressions and the names of
     /// functions that move to their use, and moves anonymous functions out of
-    /// the bindings that name them, unless `compress.keepFnames` is set too.
+    /// the bindings that name them, unless `compress.keepFnNames` is set too.
     /// Defaults to false.
     pub keep_fn_names: Option<bool>,
     /// Property name mangling. `true` uses default options. Defaults to
     /// false.
+    #[cfg_attr(feature = "bridge", bridge(ts_type = "boolean | ManglePropsConfig"))]
     pub props: Option<BoolOr<JsManglePropsConfig>>,
     /// Names that are never mangled and that mangled names never take.
     pub reserved: Option<Vec<String>>,
@@ -228,20 +278,23 @@ impl From<JsMangleConfig> for MangleOptions {
     fn from(options: JsMangleConfig) -> Self {
         let defaults = Self::default();
         Self {
-            keep_classnames: options.keep_class_names.unwrap_or(defaults.keep_classnames),
-            keep_fnames: options.keep_fn_names.unwrap_or(defaults.keep_fnames),
+            keep_class_names: options
+                .keep_class_names
+                .unwrap_or(defaults.keep_class_names),
+            keep_fn_names: options.keep_fn_names.unwrap_or(defaults.keep_fn_names),
             props: match options.props {
                 None | Some(BoolOr::Bool(false)) => None,
                 Some(BoolOr::Bool(true)) => Some(PropertyMangleOptions::default()),
                 Some(BoolOr::Options(options)) => Some(options.into()),
             },
             reserved: options.reserved.unwrap_or(defaults.reserved),
-            toplevel: options.top_level.unwrap_or(defaults.toplevel),
+            top_level: options.top_level.unwrap_or(defaults.top_level),
         }
     }
 }
 
 /// Property mangling options.
+#[cfg_attr(feature = "bridge", bridge(object, js_name = "ManglePropsConfig"))]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(
     feature = "serde",

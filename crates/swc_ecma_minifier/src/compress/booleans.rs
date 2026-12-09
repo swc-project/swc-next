@@ -1,15 +1,19 @@
-//! Rewrites that use how a value is consumed.
+//! Boolean and truthiness-context shortening (`booleans`).
 //!
-//! The test of an `if` statement, a loop, or a conditional expression, the
-//! operand of `!`, and a value that is discarded are used only for their
-//! truthiness. The enter hooks mark these positions before the traversal
-//! visits them, so their exit hooks can replace a value with another one
-//! that has the same truthiness and the same side effects, such as `!!a`
-//! with `a`.
+//! Simplifies expressions where only truthiness matters (conditions, `!`
+//! operands, discarded values) and picks the shortest equivalent negation.
 //!
-//! Negations are chosen by printed length: `!(a && b)` is the same as
-//! `!a || !b`, and each operand of the result is negated in the shortest
-//! form, so `!(!a && b == c)` can become `a || b != c`.
+//! ```js
+//! // Before
+//! if (!!a) {}
+//! if (!(!a && b == c)) {}
+//! const x = a ? false : b;
+//!
+//! // After
+//! if (a) {}
+//! if (a || b != c) {}
+//! const x = !a && b;
+//! ```
 
 use std::cell::RefCell;
 
@@ -373,7 +377,7 @@ pub(super) struct Branches<'a> {
     /// Receives the reads that `read_branch` removes.
     pub(super) removed_reads: &'a RefCell<RemovedReads>,
     /// Keep anonymous functions and classes in the assignments that name
-    /// them; see `CompressOptions::keep_fnames` and `keep_classnames`.
+    /// them; see `CompressOptions::keep_fn_names` and `keep_class_names`.
     pub(super) keep_names: (bool, bool),
 }
 

@@ -1,28 +1,16 @@
-//! Single-use local functions, moved to their only reference.
+//! Moves single-use local functions to their only reference (`reduce_funcs`).
 //!
-//! A local function declaration, or a binding initialized with a function or
-//! arrow expression, whose only reference outside removed code is a call
-//! `f()` is replaced with the function at the call: `function f(){} f()`
-//! becomes `(function(){})()`. A function used once as a value moves to its
-//! use only when the use runs at most once each time the declaration runs,
-//! so each function object is still created once. No function moves into a
-//! loop, where it would be created again in each iteration, or to a use that
-//! 64 functions or more would enclose, so that a chain of single-use
-//! functions does not nest too deeply for a parser. A binding
-//! initialized with another single-use binding, as in `var a = f; a()`, is
-//! an alias, and the function moves to the alias's use. A call annotated
-//! with `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/` keeps its function in
-//! place, also when it calls an alias of the function, when the parser
-//! keeps comments. A function with a `/* #__PURE__ */` or
-//! `/* #__NO_SIDE_EFFECTS__ */` annotation in its declaration, or right
-//! before it, stays too.
+//! Avoids moving into loops, deeply nested scopes, or calls annotated with
+//! `/* #__NOINLINE__ */`.
 //!
-//! The analysis decides every move before the traversal. Only its use can
-//! call a single-use function, so constant inlining treats the code of such a
-//! function as code at its use, whether or not it moves. The traversal
-//! removes the declaration and visits the function where the reference was,
-//! so the function is compressed once, at its new position, before the
-//! enclosing expression's exit hooks run.
+//! ```js
+//! // Before
+//! function f(a) { return a + 1; }
+//! f(x);
+//!
+//! // After
+//! (function(a) { return a + 1; })(x);
+//! ```
 
 use std::cell::Cell;
 
@@ -246,13 +234,13 @@ impl MovedFunctions {
         // shadowed names, so this ends with decisions that agree with the
         // moves they assume.
         //
-        // With `keep_fnames`, a moved function declaration keeps its name,
+        // With `keep_fn_names`, a moved function declaration keeps its name,
         // which then binds inside the function and can shadow the free names
         // of functions that move into it. Its name still counts in its
         // scope, which holds the function's scope or is the declaration
         // scope of the functions that move into it.
         let keeps_name = |symbol: SymbolId| {
-            context.options.keep_fnames
+            context.options.keep_fn_names
                 && semantic
                     .symbol(symbol)
                     .flags
@@ -1176,7 +1164,7 @@ fn function_of(
     let init = declarator.init.ok_or(Found::Never)?;
     // An anonymous function takes its name from the binding, which it loses
     // when it moves.
-    if crate::mangle::takes_name(ast, init, context.options.keep_fnames, false) {
+    if crate::mangle::takes_name(ast, init, context.options.keep_fn_names, false) {
         return Err(Found::Never);
     }
     let init = folded(ast, context, init);

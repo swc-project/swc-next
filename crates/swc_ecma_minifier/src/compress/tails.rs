@@ -1,14 +1,21 @@
-//! Jumps to the end of a function body or a loop body.
+//! Simplifies tail jumps at the end of functions and loops (`if_return`).
 //!
-//! A `return;` that ends a function body and a `continue;` that ends a loop
-//! body do nothing. The statements after `if (a) return;` run only when `a`
-//! is falsy, so they can move into an `else` branch, which `compress_if` can
-//! then turn into an expression. A statement that ends the body is in tail
-//! position too, so the branches of an `if` and the statements of a block
-//! there are rewritten the same way.
+//! Removes redundant trailing `return;` / `continue;` statements and folds
+//! early returns or continues into shorter `if` or `return` expressions.
 //!
-//! These rewrites run on the final statements of a body, before its list is
-//! compressed, and compress each statement they build once.
+//! ```js
+//! // Before
+//! function f(a) {
+//!   if (a) return;
+//!   work();
+//!   return;
+//! }
+//!
+//! // After
+//! function f(a) {
+//!   a || work();
+//! }
+//! ```
 
 use swc_next_ecma_ast::{
     Ast, Expr, GetSpan, LogicalOperator, Span, Stmt, StmtData, SubRange, UnaryOperator,

@@ -1,4 +1,17 @@
-//! Calls of global constructors without `new`.
+//! Drops redundant `new` on standard global constructors (`pristine_globals`).
+//!
+//! Applies to unshadowed, unmodified `Object`, `Array`, `Function`, `Error`
+//! subclasses, and `RegExp` (with string arguments).
+//!
+//! ```js
+//! // Before
+//! throw new Error("fail");
+//! const list = new Array(1, 2);
+//!
+//! // After
+//! throw Error("fail");
+//! const list = Array(1, 2);
+//! ```
 
 use swc_next_ecma_ast::{ArgumentData, Ast, Expr, GetSpan, NewExpression};
 

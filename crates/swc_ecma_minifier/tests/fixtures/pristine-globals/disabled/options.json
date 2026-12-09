@@ -1,7 +1,7 @@
 {
   "minify": {
     "compress": {
-      "pristine_globals": false
+      "pristineGlobals": false
     }
   }
 }

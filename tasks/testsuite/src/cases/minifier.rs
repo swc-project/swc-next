@@ -143,10 +143,10 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
             inline: option("inline"),
             join_vars: option("join_vars"),
             // Terser and SWC keep names only on request.
-            keep_classnames: config.get("keep_classnames") == Some(&Value::Bool(true)),
+            keep_class_names: config.get("keep_classnames") == Some(&Value::Bool(true)),
             // Terser keeps function arguments unless this is `false`.
             keep_fargs: config.get("keep_fargs").and_then(Value::as_bool) != Some(false),
-            keep_fnames: config.get("keep_fnames") == Some(&Value::Bool(true)),
+            keep_fn_names: config.get("keep_fnames") == Some(&Value::Bool(true)),
             loops: option("loops") && !expression,
             negate_iife: option("negate_iife") && !expression,
             // Terser drops `new` from global constructors only with `unsafe`.
@@ -163,7 +163,7 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
             typeofs: option("typeofs"),
             // Terser's `module` implies `toplevel`. The variants `"funcs"` and
             // `"vars"` of `toplevel` optimize only some declarations.
-            toplevel: config.get("toplevel") == Some(&Value::Bool(true))
+            top_level: config.get("toplevel") == Some(&Value::Bool(true))
                 || config.get("module") == Some(&Value::Bool(true)),
             unused: option("unused"),
         }),

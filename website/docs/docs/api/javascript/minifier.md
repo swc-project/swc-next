@@ -1,0 +1,133 @@
+---
+title: Minifier
+description: minifySync inputs, compression and mangling options, source maps, and diagnostics.
+---
+
+# Minifier
+
+`minifySync` parses, minifies, and prints JavaScript source in a single call. It is exported by `@swc-next/minifier`.
+
+## Signature
+
+```ts
+declare function minifySync(
+  source: string,
+  options?: MinifyApiOptions | undefined | null,
+): JsOutput;
+```
+
+`source` is JavaScript module source. TypeScript and JSX are not supported; remove them with [`transformSync`](/api/javascript/transformer) first. Omitting `options` or passing `null` uses the defaults below. Minification is synchronous.
+
+`minifySync` does not throw on syntax or configuration diagnostics; they are returned in `output.diagnostics`. Invalid option types or unknown option fields throw a `TypeError`.
+
+Options encoding is not reentrant. Option getters and `Proxy` traps must not call `minifySync` again while it is encoding options.
+
+```js
+import { minifySync } from "@swc-next/minifier";
+
+const { code } = minifySync("export function add(first, second) { return first + second; }", {
+  generator: { minify: true },
+});
+// export function add(n,r){return n+r}
+```
+
+## MinifyApiOptions
+
+| Option | Type | Default | Behavior |
+| --- | --- | --- | --- |
+| `filename` | `string` | `"input.js"` | Set the `sources` entry of the generated source map. |
+| `sourceMap` | `boolean` | `false` | Emit a Source Map v3 object in `output.map`. |
+| `comments` | `"all" \| "none"` | `"none"` | Preserve or strip comments in the generated output. |
+| [`minifier`](#minifierconfig) | `MinifierConfig` | `{}` | Configure compression and name mangling. |
+| `generator` | [`GeneratorConfig`](/api/javascript/generator#generateapioptions) | `{}` | Configure code generation formatting. Compact printing requires `generator.minify: true`. |
+
+## MinifierConfig
+
+| Option | Type | Default | Behavior |
+| --- | --- | --- | --- |
+| [`compress`](#compress) | `boolean \| CompressConfig` | `true` | `false` disables compression. `true` uses the default options. |
+| [`mangle`](#mangle) | `boolean \| MangleConfig` | `true` | `false` disables name mangling. `true` uses the default options. |
+
+### compress
+
+Boolean options default to `true` unless noted.
+
+| Option | Type | Behavior |
+| --- | --- | --- |
+| `arrows` | `boolean` | Shorten arrow functions and object methods that only return a value. |
+| `blocks` | `boolean` | Remove empty statements and unnecessary blocks. |
+| `booleans` | `boolean` | Shorten boolean literals. |
+| `collapseVars` | `boolean` | Move single-use local values and assignments into their next read. |
+| `comparisons` | `boolean` | Shorten comparisons whose operand types permit it. |
+| `conditionals` | `boolean` | Shorten conditional statements and expressions. |
+| `constToLet` | `boolean` | Change `const` declarations that nothing assigns to `let`. |
+| `deadCode` | `boolean` | Remove code that a constant condition never runs. |
+| `defines` | `Record<string, null \| boolean \| number \| string>` | Replace reads of global names and property chains, such as `process.env.NODE_ENV`, with constants. Defaults to none. |
+| `directives` | `boolean` | Remove `"use strict"` directives that have no effect. |
+| `dropConsole` | `boolean` | Replace calls of global `console` methods with `undefined`, without evaluating their arguments. Defaults to `false`. |
+| `dropDebugger` | `boolean` | Remove `debugger` statements. |
+| `evaluate` | `boolean` | Fold constant expressions when the result is shorter. |
+| `globalDefs` | `boolean` | Shorten the unshadowed global constants `undefined`, `Infinity`, and `NaN`. |
+| `hoistFuns` | `boolean` | Move function declarations before the statements they separate. |
+| `hoistVars` | `boolean` | Replace `var` declarations in functions with assignments when that is shorter. Defaults to `false`. |
+| `ifReturn` | `boolean` | Shorten conditional returns and remove redundant trailing returns. |
+| `iifeParams` | `boolean` | Remove trailing parameters of immediately called function expressions that are unused or receive no argument. |
+| `inline` | `boolean` | Replace calls of functions that only return a value with the value. |
+| `joinVars` | `boolean` | Join adjacent declarations of the same kind. |
+| `keepClassNames` | `boolean` | Keep the unused names of class expressions. Defaults to `false`. |
+| `keepFargs` | `boolean` | Keep unused trailing parameters of functions that are not called immediately. |
+| `keepFnNames` | `boolean` | Keep the unused names of function expressions. Defaults to `false`. |
+| `loops` | `boolean` | Shorten loops, such as `while (true)` to `for (;;)`. |
+| `negateIife` | `boolean` | Negate immediately invoked function expressions in statement position. |
+| `pristineGlobals` | `boolean` | Assume standard global constructors, and call those that behave the same without `new`. |
+| `properties` | `boolean` | Shorten property names, such as `a["b"]` to `a.b`. |
+| `pureFuncs` | `string[]` | Functions, such as `Math.floor`, whose calls have no side effects when their values are unused. Defaults to none. |
+| `reduceFuncs` | `boolean` | Move single-use local functions to their only reference. |
+| `reduceVars` | `boolean` | Inline safe local constants when the replacement is shorter. |
+| `sequences` | `boolean` | Join expression statements with comma operators. |
+| `sideEffects` | `boolean` | Remove unused computations that have no side effects. |
+| `typeofs` | `boolean` | Shorten `typeof` comparisons with `"undefined"`. |
+| `topLevel` | `boolean` | Remove unused top-level declarations and inline top-level constants. Exported bindings are kept. Defaults to `false`. |
+| `unused` | `boolean` | Remove unused variables whose initializers have no side effects. |
+
+```js
+import { minifySync } from "@swc-next/minifier";
+
+const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.log('debug');", {
+  minifier: {
+    compress: { defines: { "process.env.NODE_ENV": "production" } },
+  },
+  generator: { minify: true },
+});
+// ""
+```
+
+### mangle
+
+| Option | Type | Default | Behavior |
+| --- | --- | --- | --- |
+| `keepClassNames` | `boolean` | `false` | Keep class names. |
+| `keepFnNames` | `boolean` | `false` | Keep function names. |
+| `props` | `boolean \| ManglePropsConfig` | `false` | Mangle property names. `true` uses the default options. |
+| `reserved` | `string[]` | `[]` | Names that are never mangled and that mangled names never take. |
+| `topLevel` | `boolean` | `false` | Mangle top-level names too. Exported names are kept. |
+
+`ManglePropsConfig`:
+
+| Option | Type | Default | Behavior |
+| --- | --- | --- | --- |
+| `builtins` | `boolean` | `false` | Mangle DOM and JavaScript builtin property names too. `constructor` and `__proto__` are still kept. |
+| `keepQuoted` | `boolean` | `false` | Keep every property name that is written quoted somewhere. |
+| `regex` | `string` | `undefined` | Mangle only the names that this regular expression matches. Use the syntax of the Rust `regex` crate without slashes or flags, such as `^_`. A pattern that does not compile returns an error diagnostic. |
+| `reserved` | `string[]` | `[]` | Property names that are never mangled. |
+| `undeclared` | `boolean` | `false` | Mangle the properties of undeclared globals, `import.meta`, imports, and `import()` results too. |
+
+## JsOutput
+
+`minifySync` returns the same [`JsOutput`](/api/javascript/transformer#jsoutput) shape as `transformSync`.
+
+| Field | Contents |
+| --- | --- |
+| `code` | Minified JavaScript. Empty string when parsing, semantic checks, or minifier configuration reports an error diagnostic. |
+| `map` | Source Map v3 object when `sourceMap` is `true`; absent otherwise. |
+| `diagnostics` | Syntax, semantic, and minifier configuration diagnostics. |
