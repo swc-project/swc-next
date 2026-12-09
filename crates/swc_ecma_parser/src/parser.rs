@@ -30,6 +30,8 @@ use crate::{
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum CommentMode {
     None,
+    /// Collect optimizer annotations and any intervening comments before the next token.
+    Annotations,
     #[default]
     Flat,
 }
@@ -1548,7 +1550,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             ast.allocator(),
             source,
             allow_html_like_comments,
-            options.comments == CommentMode::Flat,
+            options.comments,
             config,
         );
         lexer.decode_jsx_html_entities = options.decode_jsx_html_entities;
@@ -1701,7 +1703,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             strip_parenthesized_nodes(&mut self.ast, &mut self.lexer.comments);
         }
 
-        if self.comment_mode == CommentMode::Flat {
+        if self.comment_mode != CommentMode::None {
             self.ast.set_attached_comments(self.lexer.comments);
         }
 
@@ -1821,7 +1823,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     strip_parenthesized_nodes(&mut self.ast, &mut self.lexer.comments);
                 }
                 self.ast.set_root_expression(expr);
-                if self.comment_mode == CommentMode::Flat {
+                if self.comment_mode != CommentMode::None {
                     self.ast.set_attached_comments(self.lexer.comments);
                 }
                 Ok(self.ast.into())

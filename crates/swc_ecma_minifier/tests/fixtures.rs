@@ -91,7 +91,7 @@ fn minify_source(id: &Path, source: &str, options: &FixtureOptions) -> String {
             source_type: options.source_type,
             lang: Lang::Js,
             preserve_parens: false,
-            comments: CommentMode::None,
+            comments: CommentMode::Annotations,
             ..ParseOptions::default()
         },
         NoTokenParserConfig,

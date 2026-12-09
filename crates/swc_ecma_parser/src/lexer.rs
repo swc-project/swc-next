@@ -10,6 +10,7 @@ use swc_next_ecma_ast::{
 use swc_next_simd::memchr::memchr4;
 use swc_next_simd::prelude::*;
 
+use super::CommentMode;
 use super::config::{NoTokenParserConfig, ParserConfig};
 use super::token::{Token, TokenFlag, TokenTag, flag_mask};
 use super::unicode_id::{can_continue_id, can_start_id};
@@ -98,7 +99,7 @@ pub struct Lexer<'a, C: ParserConfig = NoTokenParserConfig> {
 
     /// Whether Annex B HTML-like comments are recognized.
     allow_html_like_comments: bool,
-    collect_comments: bool,
+    comment_mode: CommentMode,
     pub(crate) decode_jsx_html_entities: bool,
     pub(crate) hashbang: Option<Hashbang>,
 
@@ -121,7 +122,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         allocator: &'a Allocator,
         source: &'a str,
         allow_html_like_comments: bool,
-        collect_comments: bool,
+        comment_mode: CommentMode,
         config: C,
     ) -> Self {
         debug_assert!(u32::try_from(source.len()).is_ok());
@@ -130,11 +131,12 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         // to the source while bounding the reservation to a small fraction of
         // its size. Below 2 MiB, the bounded growth cost is lower than the
         // up-front allocation on comment-light sources.
-        let comment_capacity = if collect_comments && source.len() >= 2 * 1024 * 1024 {
-            source.len() / 256
-        } else {
-            0
-        };
+        let comment_capacity =
+            if comment_mode == CommentMode::Flat && source.len() >= 2 * 1024 * 1024 {
+                source.len() / 256
+            } else {
+                0
+            };
 
         let tokens = if config.tokens() {
             ArenaVec::with_capacity_in((source.len() / 3).max(64), allocator)
@@ -148,7 +150,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             module_mode_errors: ArenaVec::new_in(allocator),
             processed_comments: 0,
             tokens,
-            collect_comments,
+            comment_mode,
             decode_jsx_html_entities: false,
             source: source.as_bytes(),
             identifiers: IdentifierScanner::new(source.as_bytes()),
@@ -1837,8 +1839,29 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     fn push_comment(&mut self, kind: CommentKind, start: u32, end: u32, trailing: bool) {
         debug_assert!(start < end);
         debug_assert!((end as usize) <= self.source.len());
-        if !self.collect_comments {
+        if self.comment_mode == CommentMode::None {
             return;
+        }
+        // Keep the rest of the trivia after an annotation so the minifier can
+        // match it to the following expression across intervening comments.
+        if self.comment_mode == CommentMode::Annotations {
+            let follows_annotation = self
+                .comments
+                .last()
+                .is_some_and(|previous| previous.span.end > self.state.prev_token_end);
+            let annotation = kind == CommentKind::Block
+                && matches!(
+                    self.source[start as usize + 2..end as usize - 2].trim_ascii(),
+                    b"#__PURE__"
+                        | b"@__PURE__"
+                        | b"#__NOINLINE__"
+                        | b"@__NOINLINE__"
+                        | b"#__NO_SIDE_EFFECTS__"
+                        | b"@__NO_SIDE_EFFECTS__"
+                );
+            if !annotation && !follows_annotation {
+                return;
+            }
         }
         let mut comment = Comment::new(Span::new(start, end), kind);
         if trailing {
@@ -2479,7 +2502,13 @@ mod tests {
 
     fn next_template(source: &str) -> Result<Token, LexicalError> {
         let allocator = Allocator::new();
-        let mut lexer = Lexer::init(&allocator, source, false, false, NoTokenParserConfig);
+        let mut lexer = Lexer::init(
+            &allocator,
+            source,
+            false,
+            CommentMode::None,
+            NoTokenParserConfig,
+        );
         let mut token = Token::eof(0);
         lexer.next_token(&mut token)?;
         Ok(token)
@@ -2491,7 +2520,7 @@ mod tests {
             &allocator,
             source,
             allow_html_like_comments,
-            false,
+            CommentMode::None,
             NoTokenParserConfig,
         );
         let mut token = Token::eof(0);
@@ -2504,14 +2533,32 @@ mod tests {
         let allocator = Allocator::new();
         let small_source = " ".repeat(512);
 
-        let small = Lexer::init(&allocator, &small_source, false, true, NoTokenParserConfig);
+        let small = Lexer::init(
+            &allocator,
+            &small_source,
+            false,
+            CommentMode::Flat,
+            NoTokenParserConfig,
+        );
         assert_eq!(small.comments.capacity(), 0);
 
         let large_source = " ".repeat(2 * 1024 * 1024);
-        let collecting = Lexer::init(&allocator, &large_source, false, true, NoTokenParserConfig);
+        let collecting = Lexer::init(
+            &allocator,
+            &large_source,
+            false,
+            CommentMode::Flat,
+            NoTokenParserConfig,
+        );
         assert_eq!(collecting.comments.capacity(), large_source.len() / 256);
 
-        let ignoring = Lexer::init(&allocator, &large_source, false, false, NoTokenParserConfig);
+        let ignoring = Lexer::init(
+            &allocator,
+            &large_source,
+            false,
+            CommentMode::None,
+            NoTokenParserConfig,
+        );
         assert_eq!(ignoring.comments.capacity(), 0);
     }
 
@@ -2528,7 +2575,13 @@ mod tests {
         [padded.as_slice(), lexeme].map(|bytes| {
             let allocator = Allocator::new();
             let source = str::from_utf8(bytes).unwrap();
-            let mut lexer = Lexer::init(&allocator, source, false, false, NoTokenParserConfig);
+            let mut lexer = Lexer::init(
+                &allocator,
+                source,
+                false,
+                CommentMode::None,
+                NoTokenParserConfig,
+            );
             let mut token = Token::eof(0);
             assert!(lexer.scan_ascii_identifier(0, 0, &mut token));
             assert_eq!(token.end() as usize, lexeme.len());
@@ -2659,14 +2712,20 @@ mod tests {
             &allocator,
             "}middle ${value}",
             false,
-            false,
+            CommentMode::None,
             NoTokenParserConfig,
         );
         let token = lexer.re_scan_template_continuation(0).unwrap();
         assert_eq!(token.tag(), TokenTag::TemplateMiddle);
         assert_eq!(token.span(), Span::new(0, 10));
 
-        let mut lexer = Lexer::init(&allocator, "}tail`", false, false, NoTokenParserConfig);
+        let mut lexer = Lexer::init(
+            &allocator,
+            "}tail`",
+            false,
+            CommentMode::None,
+            NoTokenParserConfig,
+        );
         let token = lexer.re_scan_template_continuation(0).unwrap();
         assert_eq!(token.tag(), TokenTag::TemplateTail);
         assert_eq!(token.span(), Span::new(0, 6));

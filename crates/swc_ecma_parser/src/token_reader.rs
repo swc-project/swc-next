@@ -1,7 +1,7 @@
 use swc_next_allocator::Allocator;
 use swc_next_ecma_ast::SourceType;
 
-use crate::{NoTokenParserConfig, Token, TokenTag, lexer::Lexer};
+use crate::{CommentMode, NoTokenParserConfig, Token, TokenTag, lexer::Lexer};
 
 /// Reads single tokens on demand without parsing or collecting a token stream.
 ///
@@ -21,7 +21,7 @@ impl<'a> TokenReader<'a> {
             allocator,
             source,
             source_type != SourceType::Module,
-            false,
+            CommentMode::None,
             NoTokenParserConfig,
         );
         // `Lexer::init` skips a hashbang; `next_token` does not recognize one.
