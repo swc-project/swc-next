@@ -172,6 +172,18 @@ fn list_items() {
     };
     let syntax = SyntaxOptions::default();
 
+    let source = "-\n  [ ] Install.\n-\n  [x] Configure.\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- [ ] Install.\n- [x] Configure.\n"
+    );
+
+    let source = "- [ ] The page is called\n{{ site.title\n| escape }} in the navigation.";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- [ ] The page is called\n      {{ site.title\n  | escape }} in the navigation.\n"
+    );
+
     for layout in [layout, wider] {
         let source = "- [x] read `a\n    b`\n  and more\n";
         assert_eq!(
@@ -416,6 +428,12 @@ fn footnotes() {
 
     let source = "[^n]: first\n    2. second\n";
     assert_eq!(format(source, layout, syntax), "[^n]: first 2. second\n");
+
+    let source = "[^café]: -\tItem\n      > Quote\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "[^café]: - Item\n\n    > Quote\n"
+    );
 
     let narrow = PrintOptions {
         line_width: 12,
@@ -1141,6 +1159,12 @@ fn tables() {
         "| name | number |\n| :--- | -----: |\n| 短   |      3 |\n"
     );
 
+    let source = "| Type |\n| --- |\n| ``string \\| number`` |\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "| Type               |\n| ------------------ |\n| `string \\| number` |\n"
+    );
+
     let source = "| [x](foo\\|bar) |\n| --- |\n";
     assert_eq!(
         format(source, layout, syntax),
@@ -1313,6 +1337,37 @@ fn block_quotes() {
 
     let source = ">     [!NOTE] text in a code block\n";
     assert_eq!(format_extended(source, layout, syntax), source);
+
+    let source = "> {% assign\n> name = 'Guide' %}\nOutside.\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "> {% assign\n> name = 'Guide' %}\n\nOutside.\n"
+    );
+
+    let source = "> The page is called\n{{ site.title\n| escape }} in the navigation.\n";
+    let expected = "> The page is called\n> {{ site.title\n> | escape }} in the navigation.\n";
+    assert_eq!(format(source, layout, syntax), expected);
+    assert_eq!(format_extended(source, layout, syntax), expected);
+
+    let source = "> The page is called\n\n{{ site.title\n| escape }} in the navigation.\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "> {{ page.title\n> | upcase\n| escape }}\n";
+    let expected = "> {{ page.title\n> | upcase\n\n| escape }}\n";
+    assert_eq!(format(source, layout, syntax), expected);
+    assert_eq!(format_extended(source, layout, syntax), expected);
+
+    let source = "> $$\n> x^2\nOutside.\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "> $$\n> x^2\n> $$\n\nOutside.\n"
+    );
+
+    let source = "> $$\n> x^2\nOutside.\n> $$\n";
+    assert_eq!(
+        format_extended(source, layout, syntax),
+        "> $$\n> x^2\n\nOutside.\n\n> $$\n"
+    );
 }
 
 #[test]

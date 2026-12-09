@@ -120,10 +120,11 @@ fn table_cell(
     source: &str,
     mut line: SourceLine,
     span: Span,
-    options: inline::Options<'_>,
+    mut options: inline::Options<'_>,
 ) -> TableCell {
     line.content = span;
     line.virtual_spaces = 0;
+    options.table_cell = true;
     TableCell {
         span,
         children: inline::parse(source, &[line], options),
