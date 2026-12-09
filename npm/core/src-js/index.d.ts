@@ -6,7 +6,6 @@ import type {
   Diagnostic,
   GeneratorConfig,
   GenerateOutput,
-  MinifyApiOptions,
   ParserConfig,
   TransformApiOptions,
   TransformerConfig,
@@ -19,7 +18,6 @@ export type {
   Assumptions,
   CommentMode,
   CommonJsModuleConfig,
-  CompressConfig,
   DecoratorConfig,
   Diagnostic,
   DiagnosticLabel,
@@ -27,10 +25,6 @@ export type {
   GenerateOutput,
   JsOutput,
   JsxConfig,
-  MangleConfig,
-  ManglePropsConfig,
-  MinifierConfig,
-  MinifyApiOptions,
   ParserConfig,
   PolyfillConfig,
   PreserveModuleConfig,
@@ -84,16 +78,4 @@ export declare function generateSync(
 export declare function transformSync(
   source: string,
   options?: TransformApiOptions | undefined | null,
-): JsOutput;
-
-/** Minify JavaScript source synchronously without lowering TypeScript or JSX
- * syntax. Compact printing is controlled by `generator.minify` and defaults to
- * false. Syntax diagnostics and an invalid `minifier.mangle.props.regex` are
- * returned in `diagnostics`.
- * Options encoding is not reentrant. Option getters and Proxy traps must not
- * call this minifySync again while it is encoding options.
- */
-export declare function minifySync(
-  source: string,
-  options?: MinifyApiOptions | undefined | null,
 ): JsOutput;

@@ -5,7 +5,7 @@ description: minifySync inputs, compression and mangling options, source maps, a
 
 # Minifier
 
-`minifySync` parses, minifies, and prints JavaScript source in a single call. It is exported by `@swc-next/core`, `@swc-next/minifier`, and the initialized `@swc-next/core-browser` package.
+`minifySync` parses, minifies, and prints JavaScript source in a single call. It is exported by `@swc-next/minifier`.
 
 ## Signature
 
@@ -23,7 +23,7 @@ declare function minifySync(
 Options encoding is not reentrant. Option getters and `Proxy` traps must not call `minifySync` again while it is encoding options.
 
 ```js
-import { minifySync } from "@swc-next/core";
+import { minifySync } from "@swc-next/minifier";
 
 const { code } = minifySync("export function add(first, second) { return first + second; }", {
   generator: { minify: true },
@@ -91,7 +91,7 @@ Boolean options default to `true` unless noted.
 | `unused` | `boolean` | Remove unused variables whose initializers have no side effects. |
 
 ```js
-import { minifySync } from "@swc-next/core";
+import { minifySync } from "@swc-next/minifier";
 
 const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.log('debug');", {
   minifier: {

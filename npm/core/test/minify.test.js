@@ -5,9 +5,8 @@ import test from "node:test";
 import { encodeSource } from "@swc-next/protocol/source";
 import { encodeMinifyApiOptions } from "@swc-next/protocol/minify";
 import { decodeJsOutput } from "@swc-next/protocol/output";
-import { minifySync } from "@swc-next/core";
-import { minifySync as minifyNative } from "../dist/binding.js";
-import { minifySync as minifyStandalone } from "@swc-next/minifier";
+import { minifySync } from "@swc-next/minifier";
+import { minifySync as minifyNative } from "../../minifier/dist/binding.js";
 
 function minifyProtocol(source, options) {
   const config = encodeMinifyApiOptions(options);
@@ -18,7 +17,7 @@ function minifyProtocol(source, options) {
   );
 }
 
-const minifiers = [minifySync, minifyStandalone, minifyProtocol];
+const minifiers = [minifySync, minifyProtocol];
 const compact = { generator: { minify: true } };
 
 test("minify transports nested configurations", () => {
