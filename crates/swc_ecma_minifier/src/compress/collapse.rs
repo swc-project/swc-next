@@ -1,30 +1,17 @@
-//! Moving values into the reads that follow them (`collapse_vars`).
+//! Collapses single-use local initializers and assignments into following reads
+//! (`collapse_vars`).
 //!
-//! The initializer of a local variable that is read once replaces the read,
-//! and an assignment to a local variable replaces the first read of the
-//! variable that follows it, when nothing that runs in between can observe
-//! or change the move. The analysis phase finds the variables and the reads.
-//! The traversal moves values when it exits the node that owns a statement
-//! list or a sequence, so the statements and items are final. One forward
-//! scan keeps the values that later code can take on a stack, and each
-//! target takes the most recent values first, so chains such as
-//! `var a = f(), b = a.c; return b.d` collapse in one scan.
+//! Moves a value forward only when intermediate code cannot observe or change
+//! it, respecting side effects, comments, and `/* #__NOINLINE__ */`.
 //!
-//! A value with side effects or reads moves only to a read that runs first
-//! in the target, after constants and reads of variables that nothing
-//! writes, and with `pristine_globals`, reads of standard globals that the
-//! program does not assign, such as `Object.assign`. A value without side effects and reads, such as an array literal
-//! or a function expression, can move to any read that the target always
-//! runs once. Reads in branches, in loops, and in functions are not
-//! targets. A value stays where it would nest more than 256 expressions
-//! deep, so that a long chain of moves does not nest too deeply for a
-//! parser. A value with comments in the AST stays, and so does a value
-//! whose declaration or item follows a `/* #__PURE__ */` or
-//! `/* #__NO_SIDE_EFFECTS__ */` annotation: the code generator prints each
-//! comment before the first node that starts after it, so the comments
-//! would print in front of the target. An annotation could then mark
-//! another call as pure, and a bundler comment such as
-//! `/* webpackIgnore: true */` would leave its `import()`.
+//! ```js
+//! // Before
+//! var a = f(), b = a.c;
+//! return b.d;
+//!
+//! // After
+//! return f().c.d;
+//! ```
 
 use std::{collections::BTreeMap, ops::Bound};
 

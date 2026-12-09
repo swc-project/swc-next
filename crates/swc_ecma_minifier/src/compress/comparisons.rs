@@ -1,6 +1,21 @@
-//! Rewrites of comparisons: `typeof` comparisons with `"undefined"`, strict
-//! equality between operands of the same type, negated comparisons, checks
-//! for both `null` and `undefined`, and operand order.
+//! Shortens comparison expressions (`comparisons`, `typeofs`).
+//!
+//! Loosens same-type strict equality, folds negated comparisons, merges
+//! `null`/`undefined` checks, and shortens `typeof` comparisons.
+//!
+//! ```js
+//! // Before
+//! typeof a === "undefined";
+//! typeof a === "string";
+//! a === null || a === void 0;
+//! !(a == b);
+//!
+//! // After
+//! "u" < typeof a;
+//! "string" == typeof a;
+//! a == null;
+//! a != b;
+//! ```
 
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{

@@ -1,17 +1,22 @@
-//! Name assignment for local bindings.
+//! Identifier mangling for local (and optional top-level) bindings.
 //!
-//! Each mangled symbol gets a slot, and slots get names. A symbol can take any
-//! slot except those of the other symbols of its scope and of the outer
-//! symbols that occur in its scope, so an inner name never captures a
-//! reference to an outer one, while inner scopes reuse the names of outer
-//! bindings they do not reference. A sloppy block function also avoids the
-//! names that its Annex B `var` binding could overwrite or shadow. The most
-//! frequently used slots get the shortest names, made of the characters that
-//! the rest of the output uses most. Generated names avoid every name that is
-//! not mangled, so they never capture a global or an unmangled binding either.
+//! Assigns the shortest names to the most frequently used bindings using
+//! character frequencies from the rest of the file, reusing names in inner
+//! scopes that do not reference outer bindings. Top-level names stay intact
+//! unless `MangleOptions::toplevel` is enabled; exports are always kept.
 //!
-//! Top-level names are kept unless `MangleOptions::toplevel` is set; exported
-//! names are always kept.
+//! ```js
+//! // Before
+//! function sum(first, second) {
+//!   const total = first + second;
+//!   return total;
+//! }
+//!
+//! // After
+//! function sum(t, n) {
+//!   return t + n;
+//! }
+//! ```
 
 use std::cmp::Reverse;
 

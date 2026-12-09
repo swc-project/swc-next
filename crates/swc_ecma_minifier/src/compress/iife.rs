@@ -1,21 +1,16 @@
-//! Calls of functions that only return a value (`inline`).
+//! Inlines calls to functions that only return a value (`inline`).
 //!
-//! `(function (a) { return a.b; })(c)` becomes `c.b`: the function is called
-//! where it is written, so the call is replaced with the returned value, and
-//! each parameter read takes its argument. The analysis finds the
-//! parameters that are read at most once and that nothing writes, outside
-//! nested functions and classes, which can run the read later, except
-//! functions that are inlined first. Only a constant moves into those,
-//! because a function that stays can declare a name that a moved read would
-//! take. The
-//! traversal decides each call when it leaves the call, so the function and
-//! the arguments are final, and a function that compression reduced to a
-//! returned value, or a callee that folded to a function, is inlined in the
-//! same pass. An argument moves into the read of its parameter only when
-//! the move cannot change its value or what runs before it: a constant, or a
-//! read of a local variable that nothing assigns. The expressions around a
-//! read that takes an argument are compressed again, so a constant argument
-//! folds as if it were written there.
+//! Replaces a direct call to a function expression (or a single-use function
+//! moved by `reduce_funcs`) with its returned expression when each parameter
+//! can be safely substituted.
+//!
+//! ```js
+//! // Before
+//! (function (a) { return a.b; })(c);
+//!
+//! // After
+//! c.b;
+//! ```
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{

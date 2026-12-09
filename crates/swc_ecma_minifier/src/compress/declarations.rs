@@ -1,4 +1,15 @@
-//! Rewrites of declarations: `const` to `let`.
+//! Rewrites never-reassigned `const` declarations to `let` (`const_to_let`).
+//!
+//! Shortens declarations and allows joining with adjacent `let` statements.
+//! Keeps exports, global script bindings, and bindings visible to `eval`/`with`.
+//!
+//! ```js
+//! // Before
+//! function f() { const a = 1; let b = 2; return a + b; }
+//!
+//! // After
+//! function f() { let a = 1, b = 2; return a + b; }
+//! ```
 
 use swc_next_ecma_ast::{
     Ast, BindingIdentifier, NodeId, NodeKind, VariableDeclaration, VariableKind,

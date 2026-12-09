@@ -1,8 +1,23 @@
-//! Compression of statement lists and statement bodies.
+//! Statement-list compression (`sequences`, `join_vars`, `blocks`,
+//! `hoist_funs`).
 //!
-//! A list is rewritten once, when the traversal exits the node that owns it.
-//! Its statements are final by then, so one forward scan joins neighbors
-//! without visiting any statement again.
+//! Joins adjacent expression statements with commas, merges adjacent
+//! declarations of the same kind, unwraps redundant blocks, and hoists
+//! function declarations so neighboring statements can combine.
+//!
+//! ```js
+//! // Before
+//! a();
+//! b();
+//! var x = 1;
+//! var y = 2;
+//! return x + y;
+//!
+//! // After
+//! a(), b();
+//! var x = 1, y = 2;
+//! return x + y;
+//! ```
 
 use swc_next_ecma_ast::{
     Ast, BindingIdentifier, BlockStatement, DeclData, Expr, ExprData, ForInStatement, ForStatement,

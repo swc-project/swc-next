@@ -1,9 +1,18 @@
-//! Removal of branches that a constant condition never runs.
+//! Removes unreachable branches and statements after jumps (`dead_code`).
 //!
-//! Removed code may declare `var` bindings, which are hoisted to the enclosing
-//! function and stay observable. The compressor records `var` declarations
-//! while it traverses each branch, so removing a branch keeps those names
-//! without walking the removed code again.
+//! Preserves hoisted `var` declarations from eliminated code so function-scoped
+//! bindings remain observable.
+//!
+//! ```js
+//! // Before
+//! if (false) { var x = 1; unused(); }
+//! return 1;
+//! unreachable();
+//!
+//! // After
+//! var x;
+//! return 1;
+//! ```
 
 use std::ops::Range;
 

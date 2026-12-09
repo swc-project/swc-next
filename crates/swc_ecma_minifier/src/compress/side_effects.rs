@@ -1,9 +1,19 @@
-//! Removal of computations whose values are unused.
+//! Strips unused side-effect-free expressions and `/* #__PURE__ */` calls
+//! (`side_effects`).
 //!
-//! An expression statement, a `void` operand, a `for` initializer or update,
-//! and every item of a sequence except the last are evaluated only for their
-//! side effects. Their children are final when the traversal exits them, so
-//! one bottom-up rewrite keeps only the parts that may be observable.
+//! Keeps only observable sub-expressions in statement expressions, `void`
+//! operands, `for` headers, and non-final sequence items.
+//!
+//! ```js
+//! // Before
+//! 1;
+//! (a, b());
+//! /* #__PURE__ */ wrap(effect());
+//!
+//! // After
+//! b();
+//! effect();
+//! ```
 
 use swc_next_ecma_ast::{
     ArgumentData, Ast, BinaryOperator, Expr, ExprData, ForStatementInit, ForStatementInitData,

@@ -1,12 +1,17 @@
-//! Removal of trailing parameters that a function does not need.
+//! Drops unused or unpassed trailing function parameters (`iife_params`,
+//! `keep_fargs: false`).
 //!
-//! The function of an immediately invoked function expression is not
-//! exposed, so its `length` is not observable unless it reads its own name
-//! or `arguments.callee`. Its trailing parameters can be removed when they
-//! are unused, or when no argument is passed for them and nothing assigns
-//! them: their reads are `undefined`, and are replaced with `void 0` when the
-//! output does not get longer. This is `iife_params`. Other functions keep
-//! their parameters unless `keep_fargs` is disabled.
+//! For IIFEs, unused trailing parameters and unpassed parameters (replacing
+//! reads with `void 0` when shorter) are removed. Other functions keep their
+//! parameters unless `keep_fargs` is disabled.
+//!
+//! ```js
+//! // Before
+//! (function (a, unused, undef) { return a === undef; })(x);
+//!
+//! // After
+//! (function (a) { return a === void 0; })(x);
+//! ```
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{

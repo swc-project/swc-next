@@ -1,3 +1,22 @@
+//! Single-pass AST compression driver and expression-level rewrites.
+//!
+//! Runs semantic analysis once, plans reductions and mangling upfront, then
+//! applies all enabled compression and mangling passes in one bottom-up
+//! traversal. Directly handles constant folding (`evaluate`), arrow/method
+//! shortening (`arrows`), global constants (`global_defs`), `debugger`
+//! removal, and redundant `"use strict"` directives (`directives`).
+//!
+//! ```js
+//! // Before
+//! "use strict";
+//! const obj = { f(x) { return x + 1 + 2; } };
+//! debugger;
+//! const u = undefined;
+//!
+//! // After
+//! let obj = { f: (x) => x + 3 }, u = void 0;
+//! ```
+
 use std::cell::{Cell, RefCell};
 
 use rustc_hash::{FxHashMap, FxHashSet};

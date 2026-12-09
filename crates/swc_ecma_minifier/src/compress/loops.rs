@@ -1,12 +1,18 @@
-//! Rewrites of loops.
+//! Shortens `while`, `do-while`, and `for` loops (`loops`).
 //!
-//! A loop is rewritten when the traversal exits it. Its body is compressed
-//! by then, so a leading or trailing `if (a) break;` is final, and the list
-//! that holds the loop compresses the rewritten loop with its neighbors.
+//! Removes constant-true loop tests, folds leading or trailing `if (a) break;`
+//! into the loop condition, and unwraps `do ... while (false)`. Keeps
+//! `while (a)` rather than `for (; a;)` for better gzip compression.
 //!
-//! `while (a)` is not turned into `for (; a;)`: both print with the same
-//! length, and `while` compresses better with gzip, even when a preceding
-//! statement could move into the initializer of the `for` loop.
+//! ```js
+//! // Before
+//! while (true) { if (done) break; step(); }
+//! do { work(); } while (false);
+//!
+//! // After
+//! for (; !done; ) step();
+//! work();
+//! ```
 
 use swc_next_ecma_ast::{
     Ast, BindingIdentifier, BlockStatement, BreakStatement, Class, ContinueStatement, DeclData,

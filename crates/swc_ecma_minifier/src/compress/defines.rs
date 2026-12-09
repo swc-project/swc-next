@@ -1,9 +1,15 @@
-//! Replacement of user-defined global constants.
+//! Substitutes user-defined global constants (`defines`).
 //!
-//! The reads that `CompressOptions::defines` replaces are found before the
-//! traversal, so the reduction treats them as constants, and the traversal
-//! replaces exactly these reads when it exits them. Their parents are folded
-//! afterwards in the same pass.
+//! Replaces unshadowed global names and static property chains before folding
+//! so constant evaluation and dead-code elimination see them in the same pass.
+//!
+//! ```js
+//! // Before (defines: { "process.env.NODE_ENV": "production" })
+//! if (process.env.NODE_ENV !== "production") devCheck();
+//!
+//! // After
+//! // (folds to `if (false)` and is removed by dead_code)
+//! ```
 
 use std::collections::BTreeMap;
 

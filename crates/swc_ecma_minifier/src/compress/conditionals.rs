@@ -1,8 +1,19 @@
-//! Rewrites of `if` statements, conditional expressions, and comparisons.
+//! Rewrites `if` statements and conditional expressions (`conditionals`).
 //!
-//! The traversal exits the branches of an `if` statement before the
-//! statement itself, so a nested `if` has already become an expression when
-//! its parent is rewritten. Each rewrite inspects only nodes that are final.
+//! Converts expression/return `if` statements into logical or ternary
+//! expressions, merges nested `if` tests, and simplifies ternary branches.
+//!
+//! ```js
+//! // Before
+//! if (a) b();
+//! if (a) return b; else return c;
+//! const x = !a ? b : c;
+//!
+//! // After
+//! a && b();
+//! return a ? b : c;
+//! const x = a ? c : b;
+//! ```
 
 use swc_next_ecma_ast::{
     AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast, ConditionalExpression, Expr,

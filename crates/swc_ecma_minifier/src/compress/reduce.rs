@@ -1,11 +1,22 @@
-//! Declarations that the traversal removes, and reads that it replaces with
-//! constants, decided before the traversal.
+//! Fixed-point analysis for unused declaration removal (`unused`) and constant
+//! inlining (`reduce_vars`).
 //!
-//! Removing a declaration removes the reads in its initializer or body,
-//! which can leave other declarations without uses. Use counts that ignore
-//! reads in removed code are iterated to a fixed point here, so the one
-//! traversal removes the whole chain, and a repeated pass finds nothing more
-//! to remove.
+//! Iterates live use counts before traversal so chains of unused declarations
+//! and never-reassigned local constants are eliminated in a single pass.
+//!
+//! ```js
+//! // Before
+//! function f() {
+//!   const a = 1;
+//!   const unused = a + 2;
+//!   return a + 3;
+//! }
+//!
+//! // After
+//! function f() {
+//!   return 4;
+//! }
+//! ```
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
