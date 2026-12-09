@@ -128,7 +128,7 @@ impl IdentifierBlocks {
             return None;
         }
 
-        let tail = source.get(start as usize..)?;
+        let tail = &source[start as usize..];
         let tag = if let Some(bytes) = tail.first_chunk::<12>() {
             keyword_at(bytes, len as usize)
         } else {

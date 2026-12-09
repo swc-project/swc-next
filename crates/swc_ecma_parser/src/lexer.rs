@@ -283,14 +283,14 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         byte: u8,
     ) -> bool {
         let flags = fast_token_flags(LINE_BREAK);
-        let entry = FAST_DISPATCH[byte as usize];
+        let class = FAST_CLASS[byte as usize];
 
-        if let Some(tag) = entry.punctuation_tag() {
+        if class == FastClass::Punctuation {
             self.cursor = start + 1;
-            *target = Token::new(start, start + 1, tag, flags);
+            *target = Token::new(start, start + 1, SIMPLE_PUNCT_TAG[byte as usize], flags);
             self.handle_fast_token(*target);
             return true;
-        } else if entry.is_identifier() {
+        } else if class == FastClass::Identifier {
             return self.try_identifier_token::<LINE_BREAK>(target, start);
         }
 
@@ -303,16 +303,16 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             target: &mut Token,
             start: u32,
             byte: u8,
-            class: ColdClass,
+            class: FastClass,
             flags: u8,
         ) -> bool {
             match class {
-                ColdClass::Digit => {
+                FastClass::Digit => {
                     if !lexer.scan_decimal_integer(start, byte, flags, target) {
                         return false;
                     }
                 }
-                ColdClass::Dot => {
+                FastClass::Dot => {
                     if lexer
                         .source
                         .get(start as usize + 1)
@@ -323,7 +323,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                     lexer.cursor = start + 1;
                     *target = Token::new(start, start + 1, TokenTag::Dot, flags);
                 }
-                ColdClass::Operator => {
+                FastClass::Operator => {
                     let end = start + 1;
                     // A second byte outside this set ends the operator, so the token is
                     // one byte long and does not need the full punctuation scan.
@@ -336,10 +336,10 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                     lexer.cursor = end;
                     *target = Token::new(start, end, OPERATOR_TAG[byte as usize], flags);
                 }
-                ColdClass::Quote => {
+                FastClass::Quote => {
                     return lexer.try_string_token::<LINE_BREAK>(target, start, byte);
                 }
-                ColdClass::Slash => {
+                FastClass::Slash => {
                     let next = lexer.source.get(start as usize + 1).copied();
                     if matches!(next, Some(b'*' | b'/')) {
                         return lexer.try_token_after_comments(target, start, LINE_BREAK);
@@ -352,15 +352,12 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                     lexer.cursor = end;
                     *target = Token::new(start, end, tag, flags);
                 }
-                ColdClass::Slow => return false,
+                FastClass::Slow | FastClass::Identifier | FastClass::Punctuation => return false,
             }
             lexer.handle_fast_token(*target);
             true
         }
 
-        // SAFETY: `entry` is neither punctuation (`>= PUNCT_MIN`) nor `IDENTIFIER` (`0`),
-        // so it holds a `ColdClass` discriminant in `1..=6`.
-        let class = unsafe { entry.cold_class_unchecked() };
         cold_class_token::<C, LINE_BREAK>(self, target, start, byte, class, flags)
     }
 
@@ -606,28 +603,24 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         if self.source.get(start) == Some(&b' ') {
             // Skip a run of spaces eight bytes at a time. The first byte that differs from a
             // space ends the run, wherever it falls in the word.
-            let mut rest = self.source.get(start..)?;
-            while let Some((word, tail)) = rest.split_first_chunk::<8>() {
-                let differing = u64::from_le_bytes(*word) ^ 0x2020_2020_2020_2020;
+            while let Some(word) = self.source.get(start..start + 8) {
+                let differing =
+                    u64::from_le_bytes(word.try_into().unwrap()) ^ 0x2020_2020_2020_2020;
                 start += (differing.trailing_zeros() / 8) as usize;
                 if differing != 0 {
                     break;
                 }
-                rest = tail;
             }
         } else if self.source.get(start) == Some(&b'\t') {
             #[cold]
             fn skip_tab_indentation(source: &[u8], mut start: usize) -> usize {
-                let Some(mut rest) = source.get(start..) else {
-                    return start;
-                };
-                while let Some((word, tail)) = rest.split_first_chunk::<8>() {
-                    let differing = u64::from_le_bytes(*word) ^ 0x0909_0909_0909_0909;
+                while let Some(word) = source.get(start..start + 8) {
+                    let differing =
+                        u64::from_le_bytes(word.try_into().unwrap()) ^ 0x0909_0909_0909_0909;
                     start += (differing.trailing_zeros() / 8) as usize;
                     if differing != 0 {
                         break;
                     }
-                    rest = tail;
                 }
                 start
             }
@@ -836,11 +829,8 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     fn scan_simple_punctuation(&mut self) -> Token {
         debug_assert!((self.cursor as usize) < self.source.len());
         let start = self.cursor;
-        // SAFETY: `scan_simple_punctuation` is only called after matching a single-byte
-        // punctuation byte whose `FAST_DISPATCH` entry holds its `TokenTag`.
-        let tag = unsafe {
-            FAST_DISPATCH[self.source[self.cursor as usize] as usize].punctuation_tag_unchecked()
-        };
+        let tag = SIMPLE_PUNCT_TAG[self.source[self.cursor as usize] as usize];
+        debug_assert_ne!(tag, TokenTag::Eof);
         self.cursor += 1;
         self.create_token(tag, start, self.cursor)
     }
@@ -2029,79 +2019,20 @@ const OPERATOR_EXTENDS: [bool; 256] = {
     table
 };
 
-#[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ColdClass {
-    Slow = 0,
-    Digit = 1,
-    Dot = 2,
-    Operator = 3,
-    Quote = 4,
-    Slash = 5,
+enum FastClass {
+    Slow,
+    Identifier,
+    Punctuation,
+    Digit,
+    Dot,
+    Operator,
+    Quote,
+    Slash,
 }
 
-/// Compact 4-byte single-lookup dispatch entry for `try_next_token_at`:
-/// - `0..=5`: [`ColdClass`] discriminant (0-based for direct jump-table indexing)
-/// - `6`: ASCII identifier start
-/// - `>= 7`: exact [`TokenTag`] discriminant for single-byte punctuation
-///
-/// Manually packed instead of a Rust `enum` with a `TokenTag` payload so the hot path
-/// tests `self.0 >= PUNCT_MIN` directly without niche-discriminant normalization.
-#[derive(Clone, Copy)]
-struct FastDispatch(u32);
-
-impl FastDispatch {
-    const IDENTIFIER: Self = Self(ColdClass::Slash as u32 + 1);
-    const PUNCT_MIN: u32 = Self::IDENTIFIER.0 + 1;
-
-    const fn cold(class: ColdClass) -> Self {
-        Self(class as u32)
-    }
-
-    const fn punctuation(tag: TokenTag) -> Self {
-        let raw = tag as u32;
-        assert!(raw >= Self::PUNCT_MIN);
-        Self(raw)
-    }
-
-    #[inline(always)]
-    fn is_identifier(self) -> bool {
-        self.0 == Self::IDENTIFIER.0
-    }
-
-    #[inline(always)]
-    fn punctuation_tag(self) -> Option<TokenTag> {
-        if self.0 >= Self::PUNCT_MIN {
-            // SAFETY: Every `FastDispatch` constructed with `>= Self::PUNCT_MIN`
-            // came from `Self::punctuation(tag)` with a valid `TokenTag`.
-            Some(unsafe { self.punctuation_tag_unchecked() })
-        } else {
-            None
-        }
-    }
-
-    /// # Safety
-    /// Caller must ensure `self` is a punctuation entry (`self.0 >= Self::PUNCT_MIN`).
-    #[inline(always)]
-    unsafe fn punctuation_tag_unchecked(self) -> TokenTag {
-        debug_assert!(self.0 >= Self::PUNCT_MIN);
-        // SAFETY: Every `FastDispatch` constructed with `>= Self::PUNCT_MIN`
-        // came from `Self::punctuation(tag)` with a valid `TokenTag`.
-        unsafe { std::mem::transmute::<u32, TokenTag>(self.0) }
-    }
-
-    /// # Safety
-    /// Caller must ensure `self` is neither `IDENTIFIER` nor a punctuation entry.
-    #[inline(always)]
-    unsafe fn cold_class_unchecked(self) -> ColdClass {
-        debug_assert!(self.0 <= ColdClass::Slash as u32);
-        // SAFETY: The caller guarantees `self.0` is a valid `ColdClass` discriminant in `0..=5`.
-        unsafe { std::mem::transmute::<u8, ColdClass>(self.0 as u8) }
-    }
-}
-
-const FAST_DISPATCH: [FastDispatch; 256] = {
-    let mut table = [FastDispatch::cold(ColdClass::Slow); 256];
+const FAST_CLASS: [FastClass; 256] = {
+    let mut table = [FastClass::Slow; 256];
     let mut byte = 0;
     while byte < 256 {
         if (byte >= b'a' as usize && byte <= b'z' as usize)
@@ -2109,25 +2040,25 @@ const FAST_DISPATCH: [FastDispatch; 256] = {
             || byte == b'_' as usize
             || byte == b'$' as usize
         {
-            table[byte] = FastDispatch::IDENTIFIER;
+            table[byte] = FastClass::Identifier;
         } else if !matches!(SIMPLE_PUNCT_TAG[byte], TokenTag::Eof) {
-            table[byte] = FastDispatch::punctuation(SIMPLE_PUNCT_TAG[byte]);
+            table[byte] = FastClass::Punctuation;
         }
         byte += 1;
     }
     let mut digit = b'0' as usize;
     while digit <= b'9' as usize {
-        table[digit] = FastDispatch::cold(ColdClass::Digit);
+        table[digit] = FastClass::Digit;
         digit += 1;
     }
-    table[b'.' as usize] = FastDispatch::cold(ColdClass::Dot);
-    table[b'"' as usize] = FastDispatch::cold(ColdClass::Quote);
-    table[b'\'' as usize] = FastDispatch::cold(ColdClass::Quote);
-    table[b'/' as usize] = FastDispatch::cold(ColdClass::Slash);
+    table[b'.' as usize] = FastClass::Dot;
+    table[b'"' as usize] = FastClass::Quote;
+    table[b'\'' as usize] = FastClass::Quote;
+    table[b'/' as usize] = FastClass::Slash;
     let operators = b"+-*%<>=!&|^?";
     let mut operator = 0;
     while operator < operators.len() {
-        table[operators[operator] as usize] = FastDispatch::cold(ColdClass::Operator);
+        table[operators[operator] as usize] = FastClass::Operator;
         operator += 1;
     }
     table
