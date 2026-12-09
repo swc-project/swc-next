@@ -91,7 +91,7 @@ fn parser_options(source_type: SourceType) -> ParserOptions {
         source_type,
         lang: Lang::Js,
         preserve_parens: false,
-        comments: CommentMode::None,
+        comments: CommentMode::Annotations,
         ..ParserOptions::default()
     }
 }

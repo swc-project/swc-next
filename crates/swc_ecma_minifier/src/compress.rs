@@ -82,7 +82,8 @@ use inline::MovedFunctions;
 use order::TreeOrder;
 use reduce::{Constant, Declarations, Reduction};
 use statements::StatementList;
-use value::{Value, skip_parentheses};
+use value::Value;
+pub(crate) use value::skip_parentheses;
 
 #[derive(Default)]
 struct Candidates {
@@ -102,8 +103,7 @@ struct Candidates {
     removed_functions: IdSet<NodeId>,
     /// Unused names of function and class expressions that are removed.
     unused_names: IdSet<NodeId>,
-    /// The name references of plain writes, as in `a = b`, to removed
-    /// bindings. Each write is replaced with its value.
+    /// Assignments to dead bindings or their properties, replaced with their values.
     dropped_writes: IdSet<NodeId>,
     /// Names of class declarations that are replaced with their heritage.
     removed_classes: IdSet<NodeId>,
@@ -969,6 +969,13 @@ fn number(ast: &mut Ast<'_>, span: Span, value: f64) -> Expr {
     Expr::NumericLiteral(ast.numeric_literal(span, value, None))
 }
 
+/// Emits `(0, value)` where a bare expression would keep a reference or acquire a name.
+fn unbound_value(ast: &mut Ast<'_>, span: Span, value: Expr) -> Expr {
+    let zero = number(ast, span, 0.0);
+    let expressions = ast.add_sub_range([zero, value]);
+    Expr::SequenceExpression(ast.sequence_expression(span, expressions))
+}
+
 fn undefined(ast: &mut Ast<'_>, span: Span) -> Expr {
     let zero = number(ast, span, 0.0);
     Expr::UnaryExpression(ast.unary_expression(span, zero, UnaryOperator::Void))
@@ -1157,8 +1164,8 @@ fn redundant_directives(
 
 /// Replaces a method of an object literal that only returns a value with an
 /// arrow function, as in `{ a(b) { return b; } }` to `{ a: (b) => b }`, when
-/// the method does not read `this`, `arguments`, `super`, `new.target`, or
-/// `eval`, because an arrow function takes these from its surroundings. The
+/// the method does not read `this`, `arguments`, `super`, or `new.target`,
+/// including through direct `eval`. An arrow takes these from its surroundings. The
 /// arrow function gets the name of the key too. `__proto__` keeps its
 /// method, because `__proto__: a` sets the prototype.
 fn method_to_arrow(ast: &mut Ast<'_>, property: ObjectProperty, target: u16) {
@@ -1221,7 +1228,7 @@ fn method_to_arrow(ast: &mut Ast<'_>, property: ObjectProperty, target: u16) {
     property.set_method(ast, false);
 }
 
-/// Finds reads of `this`, `arguments`, `super`, `new.target`, and `eval`,
+/// Finds reads of `this`, `arguments`, `super`, `new.target`, and direct `eval` calls,
 /// also in nested functions and classes, which is conservative. Also finds
 /// the names `await` and `yield`, which are keywords in an arrow function
 /// or a returned value in an async function or a generator.
@@ -1240,11 +1247,13 @@ impl<'a> Visit<'a> for FunctionContext<'a, '_> {
             NodeKindData::ThisExpression(_)
             | NodeKindData::Super(_)
             | NodeKindData::MetaProperty(_) => true,
-            // A direct `eval` can read them too.
+            NodeKindData::CallExpression(call) => {
+                crate::dynamic::direct_eval(self.ast, call).is_some()
+            }
             NodeKindData::IdentifierReference(reference) => {
                 matches!(
                     self.ast.get_utf8(reference.name(self.ast)),
-                    "arguments" | "eval" | "await" | "yield"
+                    "arguments" | "await" | "yield"
                 )
             }
             NodeKindData::BindingIdentifier(binding) => {
@@ -1652,27 +1661,6 @@ impl Compressor {
         })
     }
 
-    /// The value of a plain write to a removed binding, which replaces the
-    /// write.
-    fn dropped_write(&self, ast: &Ast<'_>, node: Expr) -> Option<Expr> {
-        let ExprData::AssignmentExpression(assignment) = ast.expr_data(node) else {
-            return None;
-        };
-        let AssignmentTargetData::SimpleAssignmentTarget(target) =
-            ast.assignment_target_data(assignment.left(ast))
-        else {
-            return None;
-        };
-        let SimpleAssignmentTargetData::IdentifierReference(reference) =
-            ast.simple_assignment_target_data(target)
-        else {
-            return None;
-        };
-        (assignment.operator(ast) == AssignmentOperator::Assign
-            && self.candidates.dropped_writes.contains(reference.node_id()))
-        .then(|| assignment.right(ast))
-    }
-
     fn global(&mut self, ast: &mut Ast<'_>, node: Expr) -> Option<Expr> {
         if !self.candidates.replaced.contains(node.node_id()) {
             return None;
@@ -1728,10 +1716,7 @@ impl Compressor {
         if !self.reference_positions.remove(node.node_id()) || !dead_code::is_reference(ast, kept) {
             return kept;
         }
-        let span = node.span(ast);
-        let zero = number(ast, span, 0.0);
-        let expressions = ast.add_sub_range([zero, kept]);
-        Expr::SequenceExpression(ast.sequence_expression(span, expressions))
+        unbound_value(ast, node.span(ast), kept)
     }
 
     /// Records `value`, in a position that gives its name to an anonymous
@@ -1802,10 +1787,7 @@ impl Compressor {
             return replacement;
         }
         self.naming_positions.remove(node.node_id());
-        let span = value.span(ast);
-        let zero = number(ast, span, 0.0);
-        let expressions = ast.add_sub_range([zero, value]);
-        let sequence = Expr::SequenceExpression(ast.sequence_expression(span, expressions));
+        let sequence = unbound_value(ast, value.span(ast), value);
         self.unnamed.insert(sequence.node_id());
         Some(sequence)
     }
@@ -3216,8 +3198,10 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             let span = node.span(ctx.ast);
             return TraverseAction::ReplaceSkip(undefined(ctx.ast, span));
         }
-        if let Some(value) = self.dropped_write(ctx.ast, node) {
-            return TraverseAction::ReplaceSkip(value);
+        if self.candidates.dropped_writes.contains(node.node_id())
+            && let ExprData::AssignmentExpression(assignment) = ctx.ast.expr_data(node)
+        {
+            return TraverseAction::ReplaceSkip(assignment.right(ctx.ast));
         }
         let replacement = self.compress_expr(ctx.ast, node, context);
         let replacement = self.keep_unnamed(ctx.ast, node, replacement);
@@ -3497,6 +3481,17 @@ mod tests {
             ..GeneratorOptions::default()
         };
         generate(&ast, options).code
+    }
+
+    #[test]
+    fn parenthesized_eval() {
+        let options = Options {
+            preserve_parens: true,
+            ..Options::default()
+        };
+        let output =
+            minify_parsed_with_comments("function f(local){return ((eval))('local')}", options);
+        assert!(output.contains("f(local)"));
     }
 
     #[test]

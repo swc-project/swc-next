@@ -58,8 +58,9 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      # The script, the example, and the inputs come from the workflow
-      # revision, so both builds minify the same files with the same example.
+      # Both builds use the same measurement script and inputs. Each revision
+      # uses its own parser API. The saved example supports older revisions
+      # that do not include the example.
       - name: Resolve revisions and preserve the measurement files
         env:
           EVENT_SHA: ${{ github.sha }}

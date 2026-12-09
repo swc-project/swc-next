@@ -20,8 +20,8 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
-    ArgumentData, AssignmentOperator, AssignmentTargetData, Ast, AstWtf8, BinaryOperator,
-    BindingPatternData, CallExpression, Class, ClassType, DeclData, Expr, ExprData,
+    ArgumentData, AssignmentExpression, AssignmentOperator, AssignmentTargetData, Ast, AstWtf8,
+    BinaryOperator, BindingPatternData, CallExpression, Class, ClassType, DeclData, Expr, ExprData,
     ForStatementInitData, ForStatementLeft, ForStatementLeftData, FormalParameterItemData,
     FormalParameterPatternData, Function, FunctionType, LogicalOperator, NodeId, NodeKind,
     NodeKindData, ObjectPropertyKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData,
@@ -29,7 +29,7 @@ use swc_next_ecma_ast::{
     VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
-    NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
+    Declaration, NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
 };
 
 use super::{
@@ -108,18 +108,16 @@ pub(super) struct Reduction {
     /// value of its function would leave such a read for a second pass, so
     /// `inline` keeps the call; see `iife`.
     pub(super) nested_collapse_reads: IdSet<NodeId>,
-    /// The name references of writes that the traversal replaces with their
-    /// values, because their bindings are removed; see `write_only`.
+    /// Assignments that the traversal replaces with their right-hand sides.
     pub(super) dropped_writes: IdSet<NodeId>,
     /// Reads in the unused values of removed writes, which the traversal
     /// drops as reads without side effects.
     pub(super) dropped_reads: IdSet<NodeId>,
-    /// Removable `var` bindings that plain writes, as in `a = b`, do not
-    /// keep: when all their other uses are removed, the declaration is
-    /// removed, and each write is replaced with its value; see
-    /// `collect_write_only`.
+    /// Reads of lexical function bindings that cannot run before initialization.
+    initialized_function_reads: IdSet<NodeId>,
+    /// Bindings with writes that can go away with their declarations.
     write_only: IdSet<SymbolId>,
-    /// Plain writes to a name, from `Declarations::writes`.
+    /// Assignments by target reference, including the receiver of a dead property write.
     writes: FxHashMap<NodeId, Write>,
     removed_symbols: IdSet<SymbolId>,
     /// The names in `Declarations::block_functions`.
@@ -297,14 +295,16 @@ pub(super) struct Declarations {
     iife_calls: Vec<NodeId>,
     /// Plain writes to a name, as in `a = b`, by the reference of the name.
     writes: FxHashMap<NodeId, Write>,
+    /// Unused assignments to static function properties, by receiver reference.
+    property_writes: FxHashMap<NodeId, AssignmentExpression>,
     /// The name reference of each plain write, by the assignment.
     write_targets: FxHashMap<NodeId, NodeId>,
 }
 
-/// A plain write to a name, as in `a = b`.
+/// An assignment whose right-hand side survives removal of its target.
 #[derive(Clone, Copy)]
 struct Write {
-    value: Expr,
+    assignment: AssignmentExpression,
     /// Whether the value of the assignment is unused: it is the expression
     /// of an expression statement or an item of a sequence whose value is
     /// unused, other than the last.
@@ -443,9 +443,8 @@ impl Declarations {
                     && let SimpleAssignmentTargetData::IdentifierReference(reference) =
                         ast.simple_assignment_target_data(target)
                 {
-                    let value = assignment.right(ast);
                     let write = Write {
-                        value,
+                        assignment,
                         unused: false,
                     };
                     self.writes.insert(reference.node_id(), write);
@@ -512,11 +511,23 @@ impl Declarations {
     fn unused_value(&mut self, ast: &Ast<'_>, expr: Expr) {
         let expr = skip_parentheses(ast, expr);
         match ast.expr_data(expr) {
-            ExprData::AssignmentExpression(_) => {
+            ExprData::AssignmentExpression(assignment) => {
                 if let Some(reference) = self.write_targets.get(&expr.node_id())
                     && let Some(write) = self.writes.get_mut(reference)
                 {
                     write.unused = true;
+                } else if assignment.operator(ast) == AssignmentOperator::Assign
+                    && let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                        ast.assignment_target_data(assignment.left(ast))
+                    && let SimpleAssignmentTargetData::MemberExpression(member) =
+                        ast.simple_assignment_target_data(target)
+                    && let ExprData::IdentifierReference(receiver) =
+                        ast.expr_data(skip_parentheses(ast, member.object(ast)))
+                    && let Some(key) = super::calls::property_name(ast, member)
+                    // These keys have special descriptors on functions or their prototypes.
+                    && !matches!(key, "__proto__" | "name" | "length" | "prototype" | "caller" | "arguments")
+                {
+                    self.property_writes.insert(receiver.node_id(), assignment);
                 }
             }
             ExprData::SequenceExpression(sequence) => {
@@ -647,6 +658,36 @@ impl Declarations {
         }
     }
 
+    /// The first tree position after initialization of a fresh function, or zero
+    /// for a hoisted function declaration. The caller excludes nested code.
+    fn function_init_end(
+        &self,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        declaration: Declaration,
+    ) -> Option<u32> {
+        if self.functions.contains_key(&declaration.node) {
+            return Some(0);
+        }
+        let declarator = self.statement(declaration.node)?;
+        let init = skip_parentheses(ast, declarator.init?);
+        if !matches!(
+            ast.expr_data(init),
+            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
+        ) {
+            return None;
+        }
+        let dominates = match declarator.kind {
+            VariableKind::Var => self.top_level.contains(declarator.holder.node_id()),
+            // A switch can jump past a lexical initialization.
+            VariableKind::Let | VariableKind::Const => {
+                ast.node_kind(semantic.scope(declaration.scope).node) != NodeKind::SwitchStatement
+            }
+            _ => false,
+        };
+        dominates.then_some(declarator.extent.end)
+    }
+
     /// Whether a `var` declaration is in `top_level` or may join it.
     pub(super) fn joinable(&self, declaration: NodeId) -> bool {
         self.top_level.contains(declaration) || self.joinable.contains(declaration)
@@ -766,6 +807,9 @@ impl Reduction {
             reduction.pending = reduction.removable.iter().collect();
             reduction.writes = std::mem::take(&mut declarations.writes);
             reduction.collect_write_only(context, &declarations);
+            if options.pristine_globals && !declarations.property_writes.is_empty() {
+                reduction.collect_property_writes(ast, context, &declarations);
+            }
         }
         if options.reduce_vars {
             reduction.collect_inline_candidates(ast, context, &declarations);
@@ -799,7 +843,7 @@ impl Reduction {
                     found: Vec::new(),
                 };
                 let mut reads = Vec::new();
-                let pure = |node| is_pure_local_read(ast, context, node);
+                let pure = |node| reduction.pure_local_read(ast, context, node);
                 dropped_parts(ast, call, &mut finder, &pure, &mut reads);
                 for read in reads {
                     reduction.dropped_reads.insert(read);
@@ -1257,7 +1301,101 @@ impl Reduction {
         }
     }
 
-    /// Whether the reference `node` of `symbol` is a plain write that the
+    /// A fresh function can receive ordinary data properties when the built-in
+    /// prototypes are pristine. Ignore these writes in the live use count, so
+    /// removing an unused annotated call can also remove its function argument.
+    fn collect_property_writes(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
+        let semantic = context.semantic;
+        for symbol in self.removable.iter() {
+            let declaration = semantic.declarations(symbol).next().unwrap();
+            let Some(initialized) = declarations.function_init_end(ast, semantic, declaration)
+            else {
+                continue;
+            };
+            let uses = semantic.uses(symbol);
+            let has_property_write = uses.iter().any(|&id| {
+                declarations
+                    .property_writes
+                    .contains_key(&semantic.reference(id).node)
+            });
+            if !has_property_write
+                || uses
+                    .iter()
+                    .any(|&id| !semantic.reference(id).flags.is_read_only())
+            {
+                continue;
+            }
+            for &id in uses {
+                let reference = semantic.reference(id);
+                if context.order.extent(reference.node).start < initialized
+                    || in_nested_code(semantic, reference.scope, declaration.scope)
+                {
+                    continue;
+                }
+                if declaration.flags.contains(SymbolFlags::BLOCK_SCOPED_VAR) {
+                    self.initialized_function_reads.insert(reference.node);
+                }
+                if let Some(&assignment) = declarations.property_writes.get(&reference.node) {
+                    self.write_only.insert(symbol);
+                    self.writes.insert(
+                        reference.node,
+                        Write {
+                            assignment,
+                            unused: true,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    /// Whether `node` reads a local binding that is initialized whenever it
+    /// can run: a lexical function checked by `collect_property_writes`, a
+    /// `var` binding, a function declaration, or a parameter or a
+    /// `catch` binding read after the parameter list or the binding pattern.
+    fn pure_local_read(&self, ast: &Ast<'_>, context: &Context<'_, '_>, node: NodeId) -> bool {
+        if self.initialized_function_reads.contains(node) {
+            return true;
+        }
+        let semantic = context.semantic;
+        if ast.node_kind(node) != NodeKind::IdentifierReference {
+            return false;
+        }
+        let Some(id) = semantic.reference_of(node) else {
+            return false;
+        };
+        let reference = semantic.reference(id);
+        let NameResolution::Resolved(symbol) = reference.resolution() else {
+            return false;
+        };
+        let flags = semantic.symbol(symbol).flags;
+        reference.flags.is_read_only()
+        && context.in_function.contains(symbol)
+        && flags.intersects(
+            SymbolFlags::FUNCTION_SCOPED_VAR
+                | SymbolFlags::PARAMETER
+                | SymbolFlags::FUNCTION
+                | SymbolFlags::CATCH_VAR,
+        )
+        && !flags.contains(SymbolFlags::FUNCTION_EXPRESSION)
+        // A parameter is uninitialized while the parameter list runs, as in
+        // `function (a = (b = c, 1), c) {}`, and so is a `catch` binding
+        // while its pattern runs.
+        && semantic.declarations(symbol).all(|declaration| {
+            !declaration
+                .flags
+                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+                || parameters_end(ast, context.order, semantic.scope(declaration.scope).node)
+                    .is_some_and(|end| context.order.extent(node).start >= end)
+        })
+    }
+
+    /// Whether the reference `node` of `symbol` belongs to a write that the
     /// traversal replaces with its value when `symbol` is removed.
     fn is_dropped_write(&self, symbol: SymbolId, node: NodeId) -> bool {
         self.write_only.contains(symbol) && self.writes.contains_key(&node)
@@ -1280,7 +1418,8 @@ impl Reduction {
             let Some(&write) = self.writes.get(&node) else {
                 continue;
             };
-            self.dropped_writes.insert(node);
+            self.dropped_writes.insert(write.assignment.node_id());
+            let value = write.assignment.right(ast);
             if self.is_removed(id) || !context.options.side_effects {
                 continue;
             }
@@ -1291,7 +1430,7 @@ impl Reduction {
             let replaced = |node: NodeId| {
                 context.globals.contains_key(&node)
                     || self.inlined.contains_key(&node)
-                    || is_pure_local_read(ast, context, node)
+                    || self.pure_local_read(ast, context, node)
                         && semantic.reference_of(node).is_some_and(|read| {
                             !in_nested_code(semantic, semantic.reference(read).scope, scope)
                         })
@@ -1301,13 +1440,13 @@ impl Reduction {
                 semantic,
                 found: Vec::new(),
             };
-            if may_have_side_effects_with(ast, write.value, &replaced) {
+            if may_have_side_effects_with(ast, value, &replaced) {
                 // The traversal keeps only the side effects of the value.
                 let mut reads = Vec::new();
                 let pure = |node| {
-                    is_pure_local_read(ast, context, node) && !context.globals.contains_key(&node)
+                    self.pure_local_read(ast, context, node) && !context.globals.contains_key(&node)
                 };
-                dropped_parts(ast, write.value, &mut finder, &pure, &mut reads);
+                dropped_parts(ast, value, &mut finder, &pure, &mut reads);
                 for read in reads {
                     self.dropped_reads.insert(read);
                 }
@@ -1316,7 +1455,7 @@ impl Reduction {
                 }
                 continue;
             }
-            write.value.visit_with(&mut finder);
+            value.visit_with(&mut finder);
             for id in finder.found {
                 self.dropped_reads.insert(semantic.reference(id).node);
                 self.remove_reference(ast, context, id, worklist);
@@ -1364,7 +1503,7 @@ impl Reduction {
                 // local bindings that cannot throw; see `container`.
                 for &id in &finder.found {
                     let node = context.semantic.reference(id).node;
-                    if is_pure_local_read(ast, context, node) {
+                    if self.pure_local_read(ast, context, node) {
                         self.dropped_reads.insert(node);
                     }
                 }
@@ -1375,7 +1514,7 @@ impl Reduction {
                     // The traversal keeps the side effects of the
                     // initializer, without the reads of local bindings.
                     let mut reads = Vec::new();
-                    let pure = |node| is_pure_local_read(ast, context, node);
+                    let pure = |node| self.pure_local_read(ast, context, node);
                     dropped_parts(ast, init, &mut finder, &pure, &mut reads);
                     for read in reads {
                         self.dropped_reads.insert(read);
@@ -1537,7 +1676,7 @@ impl Reduction {
         // A read of a local binding that is initialized whenever it can run
         // cannot throw, so an alias such as `var a = b` is removed with its
         // read.
-        let pure = |node: NodeId| replaced(node) || is_pure_local_read(ast, context, node);
+        let pure = |node: NodeId| replaced(node) || self.pure_local_read(ast, context, node);
         let constant = match declarator.init {
             Some(init) if may_have_side_effects_with(ast, init, &pure) => {
                 if self.constant(ast, context, init).is_none() {
@@ -2248,17 +2387,42 @@ pub(super) fn keeps_heritage(ast: &Ast<'_>, semantic: &Semantic<'_>, class: Clas
     else {
         return false;
     };
-    let mut finder = References {
+    let mut finder = HeritageReads {
         ast,
         semantic,
-        found: Vec::new(),
+        symbol,
+        found: false,
     };
     heritage.visit_with(&mut finder);
-    finder.found.iter().any(|&id| {
-        let reference = semantic.reference(id);
-        matches!(reference.resolution(), NameResolution::Resolved(read) if read == symbol)
-            || ast.get_utf8(reference.name).as_bytes() == b"eval"
-    })
+    finder.found
+}
+
+struct HeritageReads<'a, 'b> {
+    ast: &'b Ast<'a>,
+    semantic: &'b Semantic<'a>,
+    symbol: SymbolId,
+    found: bool,
+}
+
+impl<'a> Visit<'a> for HeritageReads<'a, '_> {
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        self.found |= match node {
+            NodeKindData::CallExpression(call) => {
+                crate::dynamic::direct_eval(self.ast, call).is_some()
+            }
+            _ => self
+                .semantic
+                .reference_of(node.node_id())
+                .is_some_and(|id| {
+                    self.semantic.reference(id).resolution()
+                        == NameResolution::Resolved(self.symbol)
+                }),
+        };
+    }
 }
 
 /// Finds the references in the parts of `expr` that
@@ -2269,7 +2433,7 @@ pub(super) fn keeps_heritage(ast: &Ast<'_>, semantic: &Semantic<'_>, class: Clas
 /// with side effects are kept.
 ///
 /// With `pure`, the reads that it accepts are dropped too, and are added to
-/// `reads`, so the traversal removes them; see `is_pure_local_read`.
+/// `reads`, so the traversal removes them; see `Reduction::pure_local_read`.
 fn dropped_parts<'a>(
     ast: &Ast<'a>,
     expr: Expr,
@@ -2601,43 +2765,6 @@ fn is_removable_kind(
                 !declarations.blocks_function(ast, semantic.symbol(symbol).name)
             }
             _ => false,
-        })
-}
-
-/// Whether `node` reads a local binding that is initialized whenever it
-/// can run: a `var` binding, a function declaration, or a parameter or a
-/// `catch` binding read after the parameter list or the binding pattern.
-fn is_pure_local_read(ast: &Ast<'_>, context: &Context<'_, '_>, node: NodeId) -> bool {
-    let semantic = context.semantic;
-    if ast.node_kind(node) != NodeKind::IdentifierReference {
-        return false;
-    }
-    let Some(id) = semantic.reference_of(node) else {
-        return false;
-    };
-    let reference = semantic.reference(id);
-    let NameResolution::Resolved(symbol) = reference.resolution() else {
-        return false;
-    };
-    let flags = semantic.symbol(symbol).flags;
-    reference.flags.is_read_only()
-        && context.in_function.contains(symbol)
-        && flags.intersects(
-            SymbolFlags::FUNCTION_SCOPED_VAR
-                | SymbolFlags::PARAMETER
-                | SymbolFlags::FUNCTION
-                | SymbolFlags::CATCH_VAR,
-        )
-        && !flags.contains(SymbolFlags::FUNCTION_EXPRESSION)
-        // A parameter is uninitialized while the parameter list runs, as in
-        // `function (a = (b = c, 1), c) {}`, and so is a `catch` binding
-        // while its pattern runs.
-        && semantic.declarations(symbol).all(|declaration| {
-            !declaration
-                .flags
-                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-                || parameters_end(ast, context.order, semantic.scope(declaration.scope).node)
-                    .is_some_and(|end| context.order.extent(node).start >= end)
         })
 }
 

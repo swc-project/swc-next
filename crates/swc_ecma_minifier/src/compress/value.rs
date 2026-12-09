@@ -287,7 +287,7 @@ impl<'a> Value<'a> {
     }
 }
 
-pub(super) fn skip_parentheses(ast: &Ast<'_>, mut expr: Expr) -> Expr {
+pub(crate) fn skip_parentheses(ast: &Ast<'_>, mut expr: Expr) -> Expr {
     while let ExprData::ParenthesizedExpression(parenthesized) = ast.expr_data(expr) {
         expr = parenthesized.expression(ast);
     }

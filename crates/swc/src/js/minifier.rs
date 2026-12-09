@@ -10,7 +10,7 @@ use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
 use swc_next_ecma_minifier::{
     CompressOptions, DefineValue, MangleOptions, Minifier, MinifierOptions, PropertyMangleOptions,
 };
-use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
+use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
 
 use super::{CommentsOption, JsMinifyApiOptions, JsOutput};
@@ -401,9 +401,12 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
     // ======================= Parse =======================
     let allocator = Allocator::default();
     let mut ast = {
-        let comments = options.comments.unwrap_or(CommentsOption::None);
+        let comments = match options.comments {
+            Some(CommentsOption::All) => CommentMode::Flat,
+            _ => CommentMode::Annotations,
+        };
         let parser = ParserOptions {
-            comments: comments.into(),
+            comments,
             ..ParserOptions::default()
         };
         let parsed = Parser::init(&allocator, source, parser, NoTokenParserConfig).parse();
@@ -485,6 +488,28 @@ mod tests {
             .diagnostics
             .iter()
             .any(|diagnostic| diagnostic.severity == Severity::Error)
+    }
+
+    #[test]
+    fn optimizer_annotations() {
+        let source = "/* ordinary */ /* @__PURE__ */ /* wrapper */ wrap(effect());";
+        for comments in [None, Some(CommentsOption::None), Some(CommentsOption::All)] {
+            let options = JsMinifyApiOptions {
+                comments,
+                ..Default::default()
+            };
+            let output = minify_js(source, options);
+            assert!(!has_error(&output));
+            assert!(!output.code.contains("wrap("));
+            assert!(output.code.contains("effect()"));
+            assert_eq!(
+                output.code.contains("ordinary"),
+                comments == Some(CommentsOption::All)
+            );
+        }
+
+        let output = minify_js("/* example: #__PURE__ */ keep();", Default::default());
+        assert!(output.code.contains("keep()"));
     }
 
     #[test]

@@ -193,7 +193,8 @@ pub struct CompressOptions {
     pub negate_iife: bool,
     /// Assume standard global constructors are unmodified so `new Error(a)`
     /// becomes `Error(a)` and `collapse_vars` can move values past standard
-    /// global reads. Enabled by default.
+    /// global reads. Also assume pristine built-in prototypes when removing writes
+    /// to unused local functions. Enabled by default.
     pub pristine_globals: bool,
     /// Shorten ASCII string property keys (`a["b"]` -> `a.b`, `{ "a": b }` ->
     /// `{ a: b }`). Enabled by default.
