@@ -20,6 +20,52 @@ use crate::BoolOr;
 #[cfg(feature = "bridge")]
 pub mod bridge;
 
+/// ECMAScript edition for syntax introduced by compression.
+#[cfg_attr(
+    feature = "bridge",
+    bridge(string_enum = "lowercase", js_name = "MinifyTarget")
+)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "lowercase"))]
+#[derive(Clone, Copy, Debug)]
+pub enum JsMinifyTarget {
+    Es5,
+    Es2015,
+    Es2016,
+    Es2017,
+    Es2018,
+    Es2019,
+    Es2020,
+    Es2021,
+    Es2022,
+    Es2023,
+    Es2024,
+    Es2025,
+    Es2026,
+    EsNext,
+}
+
+impl JsMinifyTarget {
+    fn edition(self) -> u16 {
+        match self {
+            Self::Es5 => 5,
+            Self::Es2015 => 2015,
+            Self::Es2016 => 2016,
+            Self::Es2017 => 2017,
+            Self::Es2018 => 2018,
+            Self::Es2019 => 2019,
+            Self::Es2020 => 2020,
+            Self::Es2021 => 2021,
+            Self::Es2022 => 2022,
+            Self::Es2023 => 2023,
+            Self::Es2024 => 2024,
+            Self::Es2025 => 2025,
+            Self::Es2026 => 2026,
+            Self::EsNext => u16::MAX,
+        }
+    }
+}
+
 /// JavaScript minification options.
 #[cfg_attr(feature = "bridge", bridge(object, js_name = "MinifierConfig"))]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
@@ -29,6 +75,8 @@ pub mod bridge;
 )]
 #[derive(Clone, Debug, Default)]
 pub struct JsMinifierConfig {
+    /// Newest syntax compression can introduce. Overrides the shared target.
+    pub target: Option<JsMinifyTarget>,
     /// `false` disables compression. `true` uses default options.
     ///
     /// @default true
@@ -44,13 +92,17 @@ pub struct JsMinifierConfig {
 impl From<JsMinifierConfig> for MinifierOptions {
     fn from(options: JsMinifierConfig) -> Self {
         let defaults = Self::default();
+        let mut compress = match options.compress {
+            None => defaults.compress,
+            Some(BoolOr::Bool(false)) => None,
+            Some(BoolOr::Bool(true)) => Some(CompressOptions::default()),
+            Some(BoolOr::Options(options)) => Some(options.into()),
+        };
+        if let (Some(compress), Some(target)) = (&mut compress, options.target) {
+            compress.target = target.edition();
+        }
         Self {
-            compress: match options.compress {
-                None => defaults.compress,
-                Some(BoolOr::Bool(false)) => None,
-                Some(BoolOr::Bool(true)) => Some(CompressOptions::default()),
-                Some(BoolOr::Options(options)) => Some(options.into()),
-            },
+            compress,
             mangle: match options.mangle {
                 None => defaults.mangle,
                 Some(BoolOr::Bool(false)) => None,
@@ -190,6 +242,7 @@ impl From<JsCompressConfig> for CompressOptions {
     fn from(options: JsCompressConfig) -> Self {
         let defaults = Self::default();
         Self {
+            target: defaults.target,
             arrows: options.arrows.unwrap_or(defaults.arrows),
             blocks: options.blocks.unwrap_or(defaults.blocks),
             booleans: options.booleans.unwrap_or(defaults.booleans),
@@ -372,7 +425,9 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
 
     // ======================= Minify =======================
     {
-        let minifier: MinifierOptions = options.minifier.unwrap_or_default().into();
+        let mut config = options.minifier.unwrap_or_default();
+        config.target = config.target.or(options.target);
+        let minifier: MinifierOptions = config.into();
         let regex_error = minifier
             .mangle
             .as_ref()

@@ -11,6 +11,7 @@ export type {
   ManglePropsConfig,
   MinifierConfig,
   MinifyApiOptions,
+  MinifyTarget,
   SourceMap,
 } from "./binding.js";
 

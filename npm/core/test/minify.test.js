@@ -100,6 +100,22 @@ test("minify forwards minifier options", () => {
   }
 });
 
+test("minify forwards the output target", () => {
+  const source = "function f(x) { return x || (x = init()); }";
+  for (const minify of minifiers) {
+    const modern = minify(source, { ...compact, target: "es2021" });
+    assert.match(modern.code, /\|\|=/);
+
+    const older = minify(source, { ...compact, target: "esnext", minifier: { target: "es2020" } });
+    assert.doesNotMatch(older.code, /\|\|=/);
+
+    const disabled = minify(source, { ...compact, target: "esnext", minifier: { compress: false } });
+    assert.doesNotMatch(disabled.code, /\|\|=/);
+
+    assert.throws(() => minify(source, { target: "latest" }), TypeError);
+  }
+});
+
 test("minify transports source maps and diagnostics", () => {
   const source = "export const value = 1;";
   const filename = "雪🌍.js";

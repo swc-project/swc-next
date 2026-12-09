@@ -1,0 +1,1 @@
+{ "minify": { "target": "es5", "mangle": false } }

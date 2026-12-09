@@ -1,0 +1,1 @@
+{ "minify": { "target": "esnext", "compress": { "conditionals": false }, "mangle": false } }

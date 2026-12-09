@@ -38,6 +38,7 @@ const { code } = minifySync("export function add(first, second) { return first +
 | `filename` | `string` | `"input.js"` | Set the `sources` entry of the generated source map. |
 | `sourceMap` | `boolean` | `false` | Emit a Source Map v3 object in `output.map`. |
 | `comments` | `"all" \| "none"` | `"none"` | Preserve or strip comments in the generated output. |
+| `target` | `MinifyTarget` | `"es2019"` | Limit the syntax compression can introduce. Accepts `"es5"`, `"es2015"` through `"es2026"`, and `"esnext"`. Existing input syntax can require a newer target. |
 | [`minifier`](#minifierconfig) | `MinifierConfig` | `{}` | Configure compression and name mangling. |
 | `generator` | [`GeneratorConfig`](/api/javascript/generator#generateapioptions) | `{}` | Configure code generation formatting. Compact printing requires `generator.minify: true`. |
 
@@ -45,6 +46,7 @@ const { code } = minifySync("export function add(first, second) { return first +
 
 | Option | Type | Default | Behavior |
 | --- | --- | --- | --- |
+| `target` | `MinifyTarget` | Shared `target` | Override the output edition for compression. |
 | [`compress`](#compress) | `boolean \| CompressConfig` | `true` | `false` disables compression. `true` uses the default options. |
 | [`mangle`](#mangle) | `boolean \| MangleConfig` | `true` | `false` disables name mangling. `true` uses the default options. |
 
@@ -59,7 +61,7 @@ Boolean options default to `true` unless noted.
 | `booleans` | `boolean` | Shorten boolean literals. |
 | `collapseVars` | `boolean` | Move single-use local values and assignments into their next read. |
 | `comparisons` | `boolean` | Shorten comparisons whose operand types permit it. |
-| `conditionals` | `boolean` | Shorten conditional statements and expressions. |
+| `conditionals` | `boolean` | Shorten conditional statements and expressions. Restore optional chains and nullish coalescing from strict null and undefined checks at ES2020, and logical assignments at ES2021. |
 | `constToLet` | `boolean` | Change `const` declarations that nothing assigns to `let`. |
 | `deadCode` | `boolean` | Remove code that a constant condition never runs. |
 | `defines` | `Record<string, null \| boolean \| number \| string>` | Replace reads of global names and property chains, such as `process.env.NODE_ENV`, with constants. Defaults to none. |

@@ -95,6 +95,9 @@ impl PropertyMangleOptions {
 /// Settings for AST compression.
 #[derive(Clone, Debug)]
 pub struct CompressOptions {
+    /// Newest ECMAScript edition compression can introduce (5 or an edition year).
+    /// Defaults to 2019. Older targets keep newer syntax already present in the input.
+    pub target: u16,
     /// Shorten single-return arrow functions (`(a) => { return a.b; }` to
     /// `(a) => a.b`) and convert eligible object methods to arrow functions.
     /// Enabled by default.
@@ -121,7 +124,8 @@ pub struct CompressOptions {
     pub const_to_let: bool,
     /// Rewrite `if` statements and conditional expressions to shorter forms
     /// (`if (a) b()` -> `a && b()`, `if (a) return b; else return c` ->
-    /// `return a ? b : c`, `!a ? b : c` -> `a ? c : b`). Enabled by default.
+    /// `return a ? b : c`). Enabled by default, including optional chaining and nullish
+    /// coalescing at ES2020 and logical assignments at ES2021.
     pub conditionals: bool,
     /// Remove redundant `"use strict"` directives in already-strict code.
     /// Enabled by default.
@@ -226,6 +230,7 @@ pub struct CompressOptions {
 impl Default for CompressOptions {
     fn default() -> Self {
         Self {
+            target: 2019,
             arrows: true,
             blocks: true,
             booleans: true,
@@ -269,6 +274,7 @@ impl CompressOptions {
     /// Settings that compress nothing, for a traversal that only mangles.
     pub(crate) fn disabled() -> Self {
         Self {
+            target: 2019,
             arrows: false,
             blocks: false,
             booleans: false,

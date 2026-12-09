@@ -16,7 +16,7 @@ use swc_next_bridge::{BridgeDecode, bridge};
 
 use super::{
     JsCompressConfig, JsDefineValue, JsMangleConfig, JsManglePropsConfig, JsMinifierConfig,
-    minify_js,
+    JsMinifyTarget, minify_js,
 };
 use crate::{
     BoolOr,
@@ -40,6 +40,9 @@ pub struct MinifyApiOptions {
     ///
     /// @default false
     pub source_map: Option<bool>,
+    /// Newest syntax compression can introduce. Defaults to ES2019.
+    #[bridge(ts_type = "MinifyTarget")]
+    pub target: Option<JsMinifyTarget>,
     /// Comment policy.
     pub comments: Option<CommentsOption>,
     /// Minifier configuration.
@@ -54,6 +57,7 @@ impl From<MinifyApiOptions> for JsMinifyApiOptions {
         Self {
             filename: options.filename,
             source_map: options.source_map,
+            target: options.target,
             comments: options.comments,
             minifier: options.minifier,
             generator: options.generator,
@@ -248,14 +252,29 @@ fn decode_mangle(reader: &mut Reader<'_>) -> Option<JsMangleConfig> {
     })
 }
 
+// One-based edition index in packages/protocol/minify.js. Zero means omitted.
+fn decode_target(index: u32) -> Option<Option<JsMinifyTarget>> {
+    use JsMinifyTarget::*;
+    const TARGETS: &[JsMinifyTarget] = &[
+        Es5, Es2015, Es2016, Es2017, Es2018, Es2019, Es2020, Es2021, Es2022, Es2023, Es2024,
+        Es2025, Es2026, EsNext,
+    ];
+    if index == 0 {
+        return Some(None);
+    }
+    TARGETS.get((index - 1) as usize).copied().map(Some)
+}
+
 fn decode_minifier(reader: &mut Reader<'_>) -> Option<JsMinifierConfig> {
     let flags = u32::from(reader.read_u8()?);
-    if flags & !0xf != 0 {
-        return None;
-    }
+    let target = decode_target(flags >> 4)?;
     let compress = decode_bool_or(flags, || decode_compress(reader))?;
     let mangle = decode_bool_or(flags >> 2, || decode_mangle(reader))?;
-    Some(JsMinifierConfig { compress, mangle })
+    Some(JsMinifierConfig {
+        compress,
+        mangle,
+        target,
+    })
 }
 
 /// Decode the packed minify configuration without copying the input buffer.
@@ -269,9 +288,7 @@ pub fn decode_options(bytes: &[u8]) -> Option<Option<MinifyApiOptions>> {
     }
     let generator = <Option<JsGeneratorConfig> as BridgeDecode>::decode(reader.read_u32()?)?;
     let flags = reader.read_u32()?;
-    if flags & !0x3f != 0 {
-        return None;
-    }
+    let target = decode_target(flags >> 6)?;
     let source_map = decode_opt_bool(flags)?;
     let comments = match (flags >> 2) & 3 {
         0 => None,
@@ -294,6 +311,7 @@ pub fn decode_options(bytes: &[u8]) -> Option<Option<MinifyApiOptions>> {
     }
     Some(Some(MinifyApiOptions {
         filename,
+        target,
         source_map,
         comments,
         minifier,

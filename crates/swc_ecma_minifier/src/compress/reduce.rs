@@ -267,7 +267,7 @@ pub(super) struct Declarations {
     joinable: IdSet<NodeId>,
     /// `if`, `while`, and `for` statements, and conditional and logical
     /// expressions, whose tests may become constant.
-    branches: Vec<NodeId>,
+    pub(super) branches: Vec<NodeId>,
     /// Each function declaration, by its name.
     pub(super) functions: FxHashMap<NodeId, Option<Function>>,
     /// Each class declaration, by its name.
@@ -781,6 +781,7 @@ impl Reduction {
                 found: Vec::new(),
             };
             match ast.kind_data(node) {
+                NodeKindData::IdentifierReference(read) => read.visit_with(&mut finder),
                 NodeKindData::CallExpression(call) => call.visit_with(&mut finder),
                 NodeKindData::ChainExpression(chain) => chain.visit_with(&mut finder),
                 _ => {}
