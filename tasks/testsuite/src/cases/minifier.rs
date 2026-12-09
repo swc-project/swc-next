@@ -115,6 +115,7 @@ fn minifier_options(config: &Map<String, Value>, terser: bool) -> MinifierOption
     let expression = config.get("expression").and_then(Value::as_bool) == Some(true);
     MinifierOptions {
         compress: Some(CompressOptions {
+            target: CompressOptions::default().target,
             arrows: option("arrows"),
             // Terser removes empty statements and unneeded blocks without an
             // option.
