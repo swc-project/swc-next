@@ -428,7 +428,7 @@ impl<'a> Printer<'a> {
     fn add_source_mapping_at(&mut self, span: Span, offset: u32) {
         if self.has_source_map {
             if span.is_dummy() {
-                self.builder.add_unmapped_source_mapping(self.js.len());
+                self.builder.add_unmapped_source_mapping(&self.js);
             } else {
                 self.builder.add_source_mapping(offset, self.js.as_slice());
             }
@@ -439,7 +439,7 @@ impl<'a> Printer<'a> {
     fn add_source_mapping_for_name(&mut self, span: Span, original_name: &'a str) {
         if self.has_source_map {
             if span.is_dummy() {
-                self.builder.add_unmapped_source_mapping(self.js.len());
+                self.builder.add_unmapped_source_mapping(&self.js);
             } else {
                 self.builder.add_source_mapping_for_name(
                     span.start,
@@ -961,7 +961,14 @@ impl<'a> Printer<'a> {
 
     fn print_stmt_with_context(&mut self, stmt: Stmt, prevent_directive: bool) {
         self.print_comments_before(stmt.span(self.ast).start, true, true);
-        self.add_source_mapping(stmt.span(self.ast));
+        if self.has_source_map {
+            let span = stmt.span(self.ast);
+            if span.is_dummy() {
+                self.builder.add_unmapped_source_mapping(&self.js);
+            } else {
+                self.builder.add_statement(span.start, &self.js);
+            }
+        }
         self.stmt_start = self.js.len();
         match self.ast.stmt_data(stmt) {
             StmtData::BlockStatement(s) => {
@@ -3149,7 +3156,7 @@ impl<'a> Printer<'a> {
     }
 
     fn print_template(&mut self, e: TemplateLiteral, is_tagged: bool) {
-        if !is_tagged {
+        if !is_tagged || (self.has_source_map && e.span(self.ast).is_dummy()) {
             self.add_source_mapping(e.span(self.ast));
         }
         self.print("`");
@@ -3159,6 +3166,9 @@ impl<'a> Printer<'a> {
             let quasi = self.ast.get_node_in_sub_range(id);
             let raw = self.ast.get_utf8(quasi.raw(self.ast));
             if is_tagged {
+                if self.has_source_map && !raw.is_empty() && quasi.span(self.ast).is_dummy() {
+                    self.builder.add_unmapped_source_mapping(&self.js);
+                }
                 self.print_bytes(raw);
             } else if !self.options.minify && !self.options.ascii_only && !raw.is_empty() {
                 self.print_script_text(raw.as_bytes());
@@ -5535,7 +5545,11 @@ impl<'a> Printer<'a> {
     fn print_jsx_child(&mut self, c: JsxChild) {
         match self.ast.jsx_child_data(c) {
             JsxChildData::JsxText(t) => {
-                self.print_jsx_script_text(self.ast.get_utf8(t.value(self.ast)).as_bytes());
+                let text = self.ast.get_utf8(t.value(self.ast)).as_bytes();
+                if self.has_source_map && !text.is_empty() && t.span(self.ast).is_dummy() {
+                    self.builder.add_unmapped_source_mapping(&self.js);
+                }
+                self.print_jsx_script_text(text);
             }
             JsxChildData::JsxExpressionContainer(c) => self.print_jsx_container(c),
             JsxChildData::JsxSpreadChild(s) => {

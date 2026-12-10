@@ -443,6 +443,13 @@ impl PartialEq for NameKey<'_> {
 
 impl Eq for NameKey<'_> {}
 
+#[derive(Clone, Copy)]
+enum PendingKind {
+    Unmapped,
+    Statement(u32),
+    StatementWithDummy(u32),
+}
+
 pub(crate) struct ChunkBuilder<'a> {
     source_map: Vec<u8>,
     quoted_names: Vec<&'a [u8]>,
@@ -457,7 +464,8 @@ pub(crate) struct ChunkBuilder<'a> {
     generated_column: i32,
     prev_generated_len: usize,
     prev_original_loc: Option<u32>,
-    pending_unmapped: usize,
+    pending_offset: usize,
+    pending_kind: PendingKind,
     first_name_offset: Option<u32>,
     has_prev_state: bool,
 }
@@ -489,27 +497,64 @@ pub(crate) fn make_chunk_builder<'a>(
         generated_column: 0,
         prev_generated_len: 0,
         prev_original_loc: None,
-        pending_unmapped: usize::MAX,
+        pending_offset: usize::MAX,
+        pending_kind: PendingKind::Unmapped,
         first_name_offset: None,
         has_prev_state: false,
     }
 }
 
 impl<'a> ChunkBuilder<'a> {
-    #[cold]
-    pub(crate) fn add_unmapped_source_mapping(&mut self, generated_len: usize) {
-        if self.prev_original_loc.is_some() && self.pending_unmapped == usize::MAX {
-            self.pending_unmapped = generated_len;
+    #[inline]
+    pub(crate) fn add_statement(&mut self, original: u32, output: &[u8]) {
+        if self.pending_offset != usize::MAX {
+            self.resolve_pending(output);
+        }
+        self.pending_offset = output.len();
+        self.pending_kind = PendingKind::Statement(original);
+    }
+
+    #[inline]
+    fn resolve_pending(&mut self, output: &[u8]) {
+        let start = std::mem::replace(&mut self.pending_offset, usize::MAX);
+        match self.pending_kind {
+            PendingKind::Unmapped => self.flush_unmapped(start, output),
+            PendingKind::StatementWithDummy(_) if start != output.len() => {
+                self.flush_unmapped(start, output)
+            }
+            PendingKind::Statement(original) | PendingKind::StatementWithDummy(original) => {
+                self.commit_mapping::<false>(original, &[], &output[..start]);
+            }
         }
     }
 
     #[cold]
-    fn flush_unmapped(&mut self, output: &[u8]) {
-        let start = std::mem::replace(&mut self.pending_unmapped, usize::MAX);
+    pub(crate) fn add_unmapped_source_mapping(&mut self, output: &[u8]) {
+        let generated_len = output.len();
+        if self.pending_offset != usize::MAX {
+            match self.pending_kind {
+                PendingKind::Unmapped => return,
+                PendingKind::Statement(original) | PendingKind::StatementWithDummy(original)
+                    if self.pending_offset == generated_len =>
+                {
+                    self.pending_kind = PendingKind::StatementWithDummy(original);
+                    return;
+                }
+                _ => self.resolve_pending(output),
+            }
+        }
+        if self.prev_original_loc.is_some() {
+            self.pending_offset = generated_len;
+            self.pending_kind = PendingKind::Unmapped;
+        }
+    }
+
+    #[cold]
+    fn flush_unmapped(&mut self, start: usize, output: &[u8]) {
         if start == output.len() {
             return;
         }
-        if start == self.prev_generated_len {
+        if start == self.prev_generated_len && self.prev_original_loc.is_some() {
             self.remove_mappings_at_current_column();
         } else {
             self.update_generated_line_and_column(&output[..start]);
@@ -581,9 +626,18 @@ impl<'a> ChunkBuilder<'a> {
         original_name: &'a [u8],
         output: &[u8],
     ) {
-        if self.pending_unmapped != usize::MAX {
-            self.flush_unmapped(output);
+        if self.pending_offset != usize::MAX {
+            self.resolve_pending(output);
         }
+        self.commit_mapping::<HAS_NAME>(original_loc, original_name, output);
+    }
+
+    fn commit_mapping<const HAS_NAME: bool>(
+        &mut self,
+        original_loc: u32,
+        original_name: &'a [u8],
+        output: &[u8],
+    ) {
         if self.prev_original_loc == Some(original_loc)
             && (self.prev_generated_len == output.len()
                 || if HAS_NAME {
@@ -653,8 +707,8 @@ impl<'a> ChunkBuilder<'a> {
     }
 
     pub(crate) fn generate_chunk(mut self, output: &[u8]) -> Chunk<'a> {
-        if self.pending_unmapped != usize::MAX {
-            self.flush_unmapped(output);
+        if self.pending_offset != usize::MAX {
+            self.resolve_pending(output);
         }
         self.update_generated_line_and_column(output);
         let should_ignore = !self.has_prev_state;
@@ -886,13 +940,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn statement_fallbacks() {
+        let source = b"first\nold\nkept";
+        let mut builder = make_chunk_builder(generate_line_offset_tables(source), source.len());
+        builder.add_source_mapping_for_name(0, b"first", b"");
+        builder.add_statement(6, b"first;");
+        builder.add_unmapped_source_mapping(b"first;");
+        builder.add_source_mapping_for_name(10, b"kept", b"first;");
+        let chunk = builder.generate_chunk(b"first;kept;");
+        let json = chunk.finalize("input.js".into()).to_json_string(None);
+        let map = sourcemap::SourceMap::from_slice(json.as_bytes()).unwrap();
+        assert!(
+            map.tokens()
+                .any(|token| token.get_dst_col() == 6 && token.get_src() == (1, 0))
+        );
+        assert!(
+            map.tokens()
+                .any(|token| token.get_dst_col() == 6 && token.get_name() == Some("kept"))
+        );
+    }
+
+    #[test]
     fn unmapped_segment_replaces_same_column_mappings() {
         let source = b"first\nparent child\nlast";
         let mut builder = make_chunk_builder(generate_line_offset_tables(source), source.len());
         builder.add_source_mapping(0, b"");
         builder.add_source_mapping_for_name(6, b"parent", b"first;");
         builder.add_source_mapping_for_name(13, b"child", b"first;");
-        builder.add_unmapped_source_mapping(b"first;".len());
+        builder.add_unmapped_source_mapping(b"first;");
         builder.add_source_mapping_for_name(19, b"last", b"first;generated;");
         let chunk = builder.generate_chunk(b"first;generated;last;");
         assert_eq!(

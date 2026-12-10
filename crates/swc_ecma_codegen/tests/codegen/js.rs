@@ -378,11 +378,23 @@ fn dummy_span_source_map(
     options: &GeneratorOptions,
     edit: impl FnOnce(&mut Ast<'_>, Stmt),
 ) -> (String, sourcemap::SourceMap) {
+    dummy_span_source_map_for_lang(source, Lang::Js, options, edit)
+}
+
+fn dummy_span_source_map_for_lang(
+    source: &str,
+    lang: Lang,
+    options: &GeneratorOptions,
+    edit: impl FnOnce(&mut Ast<'_>, Stmt),
+) -> (String, sourcemap::SourceMap) {
     let allocator = Allocator::new();
     let mut parsed = Parser::init(
         &allocator,
         source,
-        ParseOptions::default(),
+        ParseOptions {
+            lang,
+            ..ParseOptions::default()
+        },
         NoTokenParserConfig,
     )
     .parse();
@@ -454,6 +466,60 @@ fn test_dummy_span_source_maps() {
         let last = source_map_token_at(&code, &map, "last");
         assert_eq!(last.get_src(), (1, 0));
         assert_eq!(last.get_name(), Some("last"));
+
+        let source = "first();\noriginal(arg);\nlast;";
+        let (code, map) = dummy_span_source_map(source, &options, |ast, statement| {
+            let call = statement
+                .as_expression_statement(ast)
+                .unwrap()
+                .expression(ast)
+                .as_call_expression(ast)
+                .unwrap();
+            let name = ast.add_utf8("wrapped");
+            let callee = ast.expr_identifier_reference(DUMMY_SP, name);
+            call.set_callee(ast, callee);
+        });
+        let generated = source_map_token_at(&code, &map, "wrapped");
+        assert!(!generated.has_source());
+        assert_eq!(generated.get_name(), None);
+        let argument = source_map_token_at(&code, &map, "arg");
+        assert_eq!(argument.get_src(), (1, 9));
+        assert_eq!(argument.get_name(), Some("arg"));
+        assert_eq!(source_map_token_at(&code, &map, "last").get_src(), (2, 0));
+
+        let (code, map) =
+            dummy_span_source_map("first(); tag`hello`;", &options, |ast, statement| {
+                let expr = statement
+                    .as_expression_statement(ast)
+                    .unwrap()
+                    .expression(ast)
+                    .as_tagged_template_expression(ast)
+                    .unwrap();
+                expr.quasi(ast).set_span(ast, DUMMY_SP);
+            });
+        assert!(!source_map_token_at(&code, &map, "hello").has_source());
+        assert_eq!(source_map_token_at(&code, &map, "tag").get_src(), (0, 9));
+
+        let (code, map) = dummy_span_source_map_for_lang(
+            "first(); <Panel>hello</Panel>;",
+            Lang::Jsx,
+            &options,
+            |ast, statement| {
+                let element = statement
+                    .as_expression_statement(ast)
+                    .unwrap()
+                    .expression(ast)
+                    .as_jsx_element(ast)
+                    .unwrap();
+                element
+                    .children(ast)
+                    .get_node(ast, 0)
+                    .unwrap()
+                    .set_span(ast, DUMMY_SP);
+            },
+        );
+        assert!(!source_map_token_at(&code, &map, "hello").has_source());
+        assert_eq!(source_map_token_at(&code, &map, "</").get_src(), (0, 21));
     }
 }
 
