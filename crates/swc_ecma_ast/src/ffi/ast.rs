@@ -1118,7 +1118,7 @@ mod tests {
     }
 
     #[test]
-    fn position_map() {
+    fn utf8_to_utf16_map() {
         let (ascii, first) = build_utf8_to_utf16_map("abc", 3);
         assert!(ascii.is_empty());
         assert_eq!(first, 3);
@@ -1137,7 +1137,7 @@ mod tests {
     }
 
     #[test]
-    fn position_cache() {
+    fn utf8_to_utf16_cache() {
         let source = format!("a{}z", "é".repeat(20));
         let (map, _) = build_utf8_to_utf16_map(&source, source.encode_utf16().count());
         let mut cache = Utf8ToUtf16Cache::new(&map, source.len() as u32);
@@ -1240,7 +1240,7 @@ mod tests {
     }
 
     #[test]
-    fn utf16_to_utf8_mapping() {
+    fn utf16_to_utf8_map() {
         let source = "😀aé中z";
         let utf16_len = source.encode_utf16().count();
         let map = build_utf16_to_utf8_map(source, utf16_len);
