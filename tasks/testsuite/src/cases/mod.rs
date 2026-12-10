@@ -73,7 +73,7 @@ pub trait MinifierSnapshotCase: Case {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExecMode {
     /// Compare stdout between the original source and the minified output.
-    Stdout { require_non_empty: bool },
+    Stdout,
     /// Compare stdout across the original source and two minification passes.
     RepeatStdout,
     /// Execute a Test262 case (with harness preludes) and compare the outcome

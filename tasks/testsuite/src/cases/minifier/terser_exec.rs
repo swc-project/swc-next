@@ -211,9 +211,7 @@ fn parse_compress_block(file: &Path, stem: &str, source: &str, out: &mut Vec<Ter
         let exec_mode = if skip_exec || !has_expect_stdout {
             None
         } else {
-            Some(ExecMode::Stdout {
-                require_non_empty: false,
-            })
+            Some(ExecMode::Stdout)
         };
 
         out.push(TerserMinifierCase {

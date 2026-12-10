@@ -18,7 +18,6 @@ use rquickjs::{
     promise::PromiseState,
 };
 use swc_next_ecma_ast::SourceType;
-use swc_next_ecma_minifier::MinifierOptions;
 
 use crate::{
     cases::{ExecMode, MinifierExecCase},
@@ -59,98 +58,44 @@ impl<C: MinifierExecCase> Runner<C> for MinifierExecRunner {
 
 fn run_case<C: MinifierExecCase>(case: &C) -> Option<(bool, Result<(), String>)> {
     let mode = case.exec_mode()?;
-    let source_type = case.source_type();
     let options = case.minifier_options();
     let prelude = case.exec_prelude();
 
-    let first = minify(case.code(), source_type, options.clone()).ok()?;
+    let first = minify(case.code(), case.source_type(), options.clone()).ok()?;
     let is_module = first.module;
-    let entry_path = case.path();
+    let eval = |code: &str, module: bool| {
+        eval_js(case.path(), prelude.as_deref(), code, module, EXEC_TIMEOUT)
+    };
 
     match mode {
-        ExecMode::Stdout { require_non_empty } => {
-            let orig = eval_js(
-                entry_path,
-                prelude.as_deref(),
-                case.code(),
-                is_module,
-                EXEC_TIMEOUT,
-            );
-            let ExecOutcome::Ok(orig_stdout) = orig else {
+        ExecMode::Stdout => {
+            let ExecOutcome::Ok(orig_stdout) = eval(case.code(), is_module) else {
                 return None;
             };
-            if require_non_empty && orig_stdout.is_empty() {
-                return None;
-            }
             if orig_stdout.contains("function ") || orig_stdout.contains("function(") {
                 return None;
             }
-
-            let actual = eval_js(
-                entry_path,
-                prelude.as_deref(),
-                &first.code,
-                is_module,
-                EXEC_TIMEOUT,
-            );
-            let result = match actual {
-                ExecOutcome::Ok(stdout) if stdout == orig_stdout => Ok(()),
-                ExecOutcome::Ok(stdout) => Err(format!(
-                    "stdout differs: expected {:?}, got {:?}",
-                    truncate(&orig_stdout),
-                    truncate(&stdout),
-                )),
-                ExecOutcome::Exception { message, .. } => {
-                    Err(format!("minified code threw: {}", truncate(&message)))
-                }
-                ExecOutcome::Timeout => Err("minified code timed out".into()),
-                ExecOutcome::PreludeError(error) => Err(format!("prelude error: {error}")),
-            };
+            let result = check_stdout(None, &orig_stdout, eval(&first.code, is_module));
             Some((false, result))
         }
         ExecMode::RepeatStdout => {
             if is_module {
                 return None;
             }
-            let ExecOutcome::Ok(orig_stdout) = eval_js(
-                entry_path,
-                prelude.as_deref(),
-                case.code(),
-                false,
-                EXEC_TIMEOUT,
-            ) else {
+            let ExecOutcome::Ok(orig_stdout) = eval(case.code(), false) else {
                 return None;
             };
 
-            let result = check_repeated_script(
-                entry_path,
-                prelude.as_deref(),
-                &first.code,
-                options,
-                |round, outcome| match outcome {
-                    ExecOutcome::Ok(stdout) if stdout == orig_stdout => Ok(()),
-                    ExecOutcome::Ok(stdout) => Err(format!(
-                        "round {round} stdout differs: expected {:?}, got {:?}",
-                        truncate(&orig_stdout),
-                        truncate(&stdout),
-                    )),
-                    ExecOutcome::Exception { message, .. } => {
-                        Err(format!("round {round} threw: {}", truncate(&message)))
-                    }
-                    ExecOutcome::Timeout => Err(format!("round {round} timed out")),
-                    ExecOutcome::PreludeError(error) => Err(format!("prelude error: {error}")),
-                },
-            );
+            let result =
+                check_stdout(Some(1), &orig_stdout, eval(&first.code, false)).and_then(|()| {
+                    let second = minify(&first.code, SourceType::Script, options)
+                        .map_err(|error| format!("round 2 minify failed: {error}"))?;
+                    check_stdout(Some(2), &orig_stdout, eval(&second.code, false))
+                });
             Some((false, result))
         }
         ExecMode::Test262 => {
-            let orig = eval_js(
-                entry_path,
-                prelude.as_deref(),
-                case.code(),
-                is_module,
-                EXEC_TIMEOUT,
-            );
+            let orig = eval(case.code(), is_module);
             if let Some(expected_err) = case.expected_runtime_error() {
                 // Skip if the original test does not throw the expected error in QuickJS.
                 match &orig {
@@ -161,14 +106,7 @@ fn run_case<C: MinifierExecCase>(case: &C) -> Option<(bool, Result<(), String>)>
                     _ => return None,
                 }
 
-                let actual = eval_js(
-                    entry_path,
-                    prelude.as_deref(),
-                    &first.code,
-                    is_module,
-                    EXEC_TIMEOUT,
-                );
-                let result = match actual {
+                let result = match eval(&first.code, is_module) {
                     ExecOutcome::Exception {
                         error_type: Some(actual_type),
                         ..
@@ -176,7 +114,6 @@ fn run_case<C: MinifierExecCase>(case: &C) -> Option<(bool, Result<(), String>)>
                     ExecOutcome::Exception {
                         error_type,
                         message,
-                        ..
                     } => Err(format!(
                         "expected {expected_err}, got {} ({})",
                         error_type.as_deref().unwrap_or("unknown"),
@@ -195,26 +132,12 @@ fn run_case<C: MinifierExecCase>(case: &C) -> Option<(bool, Result<(), String>)>
                 let ExecOutcome::Ok(stdout) = &orig else {
                     return None;
                 };
-                if !stdout.contains("Test262:AsyncTestComplete")
-                    || stdout.contains("Test262:AsyncTestFailure")
-                {
+                if !is_async_complete(stdout) {
                     return None;
                 }
 
-                let actual = eval_js(
-                    entry_path,
-                    prelude.as_deref(),
-                    &first.code,
-                    is_module,
-                    EXEC_TIMEOUT,
-                );
-                let result = match actual {
-                    ExecOutcome::Ok(stdout)
-                        if stdout.contains("Test262:AsyncTestComplete")
-                            && !stdout.contains("Test262:AsyncTestFailure") =>
-                    {
-                        Ok(())
-                    }
+                let result = match eval(&first.code, is_module) {
+                    ExecOutcome::Ok(stdout) if is_async_complete(&stdout) => Ok(()),
                     ExecOutcome::Ok(stdout) => {
                         Err(format!("async test failed: {}", truncate(&stdout)))
                     }
@@ -231,14 +154,7 @@ fn run_case<C: MinifierExecCase>(case: &C) -> Option<(bool, Result<(), String>)>
                 return None;
             }
 
-            let actual = eval_js(
-                entry_path,
-                prelude.as_deref(),
-                &first.code,
-                is_module,
-                EXEC_TIMEOUT,
-            );
-            let result = match actual {
+            let result = match eval(&first.code, is_module) {
                 ExecOutcome::Ok(_) => Ok(()),
                 ExecOutcome::Exception { message, .. } => {
                     Err(format!("minified code threw: {}", truncate(&message)))
@@ -251,21 +167,32 @@ fn run_case<C: MinifierExecCase>(case: &C) -> Option<(bool, Result<(), String>)>
     }
 }
 
-fn check_repeated_script(
-    entry_path: &Path,
-    prelude: Option<&str>,
-    round1_code: &str,
-    options: MinifierOptions,
-    check: impl Fn(usize, ExecOutcome) -> Result<(), String>,
-) -> Result<(), String> {
-    let outcome1 = eval_js(entry_path, prelude, round1_code, false, EXEC_TIMEOUT);
-    check(1, outcome1)?;
+fn check_stdout(round: Option<usize>, expected: &str, outcome: ExecOutcome) -> Result<(), String> {
+    let prefix = match round {
+        Some(n) => format!("round {n} "),
+        None => String::new(),
+    };
+    let subject = match round {
+        Some(n) => format!("round {n}"),
+        None => "minified code".into(),
+    };
+    match outcome {
+        ExecOutcome::Ok(stdout) if stdout == expected => Ok(()),
+        ExecOutcome::Ok(stdout) => Err(format!(
+            "{prefix}stdout differs: expected {:?}, got {:?}",
+            truncate(expected),
+            truncate(&stdout),
+        )),
+        ExecOutcome::Exception { message, .. } => {
+            Err(format!("{subject} threw: {}", truncate(&message)))
+        }
+        ExecOutcome::Timeout => Err(format!("{subject} timed out")),
+        ExecOutcome::PreludeError(error) => Err(format!("prelude error: {error}")),
+    }
+}
 
-    let second = minify(round1_code, SourceType::Script, options)
-        .map_err(|error| format!("round 2 minify failed: {error}"))?;
-    let outcome2 = eval_js(entry_path, prelude, &second.code, false, EXEC_TIMEOUT);
-    check(2, outcome2)?;
-    Ok(())
+fn is_async_complete(stdout: &str) -> bool {
+    stdout.contains("Test262:AsyncTestComplete") && !stdout.contains("Test262:AsyncTestFailure")
 }
 
 fn truncate(s: &str) -> String {
@@ -553,21 +480,9 @@ fn run_script_code<'js>(
         .eval_with_options::<Value<'js>, _>(source, options)
         .catch(ctx)
     {
-        return Err(classify_caught_error(ctx, err, timed_out));
+        return Err(classify_caught_error(err, timed_out));
     }
-    if let Err(job_err) = ctx.drain_jobs() {
-        if timed_out.load(Ordering::Relaxed) {
-            return Err(ExecErr::Timeout);
-        }
-        return Err(match job_err.into_value(ctx) {
-            Ok(val) => classify_value_error(val),
-            Err(err) => classify_caught_error(ctx, CaughtError::from_error(ctx, err), timed_out),
-        });
-    }
-    if timed_out.load(Ordering::Relaxed) {
-        return Err(ExecErr::Timeout);
-    }
-    Ok(())
+    drain_jobs(ctx, timed_out)
 }
 
 fn run_module_code<'js>(
@@ -578,25 +493,13 @@ fn run_module_code<'js>(
 ) -> Result<(), ExecErr> {
     let promise = match Module::evaluate(ctx.clone(), entry_name, source).catch(ctx) {
         Ok(promise) => promise,
-        Err(err) => return Err(classify_caught_error(ctx, err, timed_out)),
+        Err(err) => return Err(classify_caught_error(err, timed_out)),
     };
-    if let Err(job_err) = ctx.drain_jobs() {
-        if timed_out.load(Ordering::Relaxed) {
-            return Err(ExecErr::Timeout);
-        }
-        return Err(match job_err.into_value(ctx) {
-            Ok(val) => classify_value_error(val),
-            Err(err) => classify_caught_error(ctx, CaughtError::from_error(ctx, err), timed_out),
-        });
-    }
-    if timed_out.load(Ordering::Relaxed) {
-        return Err(ExecErr::Timeout);
-    }
+    drain_jobs(ctx, timed_out)?;
     if promise.state() == PromiseState::Rejected
         && let Some(Err(err)) = promise.result::<Value<'js>>()
     {
         return Err(classify_caught_error(
-            ctx,
             CaughtError::from_error(ctx, err),
             timed_out,
         ));
@@ -604,11 +507,23 @@ fn run_module_code<'js>(
     Ok(())
 }
 
-fn classify_caught_error<'js>(
-    _ctx: &Ctx<'js>,
-    err: CaughtError<'js>,
-    timed_out: &AtomicBool,
-) -> ExecErr {
+fn drain_jobs<'js>(ctx: &Ctx<'js>, timed_out: &AtomicBool) -> Result<(), ExecErr> {
+    if let Err(job_err) = ctx.drain_jobs() {
+        if timed_out.load(Ordering::Relaxed) {
+            return Err(ExecErr::Timeout);
+        }
+        return Err(match job_err.into_value(ctx) {
+            Ok(val) => classify_value_error(val),
+            Err(err) => classify_caught_error(CaughtError::from_error(ctx, err), timed_out),
+        });
+    }
+    if timed_out.load(Ordering::Relaxed) {
+        return Err(ExecErr::Timeout);
+    }
+    Ok(())
+}
+
+fn classify_caught_error<'js>(err: CaughtError<'js>, timed_out: &AtomicBool) -> ExecErr {
     if timed_out.load(Ordering::Relaxed) {
         return ExecErr::Timeout;
     }
