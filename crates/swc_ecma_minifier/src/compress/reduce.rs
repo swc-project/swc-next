@@ -242,6 +242,8 @@ struct InlineCandidate {
 /// in the arena, but they are not found.
 #[derive(Default)]
 pub(super) struct Declarations {
+    /// Nested statement lists in tree order, for unreachable-code analysis.
+    statement_lists: Vec<SubRange<Stmt>>,
     /// The declarator of each binding identifier and the declaration that
     /// holds it, or `None` when more than one declarator or declaration holds
     /// it.
@@ -316,6 +318,7 @@ struct Scan<'a, 'b> {
     ast: &'b Ast<'a>,
     declarations: Declarations,
     order: TreeOrder,
+    collect_statement_lists: bool,
 }
 
 impl<'a> Visit<'a> for Scan<'a, '_> {
@@ -327,6 +330,16 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
 
     fn enter_node(&mut self, node: NodeKindData) {
         self.order.enter(node.node_id());
+        if self.collect_statement_lists {
+            let list = match node {
+                NodeKindData::FunctionBody(body) => body.body(self.ast),
+                NodeKindData::BlockStatement(block) => block.body(self.ast),
+                NodeKindData::StaticBlock(block) => block.body(self.ast),
+                NodeKindData::SwitchCase(case) => case.consequent(self.ast),
+                _ => return,
+            };
+            self.declarations.statement_lists.push(list);
+        }
     }
 
     fn leave_node(&mut self, node: NodeKindData) {
@@ -366,11 +379,12 @@ fn record<K: std::hash::Hash + Eq, V: Copy + PartialEq>(
 
 impl Declarations {
     /// Scans the program tree, and numbers its nodes in the same walk.
-    pub(super) fn scan(ast: &Ast<'_>) -> (Self, TreeOrder) {
+    pub(super) fn scan(ast: &Ast<'_>, collect_statement_lists: bool) -> (Self, TreeOrder) {
         let mut scan = Scan {
             ast,
             declarations: Self::default(),
             order: TreeOrder::with_capacity(ast.node_count()),
+            collect_statement_lists,
         };
         scan.visit_program(ast.root_program());
         let mut declarations = scan.declarations;
@@ -933,7 +947,7 @@ impl Reduction {
             // A decided branch can always jump.
             if options.dead_code {
                 let mut ready = std::mem::take(&mut self.ready);
-                self.remove_unreachable(ast, context, &mut ready);
+                self.remove_unreachable(ast, context, &declarations.statement_lists, &mut ready);
                 self.ready = ready;
             }
             if options.unused {
@@ -2069,19 +2083,13 @@ impl Reduction {
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
+        lists: &[SubRange<Stmt>],
         ready: &mut Vec<SymbolId>,
     ) {
         let semantic = context.semantic;
-        // The statement lists of the program, found from its root, so a
-        // list that a transform detached is not one.
-        let mut lists = StatementLists {
-            ast,
-            lists: Vec::new(),
-        };
-        ast.root_program().visit_with(&mut lists);
         // Each unreachable statement, with the references in it.
         let mut candidates = Vec::new();
-        for list in lists.lists {
+        for &list in lists {
             let statements: Vec<Stmt> = list
                 .iter()
                 .map(|id| ast.get_node_in_sub_range(id))
@@ -2863,32 +2871,6 @@ fn always_jumps(ast: &Ast<'_>, branches: &FxHashMap<NodeId, bool>, statement: St
             }
         }
         _ => false,
-    }
-}
-
-/// Collects the statement lists below the top level: the bodies of
-/// functions, blocks, static blocks, and `switch` cases. The top-level names
-/// of a script are visible to other scripts, and the exports of a module to
-/// its importers.
-struct StatementLists<'a, 'b> {
-    ast: &'b Ast<'a>,
-    lists: Vec<SubRange<Stmt>>,
-}
-
-impl<'a> Visit<'a> for StatementLists<'a, '_> {
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    fn enter_node(&mut self, node: NodeKindData) {
-        let ast = self.ast;
-        self.lists.push(match node {
-            NodeKindData::FunctionBody(body) => body.body(ast),
-            NodeKindData::BlockStatement(block) => block.body(ast),
-            NodeKindData::StaticBlock(block) => block.body(ast),
-            NodeKindData::SwitchCase(case) => case.consequent(ast),
-            _ => return,
-        });
     }
 }
 
