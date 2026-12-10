@@ -6,11 +6,14 @@ export { decodeJs, decodeTs };
 const FLAGS_OFFSET = 32;
 const LANG_SHIFT = 2;
 
-export function decode(buffer, source, options) {
+function readFlagsByte(buffer) {
+  if (buffer instanceof Uint8Array) return buffer[FLAGS_OFFSET];
   const arrayBuffer = buffer instanceof ArrayBuffer ? buffer : buffer.buffer;
-  const view = new DataView(arrayBuffer, buffer.byteOffset ?? 0, buffer.byteLength);
-  const flags = view.getInt32(FLAGS_OFFSET, true);
-  const lang = (flags >> LANG_SHIFT) & 7;
+  return new Uint8Array(arrayBuffer, (buffer.byteOffset ?? 0) + FLAGS_OFFSET, 1)[0];
+}
+
+export function decode(buffer, source, options) {
+  const lang = (readFlagsByte(buffer) >> LANG_SHIFT) & 7;
   return lang === 1 || lang === 3 || lang === 4
     ? decodeTs(buffer, source, options)
     : decodeJs(buffer, source, options);
