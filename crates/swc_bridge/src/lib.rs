@@ -19,10 +19,10 @@ pub use wire::{BridgeDecode, BridgeDecodeOptional, BridgeEncode, BridgeWire};
 
 #[cfg(not(target_family = "wasm"))]
 #[doc(hidden)]
-pub use {napi, napi_derive, wire::NativeAbi, wire::NativeBytes};
+pub use {napi, napi_derive, wire::NativeAbi, wire::NativeBytes, wire::RawBuffer};
 
 #[cfg(not(target_family = "wasm"))]
-pub use wire::create_buffer;
+pub use wire::{create_buffer, create_buffer_uninit};
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
 #[doc(hidden)]

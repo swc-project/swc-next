@@ -161,7 +161,7 @@ pub mod bridge {
 
     use swc_next_allocator::Allocator;
     use swc_next_bridge::{BridgeDecodeOptional, bridge};
-    use swc_next_ecma_ast::ffi::ast::{buffer_size, serialize_into};
+    use swc_next_ecma_ast::ffi::ast::{buffer_size, serialize_into_ptr};
     use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
     use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
 
@@ -222,8 +222,13 @@ pub mod bridge {
         options: Option<JsParseApiOptions>,
     ) -> Vec<u8> {
         let Ok(buffer) = unsafe {
-            parse_with_buffer(source, source_utf16_len, options, |size| {
-                Ok::<_, std::convert::Infallible>(vec![0; size])
+            parse_with_raw_buffer(source, source_utf16_len, options, |size, fill| {
+                let mut vec = Vec::with_capacity(size);
+                if size != 0 {
+                    fill(vec.as_mut_ptr());
+                }
+                vec.set_len(size);
+                Ok::<_, std::convert::Infallible>(vec)
             })
         };
         buffer
@@ -241,7 +246,7 @@ pub mod bridge {
         source: &[u8],
         source_utf16_len: u32,
         options: u32,
-    ) -> napi::Result<napi::bindgen_prelude::Buffer> {
+    ) -> napi::Result<swc_next_bridge::RawBuffer> {
         let options = <Option<ParserConfig> as BridgeDecode>::decode(options).ok_or_else(|| {
             napi::Error::new(
                 napi::Status::InvalidArg,
@@ -249,24 +254,25 @@ pub mod bridge {
             )
         })?;
         unsafe {
-            parse_with_buffer(source, source_utf16_len, options, |size| {
-                swc_next_bridge::create_buffer(env, size)
+            parse_with_raw_buffer(source, source_utf16_len, options, |size, fill| {
+                swc_next_bridge::create_buffer_uninit(env, size, fill)
             })
         }
     }
 
-    /// Parse and serialize into a buffer allocated by the caller after its exact
-    /// size is known. The returned buffer must contain at least that many bytes.
+    /// Parse and serialize into uninitialized storage of `buffer_size` bytes
+    /// allocated after its exact size is known.
     ///
     /// # Safety
     ///
-    /// The caller must ensure that `source` contains valid UTF-8.
-    /// `source_utf16_len` must match the UTF-16 code unit length of `source`.
-    unsafe fn parse_with_buffer<T: AsMut<[u8]>, E>(
+    /// The caller must ensure that `source` contains valid UTF-8,
+    /// `source_utf16_len` matches the UTF-16 code unit length of `source`, and
+    /// `allocate` passes a pointer valid for `size` writable bytes to `fill`.
+    unsafe fn parse_with_raw_buffer<T, E>(
         source: &[u8],
         source_utf16_len: u32,
         options: Option<JsParseApiOptions>,
-        allocate: impl FnOnce(usize) -> Result<T, E>,
+        allocate: impl FnOnce(usize, &mut dyn FnMut(*mut u8)) -> Result<T, E>,
     ) -> Result<T, E> {
         let source = unsafe { std::str::from_utf8_unchecked(source) };
         let allocator = PooledAllocator::acquire();
@@ -280,12 +286,19 @@ pub mod bridge {
             diagnostics.extend(check_syntax(&result.ast, SyntaxChecks::all()));
         }
 
-        let buffer_size = buffer_size(&result.ast, &diagnostics);
-        let mut buffer = allocate(buffer_size)?;
-        let bytes = buffer.as_mut();
-        assert!(bytes.len() >= buffer_size);
-        serialize_into(&result.ast, &diagnostics, bytes, source_utf16_len as usize);
-        Ok(buffer)
+        let required = buffer_size(&result.ast, &diagnostics);
+        allocate(required, &mut |dst| {
+            let written = unsafe {
+                serialize_into_ptr(
+                    &result.ast,
+                    &diagnostics,
+                    dst,
+                    required,
+                    source_utf16_len as usize,
+                )
+            };
+            debug_assert_eq!(written, required);
+        })
     }
 
     // Internal option word paired with packages/protocol/parser.js. Update both

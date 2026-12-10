@@ -136,8 +136,35 @@ pub fn serialize_into(
     buf: &mut [u8],
     source_utf16_len: usize,
 ) -> usize {
+    // SAFETY: `buf` is valid for writes of `buf.len()` bytes.
+    unsafe {
+        serialize_into_ptr(
+            tree,
+            diagnostics,
+            buf.as_mut_ptr(),
+            buf.len(),
+            source_utf16_len,
+        )
+    }
+}
+
+/// Serialize an AST and its diagnostics directly into potentially uninitialized
+/// memory at `dst` (with capacity `cap` bytes), initializing all `required`
+/// bytes when `cap >= required`.
+///
+/// # Safety
+///
+/// If `cap >= buffer_size(tree, diagnostics)`, `dst` must be valid for writes
+/// of `required` bytes (or `required == 0`).
+pub unsafe fn serialize_into_ptr(
+    tree: &AstCtx<'_>,
+    diagnostics: &[Diagnostic],
+    dst: *mut u8,
+    cap: usize,
+    source_utf16_len: usize,
+) -> usize {
     let required = buffer_size(tree, diagnostics);
-    if buf.len() < required {
+    if cap < required {
         return required;
     }
     // SAFETY: Serialization only reads handles and storage belonging to this AST.
@@ -169,13 +196,11 @@ pub fn serialize_into(
         flags,
         first_non_ascii_pos,
     ];
-    for (value, output) in header
-        .into_iter()
-        .zip(buf[..HEADER_SIZE].as_chunks_mut::<4>().0.iter_mut())
-    {
-        output.copy_from_slice(&value.to_le_bytes());
+    let mut pos = 0;
+    for value in header {
+        unsafe { write_ptr(dst, &mut pos, &value.to_le_bytes()) };
     }
-    let mut pos = HEADER_SIZE;
+    debug_assert_eq!(pos, HEADER_SIZE);
 
     // ==================== Spans =====================
     let spans = unsafe {
@@ -186,20 +211,13 @@ pub fn serialize_into(
     };
     let mut cache = Utf8ToUtf16Cache::new(&positions, source_len);
     if positions.is_empty() && cfg!(target_endian = "little") {
-        write(buf, &mut pos, spans);
+        unsafe { write_ptr(dst, &mut pos, spans) };
     } else {
-        let span_buf = &mut buf[pos..pos + spans.len()];
-        for (span, output) in
-            unsafe { slice::from_raw_parts(tree.nodes.span.as_ptr(), tree.node_count()) }
-                .iter()
-                .zip(span_buf.as_chunks_mut::<SPAN_SIZE>().0.iter_mut())
-        {
+        for span in unsafe { slice::from_raw_parts(tree.nodes.span.as_ptr(), tree.node_count()) } {
             let start = cache.convert(span.start);
             let end = cache.convert(span.end);
-            output[..4].copy_from_slice(&start.to_le_bytes());
-            output[4..].copy_from_slice(&end.to_le_bytes());
+            unsafe { write_span_ptr(dst, &mut pos, start, end) };
         }
-        pos += spans.len();
     }
 
     // ==================== Kinds & Flags =====================
@@ -209,16 +227,16 @@ pub fn serialize_into(
             tree.node_count() * NODE_KIND_SIZE,
         )
     };
-    write(buf, &mut pos, kinds);
+    unsafe { write_ptr(dst, &mut pos, kinds) };
     let node_flags = unsafe {
         slice::from_raw_parts(
             tree.nodes.flags.as_ptr(),
             tree.node_count() * NODE_FLAGS_SIZE,
         )
     };
-    write(buf, &mut pos, node_flags);
+    unsafe { write_ptr(dst, &mut pos, node_flags) };
     let payloads_start = align_to_eight(pos);
-    buf[pos..payloads_start].fill(0);
+    unsafe { std::ptr::write_bytes(dst.add(pos), 0, payloads_start - pos) };
     pos = payloads_start;
 
     // =================== Payloads ====================
@@ -229,7 +247,7 @@ pub fn serialize_into(
         )
     };
     if cfg!(target_endian = "little") {
-        write(buf, &mut pos, payloads);
+        unsafe { write_ptr(dst, &mut pos, payloads) };
     } else {
         for index in 0..tree.node_count() {
             let start = index * NODE_PAYLOAD_SIZE;
@@ -239,7 +257,7 @@ pub fn serialize_into(
             // SAFETY: The AST node table contains `node_count` initialized kinds.
             let kind = unsafe { *tree.nodes.kind.as_ptr().add(index) };
             crate::generated::ast_payload::swap_payload_endian(&mut payload, kind);
-            write(buf, &mut pos, &payload);
+            unsafe { write_ptr(dst, &mut pos, &payload) };
         }
     }
 
@@ -251,38 +269,33 @@ pub fn serialize_into(
         )
     };
     if cfg!(target_endian = "little") {
-        write(buf, &mut pos, extra_data);
+        unsafe { write_ptr(dst, &mut pos, extra_data) };
     } else {
         for data in tree.extra_data.as_slice() {
-            write(buf, &mut pos, &data.raw().to_le_bytes());
+            unsafe { write_ptr(dst, &mut pos, &data.raw().to_le_bytes()) };
         }
     }
 
     // =================== String Pool ====================
     let string_pool = tree.strings.extra_bytes();
-    buf[pos..pos + string_pool.len()].copy_from_slice(string_pool);
-    pos += string_pool.len();
-    pad_to_four(buf, &mut pos);
+    unsafe {
+        write_ptr(dst, &mut pos, string_pool);
+        pad_to_four_ptr(dst, &mut pos);
+    }
 
     // =================== Comments ====================
     let comments = tree.comments();
-    let comments_len = comments.len() * COMMENT_SIZE;
-    let comment_buf = &mut buf[pos..pos + comments_len];
-    for (comment, output) in comments
-        .iter()
-        .zip(comment_buf.as_chunks_mut::<COMMENT_SIZE>().0.iter_mut())
-    {
+    for comment in comments {
         let start = cache.convert(comment.span.start);
         let end = cache.convert(comment.span.end);
-        output[..4].copy_from_slice(&start.to_le_bytes());
-        output[4..8].copy_from_slice(&end.to_le_bytes());
-        output[8..12].copy_from_slice(&comment.span.start.to_le_bytes());
-        output[12..].copy_from_slice(&comment.span.end.to_le_bytes());
+        unsafe {
+            write_span_ptr(dst, &mut pos, start, end);
+            write_span_ptr(dst, &mut pos, comment.span.start, comment.span.end);
+        }
     }
-    pos += comments_len;
 
     // =================== Diagnostics ====================
-    write_diagnostics(diagnostics, buf, &mut pos, &mut cache);
+    unsafe { write_diagnostics_ptr(diagnostics, dst, &mut pos, &mut cache) };
 
     debug_assert_eq!(pos, required);
     required
@@ -306,35 +319,39 @@ pub fn serialize_diagnostics(
     let (positions, _) = build_utf8_to_utf16_map(source, source_utf16_len);
     let mut cache = Utf8ToUtf16Cache::new(&positions, source.len() as u32);
     let mut pos = 0;
-    write_diagnostics(diagnostics, buf, &mut pos, &mut cache);
+    unsafe { write_diagnostics_ptr(diagnostics, buf.as_mut_ptr(), &mut pos, &mut cache) };
     debug_assert_eq!(pos, required);
     required
 }
 
-fn write_diagnostics(
+unsafe fn write_diagnostics_ptr(
     diagnostics: &[Diagnostic],
-    buf: &mut [u8],
+    dst: *mut u8,
     pos: &mut usize,
     cache: &mut Utf8ToUtf16Cache<'_>,
 ) {
     for diagnostic in diagnostics {
-        write(buf, pos, &[diagnostic.severity as u8]);
+        unsafe { write_ptr(dst, pos, &[diagnostic.severity as u8]) };
         let start = cache.convert(diagnostic.span.start);
         let end = cache.convert(diagnostic.span.end);
-        write_span(buf, pos, start, end);
-        write_bytes_with_length(buf, pos, diagnostic.message.as_bytes());
-        write(buf, pos, &[u8::from(diagnostic.help.is_some())]);
+        unsafe {
+            write_span_ptr(dst, pos, start, end);
+            write_bytes_with_length_ptr(dst, pos, diagnostic.message.as_bytes());
+            write_ptr(dst, pos, &[u8::from(diagnostic.help.is_some())]);
+        }
         if let Some(help) = &diagnostic.help {
-            write_bytes_with_length(buf, pos, help.as_bytes());
+            unsafe { write_bytes_with_length_ptr(dst, pos, help.as_bytes()) };
         }
         let label_count =
             u32::try_from(diagnostic.labels.len()).expect("diagnostic label count exceeds u32");
-        write(buf, pos, &label_count.to_le_bytes());
+        unsafe { write_ptr(dst, pos, &label_count.to_le_bytes()) };
         for label in &diagnostic.labels {
             let start = cache.convert(label.span.start);
             let end = cache.convert(label.span.end);
-            write_span(buf, pos, start, end);
-            write_bytes_with_length(buf, pos, label.message.as_bytes());
+            unsafe {
+                write_span_ptr(dst, pos, start, end);
+                write_bytes_with_length_ptr(dst, pos, label.message.as_bytes());
+            }
         }
     }
 }
@@ -950,23 +967,26 @@ const fn align_to_four(len: usize) -> usize {
 }
 
 #[inline]
-fn pad_to_four(buf: &mut [u8], pos: &mut usize) {
+unsafe fn pad_to_four_ptr(dst: *mut u8, pos: &mut usize) {
     let aligned = align_to_four(*pos);
-    buf[*pos..aligned].fill(0);
+    unsafe { std::ptr::write_bytes(dst.add(*pos), 0, aligned - *pos) };
     *pos = aligned;
 }
 
 #[inline]
-fn write(buf: &mut [u8], pos: &mut usize, bytes: &[u8]) {
-    buf[*pos..*pos + bytes.len()].copy_from_slice(bytes);
-    *pos += bytes.len();
+unsafe fn write_ptr(dst: *mut u8, pos: &mut usize, bytes: &[u8]) {
+    if !bytes.is_empty() {
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), dst.add(*pos), bytes.len()) };
+        *pos += bytes.len();
+    }
 }
 
 #[inline]
-fn write_span(buf: &mut [u8], pos: &mut usize, start: u32, end: u32) {
-    let output = &mut buf[*pos..*pos + SPAN_SIZE];
-    output[..4].copy_from_slice(&start.to_le_bytes());
-    output[4..].copy_from_slice(&end.to_le_bytes());
+unsafe fn write_span_ptr(dst: *mut u8, pos: &mut usize, start: u32, end: u32) {
+    unsafe {
+        std::ptr::copy_nonoverlapping(start.to_le_bytes().as_ptr(), dst.add(*pos), 4);
+        std::ptr::copy_nonoverlapping(end.to_le_bytes().as_ptr(), dst.add(*pos + 4), 4);
+    }
     *pos += SPAN_SIZE;
 }
 
@@ -976,13 +996,12 @@ fn read_u32(buf: &[u8], pos: usize) -> u32 {
 }
 
 #[inline]
-fn write_bytes_with_length(buf: &mut [u8], pos: &mut usize, bytes: &[u8]) {
+unsafe fn write_bytes_with_length_ptr(dst: *mut u8, pos: &mut usize, bytes: &[u8]) {
     let len = u32::try_from(bytes.len()).expect("byte sequence length exceeds u32");
-    let size = size_of::<u32>() + bytes.len();
-    let output = &mut buf[*pos..*pos + size];
-    output[..4].copy_from_slice(&len.to_le_bytes());
-    output[4..].copy_from_slice(bytes);
-    *pos += size;
+    unsafe {
+        write_ptr(dst, pos, &len.to_le_bytes());
+        write_ptr(dst, pos, bytes);
+    }
 }
 
 fn deserialize_extra_data(tree: &mut Ast<'_>, bytes: &[u8]) {
