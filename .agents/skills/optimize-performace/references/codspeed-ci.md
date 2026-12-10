@@ -5,7 +5,7 @@ Component usage is in [tasks/benchmark/README.md](../../../../tasks/benchmark/RE
 
 ## Existing measurement boundary
 
-- The workflow builds the `benchmark` package's `parser`, `visit`, and `semantic` Criterion targets with `cargo codspeed build -m walltime` and runs them with the CodSpeed action in `walltime` mode. The `type_strip`, `minifier`, and `gungraun` targets are not part of it. The `criterion` dependency is `codspeed-criterion-compat`.
+- The workflow builds the `benchmark` package's `parser`, `visit`, `semantic`, and `minifier` Criterion targets with `cargo codspeed build -m walltime` and runs them with the CodSpeed action in `walltime` mode. The `type_strip` and `gungraun` targets are not part of it. The `criterion` dependency is `codspeed-criterion-compat`.
 - A matrix runs the same job on two CodSpeed Macro Runners: AMD Ryzen 9950X (x86_64, `codspeed-macro-x64-ryzen-9950x-ubuntu-24-04`) and Arm Cortex-A72 (arm64, `codspeed-macro-arm64-graviton-ubuntu-22-04`). The job names are `Measure walltime (x86_64)` and `Measure walltime (arm64)`. CodSpeed documents that results are comparable only when both runs used the same machine, so keep each architecture on its label.
 - Each run measures one revision. Base and head are measured by separate runs, in separate jobs, possibly on different machines of the same label. The runs share no noise, and the report contains no per-round pairs. Use repeat runs, not a single pair, to judge noise.
 - The workflow triggers on pushes to `main`, on pull requests with the `Codspeed` label, and on `workflow_dispatch`. A dispatch measures the head of the branch that it runs on. `workflow_dispatch` must exist in `codspeed.yml` on the default branch before `gh workflow run` can find the workflow.

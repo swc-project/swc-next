@@ -183,6 +183,7 @@ dependencies = [
  "oxc",
  "oxc_allocator",
  "rustc-hash",
+ "self_cell",
  "swc_core",
  "swc_next_allocator",
  "swc_next_ecma_ast",

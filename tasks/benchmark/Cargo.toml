@@ -28,6 +28,7 @@ criterion  = { workspace = true }
 gungraun   = { workspace = true }
 mimalloc   = { workspace = true }
 rustc-hash = { workspace = true }
+self_cell  = "1.2.2"
 
 [[bench]]
 harness = false
