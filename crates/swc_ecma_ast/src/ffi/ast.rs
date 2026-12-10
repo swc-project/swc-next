@@ -391,146 +391,22 @@ pub unsafe fn deserialize_from<'a>(
 ) -> Result<BorrowedAst<'a>, DeserializeError> {
     #[cfg(target_endian = "big")]
     {
-        use std::ptr;
-
-        #[inline]
-        fn checked_section_end(
-            start: usize,
-            count: usize,
-            size: usize,
-        ) -> Result<usize, DeserializeError> {
-            checked_add(
-                start,
-                count
-                    .checked_mul(size)
-                    .ok_or(DeserializeError("AST buffer section length overflow"))?,
-            )
-        }
-
-        #[inline]
-        fn checked_add(left: usize, right: usize) -> Result<usize, DeserializeError> {
-            left.checked_add(right)
-                .ok_or(DeserializeError("AST buffer section offset overflow"))
-        }
-
-        // ====================== Header ======================
-        if buf.len() < HEADER_SIZE {
-            return Err(DeserializeError("AST buffer is shorter than its header"));
-        }
-
-        let node_count = read_u32(buf, 0) as usize;
-        let extra_count = read_u32(buf, 4) as usize;
-        let string_pool_len = read_u32(buf, 8) as usize;
-        let source_len = read_u32(buf, 12) as usize;
-        let comment_count = read_u32(buf, 16) as usize;
-        let attached_comment_count = read_u32(buf, 20);
-        let diagnostic_count = read_u32(buf, 24);
-        let program_index = read_u32(buf, 28) as usize;
-        let flags = read_u32(buf, 32);
-
-        if comment_count != 0 || attached_comment_count != 0 || diagnostic_count != 0 {
-            return Err(DeserializeError("unsupported AST buffer sections"));
-        }
-
-        // ================== Section Offsets ==================
-        let spans = HEADER_SIZE;
-        let kinds = checked_section_end(spans, node_count, SPAN_SIZE)?;
-        let node_flags = checked_section_end(kinds, node_count, NODE_KIND_SIZE)?;
-        let payloads = align_to_eight(checked_section_end(
-            node_flags,
-            node_count,
-            NODE_FLAGS_SIZE,
-        )?);
-        let extra = checked_section_end(payloads, node_count, NODE_PAYLOAD_SIZE)?;
-        let strings = checked_section_end(extra, extra_count, EXTRA_DATA_SIZE)?;
-        let source_end = checked_add(strings, source_len)?;
-        let pool_end = checked_add(source_end, string_pool_len)?;
-        let comments = align_to_four(pool_end);
-        let end = checked_section_end(comments, comment_count, COMMENT_SIZE)?;
-        if end != buf.len() {
-            return Err(DeserializeError(
-                "AST buffer length does not match its header",
-            ));
-        }
-        if node_count == 0 || program_index >= node_count {
-            return Err(DeserializeError("AST buffer has an invalid program index"));
-        }
-
-        // ============== Spans / Kinds / Flags / Payloads ==============
-        let kind_bytes = &buf[kinds..kinds + node_count];
-        let flag_bytes = &buf[node_flags..node_flags + node_count];
-        if kind_bytes.iter().any(|&kind| kind >= NodeKind::COUNT) {
-            return Err(DeserializeError("AST buffer contains an unknown node kind"));
-        }
-        if kind_bytes[program_index] != NodeKind::Program as u8 {
-            return Err(DeserializeError("AST root is not a Program"));
-        }
-        let source = std::str::from_utf8(&buf[strings..source_end])
-            .map_err(|_| DeserializeError("AST string source contains invalid UTF-8"))?;
+        let sections = parse_ast_buffer(buf, None)?;
         // SAFETY: All handles used below belong to this AST and remain valid.
-        let mut tree = unsafe { Ast::new(source, allocator) };
-        tree.reserve(node_count, 0);
-
-        // SAFETY: `reserve` allocated each destination for `node_count` elements.
-        // The section bounds were checked above and all node-kind bytes are valid
-        // discriminants. Numeric fields are converted from the canonical
-        // little-endian wire bytes to native byte order.
+        let mut tree = unsafe { Ast::new(sections.inline_source, allocator) };
+        tree.reserve(sections.node_count, sections.extra_count);
+        // SAFETY: `reserve` allocated `sections.node_count` span slots and
+        // `parse_ast_buffer` validated every section bound and node kind.
         unsafe {
-            for index in 0..node_count {
-                let span = spans + index * SPAN_SIZE;
+            for index in 0..sections.node_count {
+                let offset = index * SPAN_SIZE;
                 tree.nodes.span.as_ptr().add(index).write(Span::new(
-                    read_u32(buf, span),
-                    read_u32(buf, span + size_of::<u32>()),
+                    read_u32(sections.spans, offset),
+                    read_u32(sections.spans, offset + size_of::<u32>()),
                 ));
             }
-            ptr::copy_nonoverlapping(
-                buf.as_ptr().add(payloads),
-                tree.nodes.data.as_ptr().cast::<u8>(),
-                node_count * NODE_PAYLOAD_SIZE,
-            );
-            for (index, &kind_byte) in kind_bytes.iter().enumerate() {
-                let payload = &mut *tree.nodes.data.as_ptr().add(index);
-                let bytes = &mut *ptr::from_mut(payload).cast::<[u8; NODE_PAYLOAD_SIZE]>();
-                let kind = std::mem::transmute::<u8, NodeKind>(kind_byte);
-                crate::generated::ast_payload::swap_payload_endian(bytes, kind);
-            }
-            ptr::copy_nonoverlapping(
-                kind_bytes.as_ptr(),
-                tree.nodes.kind.as_ptr().cast::<u8>(),
-                node_count * NODE_KIND_SIZE,
-            );
-            ptr::copy_nonoverlapping(
-                flag_bytes.as_ptr(),
-                tree.nodes.flags.as_ptr(),
-                node_count * NODE_FLAGS_SIZE,
-            );
-            tree.nodes.len = node_count as u32;
+            copy_ast_tables(&mut tree, &sections);
         }
-        tree.root = Some(NodeId::from_usize(program_index));
-
-        // =================== Extra Data ====================
-        deserialize_extra_data(&mut tree, &buf[extra..strings]);
-
-        // =================== String Pool ====================
-        tree.strings.initialize_extra(&buf[source_end..pool_end]);
-
-        // ================= Source Metadata =================
-        let source_type = match flags & 3 {
-            0 => SourceType::Module,
-            1 => SourceType::Script,
-            2 => SourceType::CommonJs,
-            _ => SourceType::Unambiguous,
-        };
-        let lang = match (flags >> FLAG_LANG_SHIFT) & 7 {
-            0 => Lang::Js,
-            1 => Lang::Ts,
-            2 => Lang::Jsx,
-            3 => Lang::Tsx,
-            4 => Lang::Dts,
-            _ => return Err(DeserializeError("AST buffer contains an unknown language")),
-        };
-        tree.set_source_metadata(source_type, lang);
-
         Ok(BorrowedAst { ast: tree.into() })
     }
 
@@ -624,6 +500,401 @@ pub unsafe fn deserialize_parts<'a>(
     }
 }
 
+/// Deserialize a JavaScript-encoded AST buffer into an owned, mutable AST
+/// backed by `source` and `allocator`, converting UTF-16 spans back to UTF-8.
+///
+/// Internal transport; this API and format do not follow semver.
+///
+/// The buffer's header `source_len` must equal `source.len()`, and its trailing
+/// string section contains only the `string_pool_len` extra bytes indexed at
+/// offsets starting at `source.len()`.
+///
+/// # Safety
+///
+/// `buf` must be produced by `@swc-next/protocol/ast/encode` matching the version
+/// of this crate and follow the [AST transfer protocol](crate::ffi::ast). It must
+/// contain valid node kinds, typed payloads, indices, ranges, string encodings,
+/// and source metadata. `source_utf16_len` must match the UTF-16 length of `source`.
+pub unsafe fn deserialize_owned_with_source<'a>(
+    buf: &[u8],
+    source: &'a str,
+    source_utf16_len: usize,
+    allocator: &'a Allocator,
+) -> Result<AstCtx<'a>, DeserializeError> {
+    let sections = parse_ast_buffer(buf, Some(source.len()))?;
+    let source_utf16_limit = u32::try_from(source_utf16_len)
+        .map_err(|_| DeserializeError("source UTF-16 length exceeds u32"))?;
+
+    // SAFETY: All handles used below belong to this AST and remain valid.
+    let mut tree = unsafe { Ast::new(source, allocator) };
+    tree.reserve(sections.node_count, sections.extra_count);
+
+    // SAFETY: `reserve` allocated `sections.node_count` node slots, and
+    // `parse_ast_buffer` validated every section bound and node kind.
+    unsafe {
+        write_utf8_spans(&mut tree, sections.spans, source, source_utf16_limit);
+        copy_ast_tables(&mut tree, &sections);
+    }
+    Ok(tree.into())
+}
+
+struct AstBufferSections<'a> {
+    node_count: usize,
+    extra_count: usize,
+    program_index: usize,
+    source_type: SourceType,
+    lang: Lang,
+    #[cfg(target_endian = "big")]
+    inline_source: &'a str,
+    spans: &'a [u8],
+    kinds: &'a [u8],
+    flags: &'a [u8],
+    payloads: &'a [u8],
+    extra: &'a [u8],
+    string_pool: &'a [u8],
+}
+
+fn parse_ast_buffer<'a>(
+    buf: &'a [u8],
+    external_source_len: Option<usize>,
+) -> Result<AstBufferSections<'a>, DeserializeError> {
+    #[inline]
+    fn checked_add(left: usize, right: usize) -> Result<usize, DeserializeError> {
+        left.checked_add(right)
+            .ok_or(DeserializeError("AST buffer section offset overflow"))
+    }
+
+    #[inline]
+    fn checked_section_end(
+        start: usize,
+        count: usize,
+        size: usize,
+    ) -> Result<usize, DeserializeError> {
+        checked_add(
+            start,
+            count
+                .checked_mul(size)
+                .ok_or(DeserializeError("AST buffer section length overflow"))?,
+        )
+    }
+
+    // ====================== Header ======================
+    if buf.len() < HEADER_SIZE {
+        return Err(DeserializeError("AST buffer is shorter than its header"));
+    }
+
+    let node_count = read_u32(buf, 0) as usize;
+    let extra_count = read_u32(buf, 4) as usize;
+    let string_pool_len = read_u32(buf, 8) as usize;
+    let source_len = read_u32(buf, 12) as usize;
+    let comment_count = read_u32(buf, 16);
+    let attached_comment_count = read_u32(buf, 20);
+    let diagnostic_count = read_u32(buf, 24);
+    let program_index = read_u32(buf, 28) as usize;
+    let flags = read_u32(buf, 32);
+
+    if comment_count != 0 || attached_comment_count != 0 || diagnostic_count != 0 {
+        return Err(DeserializeError("unsupported AST buffer sections"));
+    }
+
+    // ================== Section Offsets ==================
+    let spans = HEADER_SIZE;
+    let kinds = checked_section_end(spans, node_count, SPAN_SIZE)?;
+    let node_flags = checked_section_end(kinds, node_count, NODE_KIND_SIZE)?;
+    let node_flags_end = checked_section_end(node_flags, node_count, NODE_FLAGS_SIZE)?;
+    let payloads = checked_add(node_flags_end, 7)? & !7;
+    let extra = checked_section_end(payloads, node_count, NODE_PAYLOAD_SIZE)?;
+    let strings = checked_section_end(extra, extra_count, EXTRA_DATA_SIZE)?;
+    let (_inline_source, pool_start) = match external_source_len {
+        Some(expected_len) => {
+            if source_len != expected_len {
+                return Err(DeserializeError(
+                    "AST buffer source length does not match original source",
+                ));
+            }
+            ("", strings)
+        }
+        None => {
+            let source_end = checked_add(strings, source_len)?;
+            if source_end > buf.len() {
+                return Err(DeserializeError(
+                    "AST buffer length does not match its header",
+                ));
+            }
+            let source = std::str::from_utf8(&buf[strings..source_end])
+                .map_err(|_| DeserializeError("AST string source contains invalid UTF-8"))?;
+            (source, source_end)
+        }
+    };
+    let pool_end = checked_add(pool_start, string_pool_len)?;
+    let end = checked_add(pool_end, 3)? & !3;
+    if end != buf.len() {
+        return Err(DeserializeError(
+            "AST buffer length does not match its header",
+        ));
+    }
+    if node_count == 0 || program_index >= node_count {
+        return Err(DeserializeError("AST buffer has an invalid program index"));
+    }
+
+    // ==================== Node Kinds ====================
+    let kind_bytes = &buf[kinds..kinds + node_count];
+    if kind_bytes.iter().any(|&kind| kind >= NodeKind::COUNT) {
+        return Err(DeserializeError("AST buffer contains an unknown node kind"));
+    }
+    if kind_bytes[program_index] != NodeKind::Program as u8 {
+        return Err(DeserializeError("AST root is not a Program"));
+    }
+
+    // ================= Source Metadata =================
+    let source_type = match flags & 3 {
+        0 => SourceType::Module,
+        1 => SourceType::Script,
+        2 => SourceType::CommonJs,
+        _ => SourceType::Unambiguous,
+    };
+    let lang = match (flags >> FLAG_LANG_SHIFT) & 7 {
+        0 => Lang::Js,
+        1 => Lang::Ts,
+        2 => Lang::Jsx,
+        3 => Lang::Tsx,
+        4 => Lang::Dts,
+        _ => return Err(DeserializeError("AST buffer contains an unknown language")),
+    };
+
+    Ok(AstBufferSections {
+        node_count,
+        extra_count,
+        program_index,
+        source_type,
+        lang,
+        #[cfg(target_endian = "big")]
+        inline_source: _inline_source,
+        spans: &buf[spans..kinds],
+        kinds: kind_bytes,
+        flags: &buf[node_flags..node_flags_end],
+        payloads: &buf[payloads..extra],
+        extra: &buf[extra..strings],
+        string_pool: &buf[pool_start..pool_end],
+    })
+}
+
+/// Write UTF-16 wire spans into `tree`, converting them to UTF-8 byte offsets.
+///
+/// # Safety
+///
+/// `tree.nodes.span` must have capacity for `span_bytes.len() / SPAN_SIZE` entries.
+unsafe fn write_utf8_spans(
+    tree: &mut Ast<'_>,
+    span_bytes: &[u8],
+    source: &str,
+    source_utf16_limit: u32,
+) {
+    let utf16_map = build_utf16_to_utf8_map(source, source_utf16_limit as usize);
+    let mut cache = Utf16ToUtf8Cache::new(&utf16_map, source_utf16_limit);
+    let ascii_only = utf16_map.is_empty();
+
+    for (index, chunk) in span_bytes.as_chunks::<SPAN_SIZE>().0.iter().enumerate() {
+        let start = read_u32(chunk, 0);
+        let end = read_u32(chunk, size_of::<u32>());
+        let span = if (start == 0 && end == 0) || start > end || end > source_utf16_limit {
+            Span::new(0, 0)
+        } else if ascii_only {
+            Span::new(start, end)
+        } else {
+            Span::new(cache.convert(start), cache.convert(end))
+        };
+        // SAFETY: Caller reserved at least `span_bytes.len() / SPAN_SIZE` slots.
+        unsafe { tree.nodes.span.as_ptr().add(index).write(span) };
+    }
+}
+
+/// Copy validated payload, kind, flag, extra, string pool, and metadata tables into `tree`.
+///
+/// # Safety
+///
+/// `tree` must have capacity for `sections.node_count` nodes and all `sections.spans`
+/// slots must already be initialized.
+unsafe fn copy_ast_tables(tree: &mut Ast<'_>, sections: &AstBufferSections<'_>) {
+    use std::ptr;
+
+    // =============== Payloads / Kinds / Flags ===============
+    // SAFETY: Caller reserved `sections.node_count` slots and `parse_ast_buffer`
+    // validated every section length and node kind discriminant.
+    unsafe {
+        ptr::copy_nonoverlapping(
+            sections.payloads.as_ptr(),
+            tree.nodes.data.as_ptr().cast::<u8>(),
+            sections.payloads.len(),
+        );
+        #[cfg(target_endian = "big")]
+        for (index, &kind_byte) in sections.kinds.iter().enumerate() {
+            let payload = &mut *tree.nodes.data.as_ptr().add(index);
+            let bytes = &mut *ptr::from_mut(payload).cast::<[u8; NODE_PAYLOAD_SIZE]>();
+            let kind = std::mem::transmute::<u8, NodeKind>(kind_byte);
+            crate::generated::ast_payload::swap_payload_endian(bytes, kind);
+        }
+        ptr::copy_nonoverlapping(
+            sections.kinds.as_ptr(),
+            tree.nodes.kind.as_ptr().cast::<u8>(),
+            sections.kinds.len(),
+        );
+        ptr::copy_nonoverlapping(
+            sections.flags.as_ptr(),
+            tree.nodes.flags.as_ptr(),
+            sections.flags.len(),
+        );
+        tree.nodes.len = sections.node_count as u32;
+    }
+    tree.root = Some(NodeId::from_usize(sections.program_index));
+
+    // =================== Extra Data ====================
+    deserialize_extra_data(tree, sections.extra);
+
+    // =================== String Pool ====================
+    tree.strings.initialize_extra(sections.string_pool);
+
+    // ================= Source Metadata =================
+    tree.set_source_metadata(sections.source_type, sections.lang);
+}
+
+// Each entry records the UTF-16 offset where `utf8_byte - utf16_offset` changes.
+type Utf16ToUtf8Map = Vec<(u32, i32)>;
+
+fn build_utf16_to_utf8_map(source: &str, source_utf16_len: usize) -> Utf16ToUtf8Map {
+    if source.len() == source_utf16_len {
+        return Vec::new();
+    }
+
+    let bytes = source.as_bytes();
+    let mut positions = Vec::new();
+    let mut byte = 0usize;
+    let mut utf16 = 0u32;
+    let mut delta = 0i32;
+
+    while byte < bytes.len() {
+        let chunk_end = (byte + ASCII_SCAN_CHUNK_SIZE).min(bytes.len());
+        if bytes[byte..chunk_end].is_ascii() {
+            utf16 += (chunk_end - byte) as u32;
+            byte = chunk_end;
+            continue;
+        }
+        while byte < chunk_end {
+            match bytes[byte] {
+                0..=0x7f => {
+                    byte += 1;
+                    utf16 += 1;
+                }
+                0xc0..=0xdf => {
+                    byte += 2;
+                    utf16 += 1;
+                    delta += 1;
+                    positions.push((utf16, delta));
+                }
+                0xe0..=0xef => {
+                    byte += 3;
+                    utf16 += 1;
+                    delta += 2;
+                    positions.push((utf16, delta));
+                }
+                0xf0..=0xf4 => {
+                    // A mid-surrogate UTF-16 offset maps back to this scalar's start byte.
+                    positions.push((utf16 + 1, delta - 1));
+                    byte += 4;
+                    utf16 += 2;
+                    delta += 2;
+                    positions.push((utf16, delta));
+                }
+                _ => unreachable!("source is valid UTF-8"),
+            }
+        }
+    }
+    positions
+}
+
+struct Utf16ToUtf8Cache<'a>(OffsetDeltaCache<'a, i32>);
+
+impl<'a> Utf16ToUtf8Cache<'a> {
+    fn new(positions: &'a Utf16ToUtf8Map, source_utf16_len: u32) -> Self {
+        Self(OffsetDeltaCache::new(positions, source_utf16_len))
+    }
+
+    #[inline]
+    fn convert(&mut self, utf16: u32) -> u32 {
+        utf16.wrapping_add_signed(self.0.delta(utf16))
+    }
+}
+
+/// Cache an interval over which an offset-to-offset difference is constant.
+struct OffsetDeltaCache<'a, D: Copy + Default> {
+    positions: &'a [(u32, D)],
+    limit: u32,
+    next: usize,
+    range_start: u32,
+    range_end: u64,
+    delta: D,
+}
+
+impl<'a, D: Copy + Default> OffsetDeltaCache<'a, D> {
+    fn new(positions: &'a [(u32, D)], limit: u32) -> Self {
+        Self {
+            positions,
+            limit,
+            next: 0,
+            range_start: 0,
+            range_end: positions
+                .first()
+                .map_or(u64::from(limit) + 1, |entry| u64::from(entry.0)),
+            delta: D::default(),
+        }
+    }
+
+    #[inline]
+    fn delta(&mut self, offset: u32) -> D {
+        if offset >= self.range_start && u64::from(offset) < self.range_end {
+            return self.delta;
+        }
+        self.delta_slow(offset)
+    }
+
+    #[cold]
+    fn delta_slow(&mut self, offset: u32) -> D {
+        let positions = self.positions;
+        let next = if offset < self.range_start {
+            let mut next = self.next;
+            let limit = next.saturating_sub(8);
+            while next > limit && positions[next - 1].0 > offset {
+                next -= 1;
+            }
+            if next == limit && next > 0 && positions[next - 1].0 > offset {
+                next = positions[..next].partition_point(|&(pos, _)| pos <= offset);
+            }
+            next
+        } else {
+            let mut next = self.next;
+            let limit = (next + 8).min(positions.len());
+            while next < limit && positions[next].0 <= offset {
+                next += 1;
+            }
+            if next == limit {
+                next += positions[next..].partition_point(|&(pos, _)| pos <= offset);
+            }
+            next
+        };
+        self.next = next;
+        if next == 0 {
+            self.range_start = 0;
+            self.delta = D::default();
+        } else {
+            (self.range_start, self.delta) = positions[next - 1];
+        }
+        self.range_end = positions
+            .get(next)
+            .map_or(u64::from(self.limit) + 1, |entry| u64::from(entry.0));
+        self.delta
+    }
+}
+
 // Each entry records the byte offset where the UTF-8 to UTF-16 difference changes.
 type PositionMap = Vec<(u32, u32)>;
 
@@ -669,75 +940,19 @@ fn build_pos_map(source: &str, source_utf16_len: usize) -> (PositionMap, usize) 
 }
 
 /// Cache an interval over which the UTF-8 to UTF-16 difference is constant.
-struct PositionCache<'a> {
-    positions: &'a PositionMap,
-    source_len: u32,
-    next: usize,
-    range_start: u32,
-    range_end: u64,
-    delta: u32,
-}
+struct PositionCache<'a>(OffsetDeltaCache<'a, u32>);
 
 impl<'a> PositionCache<'a> {
     fn new(positions: &'a PositionMap, source_len: u32) -> Self {
-        Self {
-            positions,
-            source_len,
-            next: 0,
-            range_start: 0,
-            range_end: positions
-                .first()
-                .map_or(u64::from(source_len) + 1, |entry| u64::from(entry.0)),
-            delta: 0,
-        }
+        Self(OffsetDeltaCache::new(positions, source_len))
     }
 
     #[inline]
     fn convert(&mut self, byte: u32) -> u32 {
-        if byte > self.source_len {
+        if byte > self.0.limit {
             return byte;
         }
-        if byte >= self.range_start && u64::from(byte) < self.range_end {
-            return byte - self.delta;
-        }
-        self.convert_slow(byte)
-    }
-
-    #[cold]
-    fn convert_slow(&mut self, byte: u32) -> u32 {
-        let positions = self.positions;
-        let next = if byte < self.range_start {
-            let mut next = self.next;
-            let limit = next.saturating_sub(8);
-            while next > limit && positions[next - 1].0 > byte {
-                next -= 1;
-            }
-            if next == limit && next > 0 && positions[next - 1].0 > byte {
-                next = positions[..next].partition_point(|&(offset, _)| offset <= byte);
-            }
-            next
-        } else {
-            let mut next = self.next;
-            let limit = (next + 8).min(positions.len());
-            while next < limit && positions[next].0 <= byte {
-                next += 1;
-            }
-            if next == limit {
-                next += positions[next..].partition_point(|&(offset, _)| offset <= byte);
-            }
-            next
-        };
-        self.next = next;
-        if next == 0 {
-            self.range_start = 0;
-            self.delta = 0;
-        } else {
-            (self.range_start, self.delta) = positions[next - 1];
-        }
-        self.range_end = positions
-            .get(next)
-            .map_or(u64::from(self.source_len) + 1, |entry| u64::from(entry.0));
-        byte - self.delta
+        byte - self.0.delta(byte)
     }
 }
 
@@ -787,7 +1002,6 @@ fn write_bytes_with_length(buf: &mut [u8], pos: &mut usize, bytes: &[u8]) {
     *pos += size;
 }
 
-#[cfg(target_endian = "big")]
 fn deserialize_extra_data(tree: &mut Ast<'_>, bytes: &[u8]) {
     assert!(bytes.len().is_multiple_of(EXTRA_DATA_SIZE));
     let extra_count = bytes.len() / EXTRA_DATA_SIZE;
@@ -799,9 +1013,12 @@ fn deserialize_extra_data(tree: &mut Ast<'_>, bytes: &[u8]) {
     unsafe {
         let destination = tree.extra_data.as_mut_ptr().cast::<u8>();
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), destination, bytes.len());
-        let initialized = slice::from_raw_parts_mut(destination, bytes.len());
-        for word in initialized.as_chunks_mut::<4>().0 {
-            word.reverse();
+        #[cfg(target_endian = "big")]
+        {
+            let initialized = slice::from_raw_parts_mut(destination, bytes.len());
+            for word in initialized.as_chunks_mut::<4>().0 {
+                word.reverse();
+            }
         }
         tree.extra_data.set_len(extra_count);
     }
@@ -813,7 +1030,10 @@ mod tests {
 
     use swc_next_allocator::Allocator;
 
-    use super::{PositionCache, buffer_size, build_pos_map, deserialize_from, serialize_into};
+    use super::{
+        PositionCache, Utf16ToUtf8Cache, buffer_size, build_pos_map, build_utf16_to_utf8_map,
+        deserialize_from, deserialize_owned_with_source, serialize_into,
+    };
     use crate::{Ast, AstCtx, Diagnostic, GetSpan, Label, Severity, Span, SubRange};
 
     #[test]
@@ -1034,6 +1254,92 @@ mod tests {
         assert_eq!(u32_at(&buffer, diagnostic + 29), 2); // label end
         assert_eq!(u32_at(&buffer, diagnostic + 33), 3); // label message length
         assert_eq!(&buffer[diagnostic + 37..diagnostic + 40], b"abc");
+    }
+
+    #[test]
+    fn utf16_to_utf8_mapping() {
+        let source = "😀aé中z";
+        let utf16_len = source.encode_utf16().count();
+        let map = build_utf16_to_utf8_map(source, utf16_len);
+        let mut cache = Utf16ToUtf8Cache::new(&map, utf16_len as u32);
+        assert_eq!(
+            (0..=utf16_len as u32)
+                .map(|utf16| cache.convert(utf16))
+                .collect::<Vec<_>>(),
+            vec![0, 0, 4, 5, 7, 10, 11]
+        );
+        // Backwards lookup exercises reverse cache scan.
+        assert_eq!(cache.convert(3), 5);
+        assert_eq!(cache.convert(0), 0);
+        assert_eq!(cache.convert(6), 11);
+    }
+
+    #[test]
+    fn deserialize_owned_unicode_and_mutation() {
+        let source = "éa😀b";
+        let source_utf16_len = source.encode_utf16().count();
+        let allocator = Allocator::new();
+        // SAFETY: All handles used below belong to this AST and remain valid.
+        let mut ast = unsafe { Ast::new(source, &allocator) };
+        let label = ast.add_utf8("extra_name");
+        let ident = ast.expr_identifier_reference(Span::new(2, 3), label);
+        let stmt = ast.stmt_expression_statement(Span::new(2, 8), ident);
+        let body = ast.add_sub_range([stmt]);
+        let program = ast.program(Span::new(0, 8), SubRange::empty(), body, None);
+        ast.set_root_program(program);
+
+        let ast = AstCtx::from(ast);
+        let mut buffer = vec![0; buffer_size(&ast, &[])];
+        serialize_into(&ast, &[], &mut buffer, source_utf16_len);
+
+        let decoded_allocator = Allocator::new();
+        // SAFETY: `buffer` was serialized with `source` and `source_utf16_len`.
+        let mut decoded = unsafe {
+            deserialize_owned_with_source(&buffer, source, source_utf16_len, &decoded_allocator)
+        }
+        .unwrap();
+        // SAFETY: All decoded handles below are used only with `decoded`.
+        let tree = unsafe { decoded.ast_mut() };
+        assert_eq!(tree.source(), source);
+        let root = tree.root_program();
+        assert_eq!(root.span(tree), Span::new(0, 8));
+        let stmt = root.body(tree).get_node(tree, 0).unwrap();
+        assert_eq!(stmt.span(tree), Span::new(2, 8));
+        let expr_stmt = stmt.as_expression_statement(tree).unwrap();
+        let ident = expr_stmt
+            .expression(tree)
+            .as_identifier_reference(tree)
+            .unwrap();
+        assert_eq!(ident.span(tree), Span::new(2, 3));
+        assert_eq!(tree.get_utf8(ident.name(tree)), "extra_name");
+
+        // Verify the deserialized AST is mutable and can allocate new strings/nodes.
+        let appended = tree.add_utf8("mutated");
+        assert_eq!(tree.get_utf8(appended), "mutated");
+        assert_eq!(tree.get_utf8(ident.name(tree)), "extra_name");
+    }
+
+    #[test]
+    fn deserialize_owned_rejects_mismatched_source_len() {
+        let allocator = Allocator::new();
+        // SAFETY: All handles used below belong to this AST and remain valid.
+        let mut ast = unsafe { Ast::new("abc", &allocator) };
+        let program = ast.program(Span::new(0, 3), SubRange::empty(), SubRange::empty(), None);
+        ast.set_root_program(program);
+
+        let ast = AstCtx::from(ast);
+        let mut buffer = vec![0; buffer_size(&ast, &[])];
+        serialize_into(&ast, &[], &mut buffer, 3);
+
+        let decoded_allocator = Allocator::new();
+        // SAFETY: `buffer` is valid for "abc" (len 3), rejected for "abcd" (len 4).
+        let err = unsafe { deserialize_owned_with_source(&buffer, "abcd", 4, &decoded_allocator) }
+            .err()
+            .unwrap();
+        assert_eq!(
+            err.to_string(),
+            "AST buffer source length does not match original source"
+        );
     }
 
     struct AlignedBuffer {
