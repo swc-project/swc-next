@@ -142,7 +142,7 @@ pub fn serialize_into(
     }
     // SAFETY: Serialization only reads handles and storage belonging to this AST.
     let tree = unsafe { tree.ast() };
-    let (positions, first_non_ascii_pos) = build_pos_map(tree.source(), source_utf16_len);
+    let (positions, first_non_ascii_pos) = build_utf8_to_utf16_map(tree.source(), source_utf16_len);
 
     // ====================== Header ======================
     let node_count = u32::try_from(tree.node_count()).expect("AST node count exceeds u32");
@@ -184,7 +184,7 @@ pub fn serialize_into(
             tree.node_count() * SPAN_SIZE,
         )
     };
-    let mut cache = PositionCache::new(&positions, source_len);
+    let mut cache = Utf8ToUtf16Cache::new(&positions, source_len);
     if positions.is_empty() && cfg!(target_endian = "little") {
         write(buf, &mut pos, spans);
     } else {
@@ -303,8 +303,8 @@ pub fn serialize_diagnostics(
     if buf.len() < required || diagnostics.is_empty() {
         return required;
     }
-    let (positions, _) = build_pos_map(source, source_utf16_len);
-    let mut cache = PositionCache::new(&positions, source.len() as u32);
+    let (positions, _) = build_utf8_to_utf16_map(source, source_utf16_len);
+    let mut cache = Utf8ToUtf16Cache::new(&positions, source.len() as u32);
     let mut pos = 0;
     write_diagnostics(diagnostics, buf, &mut pos, &mut cache);
     debug_assert_eq!(pos, required);
@@ -315,7 +315,7 @@ fn write_diagnostics(
     diagnostics: &[Diagnostic],
     buf: &mut [u8],
     pos: &mut usize,
-    cache: &mut PositionCache<'_>,
+    cache: &mut Utf8ToUtf16Cache<'_>,
 ) {
     for diagnostic in diagnostics {
         write(buf, pos, &[diagnostic.severity as u8]);
@@ -762,53 +762,22 @@ unsafe fn copy_ast_tables(tree: &mut Ast<'_>, sections: &AstBufferSections<'_>) 
 type Utf16ToUtf8Map = Vec<(u32, i32)>;
 
 fn build_utf16_to_utf8_map(source: &str, source_utf16_len: usize) -> Utf16ToUtf8Map {
-    if source.len() == source_utf16_len {
-        return Vec::new();
-    }
-
-    let bytes = source.as_bytes();
     let mut positions = Vec::new();
-    let mut byte = 0usize;
-    let mut utf16 = 0u32;
-    let mut delta = 0i32;
+    let mut delta = 0u32;
 
-    while byte < bytes.len() {
-        let chunk_end = (byte + ASCII_SCAN_CHUNK_SIZE).min(bytes.len());
-        if bytes[byte..chunk_end].is_ascii() {
-            utf16 += (chunk_end - byte) as u32;
-            byte = chunk_end;
-            continue;
+    for_each_non_ascii_scalar(source, source_utf16_len, |byte, len| {
+        let utf16 = byte as u32 - delta;
+        if len == 4 {
+            // A mid-surrogate UTF-16 offset maps back to this scalar's start byte.
+            positions.push((utf16 + 1, delta as i32 - 1));
+            delta += 2;
+            positions.push((utf16 + 2, delta as i32));
+        } else {
+            delta += (len - 1) as u32;
+            positions.push((utf16 + 1, delta as i32));
         }
-        while byte < chunk_end {
-            match bytes[byte] {
-                0..=0x7f => {
-                    byte += 1;
-                    utf16 += 1;
-                }
-                0xc0..=0xdf => {
-                    byte += 2;
-                    utf16 += 1;
-                    delta += 1;
-                    positions.push((utf16, delta));
-                }
-                0xe0..=0xef => {
-                    byte += 3;
-                    utf16 += 1;
-                    delta += 2;
-                    positions.push((utf16, delta));
-                }
-                0xf0..=0xf4 => {
-                    // A mid-surrogate UTF-16 offset maps back to this scalar's start byte.
-                    positions.push((utf16 + 1, delta - 1));
-                    byte += 4;
-                    utf16 += 2;
-                    delta += 2;
-                    positions.push((utf16, delta));
-                }
-                _ => unreachable!("source is valid UTF-8"),
-            }
-        }
-    }
+    });
+
     positions
 }
 
@@ -895,19 +864,19 @@ impl<'a, D: Copy + Default> OffsetDeltaCache<'a, D> {
     }
 }
 
-// Each entry records the byte offset where the UTF-8 to UTF-16 difference changes.
-type PositionMap = Vec<(u32, u32)>;
-
-fn build_pos_map(source: &str, source_utf16_len: usize) -> (PositionMap, usize) {
+/// Visit each non-ASCII UTF-8 scalar in `source` with its byte offset and byte length.
+#[inline]
+fn for_each_non_ascii_scalar(
+    source: &str,
+    source_utf16_len: usize,
+    mut f: impl FnMut(usize, usize),
+) {
     if source.len() == source_utf16_len {
-        return (Vec::new(), source.len());
+        return;
     }
 
     let bytes = source.as_bytes();
-    let mut positions = Vec::new();
     let mut byte = 0;
-    let mut delta = 0;
-    let mut first_non_ascii = source.len();
     while byte < bytes.len() {
         let chunk_end = (byte + ASCII_SCAN_CHUNK_SIZE).min(bytes.len());
         if bytes[byte..chunk_end].is_ascii() {
@@ -923,27 +892,41 @@ fn build_pos_map(source: &str, source_utf16_len: usize) -> (PositionMap, usize) 
                 _ => unreachable!("source is valid UTF-8"),
             };
             if len > 1 {
-                first_non_ascii = first_non_ascii.min(byte);
-                // Match the existing mapping even for offsets inside a UTF-8 scalar.
-                for offset in 1..len {
-                    if len == 4 && offset == 3 {
-                        continue;
-                    }
-                    delta += 1;
-                    positions.push(((byte + offset) as u32, delta));
-                }
+                f(byte, len);
             }
             byte += len;
         }
     }
+}
+
+// Each entry records the byte offset where the UTF-8 to UTF-16 difference changes.
+type Utf8ToUtf16Map = Vec<(u32, u32)>;
+
+fn build_utf8_to_utf16_map(source: &str, source_utf16_len: usize) -> (Utf8ToUtf16Map, usize) {
+    let mut positions = Vec::new();
+    let mut delta = 0u32;
+
+    for_each_non_ascii_scalar(source, source_utf16_len, |byte, len| {
+        // Match the existing mapping even for offsets inside a UTF-8 scalar.
+        // A 4-byte scalar occupies two UTF-16 units, so byte + 3 advances UTF-16 by 1.
+        let extra = if len == 4 { 2 } else { len - 1 };
+        for offset in 1..=extra {
+            delta += 1;
+            positions.push(((byte + offset) as u32, delta));
+        }
+    });
+
+    let first_non_ascii = positions
+        .first()
+        .map_or(source.len(), |&(pos, _)| pos as usize - 1);
     (positions, first_non_ascii)
 }
 
 /// Cache an interval over which the UTF-8 to UTF-16 difference is constant.
-struct PositionCache<'a>(OffsetDeltaCache<'a, u32>);
+struct Utf8ToUtf16Cache<'a>(OffsetDeltaCache<'a, u32>);
 
-impl<'a> PositionCache<'a> {
-    fn new(positions: &'a PositionMap, source_len: u32) -> Self {
+impl<'a> Utf8ToUtf16Cache<'a> {
+    fn new(positions: &'a Utf8ToUtf16Map, source_len: u32) -> Self {
         Self(OffsetDeltaCache::new(positions, source_len))
     }
 
@@ -1031,8 +1014,8 @@ mod tests {
     use swc_next_allocator::Allocator;
 
     use super::{
-        PositionCache, Utf16ToUtf8Cache, buffer_size, build_pos_map, build_utf16_to_utf8_map,
-        deserialize_from, deserialize_owned_with_source, serialize_into,
+        Utf8ToUtf16Cache, Utf16ToUtf8Cache, buffer_size, build_utf8_to_utf16_map,
+        build_utf16_to_utf8_map, deserialize_from, deserialize_owned_with_source, serialize_into,
     };
     use crate::{Ast, AstCtx, Diagnostic, GetSpan, Label, Severity, Span, SubRange};
 
@@ -1136,14 +1119,14 @@ mod tests {
 
     #[test]
     fn position_map() {
-        let (ascii, first) = build_pos_map("abc", 3);
+        let (ascii, first) = build_utf8_to_utf16_map("abc", 3);
         assert!(ascii.is_empty());
         assert_eq!(first, 3);
 
         let source = "aé中😀z";
-        let (map, first) = build_pos_map(source, source.encode_utf16().count());
+        let (map, first) = build_utf8_to_utf16_map(source, source.encode_utf16().count());
         assert_eq!(first, 1);
-        let mut cache = PositionCache::new(&map, source.len() as u32);
+        let mut cache = Utf8ToUtf16Cache::new(&map, source.len() as u32);
         assert_eq!(
             (0..=source.len() as u32)
                 .map(|byte| cache.convert(byte))
@@ -1156,8 +1139,8 @@ mod tests {
     #[test]
     fn position_cache() {
         let source = format!("a{}z", "é".repeat(20));
-        let (map, _) = build_pos_map(&source, source.encode_utf16().count());
-        let mut cache = PositionCache::new(&map, source.len() as u32);
+        let (map, _) = build_utf8_to_utf16_map(&source, source.encode_utf16().count());
+        let mut cache = Utf8ToUtf16Cache::new(&map, source.len() as u32);
 
         assert_eq!(cache.convert(0), 0);
         assert_eq!(cache.convert(1), 1);
