@@ -417,10 +417,13 @@ fn read_expression(ty: &AstType, schema: &Schema, byte_loc: &str, i32_loc: Optio
         }
         AstType::SubRange(range) => {
             let inner = &schema.types[range.inner_type_id];
-            let holes = matches!(inner, AstType::Option(_));
             let start = read_i32(byte_loc, i32_loc, 0);
             let end = read_i32(byte_loc, i32_loc, 1);
-            format!("nodeArray({start}, {end}, {holes})")
+            if matches!(inner, AstType::Option(_)) {
+                format!("nodeArrayHoles({start}, {end})")
+            } else {
+                format!("nodeArray({start}, {end})")
+            }
         }
         AstType::Option(option) => match &schema.types[option.inner_type_id] {
             AstType::Struct(_) | AstType::Enum(_) => {
@@ -1172,15 +1175,29 @@ const DECODE_PREAMBLE: &str = r#"
   const optionalEnum = (index, value) =>
     value === 0xff ? null : ENUMS[index][value];
   const optionalNode = index => index === NULL ? null : node(index);
-  const nodeArray = (start, end, holes) => {
-    const result = new Array(end - start);
-    for (let i = start; i < end; i++) {
-      const index = _i32[extraI32 + i];
-      result[i - start] = holes && index === NULL ? null : node(index);
+  const nodeArray = (start, end) => {
+    const len = end - start;
+    if (len === 0) return [];
+    const result = new Array(len);
+    const base = extraI32 + start;
+    for (let i = 0; i < len; i++) {
+      result[i] = node(_i32[base + i]);
+    }
+    return result;
+  };
+  const nodeArrayHoles = (start, end) => {
+    const len = end - start;
+    if (len === 0) return [];
+    const result = new Array(len);
+    const base = extraI32 + start;
+    for (let i = 0; i < len; i++) {
+      const index = _i32[base + i];
+      result[i] = index === NULL ? null : node(index);
     }
     return result;
   };
   const nodeArrayPair = (firstStart, firstEnd, secondStart, secondEnd) => {
+    if (firstStart === firstEnd) return nodeArray(secondStart, secondEnd);
     const result = new Array(firstEnd - firstStart + secondEnd - secondStart);
     let out = 0;
     for (let i = firstStart; i < firstEnd; i++) {
