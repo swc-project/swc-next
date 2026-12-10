@@ -170,6 +170,77 @@ const nodeArrayPair = (firstStart, firstEnd, secondStart, secondEnd) => {
   }
   return result;
 };
+const nodeArrayRest = (start, end, restIndex) => {
+  const len = end - start;
+  const total = len + (restIndex === NULL ? 0 : 1);
+  if (total === 0) return [];
+  const result = new Array(total);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    result[i] = node(_i32[base + i]);
+  }
+  if (restIndex !== NULL) result[len] = node(restIndex);
+  return result;
+};
+const nodeArrayHolesRest = (start, end, restIndex) => {
+  const len = end - start;
+  const total = len + (restIndex === NULL ? 0 : 1);
+  if (total === 0) return [];
+  const result = new Array(total);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    const index = _i32[base + i];
+    result[i] = index === NULL ? null : node(index);
+  }
+  if (restIndex !== NULL) result[len] = node(restIndex);
+  return result;
+};
+function formalParameter(index) {
+  const spanI32 = 10 + (index << 1);
+  const end = _i32[spanI32 + 1];
+  const payloadI32 = payloadsI32 + (index << 1);
+  let result, extraId;
+        extraId = _i32[payloadI32 + 1];
+        const f_pattern = node(_i32[payloadI32]);
+        const f_initializer = optionalNode(_i32[extraI32 + extraId + 3]);
+        const left = f_pattern;
+        if (f_initializer === null) {
+          result = left;
+          result.end = end;
+        } else {
+          result = { type: "AssignmentPattern", start: left.start, end, left, right: f_initializer };
+        }
+  return result;
+}
+function recordParameterSpan(params, index) {
+  const spanI32 = 10 + (index << 1);
+  const start = _i32[spanI32];
+  const end = _i32[spanI32 + 1];
+  if (start !== 0 || end !== 0) parameterSpans.set(params, [start, end]);
+}
+
+const formalParameters = index => {
+  const payloadI32 = payloadsI32 + (index << 1);
+  const restIndex = _i32[payloadI32];
+  const extraId = _i32[payloadI32 + 1];
+  const start = _i32[extraI32 + extraId];
+  const end = _i32[extraI32 + extraId + 1];
+  const len = end - start;
+  const total = len + (restIndex === NULL ? 0 : 1);
+  if (total === 0) {
+    const empty = [];
+    if (parameterSpans !== undefined) recordParameterSpan(empty, index);
+    return empty;
+  }
+  const result = new Array(total);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    result[i] = formalParameter(_i32[base + i]);
+  }
+  if (restIndex !== NULL) result[len] = node(restIndex);
+  if (parameterSpans !== undefined) recordParameterSpan(result, index);
+  return result;
+};
 
 const node = (/* @swc-next-pife-start */ function node(index) {
   const spanI32 = 10 + (index << 1);
@@ -254,11 +325,19 @@ const node = (/* @swc-next-pife-start */ function node(index) {
       }
       case 10: {
         extraId = _i32[payloadI32 + 1];
-        const f_cooked = ((s = _i32[extraI32 + extraId]) === (e = _i32[extraI32 + extraId + 1]) ? "" : sourceBytes === undefined && s < sourceLength ? source.slice(start, end) : str(s, e));
-        const f_raw = sourceBytes === undefined ? source.slice(start, end).replace(/\r\n?/g, "\n") : str(_i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 2 + 1]);
         const f_tail = (bytes[nodeFlags + index] & 1) !== 0;
         const f_isCookedUndefined = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
-        result = { type: "TemplateElement", start, end, value: { raw: f_raw, cooked: f_isCookedUndefined ? null : f_cooked }, tail: f_tail };
+        let raw, cooked;
+        if (sourceBytes === undefined) {
+          const rawSlice = source.slice(start, end);
+          raw = rawSlice.indexOf("\r") === -1 ? rawSlice : rawSlice.replace(/\r\n?/g, "\n");
+          cooked = f_isCookedUndefined ? null : ((s = _i32[extraI32 + extraId]) === (e = _i32[extraI32 + extraId + 1]) ? "" : s < sourceLength ? rawSlice : str(s, e));
+        } else {
+          raw = str(_i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 2 + 1]);
+          cooked = f_isCookedUndefined ? null : str(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
+        }
+        const value = { raw, cooked };
+        result = { type: "TemplateElement", start, end, value, tail: f_tail };
         break;
       }
       case 11: {
@@ -306,18 +385,14 @@ const node = (/* @swc-next-pife-start */ function node(index) {
       }
       case 18: {
         extraId = _i32[payloadI32 + 1];
-        const f_elements = nodeArrayHoles(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
-        const f_rest = optionalNode(_i32[payloadI32]);
-        if (f_rest !== null) f_elements.push(f_rest);
-        result = { type: "ArrayPattern", start, end, elements: f_elements };
+        const elements = nodeArrayHolesRest(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1], _i32[payloadI32]);
+        result = { type: "ArrayPattern", start, end, elements };
         break;
       }
       case 19: {
         extraId = _i32[payloadI32 + 1];
-        const f_properties = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
-        const f_rest = optionalNode(_i32[payloadI32]);
-        if (f_rest !== null) f_properties.push(f_rest);
-        result = { type: "ObjectPattern", start, end, properties: f_properties };
+        const properties = nodeArrayRest(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1], _i32[payloadI32]);
+        result = { type: "ObjectPattern", start, end, properties };
         break;
       }
       case 20: {
@@ -601,16 +676,16 @@ const node = (/* @swc-next-pife-start */ function node(index) {
         extraId = _i32[payloadI32 + 1];
         const f_functionType = ENUM_10[(bytes[nodeFlags + index] & 1)];
         const f_id = optionalNode(_i32[payloadI32]);
-        const f_params = node(_i32[extraI32 + extraId + 2]);
         const f_body = node(_i32[extraI32 + extraId + 4]);
         const f_generator = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
         const f_async = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
+        const params = formalParameters(_i32[extraI32 + extraId + 2]);
         result = {
           type: f_functionType, start, end,
           id: f_id,
           generator: f_generator,
           async: f_async,
-          params: f_params.params,
+          params,
           body: f_body,
           expression: false,
         };
@@ -649,14 +724,7 @@ const node = (/* @swc-next-pife-start */ function node(index) {
         break;
       }
       case 58: {
-        extraId = _i32[payloadI32 + 1];
-        const f_items = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
-        const f_rest = optionalNode(_i32[payloadI32]);
-        if (f_rest !== null) f_items.push(f_rest);
-        if (parameterSpans !== undefined && (start !== 0 || end !== 0)) {
-          parameterSpans.set(f_items, [start, end]);
-        }
-        result = { params: f_items };
+        result = { params: formalParameters(index) };
         break;
       }
       case 59: {
@@ -716,12 +784,12 @@ const node = (/* @swc-next-pife-start */ function node(index) {
         extraId = _i32[payloadI32 + 1];
         const f_expression = (bytes[nodeFlags + index] & 1) !== 0;
         const f_async = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
-        const f_params = node(_i32[extraI32 + extraId]);
         const f_body = node(_i32[extraI32 + extraId + 2]);
+        const params = formalParameters(_i32[extraI32 + extraId]);
         result = {
           type: "ArrowFunctionExpression", start, end,
           id: null, generator: false, async: f_async,
-          params: f_params.params,
+          params,
           body: f_body, expression: f_expression,
         };
         break;

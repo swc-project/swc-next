@@ -42,7 +42,7 @@ const ENUM_17 = ["method", "get", "set"]; // TsMethodSignatureKind
 const ENUM_18 = ["namespace", "module"]; // TsModuleDeclarationKind
 const ENUM_19 = [null, true, "+", "-"]; // TsMappedTypeModifier
 const DEEP_AST = {};
-const HOT_KIND_MAP = new Uint8Array([0,0,2,3,4,0,5,6,0,0,0,1,0,1,1,0,0,0,0,0,0,7,8,9,10,0,11,12,13,14,0,0,0,0,0,0,0,0,0,0,15,16,0,0,0,0,0,0,0,0,0,0,0,17,18,0,0,0,19,0,0,20,21,0,22,23,0,0,24,25,0,0,0,0,0,0,0,26,27,0,0,0,0,0,0,0,0,0,0,28,0,0,0,0,0,0,29,0,0,0,0,0,0,0,30,0,0,0,0,0,31,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,32,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,33,34,35,0,0,0,36,0,0,37,0,38,0,39,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]);
+const HOT_KIND_MAP = new Uint8Array([0,0,2,3,4,0,5,6,0,0,0,1,0,1,1,0,0,0,0,0,0,7,8,9,10,0,11,12,13,14,0,0,0,0,0,0,0,0,0,0,15,16,0,0,0,0,0,0,0,0,0,0,0,17,18,0,0,0,0,0,0,19,20,0,21,22,0,0,23,24,0,0,0,0,0,0,0,25,26,0,0,0,0,0,0,0,0,0,0,27,0,0,0,0,0,0,28,0,0,0,0,0,0,0,29,0,0,0,0,0,30,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,31,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,32,33,34,0,0,0,35,0,0,36,0,37,0,38,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]);
 
 function decodePool(poolBytes) {
   const length = poolBytes.length;
@@ -178,6 +178,105 @@ const nodeArrayPair = (firstStart, firstEnd, secondStart, secondEnd) => {
   }
   return result;
 };
+const nodeArrayRest = (start, end, restIndex) => {
+  const len = end - start;
+  const total = len + (restIndex === NULL ? 0 : 1);
+  if (total === 0) return [];
+  const result = new Array(total);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    result[i] = node(_i32[base + i]);
+  }
+  if (restIndex !== NULL) result[len] = node(restIndex);
+  return result;
+};
+const nodeArrayHolesRest = (start, end, restIndex) => {
+  const len = end - start;
+  const total = len + (restIndex === NULL ? 0 : 1);
+  if (total === 0) return [];
+  const result = new Array(total);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    const index = _i32[base + i];
+    result[i] = index === NULL ? null : node(index);
+  }
+  if (restIndex !== NULL) result[len] = node(restIndex);
+  return result;
+};
+function attachTypeAnnotation(target, typeAnnotation) {
+  target.typeAnnotation = typeAnnotation;
+  target.end = typeAnnotation.end;
+}
+function formalParameter(index) {
+  const spanI32 = 10 + (index << 1);
+  const end = _i32[spanI32 + 1];
+  const payloadI32 = payloadsI32 + (index << 1);
+  let result, extraId;
+        extraId = _i32[payloadI32 + 1];
+        const f_pattern = node(_i32[payloadI32]);
+        const f_typeAnnotation = optionalNode(_i32[extraI32 + extraId + 2]);
+        const f_initializer = optionalNode(_i32[extraI32 + extraId + 3]);
+        const f_optional = (bytes[nodeFlags + index] & 1) !== 0;
+        const decStart = _i32[extraI32 + extraId], decEnd = _i32[extraI32 + extraId + 1];
+        const pDecorators = decStart === decEnd ? null : nodeArray(decStart, decEnd);
+        if (f_initializer === null) {
+          f_pattern.optional = f_optional;
+          if (f_typeAnnotation !== null) f_pattern.typeAnnotation = f_typeAnnotation;
+          f_pattern.end = end;
+          if (pDecorators !== null) f_pattern.decorators = pDecorators;
+          result = f_pattern;
+        } else {
+          const left = f_pattern;
+          left.optional = f_optional;
+          if (f_typeAnnotation !== null) {
+            left.typeAnnotation = f_typeAnnotation;
+            left.end = f_typeAnnotation.end;
+          } else if (f_optional) {
+            left.end += 1;
+          }
+          result = {
+            type: "AssignmentPattern", start: left.start, end,
+            left, right: f_initializer,
+            decorators: pDecorators ?? [], optional: false, typeAnnotation: null,
+          };
+        }
+  return result;
+}
+function recordParameterSpan(params, index) {
+  const spanI32 = 10 + (index << 1);
+  const start = _i32[spanI32];
+  const end = _i32[spanI32 + 1];
+  if (start !== 0 || end !== 0) parameterSpans.set(params, [start, end]);
+}
+
+const formalParameters = (index, thisParamIndex) => {
+  const payloadI32 = payloadsI32 + (index << 1);
+  const restIndex = _i32[payloadI32];
+  const extraId = _i32[payloadI32 + 1];
+  const start = _i32[extraI32 + extraId];
+  const end = _i32[extraI32 + extraId + 1];
+  const len = end - start;
+  const hasThis = thisParamIndex === NULL ? 0 : 1;
+  const total = hasThis + len + (restIndex === NULL ? 0 : 1);
+  if (total === 0) {
+    const empty = [];
+    if (parameterSpans !== undefined) recordParameterSpan(empty, index);
+    return empty;
+  }
+  const result = new Array(total);
+  let out = 0;
+  if (hasThis !== 0) result[out++] = nodeAll(thisParamIndex);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    const itemIndex = _i32[base + i];
+    result[out++] = bytes[kinds + itemIndex] === 59
+      ? formalParameter(itemIndex)
+      : nodeAll(itemIndex);
+  }
+  if (restIndex !== NULL) result[out] = nodeAll(restIndex);
+  if (parameterSpans !== undefined) recordParameterSpan(result, index);
+  return result;
+};
 
 const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index, typeOverride) {
   const spanI32 = 10 + (index << 1);
@@ -283,8 +382,7 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index, typeOverride
         const f_typeAnnotation = optionalNode(_i32[extraI32 + extraId]);
         const f_init = optionalNode(_i32[extraI32 + extraId + 1]);
         const f_definite = (bytes[nodeFlags + index] & 1) !== 0;
-        f_id.typeAnnotation = f_typeAnnotation;
-        f_id.end = f_typeAnnotation?.end ?? f_id.end;
+        if (f_typeAnnotation !== null) attachTypeAnnotation(f_id, f_typeAnnotation);
         result = { type: "VariableDeclarator", start, end, id: f_id, init: f_init, definite: f_definite };
         break;
       }
@@ -322,29 +420,18 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index, typeOverride
         break;
       }
       case 19: {
-        extraId = _i32[payloadI32 + 1];
-        const f_items = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
-        const f_rest = optionalNode(_i32[payloadI32]);
-        if (f_rest !== null) f_items.push(f_rest);
-        if (parameterSpans !== undefined && (start !== 0 || end !== 0)) {
-          parameterSpans.set(f_items, [start, end]);
-        }
-        result = { params: f_items };
-        break;
-      }
-      case 20: {
         result = { type: "ArrayExpression", start, end,
           elements: nodeArrayHoles(_i32[payloadI32], _i32[payloadI32 + 1]),
         };
         break;
       }
-      case 21: {
+      case 20: {
         result = { type: "ObjectExpression", start, end,
           properties: nodeArray(_i32[payloadI32], _i32[payloadI32 + 1]),
         };
         break;
       }
-      case 22: {
+      case 21: {
         result = { type: "Property", start, end,
           key: nodeHot(_i32[payloadI32]),
           value: nodeHot(_i32[payloadI32 + 1]),
@@ -356,13 +443,13 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index, typeOverride
         };
         break;
       }
-      case 23: {
+      case 22: {
         result = { type: "ParenthesizedExpression", start, end,
           expression: nodeHot(_i32[payloadI32]),
         };
         break;
       }
-      case 24: {
+      case 23: {
         result = { type: "MemberExpression", start, end,
           object: nodeHot(_i32[payloadI32]),
           property: nodeHot(_i32[payloadI32 + 1]),
@@ -371,7 +458,7 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index, typeOverride
         };
         break;
       }
-      case 25: {
+      case 24: {
         extraId = _i32[payloadI32 + 1];
         result = { type: "CallExpression", start, end,
           callee: nodeHot(_i32[payloadI32]),
@@ -382,7 +469,7 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index, typeOverride
         if (pureCalls !== undefined && ((bytes[nodeFlags + index] >> 1) & 1) !== 0) pureCalls.add(result);
         break;
       }
-      case 26: {
+      case 25: {
         extraId = _i32[payloadI32 + 1];
         result = { type: "ImportDeclaration", start, end,
           specifiers: nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]),
@@ -393,7 +480,7 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index, typeOverride
         };
         break;
       }
-      case 27: {
+      case 26: {
         result = { type: "ImportSpecifier", start, end,
           imported: nodeHot(_i32[payloadI32]),
           local: nodeHot(_i32[payloadI32 + 1]),
@@ -401,31 +488,31 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index, typeOverride
         };
         break;
       }
-      case 28: {
+      case 27: {
         result = { type: "TSTypeAnnotation", start, end,
           typeAnnotation: nodeHot(_i32[payloadI32]),
         };
         break;
       }
-      case 29: {
+      case 28: {
         result = { type: "TSStringKeyword", start, end,
         };
         break;
       }
-      case 30: {
+      case 29: {
         result = { type: "TSTypeReference", start, end,
           typeName: nodeHot(_i32[payloadI32]),
           typeArguments: optionalNode(_i32[payloadI32 + 1]),
         };
         break;
       }
-      case 31: {
+      case 30: {
         result = { type: "TSTypeParameterInstantiation", start, end,
           params: nodeArray(_i32[payloadI32], _i32[payloadI32 + 1]),
         };
         break;
       }
-      case 32: {
+      case 31: {
         result = { type: "TSPropertySignature", start, end,
           key: nodeHot(_i32[payloadI32]),
           typeAnnotation: optionalNode(_i32[payloadI32 + 1]),
@@ -437,7 +524,7 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index, typeOverride
         };
         break;
       }
-      case 33: {
+      case 32: {
         extraId = _i32[payloadI32 + 1];
         result = { type: "JSXElement", start, end,
           openingElement: nodeHot(_i32[payloadI32]),
@@ -446,7 +533,7 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index, typeOverride
         };
         break;
       }
-      case 34: {
+      case 33: {
         extraId = _i32[payloadI32 + 1];
         result = { type: "JSXOpeningElement", start, end,
           name: nodeHot(_i32[payloadI32]),
@@ -456,32 +543,32 @@ const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index, typeOverride
         };
         break;
       }
-      case 35: {
+      case 34: {
         result = { type: "JSXClosingElement", start, end,
           name: nodeHot(_i32[payloadI32]),
         };
         break;
       }
-      case 36: {
+      case 35: {
         result = { type: "JSXIdentifier", start, end,
           name: sourceBytes === undefined && _i32[payloadI32] < sourceLength ? source.slice(start, end) : str(_i32[payloadI32], _i32[payloadI32 + 1]),
         };
         break;
       }
-      case 37: {
+      case 36: {
         result = { type: "JSXAttribute", start, end,
           name: nodeHot(_i32[payloadI32]),
           value: optionalNode(_i32[payloadI32 + 1]),
         };
         break;
       }
-      case 38: {
+      case 37: {
         result = { type: "JSXExpressionContainer", start, end,
           expression: nodeHot(_i32[payloadI32]),
         };
         break;
       }
-      case 39: {
+      case 38: {
         const valueStart = _i32[payloadI32];
         const valueEnd = _i32[payloadI32 + 1];
         let raw, value;
@@ -591,12 +678,20 @@ const nodeAll = (/* @swc-next-pife-start */ function nodeAll(index, typeOverride
       }
       case 10: {
         extraId = _i32[payloadI32 + 1];
-        const f_cooked = ((s = _i32[extraI32 + extraId]) === (e = _i32[extraI32 + extraId + 1]) ? "" : sourceBytes === undefined && s < sourceLength ? source.slice(start, end) : str(s, e));
-        const f_raw = sourceBytes === undefined ? source.slice(start, end) : str(_i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 2 + 1]);
         const f_tail = (bytes[nodeFlags + index] & 1) !== 0;
         const f_isCookedUndefined = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
+        let raw, cooked;
+        if (sourceBytes === undefined) {
+          const rawSlice = source.slice(start, end);
+          raw = rawSlice;
+          cooked = f_isCookedUndefined ? null : ((s = _i32[extraI32 + extraId]) === (e = _i32[extraI32 + extraId + 1]) ? "" : s < sourceLength ? rawSlice : str(s, e));
+        } else {
+          raw = str(_i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 2 + 1]);
+          cooked = f_isCookedUndefined ? null : str(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
+        }
+        const value = { raw, cooked };
         const emptySpan = start === 0 && end === 0;
-        result = { type: "TemplateElement", start: emptySpan ? 0 : start - 1, end: emptySpan ? 0 : f_tail ? end + 1 : end + 2, value: { raw: f_raw, cooked: f_isCookedUndefined ? null : f_cooked }, tail: f_tail };
+        result = { type: "TemplateElement", start: emptySpan ? 0 : start - 1, end: emptySpan ? 0 : f_tail ? end + 1 : end + 2, value, tail: f_tail };
         break;
       }
       case 11: {
@@ -663,18 +758,14 @@ const nodeAll = (/* @swc-next-pife-start */ function nodeAll(index, typeOverride
       }
       case 18: {
         extraId = _i32[payloadI32 + 1];
-        const f_elements = nodeArrayHoles(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
-        const f_rest = optionalNode(_i32[payloadI32]);
-        if (f_rest !== null) f_elements.push(f_rest);
-        result = { type: "ArrayPattern", start, end, elements: f_elements, decorators: [], optional: false, typeAnnotation: null };
+        const elements = nodeArrayHolesRest(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1], _i32[payloadI32]);
+        result = { type: "ArrayPattern", start, end, elements, decorators: [], optional: false, typeAnnotation: null };
         break;
       }
       case 19: {
         extraId = _i32[payloadI32 + 1];
-        const f_properties = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
-        const f_rest = optionalNode(_i32[payloadI32]);
-        if (f_rest !== null) f_properties.push(f_rest);
-        result = { type: "ObjectPattern", start, end, properties: f_properties, decorators: [], optional: false, typeAnnotation: null };
+        const properties = nodeArrayRest(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1], _i32[payloadI32]);
+        result = { type: "ObjectPattern", start, end, properties, decorators: [], optional: false, typeAnnotation: null };
         break;
       }
       case 20: {
@@ -754,8 +845,7 @@ const nodeAll = (/* @swc-next-pife-start */ function nodeAll(index, typeOverride
         const f_typeAnnotation = optionalNode(_i32[extraI32 + extraId]);
         const f_init = optionalNode(_i32[extraI32 + extraId + 1]);
         const f_definite = (bytes[nodeFlags + index] & 1) !== 0;
-        f_id.typeAnnotation = f_typeAnnotation;
-        f_id.end = f_typeAnnotation?.end ?? f_id.end;
+        if (f_typeAnnotation !== null) attachTypeAnnotation(f_id, f_typeAnnotation);
         result = { type: "VariableDeclarator", start, end, id: f_id, init: f_init, definite: f_definite };
         break;
       }
@@ -827,10 +917,7 @@ const nodeAll = (/* @swc-next-pife-start */ function nodeAll(index, typeOverride
         const f_param = optionalNode(_i32[payloadI32]);
         const f_typeAnnotation = optionalNode(_i32[extraI32 + extraId]);
         const f_body = node(_i32[extraI32 + extraId + 1]);
-        if (f_param !== null) {
-          f_param.typeAnnotation = f_typeAnnotation;
-          f_param.end = f_typeAnnotation?.end ?? f_param.end;
-        }
+        if (f_param !== null && f_typeAnnotation !== null) attachTypeAnnotation(f_param, f_typeAnnotation);
         result = { type: "CatchClause", start, end, param: f_param, body: f_body };
         break;
       }
@@ -1003,19 +1090,17 @@ const nodeAll = (/* @swc-next-pife-start */ function nodeAll(index, typeOverride
         const f_functionType = ENUM_10[(bytes[nodeFlags + index] & 1)];
         const f_id = optionalNode(_i32[payloadI32]);
         const f_typeParameters = optionalNode(_i32[extraI32 + extraId]);
-        const f_thisParam = optionalNode(_i32[extraI32 + extraId + 1]);
-        const f_params = node(_i32[extraI32 + extraId + 2]);
         const f_returnType = optionalNode(_i32[extraI32 + extraId + 3]);
         const f_body = node(_i32[extraI32 + extraId + 4]);
         const f_generator = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
         const f_async = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
-        if (f_thisParam !== null) f_params.params.unshift(f_thisParam);
+        const params = formalParameters(_i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 1]);
         result = {
           type: f_functionType, start, end,
           id: f_id,
           generator: f_generator,
           async: f_async,
-          params: f_params.params,
+          params,
           body: f_body,
           expression: false,
           typeParameters: f_typeParameters,
@@ -1057,38 +1142,36 @@ const nodeAll = (/* @swc-next-pife-start */ function nodeAll(index, typeOverride
         break;
       }
       case 58: {
-        extraId = _i32[payloadI32 + 1];
-        const f_items = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
-        const f_rest = optionalNode(_i32[payloadI32]);
-        if (f_rest !== null) f_items.push(f_rest);
-        if (parameterSpans !== undefined && (start !== 0 || end !== 0)) {
-          parameterSpans.set(f_items, [start, end]);
-        }
-        result = { params: f_items };
+        result = { params: formalParameters(index, NULL) };
         break;
       }
       case 59: {
         extraId = _i32[payloadI32 + 1];
-        const f_decorators = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
         const f_pattern = node(_i32[payloadI32]);
         const f_typeAnnotation = optionalNode(_i32[extraI32 + extraId + 2]);
         const f_initializer = optionalNode(_i32[extraI32 + extraId + 3]);
         const f_optional = (bytes[nodeFlags + index] & 1) !== 0;
+        const decStart = _i32[extraI32 + extraId], decEnd = _i32[extraI32 + extraId + 1];
+        const pDecorators = decStart === decEnd ? null : nodeArray(decStart, decEnd);
         if (f_initializer === null) {
           f_pattern.optional = f_optional;
-          f_pattern.typeAnnotation = f_typeAnnotation;
+          if (f_typeAnnotation !== null) f_pattern.typeAnnotation = f_typeAnnotation;
           f_pattern.end = end;
-          f_pattern.decorators = f_decorators;
+          if (pDecorators !== null) f_pattern.decorators = pDecorators;
           result = f_pattern;
         } else {
           const left = f_pattern;
           left.optional = f_optional;
-          left.typeAnnotation = f_typeAnnotation;
-          left.end = f_typeAnnotation?.end ?? (f_optional ? left.end + 1 : left.end);
+          if (f_typeAnnotation !== null) {
+            left.typeAnnotation = f_typeAnnotation;
+            left.end = f_typeAnnotation.end;
+          } else if (f_optional) {
+            left.end += 1;
+          }
           result = {
             type: "AssignmentPattern", start: left.start, end,
             left, right: f_initializer,
-            decorators: f_decorators, optional: false, typeAnnotation: null,
+            decorators: pDecorators ?? [], optional: false, typeAnnotation: null,
           };
         }
         break;
@@ -1142,13 +1225,13 @@ const nodeAll = (/* @swc-next-pife-start */ function nodeAll(index, typeOverride
         const f_expression = (bytes[nodeFlags + index] & 1) !== 0;
         const f_async = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
         const f_typeParameters = optionalNode(_i32[payloadI32]);
-        const f_params = node(_i32[extraI32 + extraId]);
         const f_returnType = optionalNode(_i32[extraI32 + extraId + 1]);
         const f_body = node(_i32[extraI32 + extraId + 2]);
+        const params = formalParameters(_i32[extraI32 + extraId], NULL);
         result = {
           type: "ArrowFunctionExpression", start, end,
           id: null, generator: false, async: f_async,
-          params: f_params.params,
+          params,
           body: f_body, expression: f_expression,
           typeParameters: f_typeParameters,
           returnType: f_returnType,
@@ -1318,20 +1401,18 @@ const nodeAll = (/* @swc-next-pife-start */ function nodeAll(index, typeOverride
         extraId = _i32[payloadI32 + 1];
         const f_id = optionalNode(_i32[payloadI32]);
         const f_typeParameters = optionalNode(_i32[extraI32 + extraId]);
-        const f_thisParam = optionalNode(_i32[extraI32 + extraId + 1]);
-        const f_params = node(_i32[extraI32 + extraId + 2]);
         const f_returnType = optionalNode(_i32[extraI32 + extraId + 3]);
         const f_generator = (bytes[nodeFlags + index] & 1) !== 0;
         const f_async = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
         const f_declare = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
-        if (f_thisParam !== null) f_params.params.unshift(f_thisParam);
+        const params = formalParameters(_i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 1]);
         result = {
           type: typeOverride ?? "TSDeclareFunction",
           start, end,
           id: f_id,
           generator: f_generator,
           async: f_async,
-          params: f_params.params,
+          params,
           body: null,
           expression: false,
           typeParameters: f_typeParameters,
@@ -1614,14 +1695,12 @@ const nodeAll = (/* @swc-next-pife-start */ function nodeAll(index, typeOverride
       case 128: {
         extraId = _i32[payloadI32 + 1];
         const f_typeParameters = optionalNode(_i32[payloadI32]);
-        const f_thisParam = optionalNode(_i32[extraI32 + extraId]);
-        const f_params = node(_i32[extraI32 + extraId + 1]);
         const f_returnType = node(_i32[extraI32 + extraId + 2]);
-        if (f_thisParam !== null) f_params.params.unshift(f_thisParam);
+        const params = formalParameters(_i32[extraI32 + extraId + 1], _i32[extraI32 + extraId]);
         result = {
           type: "TSFunctionType", start, end,
           typeParameters: f_typeParameters,
-          params: f_params.params,
+          params,
           returnType: f_returnType,
         };
         break;
@@ -1629,14 +1708,14 @@ const nodeAll = (/* @swc-next-pife-start */ function nodeAll(index, typeOverride
       case 129: {
         extraId = _i32[payloadI32 + 1];
         const f_typeParameters = optionalNode(_i32[payloadI32]);
-        const f_params = node(_i32[extraI32 + extraId]);
         const f_returnType = node(_i32[extraI32 + extraId + 1]);
         const f_abstract = (bytes[nodeFlags + index] & 1) !== 0;
+        const params = formalParameters(_i32[extraI32 + extraId], NULL);
         result = {
           type: "TSConstructorType", start, end,
           abstract: f_abstract,
           typeParameters: f_typeParameters,
-          params: f_params.params,
+          params,
           returnType: f_returnType,
         };
         break;
@@ -1688,13 +1767,11 @@ const nodeAll = (/* @swc-next-pife-start */ function nodeAll(index, typeOverride
         extraId = _i32[payloadI32 + 1];
         const f_key = node(_i32[payloadI32]);
         const f_typeParameters = optionalNode(_i32[extraI32 + extraId]);
-        const f_thisParam = optionalNode(_i32[extraI32 + extraId + 1]);
-        const f_params = node(_i32[extraI32 + extraId + 2]);
         const f_returnType = optionalNode(_i32[extraI32 + extraId + 3]);
         const f_kind = ENUM_17[(bytes[nodeFlags + index] & 3)];
         const f_computed = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
         const f_optional = ((bytes[nodeFlags + index] >> 3) & 1) !== 0;
-        if (f_thisParam !== null) f_params.params.unshift(f_thisParam);
+        const params = formalParameters(_i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 1]);
         result = {
           type: "TSMethodSignature", start, end,
           key: f_key,
@@ -1702,7 +1779,7 @@ const nodeAll = (/* @swc-next-pife-start */ function nodeAll(index, typeOverride
           optional: f_optional,
           kind: f_kind,
           typeParameters: f_typeParameters,
-          params: f_params.params,
+          params,
           returnType: f_returnType,
           accessibility: null,
           readonly: false,
@@ -1713,14 +1790,12 @@ const nodeAll = (/* @swc-next-pife-start */ function nodeAll(index, typeOverride
       case 135: {
         extraId = _i32[payloadI32 + 1];
         const f_typeParameters = optionalNode(_i32[payloadI32]);
-        const f_thisParam = optionalNode(_i32[extraI32 + extraId]);
-        const f_params = node(_i32[extraI32 + extraId + 1]);
         const f_returnType = optionalNode(_i32[extraI32 + extraId + 2]);
-        if (f_thisParam !== null) f_params.params.unshift(f_thisParam);
+        const params = formalParameters(_i32[extraI32 + extraId + 1], _i32[extraI32 + extraId]);
         result = {
           type: "TSCallSignatureDeclaration", start, end,
           typeParameters: f_typeParameters,
-          params: f_params.params,
+          params,
           returnType: f_returnType,
         };
         break;
@@ -1728,12 +1803,12 @@ const nodeAll = (/* @swc-next-pife-start */ function nodeAll(index, typeOverride
       case 136: {
         extraId = _i32[payloadI32 + 1];
         const f_typeParameters = optionalNode(_i32[payloadI32]);
-        const f_params = node(_i32[extraI32 + extraId]);
         const f_returnType = optionalNode(_i32[extraI32 + extraId + 1]);
+        const params = formalParameters(_i32[extraI32 + extraId], NULL);
         result = {
           type: "TSConstructSignatureDeclaration", start, end,
           typeParameters: f_typeParameters,
-          params: f_params.params,
+          params,
           returnType: f_returnType,
         };
         break;

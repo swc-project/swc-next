@@ -30,7 +30,6 @@ const HOT_TS_NODE_KINDS: &[&str] = &[
     "ObjectExpression",
     "TsTypeAnnotation",
     "ExpressionStatement",
-    "FormalParameters",
     "BinaryExpression",
     "TsTypeReference",
     "NumericLiteral",
@@ -62,6 +61,7 @@ const HOT_TS_NODE_KINDS: &[&str] = &[
 ];
 
 pub fn estree_decoder(schema: &Schema) -> Vec<RawOutput> {
+    assert_formal_parameters_layout(schema);
     let mut outputs = Vec::new();
     for (is_ts, suffix, name) in [(false, "js", "decodeJs"), (true, "ts", "decodeTs")] {
         outputs.push(RawOutput {
@@ -71,6 +71,31 @@ pub fn estree_decoder(schema: &Schema) -> Vec<RawOutput> {
     }
 
     outputs
+}
+
+fn assert_formal_parameters_layout(schema: &Schema) {
+    let formal = schema
+        .types
+        .iter()
+        .find_map(|ty| match ty {
+            AstType::Struct(ast) if ast.name == "FormalParameters" => Some(ast),
+            _ => None,
+        })
+        .expect("FormalParameters struct must exist in schema");
+    assert_eq!(formal.layout.extra_start_offset(), Some(4));
+    for (idx, field) in formal.fields.iter().enumerate() {
+        match field.name.as_str() {
+            "items" => assert!(matches!(
+                formal.layout.fields[idx],
+                FieldLocation::Extra { index: 0 }
+            )),
+            "rest" => assert!(matches!(
+                formal.layout.fields[idx],
+                FieldLocation::Payload { offset: 0, .. }
+            )),
+            _ => {}
+        }
+    }
 }
 
 fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
@@ -97,6 +122,8 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
     output.push('\n');
     let mut hot_cases = String::new();
     let mut all_cases = String::new();
+    let mut formal_param_fn = String::new();
+    let mut formal_param_kind: Option<usize> = None;
     let mut hot_kind_map = [0u8; 256];
     let mut next_hot_slot: u8 = 2; // 0 = cold, 1 = merged Identifier kinds
     let mut ident_emitted = false;
@@ -112,9 +139,13 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         if !is_ts && ty.name.starts_with("Ts") {
             continue;
         }
+        if ty.name == "FormalParameter" {
+            formal_param_kind = Some(kind);
+            write_formal_parameter_fn(&mut formal_param_fn, ty, schema, is_ts);
+        }
         if is_ts {
             write_node_case(&mut all_cases, kind, ty, schema, true);
-            if HOT_TS_NODE_KINDS.contains(&ty.name.as_str()) {
+            if ty.name != "FormalParameter" && HOT_TS_NODE_KINDS.contains(&ty.name.as_str()) {
                 if matches!(
                     ty.name.as_str(),
                     "IdentifierReference" | "BindingIdentifier" | "IdentifierName"
@@ -149,6 +180,18 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
     }
     output.push_str(DECODE_HELPERS);
     output.push_str(MODULE_STATE_AND_ARRAY_HELPERS);
+    if is_ts {
+        output.push_str(TS_ATTACH_TYPE_HELPER);
+    }
+    output.push_str(&formal_param_fn);
+    let fp_kind = formal_param_kind.expect("FormalParameter kind must exist");
+    output.push_str(
+        &(if is_ts {
+            TS_FORMAL_PARAMETERS_HELPER.replace("__FP_KIND__", &fp_kind.to_string())
+        } else {
+            JS_FORMAL_PARAMETERS_HELPER.to_string()
+        }),
+    );
     if is_ts {
         let hot_dispatch =
             format!("\nconst nodeHot = ({PIFE_START} function nodeHot(index, typeOverride)");
@@ -215,6 +258,19 @@ fn write_node_case(
     is_ts: bool,
 ) {
     writeln!(output, "      case {kind}: {{").unwrap();
+    write_node_body(output, ast, schema, is_ts);
+    writeln!(output, "        break;\n      }}").unwrap();
+}
+
+fn write_node_body(output: &mut String, ast: &AstStruct, schema: &Schema, is_ts: bool) {
+    if ast.name == "FormalParameters" {
+        if is_ts {
+            output.push_str("        result = { params: formalParameters(index, NULL) };\n");
+        } else {
+            output.push_str("        result = { params: formalParameters(index) };\n");
+        }
+        return;
+    }
     if ast.name == "RegExpLiteral" {
         output.push_str(
             "        const separator = sourceBytes === undefined ? source.lastIndexOf(\"/\", end - 1) : 0;\n",
@@ -276,7 +332,8 @@ fn write_node_case(
                 fields.push(DecodedField {
                     name: estree_field_name(&ast.name, &field.name),
                     expression,
-                    range: None,
+                    word_pair: None,
+                    raw_i32: None,
                 });
                 continue;
             }
@@ -371,17 +428,27 @@ fn write_node_case(
             _ => read_expression(field_ty, schema, &byte_loc, i32_loc.as_deref()),
         };
         let field_name = estree_field_name(&ast.name, &field.name);
-        let range = matches!(field_ty, AstType::SubRange(_)).then(|| {
-            format!(
-                "{}, {}",
+        let word_pair = match field_ty {
+            AstType::SubRange(_) => true,
+            AstType::Primitive(p) if matches!(p.name, "AstUtf8" | "AstWtf8") => true,
+            _ => false,
+        }
+        .then(|| {
+            (
                 read_i32(&byte_loc, i32_loc.as_deref(), 0),
-                read_i32(&byte_loc, i32_loc.as_deref(), 1)
+                read_i32(&byte_loc, i32_loc.as_deref(), 1),
             )
         });
+        let raw_i32 = matches!(
+            field_ty,
+            AstType::Struct(_) | AstType::Enum(_) | AstType::Option(_) | AstType::SubRange(_)
+        )
+        .then(|| read_i32(&byte_loc, i32_loc.as_deref(), 0));
         fields.push(DecodedField {
             name: field_name,
             expression,
-            range,
+            word_pair,
+            raw_i32,
         });
     }
 
@@ -410,14 +477,13 @@ fn write_node_case(
         }
     }
     output.push_str(&body);
-    writeln!(output, "        break;").unwrap();
-    writeln!(output, "      }}").unwrap();
 }
 
 struct DecodedField {
     name: String,
     expression: String,
-    range: Option<String>,
+    word_pair: Option<(String, String)>,
+    raw_i32: Option<String>,
 }
 
 fn read_expression(ty: &AstType, schema: &Schema, byte_loc: &str, i32_loc: Option<&str>) -> String {
@@ -609,6 +675,23 @@ fn is_special_node(name: &str) -> bool {
     )
 }
 
+fn field_raw_i32<'a>(fields: &'a [DecodedField], name: &str) -> &'a str {
+    fields
+        .iter()
+        .find(|f| f.name == name)
+        .and_then(|f| f.raw_i32.as_deref())
+        .unwrap_or_else(|| panic!("missing {name} raw i32 field"))
+}
+
+fn field_word_pair<'a>(fields: &'a [DecodedField], name: &str) -> (&'a str, &'a str) {
+    fields
+        .iter()
+        .find(|f| f.name == name)
+        .and_then(|f| f.word_pair.as_ref())
+        .map(|(start, end)| (start.as_str(), end.as_str()))
+        .unwrap_or_else(|| panic!("missing {name} 2-word field"))
+}
+
 fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], is_ts: bool) {
     let mut body = String::new();
     {
@@ -633,22 +716,33 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
         }
         "FormalParameter" => {
             if is_ts {
+                let (dec_start, dec_end) = field_word_pair(fields, "decorators");
+                writeln!(
+                    output,
+                    "        const decStart = {dec_start}, decEnd = {dec_end};"
+                )
+                .unwrap();
                 output.push_str(
-                    r#"        if (f_initializer === null) {
+                    r#"        const pDecorators = decStart === decEnd ? null : nodeArray(decStart, decEnd);
+        if (f_initializer === null) {
           f_pattern.optional = f_optional;
-          f_pattern.typeAnnotation = f_typeAnnotation;
+          if (f_typeAnnotation !== null) f_pattern.typeAnnotation = f_typeAnnotation;
           f_pattern.end = end;
-          f_pattern.decorators = f_decorators;
+          if (pDecorators !== null) f_pattern.decorators = pDecorators;
           result = f_pattern;
         } else {
           const left = f_pattern;
           left.optional = f_optional;
-          left.typeAnnotation = f_typeAnnotation;
-          left.end = f_typeAnnotation?.end ?? (f_optional ? left.end + 1 : left.end);
+          if (f_typeAnnotation !== null) {
+            left.typeAnnotation = f_typeAnnotation;
+            left.end = f_typeAnnotation.end;
+          } else if (f_optional) {
+            left.end += 1;
+          }
           result = {
             type: "AssignmentPattern", start: left.start, end,
             left, right: f_initializer,
-            decorators: f_decorators, optional: false, typeAnnotation: null,
+            decorators: pDecorators ?? [], optional: false, typeAnnotation: null,
           };
         }
 "#,
@@ -669,14 +763,14 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
         }
         "VariableDeclarator" => {
             output.push_str(if is_ts {
-                "        f_id.typeAnnotation = f_typeAnnotation;\n        f_id.end = f_typeAnnotation?.end ?? f_id.end;\n        result = { type: \"VariableDeclarator\", start, end, id: f_id, init: f_init, definite: f_definite };\n"
+                "        if (f_typeAnnotation !== null) attachTypeAnnotation(f_id, f_typeAnnotation);\n        result = { type: \"VariableDeclarator\", start, end, id: f_id, init: f_init, definite: f_definite };\n"
             } else {
                 "        result = { type: \"VariableDeclarator\", start, end, id: f_id, init: f_init };\n"
             });
         }
         "CatchClause" => {
             output.push_str(if is_ts {
-                "        if (f_param !== null) {\n          f_param.typeAnnotation = f_typeAnnotation;\n          f_param.end = f_typeAnnotation?.end ?? f_param.end;\n        }\n        result = { type: \"CatchClause\", start, end, param: f_param, body: f_body };\n"
+                "        if (f_param !== null && f_typeAnnotation !== null) attachTypeAnnotation(f_param, f_typeAnnotation);\n        result = { type: \"CatchClause\", start, end, param: f_param, body: f_body };\n"
             } else {
                 "        result = { type: \"CatchClause\", start, end, param: f_param, body: f_body };\n"
             });
@@ -688,17 +782,19 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
         result = f_name;
 "#,
         ),
-        "FormalParameters" => output.push_str(
-            r#"        if (f_rest !== null) f_items.push(f_rest);
-        if (parameterSpans !== undefined && (start !== 0 || end !== 0)) {
-          parameterSpans.set(f_items, [start, end]);
-        }
-        result = { params: f_items };
-"#,
-        ),
+        "FormalParameters" => unreachable!("handled directly in write_node_body"),
         "Function" => {
+            let params_i32 = field_raw_i32(fields, "params");
             if is_ts {
-                output.push_str("        if (f_thisParam !== null) f_params.params.unshift(f_thisParam);\n");
+                let this_i32 = field_raw_i32(fields, "thisParam");
+                writeln!(
+                    output,
+                    "        const params = formalParameters({params_i32}, {this_i32});"
+                )
+                .unwrap();
+            } else {
+                writeln!(output, "        const params = formalParameters({params_i32});")
+                    .unwrap();
             }
             output.push_str(
                 r#"        result = {
@@ -706,11 +802,8 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
           id: f_id,
           generator: f_generator,
           async: f_async,
-"#,
-            );
-            output.push_str("          params: f_params.params,\n");
-            output.push_str(
-                r#"          body: f_body,
+          params,
+          body: f_body,
           expression: false,
 "#,
             );
@@ -719,15 +812,22 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
             }
             output.push_str("        };\n");
         }
-        "TsFunction" => output.push_str(
-            r#"        if (f_thisParam !== null) f_params.params.unshift(f_thisParam);
-        result = {
+        "TsFunction" => {
+            let params_i32 = field_raw_i32(fields, "params");
+            let this_i32 = field_raw_i32(fields, "thisParam");
+            writeln!(
+                output,
+                "        const params = formalParameters({params_i32}, {this_i32});"
+            )
+            .unwrap();
+            output.push_str(
+                r#"        result = {
           type: typeOverride ?? "TSDeclareFunction",
           start, end,
           id: f_id,
           generator: f_generator,
           async: f_async,
-          params: f_params.params,
+          params,
           body: null,
           expression: false,
           typeParameters: f_typeParameters,
@@ -735,13 +835,25 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
           declare: f_declare,
         };
 "#,
-        ),
+            );
+        }
         "ArrowFunctionExpression" => {
+            let params_i32 = field_raw_i32(fields, "params");
+            if is_ts {
+                writeln!(
+                    output,
+                    "        const params = formalParameters({params_i32}, NULL);"
+                )
+                .unwrap();
+            } else {
+                writeln!(output, "        const params = formalParameters({params_i32});")
+                    .unwrap();
+            }
             output.push_str(
                 r#"        result = {
           type: "ArrowFunctionExpression", start, end,
           id: null, generator: false, async: f_async,
-          params: f_params.params,
+          params,
           body: f_body, expression: f_expression,
 "#,
             );
@@ -793,11 +905,30 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
 "#,
         ),
         "TemplateElement" => {
-            output.push_str(if is_ts {
-                "        const emptySpan = start === 0 && end === 0;\n        result = { type: \"TemplateElement\", start: emptySpan ? 0 : start - 1, end: emptySpan ? 0 : f_tail ? end + 1 : end + 2, value: { raw: f_raw, cooked: f_isCookedUndefined ? null : f_cooked }, tail: f_tail };\n"
+            let (val_s, val_e) = field_word_pair(fields, "cooked");
+            let (raw_s, raw_e) = field_word_pair(fields, "raw");
+            output.push_str("        let raw, cooked;\n        if (sourceBytes === undefined) {\n          const rawSlice = source.slice(start, end);\n");
+            if is_ts {
+                output.push_str("          raw = rawSlice;\n");
             } else {
-                "        result = { type: \"TemplateElement\", start, end, value: { raw: f_raw, cooked: f_isCookedUndefined ? null : f_cooked }, tail: f_tail };\n"
-            });
+                output.push_str("          raw = rawSlice.indexOf(\"\\r\") === -1 ? rawSlice : rawSlice.replace(/\\r\\n?/g, \"\\n\");\n");
+            }
+            writeln!(
+                output,
+                "          cooked = f_isCookedUndefined ? null : ((s = {val_s}) === (e = {val_e}) ? \"\" : s < sourceLength ? rawSlice : str(s, e));"
+            )
+            .unwrap();
+            writeln!(
+                output,
+                "        }} else {{\n          raw = str({raw_s}, {raw_e});\n          cooked = f_isCookedUndefined ? null : str({val_s}, {val_e});\n        }}"
+            )
+            .unwrap();
+            output.push_str("        const value = { raw, cooked };\n");
+            if is_ts {
+                output.push_str("        const emptySpan = start === 0 && end === 0;\n        result = { type: \"TemplateElement\", start: emptySpan ? 0 : start - 1, end: emptySpan ? 0 : f_tail ? end + 1 : end + 2, value, tail: f_tail };\n");
+            } else {
+                output.push_str("        result = { type: \"TemplateElement\", start, end, value, tail: f_tail };\n");
+            }
         }
         "Class" => {
             output.push_str(
@@ -882,22 +1013,31 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
             output.push_str("        };\n");
         }
         "ArrayPattern" => {
-            output.push_str(
-                r#"        if (f_rest !== null) f_elements.push(f_rest);
-"#,
-            );
+            let (elem_start, elem_end) = field_word_pair(fields, "elements");
+            let rest_i32 = field_raw_i32(fields, "rest");
+            writeln!(
+                output,
+                "        const elements = nodeArrayHolesRest({elem_start}, {elem_end}, {rest_i32});"
+            )
+            .unwrap();
             output.push_str(if is_ts {
-                "        result = { type: \"ArrayPattern\", start, end, elements: f_elements, decorators: [], optional: false, typeAnnotation: null };\n"
+                "        result = { type: \"ArrayPattern\", start, end, elements, decorators: [], optional: false, typeAnnotation: null };\n"
             } else {
-                "        result = { type: \"ArrayPattern\", start, end, elements: f_elements };\n"
+                "        result = { type: \"ArrayPattern\", start, end, elements };\n"
             });
         }
         "ObjectPattern" => {
-            output.push_str("        if (f_rest !== null) f_properties.push(f_rest);\n");
+            let (prop_start, prop_end) = field_word_pair(fields, "properties");
+            let rest_i32 = field_raw_i32(fields, "rest");
+            writeln!(
+                output,
+                "        const properties = nodeArrayRest({prop_start}, {prop_end}, {rest_i32});"
+            )
+            .unwrap();
             output.push_str(if is_ts {
-                "        result = { type: \"ObjectPattern\", start, end, properties: f_properties, decorators: [], optional: false, typeAnnotation: null };\n"
+                "        result = { type: \"ObjectPattern\", start, end, properties, decorators: [], optional: false, typeAnnotation: null };\n"
             } else {
-                "        result = { type: \"ObjectPattern\", start, end, properties: f_properties };\n"
+                "        result = { type: \"ObjectPattern\", start, end, properties };\n"
             });
         }
         "JsxText" => output.push_str(
@@ -919,13 +1059,23 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
         | "TsMethodSignature"
         | "TsCallSignatureDeclaration"
         | "TsConstructSignatureDeclaration" => {
+            let params_i32 = field_raw_i32(fields, "params");
             if matches!(
                 name,
                 "TsFunctionType" | "TsMethodSignature" | "TsCallSignatureDeclaration"
             ) {
-                output.push_str(
-                    "        if (f_thisParam !== null) f_params.params.unshift(f_thisParam);\n",
-                );
+                let this_i32 = field_raw_i32(fields, "thisParam");
+                writeln!(
+                    output,
+                    "        const params = formalParameters({params_i32}, {this_i32});"
+                )
+                .unwrap();
+            } else {
+                writeln!(
+                    output,
+                    "        const params = formalParameters({params_i32}, NULL);"
+                )
+                .unwrap();
             }
             writeln!(
                 output,
@@ -947,7 +1097,7 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
             }
             output.push_str(
                 r#"          typeParameters: f_typeParameters,
-          params: f_params.params,
+          params,
           returnType: f_returnType,
 "#,
             );
@@ -995,11 +1145,7 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
     for field in fields {
         if references_field(&body, &field.name) {
             if name == "TsMethodDefinition" && field.name == "value" {
-                let value_index = field
-                    .expression
-                    .strip_prefix("node(")
-                    .and_then(|expression| expression.strip_suffix(')'))
-                    .expect("TS method value must be a node");
+                let value_index = field_raw_i32(fields, "value");
                 writeln!(
                     output,
                     "        const f_value = node({value_index}, \"TSEmptyBodyFunctionExpression\");"
@@ -1019,14 +1165,19 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
 }
 
 fn combined_body_expression(fields: &[DecodedField]) -> String {
-    let range = |name| {
-        fields
-            .iter()
-            .find(|field| field.name == name)
-            .and_then(|field| field.range.as_deref())
-            .unwrap_or_else(|| panic!("missing {name} subrange"))
-    };
-    format!("nodeArrayPair({}, {})", range("directives"), range("body"))
+    let (dir_start, dir_end) = field_word_pair(fields, "directives");
+    let (body_start, body_end) = field_word_pair(fields, "body");
+    format!("nodeArrayPair({dir_start}, {dir_end}, {body_start}, {body_end})")
+}
+
+fn write_formal_parameter_fn(output: &mut String, ast: &AstStruct, schema: &Schema, is_ts: bool) {
+    output.push_str("function formalParameter(index) {\n");
+    output.push_str("  const spanI32 = 10 + (index << 1);\n");
+    output.push_str("  const end = _i32[spanI32 + 1];\n");
+    output.push_str("  const payloadI32 = payloadsI32 + (index << 1);\n");
+    output.push_str("  let result, extraId;\n");
+    write_node_body(output, ast, schema, is_ts);
+    output.push_str("  return result;\n}\n");
 }
 
 fn references_field(body: &str, field: &str) -> bool {
@@ -1198,6 +1349,105 @@ const nodeArrayPair = (firstStart, firstEnd, secondStart, secondEnd) => {
   for (let i = secondStart; i < secondEnd; i++) {
     result[out++] = node(_i32[extraI32 + i]);
   }
+  return result;
+};
+const nodeArrayRest = (start, end, restIndex) => {
+  const len = end - start;
+  const total = len + (restIndex === NULL ? 0 : 1);
+  if (total === 0) return [];
+  const result = new Array(total);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    result[i] = node(_i32[base + i]);
+  }
+  if (restIndex !== NULL) result[len] = node(restIndex);
+  return result;
+};
+const nodeArrayHolesRest = (start, end, restIndex) => {
+  const len = end - start;
+  const total = len + (restIndex === NULL ? 0 : 1);
+  if (total === 0) return [];
+  const result = new Array(total);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    const index = _i32[base + i];
+    result[i] = index === NULL ? null : node(index);
+  }
+  if (restIndex !== NULL) result[len] = node(restIndex);
+  return result;
+};
+"#;
+
+const JS_FORMAL_PARAMETERS_HELPER: &str = r#"function recordParameterSpan(params, index) {
+  const spanI32 = 10 + (index << 1);
+  const start = _i32[spanI32];
+  const end = _i32[spanI32 + 1];
+  if (start !== 0 || end !== 0) parameterSpans.set(params, [start, end]);
+}
+
+const formalParameters = index => {
+  const payloadI32 = payloadsI32 + (index << 1);
+  const restIndex = _i32[payloadI32];
+  const extraId = _i32[payloadI32 + 1];
+  const start = _i32[extraI32 + extraId];
+  const end = _i32[extraI32 + extraId + 1];
+  const len = end - start;
+  const total = len + (restIndex === NULL ? 0 : 1);
+  if (total === 0) {
+    const empty = [];
+    if (parameterSpans !== undefined) recordParameterSpan(empty, index);
+    return empty;
+  }
+  const result = new Array(total);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    result[i] = formalParameter(_i32[base + i]);
+  }
+  if (restIndex !== NULL) result[len] = node(restIndex);
+  if (parameterSpans !== undefined) recordParameterSpan(result, index);
+  return result;
+};
+"#;
+
+const TS_ATTACH_TYPE_HELPER: &str = r#"function attachTypeAnnotation(target, typeAnnotation) {
+  target.typeAnnotation = typeAnnotation;
+  target.end = typeAnnotation.end;
+}
+"#;
+
+const TS_FORMAL_PARAMETERS_HELPER: &str = r#"function recordParameterSpan(params, index) {
+  const spanI32 = 10 + (index << 1);
+  const start = _i32[spanI32];
+  const end = _i32[spanI32 + 1];
+  if (start !== 0 || end !== 0) parameterSpans.set(params, [start, end]);
+}
+
+const formalParameters = (index, thisParamIndex) => {
+  const payloadI32 = payloadsI32 + (index << 1);
+  const restIndex = _i32[payloadI32];
+  const extraId = _i32[payloadI32 + 1];
+  const start = _i32[extraI32 + extraId];
+  const end = _i32[extraI32 + extraId + 1];
+  const len = end - start;
+  const hasThis = thisParamIndex === NULL ? 0 : 1;
+  const total = hasThis + len + (restIndex === NULL ? 0 : 1);
+  if (total === 0) {
+    const empty = [];
+    if (parameterSpans !== undefined) recordParameterSpan(empty, index);
+    return empty;
+  }
+  const result = new Array(total);
+  let out = 0;
+  if (hasThis !== 0) result[out++] = nodeAll(thisParamIndex);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    const itemIndex = _i32[base + i];
+    result[out++] = bytes[kinds + itemIndex] === __FP_KIND__
+      ? formalParameter(itemIndex)
+      : nodeAll(itemIndex);
+  }
+  if (restIndex !== NULL) result[out] = nodeAll(restIndex);
+  if (parameterSpans !== undefined) recordParameterSpan(result, index);
   return result;
 };
 "#;
