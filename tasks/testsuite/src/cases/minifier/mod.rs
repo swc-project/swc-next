@@ -1,3 +1,7 @@
+pub mod swc_minifier;
+pub mod terser_exec;
+pub mod test262_runtime;
+
 use std::{
     collections::BTreeMap,
     fs, io,
@@ -10,30 +14,39 @@ use serde_json::Value;
 use swc_core::ecma::minifier::option::terser::{
     TerserCompressorOptions, TerserInlineOption, TerserSequenceOptions, TerserTopLevelOptions,
 };
-use swc_next_ecma_ast::{Lang, SourceType};
-use swc_next_ecma_minifier::{CompressOptions, DefineValue, MinifierOptions};
+use swc_next_ecma_ast::SourceType;
+use swc_next_ecma_minifier::{CompressOptions, DefineValue, MangleOptions, MinifierOptions};
 
-use super::{Case, MinifierCase, fixtures};
+pub use swc_minifier::SwcMinifierCase;
+pub use terser_exec::TerserMinifierCase;
+
+use super::fixtures;
 use crate::util::read_optional;
 
-const SWC_MINIFIER_DIRS: &[&str] = &["fixture", "pass-1", "pass-default"];
-
-/// SWC minifier fixtures. The reference output is SWC's `output.js`.
-#[derive(Debug)]
-pub struct SwcMinifierCase {
-    path: PathBuf,
-    name: String,
-    input: String,
-    expected: Option<String>,
-    options: MinifierOptions,
-    source_type: SourceType,
+/// Fixture root of SWC's minifier tests, including its terser port.
+pub(super) fn minifier_fixtures() -> PathBuf {
+    fixtures().join("swc/crates/swc_ecma_minifier/tests")
 }
 
-impl SwcMinifierCase {
-    fn try_read() -> io::Result<Vec<Self>> {
-        let root = fixtures().join("swc/crates/swc_ecma_minifier/tests");
+#[derive(Debug)]
+pub(super) struct MinifierFixture {
+    pub(super) path: PathBuf,
+    pub(super) name: String,
+    pub(super) input: String,
+    pub(super) expected: Option<String>,
+    pub(super) options: MinifierOptions,
+    pub(super) runtime_options: MinifierOptions,
+    pub(super) skip_runtime: bool,
+    pub(super) has_expected_stdout: bool,
+    pub(super) has_repeat_stdout: bool,
+    pub(super) source_type: SourceType,
+}
+
+impl MinifierFixture {
+    pub(super) fn read_all(directories: &[&str], reference: &str) -> io::Result<Vec<Self>> {
+        let root = minifier_fixtures();
         let mut cases = Vec::new();
-        for directory in SWC_MINIFIER_DIRS {
+        for directory in directories {
             let suite_root = root.join(directory);
             // The walk skips dot-prefixed directories, which SWC uses to
             // disable fixtures.
@@ -46,12 +59,14 @@ impl SwcMinifierCase {
                 let path = entry.path();
                 let case_dir = path.parent().unwrap();
                 let config = read_config(&suite_root, case_dir)?;
+                let mangle_path = case_dir.join("mangle.json");
+                let has_mangle_file = mangle_path.try_exists()?;
                 // Mangled names are specific to each minifier, so outputs of
-                // mangled fixtures cannot be compared.
-                let expected = if case_dir.join("mangle.json").try_exists()? {
+                // mangled fixtures cannot be compared textually.
+                let expected = if has_mangle_file {
                     None
                 } else {
-                    read_optional(&case_dir.join("output.js"))?
+                    read_optional(&case_dir.join(reference))?
                 };
                 let source_type = if config.module {
                     SourceType::Module
@@ -60,12 +75,31 @@ impl SwcMinifierCase {
                     // contain module syntax.
                     SourceType::Unambiguous
                 };
+                let input = fs::read_to_string(&path)?;
+                let skip_runtime =
+                    config.ie8 || config.drop_console || input.contains("/*#/PURE/*/");
+                let mangle = if has_mangle_file {
+                    read_mangle(&mangle_path)?
+                } else {
+                    None
+                };
+                let options = minifier_options(config);
+                let runtime_options = MinifierOptions {
+                    mangle,
+                    ..options.clone()
+                };
+                let has_expected_stdout = case_dir.join("expected.stdout").try_exists()?;
+                let has_repeat_stdout = case_dir.join("expected.repeat-stdout").try_exists()?;
                 let relative_path = case_dir.strip_prefix(&root).unwrap();
                 cases.push(Self {
                     name: relative_path.to_string_lossy().replace('\\', "/"),
-                    input: fs::read_to_string(&path)?,
+                    input,
                     expected,
-                    options: minifier_options(config),
+                    options,
+                    runtime_options,
+                    skip_runtime,
+                    has_expected_stdout,
+                    has_repeat_stdout,
                     source_type,
                     path,
                 });
@@ -83,12 +117,55 @@ struct TestDefaults {
     defaults: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum MangleConfigFile {
+    Bool(bool),
+    Object(MangleConfigObject),
+}
+
+#[derive(Default, Deserialize)]
+struct MangleConfigObject {
+    #[serde(default)]
+    keep_classnames: bool,
+    #[serde(default)]
+    keep_fnames: bool,
+    #[serde(default)]
+    reserved: Vec<String>,
+    #[serde(default)]
+    toplevel: bool,
+}
+
+fn read_mangle(path: &Path) -> io::Result<Option<MangleOptions>> {
+    let Some(source) = read_optional(path)? else {
+        return Ok(None);
+    };
+    let Ok(config) = serde_json::from_str::<MangleConfigFile>(&source) else {
+        return Ok(Some(MangleOptions::default()));
+    };
+    Ok(match config {
+        MangleConfigFile::Bool(false) => None,
+        MangleConfigFile::Bool(true) => Some(MangleOptions::default()),
+        MangleConfigFile::Object(obj) => Some(MangleOptions {
+            keep_class_names: obj.keep_classnames,
+            keep_fn_names: obj.keep_fnames,
+            props: None,
+            reserved: obj.reserved,
+            top_level: obj.toplevel,
+        }),
+    })
+}
+
 /// Reads the nearest `config.json` within the suite, as SWC does.
 fn read_config(suite_root: &Path, case_dir: &Path) -> io::Result<TerserCompressorOptions> {
     for dir in case_dir.ancestors() {
         if let Some(source) = read_optional(&dir.join("config.json"))? {
-            let mut config: TerserCompressorOptions =
-                serde_json::from_str(&source).map_err(io::Error::other)?;
+            let Ok(mut config) = serde_json::from_str::<TerserCompressorOptions>(&source) else {
+                return Ok(TerserCompressorOptions {
+                    defaults: false,
+                    ..TerserCompressorOptions::default()
+                });
+            };
             let test_defaults: TestDefaults =
                 serde_json::from_str(&source).map_err(io::Error::other)?;
             // SWC's test runner overrides `defaults` to `false` when omitted.
@@ -183,46 +260,4 @@ fn defines<K: AsRef<str>>(
             Some((key.as_ref().to_owned(), value))
         })
         .collect()
-}
-
-impl Case for SwcMinifierCase {
-    const NAME: &'static str = "swc";
-
-    fn read() -> Vec<Self> {
-        Self::try_read().unwrap()
-    }
-
-    fn path(&self) -> &Path {
-        &self.path
-    }
-
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn code(&self) -> &str {
-        &self.input
-    }
-
-    fn source_type(&self) -> SourceType {
-        self.source_type
-    }
-
-    fn lang(&self) -> Lang {
-        Lang::Js
-    }
-
-    fn expects_error(&self) -> bool {
-        false
-    }
-}
-
-impl MinifierCase for SwcMinifierCase {
-    fn minifier_options(&self) -> MinifierOptions {
-        self.options.clone()
-    }
-
-    fn expected_output(&self) -> Option<&str> {
-        self.expected.as_deref()
-    }
 }

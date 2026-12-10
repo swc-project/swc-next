@@ -4,7 +4,7 @@ use testsuite::{
         Case,
         babel::BabelTransformCase,
         babel_parser::BabelParserCase,
-        minifier::SwcMinifierCase,
+        minifier::{SwcMinifierCase, TerserMinifierCase},
         swc_transform::SwcTransformCase,
         test262::Test262Case,
         typescript::{
@@ -16,6 +16,7 @@ use testsuite::{
         Runner,
         codegen::CodegenRunner,
         minifier::MinifierRunner,
+        minifier_runtime::MinifierRuntimeRunner,
         parser::ParserRunner,
         transform::{TransformerV1Runner, TransformerV2Runner},
     },
@@ -29,6 +30,7 @@ enum RunnerName {
     TransformV1,
     TransformV2,
     Minifier,
+    MinifierRuntime,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -39,6 +41,7 @@ enum CaseSet {
     TypeScript,
     Babel,
     Swc,
+    Terser,
 }
 
 #[derive(Parser)]
@@ -106,7 +109,19 @@ fn main() {
         },
         RunnerName::Minifier => match args.case {
             CaseSet::Swc => run_filtered::<MinifierRunner, SwcMinifierCase>(&args.filter),
-            _ => Err("`minifier` runner requires `--case swc`".into()),
+            CaseSet::Terser => run_filtered::<MinifierRunner, TerserMinifierCase>(&args.filter),
+            _ => Err("`minifier` runner requires `--case swc` or `--case terser`".into()),
+        },
+        RunnerName::MinifierRuntime => match args.case {
+            CaseSet::Swc => run_filtered::<MinifierRuntimeRunner, SwcMinifierCase>(&args.filter),
+            CaseSet::Terser => {
+                run_filtered::<MinifierRuntimeRunner, TerserMinifierCase>(&args.filter)
+            }
+            CaseSet::Test262 => run_filtered::<MinifierRuntimeRunner, Test262Case>(&args.filter),
+            _ => Err(
+                "`minifier-runtime` runner requires `--case swc`, `--case terser` or `--case test262`"
+                    .into(),
+            ),
         },
     };
     println!("{:?}", res);
@@ -120,7 +135,7 @@ where
         CaseSet::Test262 => run_filtered::<R, Test262Case>(filter),
         CaseSet::TypeScript => run_filtered::<R, TypeScriptParserCase>(filter),
         CaseSet::Babel => run_filtered::<R, BabelParserCase>(filter),
-        CaseSet::Swc => Err(
+        CaseSet::Swc | CaseSet::Terser => Err(
             "parser/codegen require `--case test262`, `--case typescript` or `--case babel`".into(),
         ),
     }

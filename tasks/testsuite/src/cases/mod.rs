@@ -69,6 +69,42 @@ pub trait MinifierCase: Case {
     fn expected_output(&self) -> Option<&str>;
 }
 
+/// How a runtime minifier differential test is executed and checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuntimeMode {
+    /// Compare stdout between the original source and the minified output.
+    Stdout { require_non_empty: bool },
+    /// Compare stdout across the original source and two minification passes.
+    RepeatStdout,
+    /// Execute a Test262 case (with harness preludes) and compare the outcome
+    /// between the original source and the minified output.
+    Test262,
+}
+
+/// Fixture adapters for the runtime minifier differential runner.
+pub trait MinifierRuntimeCase: Case {
+    fn minifier_options(&self) -> MinifierOptions;
+
+    /// Returns `None` if this case is not eligible for runtime testing.
+    fn runtime_mode(&self) -> Option<RuntimeMode>;
+
+    /// Optional JavaScript prelude injected before executing the case.
+    fn runtime_prelude(&self) -> Option<String> {
+        None
+    }
+
+    /// For negative runtime tests (e.g. Test262 `phase: runtime`), the
+    /// expected error constructor name such as `"TypeError"`.
+    fn expected_runtime_error(&self) -> Option<&str> {
+        None
+    }
+
+    /// Whether the case uses the Test262 `async` flag (`$DONE`).
+    fn is_async(&self) -> bool {
+        false
+    }
+}
+
 pub fn fixtures() -> PathBuf {
     crate_root().join("fixtures")
 }

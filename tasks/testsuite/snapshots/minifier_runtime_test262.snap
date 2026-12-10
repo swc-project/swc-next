@@ -1,0 +1,32 @@
+minifier_runtime * test262
+========================
+Positive Passed: 72284/91727 (78.80%)
+Negative Passed: 64/64 (100.00%)
+Panicked: 0/91791 (0.00%)
+Skipped: 19417/91791 (21.15%)
+Failed: fixtures/test262/test/language/computed-property-names/to-name-side-effects/object.js - minified code threw: The result of `counter++` is `0` Expected SameValue(«1», «0») to be true
+Failed: fixtures/test262/test/language/computed-property-names/to-name-side-effects/object.js - minified code threw: The result of `counter++` is `0` Expected SameValue(«1», «0») to be true
+Failed: fixtures/test262/test/language/expressions/assignment/fn-name-lhs-cover.js - minified code threw: name descriptor value should be ; name value should be 
+Failed: fixtures/test262/test/language/expressions/assignment/fn-name-lhs-cover.js - minified code threw: name descriptor value should be ; name value should be 
+Failed: fixtures/test262/test/language/expressions/class/heritage-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/expressions/class/heritage-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/expressions/class/heritage-async-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/expressions/class/heritage-async-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/definition/constructable-but-no-prototype.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/definition/constructable-but-no-prototype.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/definition/invalid-extends.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/definition/invalid-extends.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/definition/prototype-getter.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/definition/prototype-getter.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/definition/prototype-setter.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/definition/prototype-setter.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/subclass/builtin-objects/Proxy/no-prototype-throws.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/subclass/builtin-objects/Proxy/no-prototype-throws.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/subclass/superclass-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/subclass/superclass-arrow-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/subclass/superclass-async-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/subclass/superclass-async-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/subclass/superclass-async-generator-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/subclass/superclass-async-generator-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/subclass/superclass-generator-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all
+Failed: fixtures/test262/test/language/statements/class/subclass/superclass-generator-function.js - minified code threw: Expected a TypeError to be thrown but no exception was thrown at all

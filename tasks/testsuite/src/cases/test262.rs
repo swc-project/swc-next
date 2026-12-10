@@ -1,6 +1,8 @@
 use std::{
+    collections::HashMap,
     fs::read_to_string,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 use jwalk::WalkDir;
@@ -18,22 +20,36 @@ pub struct Test262Case {
     path: PathBuf,
     code: String,
     source_type: SourceType,
-    expects_error: bool,
+    expected: ExpectedOutcome,
+    includes: Vec<String>,
+    is_async: bool,
+    raw: bool,
     name: &'static str,
+}
+
+#[derive(Debug, Clone)]
+enum ExpectedOutcome {
+    Pass,
+    SyntaxError,
+    ResolutionError,
+    RuntimeError(Option<String>),
 }
 
 #[derive(Debug, Default)]
 struct Meta {
     negative: Option<MetaNegative>,
+    includes: Vec<String>,
     module: bool,
     only_strict: bool,
     no_strict: bool,
     raw: bool,
+    is_async: bool,
 }
 
 #[derive(Debug)]
 struct MetaNegative {
     phase: Phase,
+    error_type: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -54,6 +70,26 @@ impl From<&str> for Phase {
             _ => panic!("invalid meta phase"),
         }
     }
+}
+
+fn harness_files() -> &'static HashMap<String, String> {
+    static HARNESS: OnceLock<HashMap<String, String>> = OnceLock::new();
+    HARNESS.get_or_init(|| {
+        let dir = fixtures().join("test262/harness");
+        let mut map = HashMap::new();
+        if let Ok(entries) = std::fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|s| s.to_str()) == Some("js")
+                    && let Some(name) = path.file_name().and_then(|s| s.to_str())
+                    && let Ok(content) = read_to_string(&path)
+                {
+                    map.insert(name.to_owned(), content);
+                }
+            }
+        }
+        map
+    })
 }
 
 impl Test262Case {
@@ -93,16 +129,31 @@ impl Test262Case {
         let Some(meta) = parse_meta(&code) else {
             return Vec::new();
         };
-        let expects_error = meta
-            .negative
-            .as_ref()
-            .is_some_and(|negative| matches!(negative.phase, Phase::Parse | Phase::Early));
+        let expected = match meta.negative {
+            None => ExpectedOutcome::Pass,
+            Some(MetaNegative {
+                phase: Phase::Parse | Phase::Early,
+                ..
+            }) => ExpectedOutcome::SyntaxError,
+            Some(MetaNegative {
+                phase: Phase::Resolution,
+                ..
+            }) => ExpectedOutcome::ResolutionError,
+            Some(MetaNegative {
+                phase: Phase::Runtime,
+                error_type,
+            }) => ExpectedOutcome::RuntimeError(error_type),
+        };
+
         if meta.module {
             return vec![Self {
                 path,
                 code,
                 source_type: SourceType::Module,
-                expects_error,
+                expected,
+                includes: meta.includes,
+                is_async: meta.is_async,
+                raw: meta.raw,
                 name: "module",
             }];
         }
@@ -113,7 +164,10 @@ impl Test262Case {
                 path: path.clone(),
                 code: code.clone(),
                 source_type: SourceType::Script,
-                expects_error,
+                expected: expected.clone(),
+                includes: meta.includes.clone(),
+                is_async: meta.is_async,
+                raw: meta.raw,
                 name: "sloppy",
             });
         }
@@ -122,7 +176,10 @@ impl Test262Case {
                 path,
                 code: format!("\"use strict\";\n{code}"),
                 source_type: SourceType::Script,
-                expects_error,
+                expected,
+                includes: meta.includes,
+                is_async: meta.is_async,
+                raw: meta.raw,
                 name: "strict",
             });
         }
@@ -147,6 +204,16 @@ fn parse_meta(source: &str) -> Option<Meta> {
         .unwrap_or_default();
     let has_flag = |expected| flags.iter().any(|flag| flag.as_str() == Some(expected));
 
+    let includes = yaml
+        .as_mapping_get("includes")
+        .and_then(Yaml::as_sequence)
+        .map(|seq| {
+            seq.iter()
+                .filter_map(|item| item.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+
     Some(Meta {
         negative: yaml
             .as_mapping_get("negative")
@@ -155,6 +222,7 @@ fn parse_meta(source: &str) -> Option<Meta> {
                 if yaml.as_str() == Some("SyntaxError") {
                     return MetaNegative {
                         phase: Phase::Parse,
+                        error_type: Some("SyntaxError".into()),
                     };
                 }
 
@@ -163,12 +231,18 @@ fn parse_meta(source: &str) -> Option<Meta> {
                         .as_mapping_get("phase")
                         .map(|p| Phase::from(p.as_str().unwrap()))
                         .unwrap_or(Phase::Parse),
+                    error_type: yaml
+                        .as_mapping_get("type")
+                        .and_then(Yaml::as_str)
+                        .map(str::to_owned),
                 }
             }),
+        includes,
         module: has_flag("module"),
         only_strict: has_flag("onlyStrict"),
         no_strict: has_flag("noStrict"),
         raw: has_flag("raw"),
+        is_async: has_flag("async"),
     })
 }
 
@@ -200,6 +274,53 @@ impl Case for Test262Case {
     }
 
     fn expects_error(&self) -> bool {
-        self.expects_error
+        matches!(self.expected, ExpectedOutcome::SyntaxError)
+    }
+}
+
+impl Test262Case {
+    pub fn is_runtime_eligible(&self) -> bool {
+        matches!(
+            self.expected,
+            ExpectedOutcome::Pass | ExpectedOutcome::RuntimeError(_)
+        )
+    }
+
+    pub fn runtime_prelude(&self) -> Option<String> {
+        if self.raw {
+            return None;
+        }
+        let harness = harness_files();
+        let mut prelude = String::new();
+        for name in ["assert.js", "sta.js"] {
+            if let Some(content) = harness.get(name) {
+                prelude.push_str(content);
+                prelude.push('\n');
+            }
+        }
+        if self.is_async
+            && let Some(content) = harness.get("doneprintHandle.js")
+        {
+            prelude.push_str(content);
+            prelude.push('\n');
+        }
+        for name in &self.includes {
+            if let Some(content) = harness.get(name) {
+                prelude.push_str(content);
+                prelude.push('\n');
+            }
+        }
+        Some(prelude)
+    }
+
+    pub fn expected_runtime_error(&self) -> Option<&str> {
+        match &self.expected {
+            ExpectedOutcome::RuntimeError(error_type) => error_type.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn is_async(&self) -> bool {
+        self.is_async
     }
 }

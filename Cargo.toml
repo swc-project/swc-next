@@ -114,6 +114,7 @@ jsonc-parser  = { version = "0.34.2", features = ["serde"] }
 mimalloc      = "0.1.52"
 oxc           = { version = "0.162.0", features = ["ast_visit", "semantic"] }
 oxc_allocator = "0.162.0"
+rquickjs      = { version = "0.15.0", features = ["loader"] }
 saphyr        = "0.4.1"
 tempfile      = "3.27.0"
 tracy-client  = { version = "=0.18.1", features = ["enable", "sampling", "demangle", "system-tracing"] }

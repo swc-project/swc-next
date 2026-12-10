@@ -104,12 +104,12 @@ fn generator_options() -> GeneratorOptions {
     }
 }
 
-struct Minified {
-    code: String,
-    module: bool,
+pub(super) struct Minified {
+    pub(super) code: String,
+    pub(super) module: bool,
 }
 
-fn minify(
+pub(super) fn minify(
     source: &str,
     source_type: SourceType,
     options: MinifierOptions,

@@ -1,0 +1,8 @@
+minifier_runtime * terser
+========================
+Positive Passed: 1064/1285 (82.80%)
+Negative Passed: 0/0 (0.00%)
+Panicked: 0/1285 (0.00%)
+Skipped: 219/1285 (17.04%)
+Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/async/issue_3079/input.js - minified code threw: expecting ';'
+Failed: fixtures/swc/crates/swc_ecma_minifier/tests/terser/compress/global_defs/keyword/input.js - stdout differs: expected "undefined NaN Infinity\\n", got "0 1 2\\n"
