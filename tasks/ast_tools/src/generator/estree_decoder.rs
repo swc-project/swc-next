@@ -14,37 +14,51 @@ const OUTPUT_DIR: &str = "packages/protocol/ast";
 const PIFE_START: &str = "/* @swc-next-pife-start */";
 const PIFE_END: &str = "/* @swc-next-pife-end */";
 
-// TypeScript keeps common small node bodies in a hot dispatcher. TSX and empty
-// programs use the complete dispatcher to avoid unnecessary calls or closures.
-// Both dispatchers recurse through the grammar-selected node function.
-// FormalParameter and Function stay out of the hot switch to limit frame size.
+// TypeScript keeps common small node bodies in a dense hot dispatcher with an
+// O(1) V8 jump table. Identical Identifier kinds share one case, and TSX hot
+// nodes are included so `node` stays monomorphic (`nodeHot`) across TS and TSX.
 const HOT_TS_NODE_KINDS: &[&str] = &[
     "IdentifierReference",
     "IdentifierName",
-    "MemberExpression",
     "BindingIdentifier",
-    "ExpressionStatement",
+    "MemberExpression",
     "CallExpression",
-    "ThisExpression",
-    "AssignmentExpression",
-    "BinaryExpression",
-    "VariableDeclarator",
-    "StringLiteral",
-    "NumericLiteral",
-    "IfStatement",
-    "BlockStatement",
-    "VariableDeclaration",
-    "FormalParameters",
-    "FunctionBody",
-    "ReturnStatement",
-    "LogicalExpression",
     "ObjectProperty",
-    "ArrayExpression",
+    "StringLiteral",
+    "VariableDeclarator",
+    "VariableDeclaration",
     "ObjectExpression",
-    "UnaryExpression",
-    "TsTypeReference",
     "TsTypeAnnotation",
+    "ExpressionStatement",
+    "FormalParameters",
+    "BinaryExpression",
+    "TsTypeReference",
+    "NumericLiteral",
+    "JsxIdentifier",
     "ImportSpecifier",
+    "ArrayExpression",
+    "LogicalExpression",
+    "TsPropertySignature",
+    "ReturnStatement",
+    "FunctionBody",
+    "ImportDeclaration",
+    "JsxAttribute",
+    "TsStringKeyword",
+    "IfStatement",
+    "ConditionalExpression",
+    "JsxExpressionContainer",
+    "BooleanLiteral",
+    "NullLiteral",
+    "TsTypeParameterInstantiation",
+    "ParenthesizedExpression",
+    "JsxText",
+    "BlockStatement",
+    "AssignmentExpression",
+    "UnaryExpression",
+    "ThisExpression",
+    "JsxElement",
+    "JsxOpeningElement",
+    "JsxClosingElement",
 ];
 
 pub fn estree_decoder(schema: &Schema) -> Vec<RawOutput> {
@@ -76,24 +90,11 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
     }
     enums.push_str("\n]);");
     output.push_str(&PREAMBLE.replace("__ENUMS__", &enums));
-    if is_ts {
-        output.push_str("const DEEP_AST = {};\n");
-    }
-    output.push_str(DECODE_HELPERS);
-    writeln!(
-        output,
-        "export const {name} = ({PIFE_START} function {name}(buffer, source, options) {{"
-    )
-    .unwrap();
-    output.push_str(DECODE_PREAMBLE);
-    let dispatch = if is_ts {
-        format!("const nodeHot = ({PIFE_START} function nodeHot(index, typeOverride)")
-    } else {
-        format!("const node = ({PIFE_START} function node(index)")
-    };
-    output.push_str(&NODE_PREAMBLE.replace("function node(index)", &dispatch));
-
+    let mut hot_cases = String::new();
     let mut all_cases = String::new();
+    let mut hot_kind_map = [0u8; 256];
+    let mut next_hot_slot: u8 = 2; // 0 = cold, 1 = merged Identifier kinds
+    let mut ident_emitted = false;
     for (kind, ty) in schema
         .types
         .iter()
@@ -109,14 +110,57 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         if is_ts {
             write_node_case(&mut all_cases, kind, ty, schema, true);
             if HOT_TS_NODE_KINDS.contains(&ty.name.as_str()) {
-                write_node_case(&mut output, kind, ty, schema, true);
+                if matches!(
+                    ty.name.as_str(),
+                    "IdentifierReference" | "BindingIdentifier" | "IdentifierName"
+                ) {
+                    hot_kind_map[kind] = 1;
+                    if !ident_emitted {
+                        write_node_case(&mut hot_cases, 1, ty, schema, true);
+                        ident_emitted = true;
+                    }
+                } else {
+                    let slot = next_hot_slot;
+                    next_hot_slot += 1;
+                    hot_kind_map[kind] = slot;
+                    write_node_case(&mut hot_cases, slot as usize, ty, schema, true);
+                }
             }
         } else {
-            write_node_case(&mut output, kind, ty, schema, false);
+            write_node_case(&mut all_cases, kind, ty, schema, false);
         }
     }
 
     if is_ts {
+        output.push_str("const DEEP_AST = {};\n");
+        output.push_str("const HOT_KIND_MAP = new Uint8Array([");
+        for (i, slot) in hot_kind_map.iter().enumerate() {
+            if i > 0 {
+                output.push(',');
+            }
+            write!(output, "{slot}").unwrap();
+        }
+        output.push_str("]);\n");
+    }
+    output.push_str(DECODE_HELPERS);
+    writeln!(
+        output,
+        "export const {name} = ({PIFE_START} function {name}(buffer, source, options) {{"
+    )
+    .unwrap();
+    output.push_str(DECODE_PREAMBLE);
+    if is_ts {
+        let hot_dispatch =
+            format!("const nodeHot = ({PIFE_START} function nodeHot(index, typeOverride)");
+        output.push_str(
+            &NODE_PREAMBLE
+                .replace("function node(index)", &hot_dispatch)
+                .replace(
+                    "switch (bytes[kinds + index]) {",
+                    "switch (HOT_KIND_MAP[bytes[kinds + index]]) {",
+                ),
+        );
+        output.push_str(&hot_cases.replace("node(", "nodeHot("));
         output.push_str(HOT_POSTAMBLE);
         writeln!(output, "  }} {PIFE_END});").unwrap();
         output.push_str(&NODE_PREAMBLE.replace(
@@ -124,13 +168,15 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
             &format!("const nodeAll = ({PIFE_START} function nodeAll(index, typeOverride)"),
         ));
         output.push_str(&all_cases);
+    } else {
+        let dispatch = format!("const node = ({PIFE_START} function node(index)");
+        output.push_str(&NODE_PREAMBLE.replace("function node(index)", &dispatch));
+        output.push_str(&all_cases);
     }
     output.push_str(NODE_POSTAMBLE);
     writeln!(output, "  }} {PIFE_END});").unwrap();
     if is_ts {
-        output.push_str(
-            "\n  let node = nodeCount === 1 || ((flags >> 2) & 7) === 3 ? nodeAll : nodeHot;\n  let coldDepth = 0;\n",
-        );
+        output.push_str("\n  let node = nodeHot;\n  let coldDepth = 0;\n");
         output.push_str(TS_DECODE_PROGRAM);
     } else {
         output.push_str("  const decodeProgram = () => node(programIndex);\n");

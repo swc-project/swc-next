@@ -45,6 +45,7 @@ const ENUMS = Object.freeze([
 
 ]);
 const DEEP_AST = {};
+const HOT_KIND_MAP = new Uint8Array([0,0,2,3,4,0,5,6,0,0,0,1,0,1,1,0,0,0,0,0,0,7,8,9,10,0,11,12,13,14,0,0,0,0,0,0,0,0,0,0,15,16,0,0,0,0,0,0,0,0,0,0,0,17,18,0,0,0,19,0,0,20,21,0,22,23,0,0,24,25,0,0,0,0,0,0,0,26,27,0,0,0,0,0,0,0,0,0,0,28,0,0,0,0,0,0,29,0,0,0,0,0,0,0,30,0,0,0,0,0,31,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,32,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,33,34,35,0,0,0,36,0,0,37,0,38,0,39,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]);
 
 function decodePool(bytes) {
   const length = bytes.length;
@@ -254,7 +255,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
     const end = _i32[spanI32 + 1];
     const payloadI32 = payloadsI32 + (index << 1);
     let result, extraId, s, e;
-    switch (bytes[kinds + index]) {
+    switch (HOT_KIND_MAP[bytes[kinds + index]]) {
       case 2: {
         result = { type: "ThisExpression", start, end,
         };
@@ -275,7 +276,19 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "Literal", start, end, value, raw: f_raw };
         break;
       }
-      case 11: {
+      case 5: {
+        const f_value = (bytes[nodeFlags + index] & 1) !== 0;
+        result = {
+          type: "Literal", start, end,
+          value: f_value, raw: f_value ? "true" : "false",
+        };
+        break;
+      }
+      case 6: {
+        result = { type: "Literal", start, end, value: null, raw: "null" };
+        break;
+      }
+      case 1: {
         result = { type: "Identifier", start, end,
           name: sourceBytes === undefined && _i32[payloadI32] < sourceLength ? source.slice(start, end) : str(_i32[payloadI32], _i32[payloadI32 + 1]),
           decorators: [],
@@ -284,42 +297,33 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         };
         break;
       }
-      case 13: {
-        result = { type: "Identifier", start, end,
-          name: sourceBytes === undefined && _i32[payloadI32] < sourceLength ? source.slice(start, end) : str(_i32[payloadI32], _i32[payloadI32 + 1]),
-          decorators: [],
-          optional: false,
-          typeAnnotation: null,
-        };
-        break;
-      }
-      case 14: {
-        result = { type: "Identifier", start, end,
-          name: sourceBytes === undefined && _i32[payloadI32] < sourceLength ? source.slice(start, end) : str(_i32[payloadI32], _i32[payloadI32 + 1]),
-          decorators: [],
-          optional: false,
-          typeAnnotation: null,
-        };
-        break;
-      }
-      case 21: {
+      case 7: {
         result = { type: "BinaryExpression", start, end,
-          left: node(_i32[payloadI32]),
-          right: node(_i32[payloadI32 + 1]),
+          left: nodeHot(_i32[payloadI32]),
+          right: nodeHot(_i32[payloadI32 + 1]),
           operator: ENUMS[4][(bytes[nodeFlags + index] & 31)],
         };
         break;
       }
-      case 22: {
+      case 8: {
         result = { type: "LogicalExpression", start, end,
-          left: node(_i32[payloadI32]),
-          right: node(_i32[payloadI32 + 1]),
+          left: nodeHot(_i32[payloadI32]),
+          right: nodeHot(_i32[payloadI32 + 1]),
           operator: ENUMS[5][(bytes[nodeFlags + index] & 3)],
         };
         break;
       }
-      case 24: {
-        const f_argument = node(_i32[payloadI32]);
+      case 9: {
+        extraId = _i32[payloadI32 + 1];
+        result = { type: "ConditionalExpression", start, end,
+          test: nodeHot(_i32[payloadI32]),
+          consequent: nodeHot(_i32[extraI32 + extraId]),
+          alternate: nodeHot(_i32[extraI32 + extraId + 1]),
+        };
+        break;
+      }
+      case 10: {
+        const f_argument = nodeHot(_i32[payloadI32]);
         const f_operator = ENUMS[6][(bytes[nodeFlags + index] & 7)];
         result = {
           type: "UnaryExpression", start, end,
@@ -327,15 +331,15 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         };
         break;
       }
-      case 26: {
+      case 11: {
         result = { type: "AssignmentExpression", start, end,
-          left: node(_i32[payloadI32]),
-          right: node(_i32[payloadI32 + 1]),
+          left: nodeHot(_i32[payloadI32]),
+          right: nodeHot(_i32[payloadI32 + 1]),
           operator: ENUMS[8][(bytes[nodeFlags + index] & 15)],
         };
         break;
       }
-      case 27: {
+      case 12: {
         result = { type: "VariableDeclaration", start, end,
           kind: ENUMS[9][(bytes[nodeFlags + index] & 7)],
           declarations: nodeArray(_i32[payloadI32], _i32[payloadI32 + 1], false),
@@ -343,9 +347,9 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         };
         break;
       }
-      case 28: {
+      case 13: {
         extraId = _i32[payloadI32 + 1];
-        const f_id = node(_i32[payloadI32]);
+        const f_id = nodeHot(_i32[payloadI32]);
         const f_typeAnnotation = optionalNode(_i32[extraI32 + extraId]);
         const f_init = optionalNode(_i32[extraI32 + extraId + 1]);
         const f_definite = (bytes[nodeFlags + index] & 1) !== 0;
@@ -354,40 +358,40 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "VariableDeclarator", start, end, id: f_id, init: f_init, definite: f_definite };
         break;
       }
-      case 29: {
+      case 14: {
         extraId = _i32[payloadI32 + 1];
         result = { type: "IfStatement", start, end,
-          test: node(_i32[payloadI32]),
-          consequent: node(_i32[extraI32 + extraId]),
+          test: nodeHot(_i32[payloadI32]),
+          consequent: nodeHot(_i32[extraI32 + extraId]),
           alternate: optionalNode(_i32[extraI32 + extraId + 1]),
         };
         break;
       }
-      case 40: {
+      case 15: {
         result = { type: "ExpressionStatement", start, end,
-          expression: node(_i32[payloadI32]),
+          expression: nodeHot(_i32[payloadI32]),
           directive: null,
         };
         break;
       }
-      case 41: {
+      case 16: {
         result = { type: "ReturnStatement", start, end,
           argument: optionalNode(_i32[payloadI32]),
         };
         break;
       }
-      case 53: {
+      case 17: {
         extraId = _i32[payloadI32 + 1];
         result = { type: "BlockStatement", start, end, body: nodeArrayPair(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1], _i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 2 + 1]) };
         break;
       }
-      case 54: {
+      case 18: {
         result = { type: "BlockStatement", start, end,
           body: nodeArray(_i32[payloadI32], _i32[payloadI32 + 1], false),
         };
         break;
       }
-      case 58: {
+      case 19: {
         extraId = _i32[payloadI32 + 1];
         const f_items = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1], false);
         const f_rest = optionalNode(_i32[payloadI32]);
@@ -398,22 +402,22 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { params: f_items };
         break;
       }
-      case 61: {
+      case 20: {
         result = { type: "ArrayExpression", start, end,
           elements: nodeArray(_i32[payloadI32], _i32[payloadI32 + 1], true),
         };
         break;
       }
-      case 62: {
+      case 21: {
         result = { type: "ObjectExpression", start, end,
           properties: nodeArray(_i32[payloadI32], _i32[payloadI32 + 1], false),
         };
         break;
       }
-      case 64: {
+      case 22: {
         result = { type: "Property", start, end,
-          key: node(_i32[payloadI32]),
-          value: node(_i32[payloadI32 + 1]),
+          key: nodeHot(_i32[payloadI32]),
+          value: nodeHot(_i32[payloadI32 + 1]),
           kind: ENUMS[12][(bytes[nodeFlags + index] & 3)],
           method: ((bytes[nodeFlags + index] >> 2) & 1) !== 0,
           shorthand: ((bytes[nodeFlags + index] >> 3) & 1) !== 0,
@@ -422,19 +426,25 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         };
         break;
       }
-      case 68: {
+      case 23: {
+        result = { type: "ParenthesizedExpression", start, end,
+          expression: nodeHot(_i32[payloadI32]),
+        };
+        break;
+      }
+      case 24: {
         result = { type: "MemberExpression", start, end,
-          object: node(_i32[payloadI32]),
-          property: node(_i32[payloadI32 + 1]),
+          object: nodeHot(_i32[payloadI32]),
+          property: nodeHot(_i32[payloadI32 + 1]),
           computed: (bytes[nodeFlags + index] & 1) !== 0,
           optional: ((bytes[nodeFlags + index] >> 1) & 1) !== 0,
         };
         break;
       }
-      case 69: {
+      case 25: {
         extraId = _i32[payloadI32 + 1];
         result = { type: "CallExpression", start, end,
-          callee: node(_i32[payloadI32]),
+          callee: nodeHot(_i32[payloadI32]),
           typeArguments: optionalNode(_i32[extraI32 + extraId]),
           arguments: nodeArray(_i32[extraI32 + extraId + 1], _i32[extraI32 + extraId + 1 + 1], false),
           optional: (bytes[nodeFlags + index] & 1) !== 0,
@@ -442,25 +452,117 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         if (pureCalls !== undefined && ((bytes[nodeFlags + index] >> 1) & 1) !== 0) pureCalls.add(result);
         break;
       }
-      case 78: {
-        result = { type: "ImportSpecifier", start, end,
-          imported: node(_i32[payloadI32]),
-          local: node(_i32[payloadI32 + 1]),
+      case 26: {
+        extraId = _i32[payloadI32 + 1];
+        result = { type: "ImportDeclaration", start, end,
+          specifiers: nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1], false),
+          source: nodeHot(_i32[payloadI32]),
+          attributes: nodeArray(_i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 2 + 1], false),
+          phase: optionalEnum(13, bytes[(extraI32 + extraId + 4) << 2]),
           importKind: ENUMS[15][(bytes[nodeFlags + index] & 1)],
         };
         break;
       }
-      case 89: {
-        result = { type: "TSTypeAnnotation", start, end,
-          typeAnnotation: node(_i32[payloadI32]),
+      case 27: {
+        result = { type: "ImportSpecifier", start, end,
+          imported: nodeHot(_i32[payloadI32]),
+          local: nodeHot(_i32[payloadI32 + 1]),
+          importKind: ENUMS[15][(bytes[nodeFlags + index] & 1)],
         };
         break;
       }
-      case 104: {
+      case 28: {
+        result = { type: "TSTypeAnnotation", start, end,
+          typeAnnotation: nodeHot(_i32[payloadI32]),
+        };
+        break;
+      }
+      case 29: {
+        result = { type: "TSStringKeyword", start, end,
+        };
+        break;
+      }
+      case 30: {
         result = { type: "TSTypeReference", start, end,
-          typeName: node(_i32[payloadI32]),
+          typeName: nodeHot(_i32[payloadI32]),
           typeArguments: optionalNode(_i32[payloadI32 + 1]),
         };
+        break;
+      }
+      case 31: {
+        result = { type: "TSTypeParameterInstantiation", start, end,
+          params: nodeArray(_i32[payloadI32], _i32[payloadI32 + 1], false),
+        };
+        break;
+      }
+      case 32: {
+        result = { type: "TSPropertySignature", start, end,
+          key: nodeHot(_i32[payloadI32]),
+          typeAnnotation: optionalNode(_i32[payloadI32 + 1]),
+          computed: (bytes[nodeFlags + index] & 1) !== 0,
+          optional: ((bytes[nodeFlags + index] >> 1) & 1) !== 0,
+          readonly: ((bytes[nodeFlags + index] >> 2) & 1) !== 0,
+          accessibility: null,
+          static: false,
+        };
+        break;
+      }
+      case 33: {
+        extraId = _i32[payloadI32 + 1];
+        result = { type: "JSXElement", start, end,
+          openingElement: nodeHot(_i32[payloadI32]),
+          children: nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1], false),
+          closingElement: optionalNode(_i32[extraI32 + extraId + 2]),
+        };
+        break;
+      }
+      case 34: {
+        extraId = _i32[payloadI32 + 1];
+        result = { type: "JSXOpeningElement", start, end,
+          name: nodeHot(_i32[payloadI32]),
+          typeArguments: optionalNode(_i32[extraI32 + extraId]),
+          attributes: nodeArray(_i32[extraI32 + extraId + 1], _i32[extraI32 + extraId + 1 + 1], false),
+          selfClosing: (bytes[nodeFlags + index] & 1) !== 0,
+        };
+        break;
+      }
+      case 35: {
+        result = { type: "JSXClosingElement", start, end,
+          name: nodeHot(_i32[payloadI32]),
+        };
+        break;
+      }
+      case 36: {
+        result = { type: "JSXIdentifier", start, end,
+          name: sourceBytes === undefined && _i32[payloadI32] < sourceLength ? source.slice(start, end) : str(_i32[payloadI32], _i32[payloadI32 + 1]),
+        };
+        break;
+      }
+      case 37: {
+        result = { type: "JSXAttribute", start, end,
+          name: nodeHot(_i32[payloadI32]),
+          value: optionalNode(_i32[payloadI32 + 1]),
+        };
+        break;
+      }
+      case 38: {
+        result = { type: "JSXExpressionContainer", start, end,
+          expression: nodeHot(_i32[payloadI32]),
+        };
+        break;
+      }
+      case 39: {
+        const valueStart = _i32[payloadI32];
+        const valueEnd = _i32[payloadI32 + 1];
+        let raw, value;
+        if (sourceBytes === undefined) {
+          raw = source.slice(start, end);
+          value = valueStart === valueEnd ? "" : valueStart < sourceLength ? raw : str(valueStart, valueEnd);
+        } else {
+          value = str(valueStart, valueEnd);
+          raw = value;
+        }
+        result = { type: "JSXText", start, end, value, raw };
         break;
       }
       default:
@@ -2013,7 +2115,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
     return result;
   } /* @swc-next-pife-end */);
 
-  let node = nodeCount === 1 || ((flags >> 2) & 7) === 3 ? nodeAll : nodeHot;
+  let node = nodeHot;
   let coldDepth = 0;
   const decodeProgram = () => {
     try {
