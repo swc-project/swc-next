@@ -1073,9 +1073,5 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, so
     return result;
   } /* @swc-next-pife-end */);
   const decodeProgram = () => node(programIndex);
-  return createDecodeResult({
-    program: decodeProgram,
-    comments: decodeComments,
-    diagnostics: decodeDiagnostics,
-  });
+  return createDecodeResult(decodeProgram, decodeComments, decodeDiagnostics);
 } /* @swc-next-pife-end */);

@@ -2140,9 +2140,5 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       return nodeAll(programIndex);
     }
   };
-  return createDecodeResult({
-    program: decodeProgram,
-    comments: decodeComments,
-    diagnostics: decodeDiagnostics,
-  });
+  return createDecodeResult(decodeProgram, decodeComments, decodeDiagnostics);
 } /* @swc-next-pife-end */);

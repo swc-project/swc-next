@@ -1313,9 +1313,5 @@ const NODE_POSTAMBLE: &str = r#"      default:
     return result;
 "#;
 
-const DECODE_RESULT: &str = r#"  return createDecodeResult({
-    program: decodeProgram,
-    comments: decodeComments,
-    diagnostics: decodeDiagnostics,
-  });
+const DECODE_RESULT: &str = r#"  return createDecodeResult(decodeProgram, decodeComments, decodeDiagnostics);
 "#;
