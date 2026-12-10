@@ -9,7 +9,7 @@ use swc_core::ecma::minifier::option::terser::TerserCompressorOptions;
 use swc_next_ecma_ast::{Lang, SourceType};
 use swc_next_ecma_minifier::{MangleOptions, MinifierOptions};
 
-use super::{minifier_options, parse_config_value, parse_mangle_value};
+use super::{has_purity_annotation, minifier_options, parse_config_value, parse_mangle_value};
 use crate::{
     cases::{Case, ExecMode, MinifierExecCase, MinifierSnapshotCase, fixtures},
     util::read_optional,
@@ -64,7 +64,8 @@ impl SwcMinifierCase {
                     SourceType::Unambiguous
                 };
                 let input = fs::read_to_string(&path)?;
-                let skip_exec = config.ie8 || config.drop_console || input.contains("/*#/PURE/*/");
+                let skip_exec =
+                    config.ie8 || config.drop_console || has_purity_annotation(&input);
                 let mangle = if has_mangle_file {
                     read_mangle(&mangle_path)?
                 } else {

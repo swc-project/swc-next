@@ -145,3 +145,10 @@ fn defines<K: AsRef<str>>(
         })
         .collect()
 }
+
+pub(super) fn has_purity_annotation(source: &str) -> bool {
+    source.contains("#__PURE__")
+        || source.contains("@__PURE__")
+        || source.contains("#__NO_SIDE_EFFECTS__")
+        || source.contains("@__NO_SIDE_EFFECTS__")
+}

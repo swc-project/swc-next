@@ -12,7 +12,7 @@ use swc_next_ecma_ast::{
 use swc_next_ecma_minifier::MinifierOptions;
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 
-use super::{minifier_options, parse_config_value, parse_mangle_value};
+use super::{has_purity_annotation, minifier_options, parse_config_value, parse_mangle_value};
 use crate::cases::{Case, ExecMode, MinifierExecCase, fixtures};
 
 /// Upstream Terser compress fixtures (`fixtures/terser/test/compress/*.js`).
@@ -203,8 +203,10 @@ fn parse_compress_block(file: &Path, stem: &str, source: &str, out: &mut Vec<Ter
         } else {
             SourceType::Unambiguous
         };
-        let skip_exec =
-            config.ie8 || config.drop_console || has_global_defs || input.contains("/*#/PURE/*/");
+        let skip_exec = config.ie8
+            || config.drop_console
+            || has_global_defs
+            || has_purity_annotation(&input);
         let mut options = minifier_options(config);
         options.mangle = mangle;
 
