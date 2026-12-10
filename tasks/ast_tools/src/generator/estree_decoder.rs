@@ -139,12 +139,14 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
     writeln!(output, "}} {PIFE_END});").unwrap();
     // Assign indices from the same filtered table used to emit the enum arrays.
     for (index, (name, _)) in decoder_enums.iter().enumerate() {
-        for helper in ["enumValue", "optionalEnum"] {
-            output = output.replace(
-                &format!("{helper}(\"{name}\","),
-                &format!("{helper}({index},"),
-            );
-        }
+        output = output.replace(
+            &format!("ENUM_LOOKUP(\"{name}\","),
+            &format!("ENUMS[{index}]["),
+        );
+        output = output.replace(
+            &format!("optionalEnum(\"{name}\","),
+            &format!("optionalEnum({index},"),
+        );
     }
     output
 }
@@ -157,6 +159,11 @@ fn write_node_case(
     is_ts: bool,
 ) {
     writeln!(output, "      case {kind}: {{").unwrap();
+    if ast.name == "RegExpLiteral" {
+        output.push_str(
+            "        const separator = sourceBytes === undefined ? source.lastIndexOf(\"/\", end - 1) : 0;\n",
+        );
+    }
 
     let layout = &ast.layout;
     let mut fields = Vec::new();
@@ -165,11 +172,34 @@ fn write_node_case(
     for (field_index, field) in ast.fields.iter().enumerate() {
         let skip = field.attrs.estree_skip;
         let field_ty = &schema.types[field.type_id];
-        let (location, aligned_i32) = match layout.fields[field_index] {
+        let (byte_loc, i32_loc) = match layout.fields[field_index] {
             FieldLocation::Payload { offset, .. } => {
-                (format!("payload + {offset}"), offset % 4 == 0)
+                let b = if offset == 0 {
+                    "(payloadI32 << 2)".to_string()
+                } else {
+                    format!("(payloadI32 << 2) + {offset}")
+                };
+                let i = if offset % 4 == 0 {
+                    let word = offset / 4;
+                    Some(if word == 0 {
+                        "payloadI32".to_string()
+                    } else {
+                        format!("payloadI32 + {word}")
+                    })
+                } else {
+                    None
+                };
+                (b, i)
             }
-            FieldLocation::Extra { index } => (format!("extra + (extraId + {index}) * 4"), true),
+            FieldLocation::Extra { index } => {
+                let i = if index == 0 {
+                    "extraI32 + extraId".to_string()
+                } else {
+                    format!("extraI32 + extraId + {index}")
+                };
+                let b = format!("({i}) << 2");
+                (b, Some(i))
+            }
             FieldLocation::Flags { shift, mask } => {
                 let raw = if shift == 0 {
                     format!("(bytes[nodeFlags + index] & {mask})")
@@ -184,7 +214,7 @@ fn write_node_case(
                 }
                 let expression = match field_ty {
                     AstType::Primitive(p) if p.name == "bool" => format!("{raw} !== 0"),
-                    AstType::Primitive(p) => format!("enumValue(\"{}\", {raw})", p.name),
+                    AstType::Primitive(p) => format!("ENUM_LOOKUP(\"{}\",{raw}]", p.name),
                     _ => unreachable!("unexpected flags field type"),
                 };
                 fields.push(DecodedField {
@@ -209,8 +239,8 @@ fn write_node_case(
                 | "JsxIdentifier",
                 "name",
             ) => {
-                let name_start = read_i32(&location, aligned_i32);
-                let name_end = read_i32(&format!("{location} + 4"), aligned_i32);
+                let name_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
+                let name_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 let span_start = if ast.name == "PrivateIdentifier" {
                     "start + 1"
                 } else {
@@ -224,8 +254,8 @@ fn write_node_case(
             | ("TemplateElement", "cooked")
             | ("Directive", "value")
             | ("Hashbang", "value") => {
-                let value_start = read_i32(&location, aligned_i32);
-                let value_end = read_i32(&format!("{location} + 4"), aligned_i32);
+                let value_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
+                let value_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 let (slice_start, slice_end) = match ast.name.as_str() {
                     "StringLiteral" => ("start + 1", "end - 1"),
                     "Directive" => ("f_expression.start + 1", "f_expression.end - 1"),
@@ -233,26 +263,26 @@ fn write_node_case(
                     _ => ("start", "end"),
                 };
                 format!(
-                    "{value_start} === {value_end} ? \"\" : sourceBytes === undefined && {value_start} < sourceLength ? source.slice({slice_start}, {slice_end}) : str({value_start}, {value_end})"
+                    "((s = {value_start}) === (e = {value_end}) ? \"\" : sourceBytes === undefined && s < sourceLength ? source.slice({slice_start}, {slice_end}) : str(s, e))"
                 )
             }
             ("StringLiteral", "raw") => {
-                let raw_start = read_i32(&location, aligned_i32);
-                let raw_end = read_i32(&format!("{location} + 4"), aligned_i32);
+                let raw_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
+                let raw_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 format!(
-                    "sourceBytes === undefined ? source.slice(start, end) : ({raw_start} === {raw_end} ? JSON.stringify(f_value) : str({raw_start}, {raw_end}))"
+                    "sourceBytes === undefined ? source.slice(start, end) : ((s = {raw_start}) === (e = {raw_end}) ? JSON.stringify(f_value) : str(s, e))"
                 )
             }
             ("NumericLiteral", "raw") => {
-                let raw_start = read_i32(&location, aligned_i32);
-                let raw_end = read_i32(&format!("{location} + 4"), aligned_i32);
+                let raw_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
+                let raw_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 format!(
-                    "sourceBytes === undefined ? source.slice(start, end) : ({raw_start} === NULL || {raw_start} === {raw_end} ? String(f_value) : str({raw_start}, {raw_end}))"
+                    "sourceBytes === undefined ? source.slice(start, end) : ((s = {raw_start}) === NULL || s === (e = {raw_end}) ? String(f_value) : str(s, e))"
                 )
             }
             ("TemplateElement", "raw") => {
-                let raw_start = read_i32(&location, aligned_i32);
-                let raw_end = read_i32(&format!("{location} + 4"), aligned_i32);
+                let raw_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
+                let raw_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 let from_source = if is_ts {
                     "source.slice(start, end)"
                 } else {
@@ -262,34 +292,34 @@ fn write_node_case(
             }
             ("JsxText", "value") => "source.slice(start, end)".into(),
             ("BigIntLiteral", "raw") => {
-                let raw_start = read_i32(&location, aligned_i32);
-                let raw_end = read_i32(&format!("{location} + 4"), aligned_i32);
+                let raw_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
+                let raw_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 format!(
                     "sourceBytes === undefined ? source.slice(start, end - 1) : str({raw_start}, {raw_end})"
                 )
             }
             ("RegExpLiteral", "pattern") => {
-                let p_start = read_i32(&location, aligned_i32);
-                let p_end = read_i32(&format!("{location} + 4"), aligned_i32);
+                let p_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
+                let p_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 format!(
-                    "sourceBytes === undefined ? source.slice(start + 1, source.lastIndexOf(\"/\", end - 1)) : str({p_start}, {p_end})"
+                    "sourceBytes === undefined ? source.slice(start + 1, separator) : str({p_start}, {p_end})"
                 )
             }
             ("RegExpLiteral", "flags") => {
-                let f_start = read_i32(&location, aligned_i32);
-                let f_end = read_i32(&format!("{location} + 4"), aligned_i32);
+                let f_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
+                let f_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 format!(
-                    "sourceBytes === undefined ? source.slice(source.lastIndexOf(\"/\", end - 1) + 1, end) : str({f_start}, {f_end})"
+                    "sourceBytes === undefined ? source.slice(separator + 1, end) : str({f_start}, {f_end})"
                 )
             }
-            _ => read_expression(field_ty, schema, &location, aligned_i32),
+            _ => read_expression(field_ty, schema, &byte_loc, i32_loc.as_deref()),
         };
         let field_name = estree_field_name(&ast.name, &field.name);
         let range = matches!(field_ty, AstType::SubRange(_)).then(|| {
             format!(
                 "{}, {}",
-                read_i32(&location, aligned_i32),
-                read_i32(&format!("{location} + 4"), aligned_i32)
+                read_i32(&byte_loc, i32_loc.as_deref(), 0),
+                read_i32(&byte_loc, i32_loc.as_deref(), 1)
             )
         });
         fields.push(DecodedField {
@@ -316,7 +346,12 @@ fn write_node_case(
         let offset = layout
             .extra_start_offset()
             .expect("extra fields need a payload pointer");
-        writeln!(output, "        extraId = _i32[(payload + {offset}) >> 2];").unwrap();
+        let word = offset / 4;
+        if word == 0 {
+            writeln!(output, "        extraId = _i32[payloadI32];").unwrap();
+        } else {
+            writeln!(output, "        extraId = _i32[payloadI32 + {word}];").unwrap();
+        }
     }
     output.push_str(&body);
     writeln!(output, "        break;").unwrap();
@@ -329,31 +364,31 @@ struct DecodedField {
     range: Option<String>,
 }
 
-fn read_expression(ty: &AstType, schema: &Schema, location: &str, aligned_i32: bool) -> String {
+fn read_expression(ty: &AstType, schema: &Schema, byte_loc: &str, i32_loc: Option<&str>) -> String {
     match ty {
         AstType::Struct(_) | AstType::Enum(_) => {
-            format!("node({})", read_i32(location, aligned_i32))
+            format!("node({})", read_i32(byte_loc, i32_loc, 0))
         }
         AstType::SubRange(range) => {
             let inner = &schema.types[range.inner_type_id];
             let holes = matches!(inner, AstType::Option(_));
-            let start = read_i32(location, aligned_i32);
-            let end = read_i32(&format!("{location} + 4"), aligned_i32);
+            let start = read_i32(byte_loc, i32_loc, 0);
+            let end = read_i32(byte_loc, i32_loc, 1);
             format!("nodeArray({start}, {end}, {holes})")
         }
         AstType::Option(option) => match &schema.types[option.inner_type_id] {
             AstType::Struct(_) | AstType::Enum(_) => {
-                format!("optionalNode({})", read_i32(location, aligned_i32))
+                format!("optionalNode({})", read_i32(byte_loc, i32_loc, 0))
             }
             AstType::Primitive(primitive) if primitive.name == "ImportPhase" => {
-                format!("optionalEnum(\"ImportPhase\", _dv.getUint8({location}))")
+                format!("optionalEnum(\"ImportPhase\", bytes[{byte_loc}])")
             }
             AstType::Primitive(primitive) if matches!(primitive.name, "ScopeId" | "SymbolId") => {
                 "undefined".into()
             }
             AstType::Primitive(primitive) if primitive.name == "Span" => {
-                let start = read_i32(location, aligned_i32);
-                let end = read_i32(&format!("{location} + 4"), aligned_i32);
+                let start = read_i32(byte_loc, i32_loc, 0);
+                let end = read_i32(byte_loc, i32_loc, 1);
                 format!("{{ start: {start}, end: {end} }}")
             }
             AstType::Primitive(primitive) if primitive.name == "AstUtf8" => {
@@ -365,17 +400,22 @@ fn read_expression(ty: &AstType, schema: &Schema, location: &str, aligned_i32: b
             "AstUtf8" | "AstWtf8" => {
                 panic!("source strings need a field-specific decoder")
             }
-            "bool" => format!("_dv.getUint8({location}) !== 0"),
-            "u8" => format!("_dv.getUint8({location})"),
-            "i8" => format!("_dv.getInt8({location})"),
-            "u16" => format!("_dv.getUint16({location}, true)"),
-            "i16" => format!("_dv.getInt16({location}, true)"),
-            "u32" => read_u32(location, aligned_i32),
-            "i32" => format!("_dv.getInt32({location}, true)"),
-            "f64" => format!("_dv.getFloat64({location}, true)"),
+            "bool" => format!("bytes[{byte_loc}] !== 0"),
+            "u8" => format!("bytes[{byte_loc}]"),
+            "i8" => format!("((bytes[{byte_loc}] << 24) >> 24)"),
+            "u16" => format!("(bytes[{byte_loc}] | (bytes[({byte_loc}) + 1] << 8))"),
+            "i16" => {
+                format!("(((bytes[{byte_loc}] | (bytes[({byte_loc}) + 1] << 8)) << 16) >> 16)")
+            }
+            "u32" => read_u32(byte_loc, i32_loc),
+            "i32" => read_i32(byte_loc, i32_loc, 0),
+            "f64" => match i32_loc {
+                Some(loc) => format!("readF64(_i32, {loc})"),
+                None => panic!("unaligned f64 field at {byte_loc}"),
+            },
             "Span" => {
-                let start = read_i32(location, aligned_i32);
-                let end = read_i32(&format!("{location} + 4"), aligned_i32);
+                let start = read_i32(byte_loc, i32_loc, 0);
+                let end = read_i32(byte_loc, i32_loc, 1);
                 format!("{{ start: {start}, end: {end} }}")
             }
             "ScopeId" | "SymbolId" => "undefined".into(),
@@ -403,27 +443,32 @@ fn read_expression(ty: &AstType, schema: &Schema, location: &str, aligned_i32: b
                         | "TsMappedTypeModifier"
                 ) =>
             {
-                format!("enumValue(\"{name}\", _dv.getUint8({location}))")
+                format!("ENUM_LOOKUP(\"{name}\",bytes[{byte_loc}]]")
             }
             name => panic!("unsupported primitive decoder type: {name}"),
         },
     }
 }
 
-fn read_i32(location: &str, aligned: bool) -> String {
-    if aligned {
-        format!("_i32[({location}) >> 2]")
-    } else {
-        format!("_dv.getInt32({location}, true)")
+fn read_i32(byte_loc: &str, i32_loc: Option<&str>, word_offset: usize) -> String {
+    match i32_loc {
+        Some(loc) if word_offset == 0 => format!("_i32[{loc}]"),
+        Some(loc) => format!("_i32[{loc} + {word_offset}]"),
+        None => {
+            let b = if word_offset == 0 {
+                byte_loc.to_string()
+            } else {
+                format!("({byte_loc}) + {}", word_offset * 4)
+            };
+            format!(
+                "(bytes[{b}] | (bytes[({b}) + 1] << 8) | (bytes[({b}) + 2] << 16) | (bytes[({b}) + 3] << 24))"
+            )
+        }
     }
 }
 
-fn read_u32(location: &str, aligned: bool) -> String {
-    if aligned {
-        format!("({} >>> 0)", read_i32(location, true))
-    } else {
-        format!("_dv.getUint32({location}, true)")
-    }
+fn read_u32(byte_loc: &str, i32_loc: Option<&str>) -> String {
+    format!("({} >>> 0)", read_i32(byte_loc, i32_loc, 0))
 }
 
 fn write_generic_node(output: &mut String, name: &str, fields: &[DecodedField], is_ts: bool) {
@@ -797,8 +842,8 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
             });
         }
         "JsxText" => output.push_str(
-            r#"        const valueStart = _i32[(payload + 0) >> 2];
-        const valueEnd = _i32[(payload + 0 + 4) >> 2];
+            r#"        const valueStart = _i32[payloadI32];
+        const valueEnd = _i32[payloadI32 + 1];
         let raw, value;
         if (sourceBytes === undefined) {
           raw = source.slice(start, end);
@@ -1011,6 +1056,20 @@ function decodePool(bytes) {
   return result;
 }
 
+const _f64I32 = new Int32Array(2);
+const _f64 = new Float64Array(_f64I32.buffer);
+
+function readF64(i32, i32Index) {
+  if (NATIVE_LITTLE_ENDIAN) {
+    _f64I32[0] = i32[i32Index];
+    _f64I32[1] = i32[i32Index + 1];
+  } else {
+    _f64I32[1] = i32[i32Index];
+    _f64I32[0] = i32[i32Index + 1];
+  }
+  return _f64[0];
+}
+
 function copyLittleEndianI32(view) {
   const i32 = new Int32Array(view.byteLength >> 2);
   for (let offset = 0; offset + 4 <= view.byteLength; offset += 4) {
@@ -1031,14 +1090,13 @@ const DECODE_PREAMBLE: &str = r#"
     throw new RangeError("AST buffer exceeds signed 32-bit range");
   }
   const bytes = new Uint8Array(arrayBuffer, byteOffset, byteLength);
-  const _dv = new DataView(arrayBuffer, byteOffset, byteLength);
   const _i32 = NATIVE_LITTLE_ENDIAN && (byteOffset & 3) === 0
     ? new Int32Array(arrayBuffer, byteOffset, byteLength >> 2)
-    : copyLittleEndianI32(_dv);
+    : copyLittleEndianI32(new DataView(arrayBuffer, byteOffset, byteLength));
   const nodeCount = _i32[0];
   const extraCount = _i32[1];
-  const stringPoolLength = _dv.getUint32(8, true);
-  const sourceLength = _dv.getUint32(12, true);
+  const stringPoolLength = _i32[2] >>> 0;
+  const sourceLength = _i32[3] >>> 0;
   if (sourceLength + stringPoolLength > 0x7fffffff) {
     throw new RangeError("AST string offsets exceed signed 32-bit range");
   }
@@ -1047,11 +1105,12 @@ const DECODE_PREAMBLE: &str = r#"
   const programIndex = _i32[7];
   const flags = _i32[8];
 
-  const spans = HEADER_SIZE;
-  const kinds = spans + nodeCount * 8;
+  const kinds = HEADER_SIZE + nodeCount * 8;
   const nodeFlags = kinds + nodeCount;
   const payloads = (nodeFlags + nodeCount + 7) & ~7;
+  const payloadsI32 = payloads >> 2;
   const extra = payloads + nodeCount * 8;
+  const extraI32 = extra >> 2;
   const strings = extra + extraCount * 4;
   const comments = strings + ((stringPoolLength + 3) & ~3);
   const diagnostics = comments + commentCount * 16;
@@ -1063,18 +1122,14 @@ const DECODE_PREAMBLE: &str = r#"
           strings + start - sourceLength,
           strings + end - sourceLength,
         ));
-  const enumValue = (index, value) => {
-    const values = ENUMS[index];
-    return values !== undefined && value < values.length ? values[value] : value;
-  };
-  const sourceType = enumValue("SourceType", flags & 3);
+  const sourceType = ENUM_LOOKUP("SourceType",flags & 3];
   const optionalEnum = (index, value) =>
-    value === 0xff ? null : enumValue(index, value);
+    value === 0xff ? null : ENUMS[index][value];
   const optionalNode = index => index === NULL ? null : node(index);
   const nodeArray = (start, end, holes) => {
     const result = new Array(end - start);
     for (let i = start; i < end; i++) {
-      const index = _i32[(extra >> 2) + i];
+      const index = _i32[extraI32 + i];
       result[i - start] = holes && index === NULL ? null : node(index);
     }
     return result;
@@ -1083,10 +1138,10 @@ const DECODE_PREAMBLE: &str = r#"
     const result = new Array(firstEnd - firstStart + secondEnd - secondStart);
     let out = 0;
     for (let i = firstStart; i < firstEnd; i++) {
-      result[out++] = node(_i32[(extra >> 2) + i]);
+      result[out++] = node(_i32[extraI32 + i]);
     }
     for (let i = secondStart; i < secondEnd; i++) {
-      result[out++] = node(_i32[(extra >> 2) + i]);
+      result[out++] = node(_i32[extraI32 + i]);
     }
     return result;
   };
@@ -1094,9 +1149,9 @@ const DECODE_PREAMBLE: &str = r#"
   const decodeComments = commentCount === 0 ? emptyRecords : () => {
     const result = new Array(commentCount);
     for (let index = 0; index < commentCount; index++) {
-      const offset = comments + index * 16;
-      const start = _i32[offset >> 2];
-      const end = _i32[(offset >> 2) + 1];
+      const offsetI32 = (comments + index * 16) >> 2;
+      const start = _i32[offsetI32];
+      const end = _i32[offsetI32 + 1];
       const first = source.charCodeAt(start);
       const kind = source.charCodeAt(start + 1) === 0x2a ? 1 : 0;
       const valueStart = start + (first === 0x3c ? 4 : first === 0x2d ? 3 : 2);
@@ -1112,10 +1167,11 @@ const DECODE_PREAMBLE: &str = r#"
   };
 
   const decodeDiagnostics = diagnosticCount === 0 ? emptyRecords : () => {
+    const dv = new DataView(arrayBuffer, byteOffset, byteLength);
     let offset = diagnostics;
     const readU8 = () => bytes[offset++];
     const readU32 = () => {
-      const value = _dv.getUint32(offset, true);
+      const value = dv.getUint32(offset, true);
       offset += 4;
       return value;
     };
@@ -1156,11 +1212,11 @@ const DECODE_PREAMBLE: &str = r#"
 "#;
 
 const NODE_PREAMBLE: &str = r#"  function node(index) {
-    const span = spans + index * 8;
-    const start = _i32[span >> 2];
-    const end = _i32[(span >> 2) + 1];
-    const payload = payloads + index * 8;
-    let result, extraId;
+    const spanI32 = 10 + (index << 1);
+    const start = _i32[spanI32];
+    const end = _i32[spanI32 + 1];
+    const payloadI32 = payloadsI32 + (index << 1);
+    let result, extraId, s, e;
     switch (bytes[kinds + index]) {
 "#;
 
