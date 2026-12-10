@@ -502,15 +502,23 @@ fn run_module_code<'js>(
         Err(err) => return Err(classify_caught_error(err, timed_out)),
     };
     drain_jobs(ctx, timed_out)?;
-    if promise.state() == PromiseState::Rejected
-        && let Some(Err(err)) = promise.result::<Value<'js>>()
-    {
-        return Err(classify_caught_error(
-            CaughtError::from_error(ctx, err),
-            timed_out,
-        ));
+    match promise.state() {
+        PromiseState::Resolved => Ok(()),
+        PromiseState::Rejected => match promise.result::<Value<'js>>() {
+            Some(Err(err)) => Err(classify_caught_error(
+                CaughtError::from_error(ctx, err),
+                timed_out,
+            )),
+            _ => Err(ExecErr::Exception {
+                error_type: None,
+                message: "module evaluation rejected".into(),
+            }),
+        },
+        PromiseState::Pending => Err(ExecErr::Exception {
+            error_type: None,
+            message: "module evaluation did not settle".into(),
+        }),
     }
-    Ok(())
 }
 
 fn drain_jobs<'js>(ctx: &Ctx<'js>, timed_out: &AtomicBool) -> Result<(), ExecErr> {
