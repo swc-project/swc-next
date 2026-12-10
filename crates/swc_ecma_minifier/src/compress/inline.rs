@@ -879,25 +879,33 @@ pub(super) fn pure_annotation(ast: &Ast<'_>, span: Span) -> bool {
         return false;
     }
     let annotations: &[&[u8]] = &[b"@__PURE__", b"#__PURE__"];
+    if annotated_before(ast, span.start, annotations) {
+        return true;
+    }
     let source = ast.source().as_bytes();
-    let before = source[..span.start as usize]
-        .iter()
-        .rposition(|byte| *byte != b'(' && !byte.is_ascii_whitespace())
-        .map_or(0, |index| index as u32 + 1);
     // In `/* #__PURE__ */ (f(), g)()`, the annotation is for the outer call.
     let closed = source[span.end as usize..]
         .iter()
         .find(|byte| !byte.is_ascii_whitespace())
         == Some(&b')');
-    annotated_before(ast, span.start, annotations)
-        || closed && annotated_before(ast, before, annotations)
+    if !closed {
+        return false;
+    }
+    let before = source[..span.start as usize]
+        .iter()
+        .rposition(|byte| *byte != b'(' && !byte.is_ascii_whitespace())
+        .map_or(0, |index| index as u32 + 1);
+    before < span.start && annotated_before(ast, before, annotations)
 }
 
 /// Whether a block comment with one of `annotations` comes right before
 /// `start`, with only whitespace and other comments between them.
 pub(super) fn annotated_before(ast: &Ast<'_>, start: u32, annotations: &[&[u8]]) -> bool {
-    let source = ast.source().as_bytes();
     let comments = ast.comments();
+    if comments.is_empty() {
+        return false;
+    }
+    let source = ast.source().as_bytes();
     let before = comments.partition_point(|comment| comment.span.end <= start);
     let mut end = start;
     for comment in comments[..before].iter().rev() {

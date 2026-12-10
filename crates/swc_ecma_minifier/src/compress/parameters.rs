@@ -48,14 +48,6 @@ pub(super) fn trim(ast: &mut Ast<'_>, params: FormalParameters, kept: Kept) {
     }
 }
 
-/// Whether `callee` is a function expression or an arrow function.
-pub(super) fn is_function(ast: &Ast<'_>, callee: Expr) -> bool {
-    matches!(
-        ast.expr_data(skip_parentheses(ast, callee)),
-        ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
-    )
-}
-
 /// Decides the parameters that each function keeps, by function node, and
 /// adds the reads of removed parameters that hold `undefined` to `inlined`.
 /// A parameter that `is_used` rejects is unused: its reads are in code that

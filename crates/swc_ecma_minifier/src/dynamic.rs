@@ -134,6 +134,12 @@ impl DynamicScopes {
         self.visible.is_empty()
     }
 
+    /// Whether dynamic lookup can see the bindings declared in `scope`.
+    #[inline]
+    pub(crate) fn is_visible(&self, scope: ScopeId) -> bool {
+        self.visible.get(scope.index()).copied().unwrap_or(false)
+    }
+
     /// Whether dynamic lookup can see a binding of `symbol`.
     pub(crate) fn contains(&self, semantic: &Semantic<'_>, symbol: SymbolId) -> bool {
         !self.visible.is_empty()

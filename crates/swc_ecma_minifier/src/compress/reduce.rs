@@ -20,13 +20,17 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
-    ArgumentData, AssignmentExpression, AssignmentOperator, AssignmentTargetData, Ast, AstWtf8,
-    BinaryOperator, BindingPatternData, CallExpression, Class, ClassType, DeclData, Expr, ExprData,
-    ForStatementInitData, ForStatementLeft, ForStatementLeftData, FormalParameterItemData,
-    FormalParameterPatternData, Function, FunctionType, LogicalOperator, NodeId, NodeKind,
-    NodeKindData, ObjectPropertyKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData,
-    Stmt, StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator,
-    VariableKind, Visit, VisitWith,
+    ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, AssignmentExpression,
+    AssignmentOperator, Ast, AstWtf8, BinaryOperator, BindingPatternData, BlockStatement,
+    CallExpression, Class, ClassType, CommentKind, ConditionalExpression, DeclData,
+    DoWhileStatement, Expr, ExprData, ExpressionStatement, ForInStatement, ForOfStatement,
+    ForStatement, ForStatementInitData, ForStatementLeft, ForStatementLeftData,
+    FormalParameterItemData, FormalParameterPatternData, Function, FunctionBody, FunctionType,
+    IfStatement, LogicalExpression, LogicalOperator, NodeId, NodeKind, NodeKindData,
+    ObjectPropertyKindData, PrivateIdentifier, Program, PropertyKeyData, ReturnStatement, ScopeId,
+    SequenceExpression, StaticBlock, Stmt, StmtData, SubRange, SwitchCase, SymbolId, Traverse,
+    TraverseCtx, TraverseWith, UnaryExpression, UnaryOperator, VariableDeclaration,
+    VariableDeclarator, VariableKind, Visit, VisitWith, WhileStatement,
 };
 use swc_next_ecma_semantic::{
     Declaration, NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -103,6 +107,9 @@ pub(super) struct Reduction {
     /// binding. The second read can be the repeated read in `a ? a : b`,
     /// which the conditionals rewrite removes; see `booleans::read_branch`.
     pub(super) collapse_pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    /// Function expressions and arrow functions in initializers of bindings
+    /// that `collapse_vars` can move into a read.
+    pub(super) collapse_functions: Vec<NodeId>,
     /// Reads in functions and classes that would let `collapse_vars` move
     /// a value into them if they were not nested. A call that becomes the
     /// value of its function would leave such a read for a second pass, so
@@ -296,13 +303,19 @@ pub(super) struct Declarations {
     /// `let` or `const` of the name in an enclosing block prevents it.
     block_functions: FxHashSet<Vec<u8>>,
     /// Calls whose callee is a function expression.
-    iife_calls: Vec<NodeId>,
+    pub(super) iife_calls: Vec<NodeId>,
+    /// Calls of function expressions or arrow functions that initialize a
+    /// variable declarator.
+    pub(super) iife_inits: Vec<CallExpression>,
+    /// Function expressions and arrow functions that can reach a call callee
+    /// without being moved by `reduce_funcs` or `collapse_vars` declarators:
+    /// those in compound call callees, return values, arrow expression bodies,
+    /// or plain identifier assignments.
+    pub(super) inline_candidates: Vec<NodeId>,
     /// Plain writes to a name, as in `a = b`, by the reference of the name.
     writes: FxHashMap<NodeId, Write>,
     /// Unused assignments to static function properties, by receiver reference.
     property_writes: FxHashMap<NodeId, AssignmentExpression>,
-    /// The name reference of each plain write, by the assignment.
-    write_targets: FxHashMap<NodeId, NodeId>,
 }
 
 /// An assignment whose right-hand side survives removal of its target.
@@ -316,37 +329,361 @@ struct Write {
 }
 
 /// Walks the tree for `Declarations::scan`.
-struct Scan<'a, 'b> {
-    ast: &'b Ast<'a>,
+struct Scan {
     declarations: Declarations,
     order: TreeOrder,
+    /// Assignments whose values are unused, pushed in reverse child order on
+    /// entering the enclosing expression statement or sequence so each sits on
+    /// top when its assignment exits.
+    unused_assignments: Vec<NodeId>,
     collect_statement_lists: bool,
+    has_noinline: bool,
+    has_pure: bool,
 }
 
-impl<'a> Visit<'a> for Scan<'a, '_> {
+impl Scan {
+    /// Pushes the target assignment of an unused expression onto
+    /// `unused_assignments`, following parentheses and the last item of
+    /// sequences.
+    #[inline]
+    fn push_unused(&mut self, ast: &Ast<'_>, mut expr: Expr) {
+        loop {
+            expr = skip_parentheses(ast, expr);
+            match ast.expr_data(expr) {
+                ExprData::AssignmentExpression(_) => {
+                    self.unused_assignments.push(expr.node_id());
+                    return;
+                }
+                ExprData::SequenceExpression(sequence) => {
+                    let Some(id) = sequence.expressions(ast).iter().next_back() else {
+                        return;
+                    };
+                    expr = ast.get_node_in_sub_range(id);
+                }
+                _ => return,
+            }
+        }
+    }
+}
+
+impl<'a> Traverse<'a> for Scan {
     const VISIT_TS_TYPES: bool = false;
 
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
+    #[inline]
+    fn enter_node(&mut self, node_id: NodeId, _ctx: &mut TraverseCtx<'_, 'a>) {
+        self.order.enter(node_id);
     }
 
-    fn enter_node(&mut self, node: NodeKindData) {
-        self.order.enter(node.node_id());
+    #[inline]
+    fn exit_node(&mut self, node_id: NodeId, _ctx: &mut TraverseCtx<'_, 'a>) {
+        self.order.leave(node_id);
+    }
+
+    fn enter_function_body(&mut self, body: FunctionBody, ctx: &mut TraverseCtx<'_, 'a>) {
         if self.collect_statement_lists {
-            let list = match node {
-                NodeKindData::FunctionBody(body) => body.body(self.ast),
-                NodeKindData::BlockStatement(block) => block.body(self.ast),
-                NodeKindData::StaticBlock(block) => block.body(self.ast),
-                NodeKindData::SwitchCase(case) => case.consequent(self.ast),
-                _ => return,
-            };
-            self.declarations.statement_lists.push(list);
+            self.declarations.statement_lists.push(body.body(ctx.ast));
         }
     }
 
-    fn leave_node(&mut self, node: NodeKindData) {
-        self.order.leave(node.node_id());
-        self.declarations.record_node(self.ast, &self.order, node);
+    fn enter_block_statement(&mut self, block: BlockStatement, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.collect_statement_lists {
+            self.declarations.statement_lists.push(block.body(ctx.ast));
+        }
+    }
+
+    fn enter_static_block(&mut self, block: StaticBlock, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.collect_statement_lists {
+            self.declarations.statement_lists.push(block.body(ctx.ast));
+        }
+    }
+
+    fn enter_switch_case(&mut self, case: SwitchCase, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.collect_statement_lists {
+            self.declarations
+                .statement_lists
+                .push(case.consequent(ctx.ast));
+        }
+    }
+
+    fn enter_expression_statement(
+        &mut self,
+        statement: ExpressionStatement,
+        ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        self.push_unused(ctx.ast, statement.expression(ctx.ast));
+    }
+
+    fn enter_sequence_expression(
+        &mut self,
+        sequence: SequenceExpression,
+        ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        let mut items = sequence.expressions(ctx.ast).iter();
+        items.next_back();
+        while let Some(id) = items.next_back() {
+            self.push_unused(ctx.ast, ctx.ast.get_node_in_sub_range(id));
+        }
+    }
+
+    fn enter_private_identifier(
+        &mut self,
+        _node: PrivateIdentifier,
+        _ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        self.declarations.private_names.push(self.order.last());
+    }
+
+    fn exit_variable_declaration(
+        &mut self,
+        declaration: VariableDeclaration,
+        ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        let ast = ctx.ast;
+        let kind = declaration.kind(ast);
+        for id in declaration.declarators(ast).iter() {
+            let declarator = ast.get_node_in_sub_range(id);
+            let init = declarator.init(ast);
+            if let Some(init) = init {
+                let init = skip_parentheses(ast, init);
+                if let ExprData::CallExpression(call) = ast.expr_data(init) {
+                    let callee = skip_parentheses(ast, call.callee(ast));
+                    if matches!(
+                        ast.node_kind(callee.node_id()),
+                        NodeKind::Function | NodeKind::ArrowFunctionExpression
+                    ) {
+                        self.declarations.iife_inits.push(call);
+                    }
+                }
+            }
+            if let BindingPatternData::BindingIdentifier(binding) =
+                ast.binding_pattern_data(declarator.id(ast))
+            {
+                let declarator = Declarator {
+                    node: declarator,
+                    holder: declaration,
+                    init,
+                    kind,
+                    extent: self.order.extent(declarator.node_id()),
+                };
+                record(
+                    &mut self.declarations.declarators,
+                    binding.node_id(),
+                    declarator,
+                );
+            }
+        }
+    }
+
+    fn exit_for_statement(&mut self, statement: ForStatement, ctx: &mut TraverseCtx<'_, 'a>) {
+        let node = statement.node_id();
+        self.declarations
+            .loops
+            .push(self.order.current_extent(node));
+        self.declarations.branches.push(node);
+        if let Some(init) = statement.init(ctx.ast)
+            && let ForStatementInitData::VariableDeclaration(declaration) =
+                ctx.ast.for_statement_init_data(init)
+        {
+            self.declarations.loop_heads.insert(declaration.node_id());
+        }
+    }
+
+    fn exit_for_in_statement(&mut self, statement: ForInStatement, ctx: &mut TraverseCtx<'_, 'a>) {
+        self.declarations
+            .loops
+            .push(self.order.current_extent(statement.node_id()));
+        self.declarations
+            .loop_head(ctx.ast, statement.left(ctx.ast));
+    }
+
+    fn exit_for_of_statement(&mut self, statement: ForOfStatement, ctx: &mut TraverseCtx<'_, 'a>) {
+        self.declarations
+            .loops
+            .push(self.order.current_extent(statement.node_id()));
+        self.declarations
+            .loop_head(ctx.ast, statement.left(ctx.ast));
+    }
+
+    fn exit_while_statement(&mut self, statement: WhileStatement, _ctx: &mut TraverseCtx<'_, 'a>) {
+        let node = statement.node_id();
+        self.declarations
+            .loops
+            .push(self.order.current_extent(node));
+        self.declarations.branches.push(node);
+    }
+
+    fn exit_do_while_statement(
+        &mut self,
+        statement: DoWhileStatement,
+        _ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        self.declarations
+            .loops
+            .push(self.order.current_extent(statement.node_id()));
+    }
+
+    fn exit_if_statement(&mut self, statement: IfStatement, _ctx: &mut TraverseCtx<'_, 'a>) {
+        self.declarations.branches.push(statement.node_id());
+    }
+
+    fn exit_conditional_expression(
+        &mut self,
+        expr: ConditionalExpression,
+        _ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        self.declarations.branches.push(expr.node_id());
+    }
+
+    fn exit_logical_expression(&mut self, expr: LogicalExpression, _ctx: &mut TraverseCtx<'_, 'a>) {
+        self.declarations.branches.push(expr.node_id());
+    }
+
+    fn exit_assignment_expression(
+        &mut self,
+        assignment: AssignmentExpression,
+        ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        let node = assignment.node_id();
+        let unused = if self.unused_assignments.last() == Some(&node) {
+            self.unused_assignments.pop();
+            true
+        } else {
+            false
+        };
+        let ast = ctx.ast;
+        if assignment.operator(ast) == AssignmentOperator::Assign {
+            match ast.kind_data(assignment.left(ast).node_id()) {
+                NodeKindData::IdentifierReference(reference) => {
+                    self.declarations
+                        .writes
+                        .insert(reference.node_id(), Write { assignment, unused });
+                    collect_callable(
+                        ast,
+                        assignment.right(ast),
+                        &mut self.declarations.inline_candidates,
+                    );
+                }
+                NodeKindData::MemberExpression(member) if unused => {
+                    if let ExprData::IdentifierReference(receiver) =
+                        ast.expr_data(skip_parentheses(ast, member.object(ast)))
+                        && let Some(key) = super::calls::property_name(ast, member)
+                        // These keys have special descriptors on functions or their prototypes.
+                        && !matches!(
+                            key,
+                            "__proto__"
+                                | "name"
+                                | "length"
+                                | "prototype"
+                                | "caller"
+                                | "arguments"
+                        )
+                    {
+                        self.declarations
+                            .property_writes
+                            .insert(receiver.node_id(), assignment);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn exit_expression_statement(
+        &mut self,
+        statement: ExpressionStatement,
+        ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        if self.has_pure {
+            self.declarations
+                .unused_calls(ctx.ast, statement.expression(ctx.ast));
+        }
+    }
+
+    fn exit_call_expression(&mut self, call: CallExpression, ctx: &mut TraverseCtx<'_, 'a>) {
+        let ast = ctx.ast;
+        let node = call.node_id();
+        let callee = skip_parentheses(ast, call.callee(ast));
+        match ast.node_kind(callee.node_id()) {
+            NodeKind::IdentifierReference => {
+                // The annotation comes before the call, which starts at the
+                // parenthesis of a parenthesized callee.
+                if self.has_noinline && noinline(ast, ast.span(node).start) {
+                    self.declarations.noinline.insert(callee.node_id());
+                }
+                if !call.optional(ast) {
+                    self.declarations.callees.insert(callee.node_id());
+                }
+                self.declarations
+                    .callee_calls
+                    .push((callee.node_id(), node));
+            }
+            NodeKind::Function | NodeKind::ArrowFunctionExpression => {
+                self.declarations.iife_calls.push(node);
+            }
+            NodeKind::ConditionalExpression
+            | NodeKind::LogicalExpression
+            | NodeKind::SequenceExpression
+            | NodeKind::AssignmentExpression
+            | NodeKind::ChainExpression => {
+                collect_callable(ast, callee, &mut self.declarations.inline_candidates);
+            }
+            _ => {}
+        }
+    }
+
+    fn exit_return_statement(&mut self, statement: ReturnStatement, ctx: &mut TraverseCtx<'_, 'a>) {
+        if let Some(argument) = statement.argument(ctx.ast) {
+            collect_callable(ctx.ast, argument, &mut self.declarations.inline_candidates);
+        }
+    }
+
+    fn exit_arrow_function_expression(
+        &mut self,
+        arrow: ArrowFunctionExpression,
+        ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        if let ArrowFunctionBodyData::Expr(expr) =
+            ctx.ast.arrow_function_body_data(arrow.body(ctx.ast))
+        {
+            collect_callable(ctx.ast, expr, &mut self.declarations.inline_candidates);
+        }
+    }
+
+    fn exit_unary_expression(&mut self, unary: UnaryExpression, ctx: &mut TraverseCtx<'_, 'a>) {
+        if unary.operator(ctx.ast) == UnaryOperator::Delete {
+            let argument = skip_parentheses(ctx.ast, unary.argument(ctx.ast));
+            self.declarations.deleted.insert(argument.node_id());
+        }
+    }
+
+    fn exit_function_body(&mut self, body: FunctionBody, ctx: &mut TraverseCtx<'_, 'a>) {
+        self.declarations
+            .top_level_vars(ctx.ast, body.body(ctx.ast));
+    }
+
+    fn exit_program(&mut self, program: Program, ctx: &mut TraverseCtx<'_, 'a>) {
+        self.declarations
+            .top_level_vars(ctx.ast, program.body(ctx.ast));
+    }
+
+    fn exit_function(&mut self, function: Function, ctx: &mut TraverseCtx<'_, 'a>) {
+        if function.function_type(ctx.ast) == FunctionType::FunctionDeclaration
+            && let Some(binding) = function.id(ctx.ast)
+        {
+            record(
+                &mut self.declarations.functions,
+                binding.node_id(),
+                function,
+            );
+        }
+    }
+
+    fn exit_class(&mut self, class: Class, ctx: &mut TraverseCtx<'_, 'a>) {
+        if class.class_type(ctx.ast) == ClassType::ClassDeclaration
+            && let Some(binding) = class.id(ctx.ast)
+        {
+            record(&mut self.declarations.classes, binding.node_id(), class);
+        }
     }
 }
 
@@ -362,6 +699,44 @@ pub(super) struct Declarator {
     /// The kind of the declaration.
     pub(super) kind: VariableKind,
     pub(super) extent: Extent,
+}
+
+/// Collects function expressions and arrow functions that `expr` can evaluate
+/// to after expression simplifications (`Parens`, `Conditional`, `Logical`,
+/// `Sequence`, dropped `Assignment`, `Chain`).
+pub(super) fn collect_callable(ast: &Ast<'_>, mut expr: Expr, out: &mut Vec<NodeId>) {
+    loop {
+        match ast.expr_data(expr) {
+            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
+                out.push(expr.node_id());
+                return;
+            }
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                expr = parenthesized.expression(ast);
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                collect_callable(ast, conditional.consequent(ast), out);
+                expr = conditional.alternate(ast);
+            }
+            ExprData::LogicalExpression(logical) => {
+                collect_callable(ast, logical.left(ast), out);
+                expr = logical.right(ast);
+            }
+            ExprData::SequenceExpression(sequence) => {
+                let Some(id) = sequence.expressions(ast).iter().next_back() else {
+                    return;
+                };
+                expr = ast.get_node_in_sub_range(id);
+            }
+            ExprData::AssignmentExpression(assignment) => {
+                expr = assignment.right(ast);
+            }
+            ExprData::ChainExpression(chain) => {
+                expr = chain.expression(ast);
+            }
+            _ => return,
+        }
+    }
 }
 
 /// Records `value` for `key`, or `None` when another value was recorded.
@@ -382,177 +757,38 @@ fn record<K: std::hash::Hash + Eq, V: Copy + PartialEq>(
 impl Declarations {
     /// Scans the program tree, and numbers its nodes in the same walk.
     pub(super) fn scan(ast: &Ast<'_>, collect_statement_lists: bool) -> (Self, TreeOrder) {
+        let mut has_noinline = false;
+        let mut has_pure = false;
+        let comments = ast.comments();
+        if !comments.is_empty() {
+            let source = ast.source().as_bytes();
+            for comment in comments {
+                if comment.kind == CommentKind::Block {
+                    match ast.get_utf8(comment.value(source)).as_bytes().trim_ascii() {
+                        b"@__NOINLINE__" | b"#__NOINLINE__" => has_noinline = true,
+                        b"@__PURE__" | b"#__PURE__" => has_pure = true,
+                        _ => {}
+                    }
+                    if has_noinline && has_pure {
+                        break;
+                    }
+                }
+            }
+        }
         let mut scan = Scan {
-            ast,
             declarations: Self::default(),
             order: TreeOrder::with_capacity(ast.node_count()),
+            unused_assignments: Vec::new(),
             collect_statement_lists,
+            has_noinline,
+            has_pure,
         };
-        scan.visit_program(ast.root_program());
+        ast.root_program()
+            .traverse_with(&mut scan, &mut TraverseCtx::new(ast, ()));
+        debug_assert!(scan.unused_assignments.is_empty());
         let mut declarations = scan.declarations;
         declarations.private_names.sort_unstable();
         (declarations, scan.order)
-    }
-
-    /// Records `node`. Nodes are recorded after their children, so an
-    /// operand comes before the expression that holds it, and the extents
-    /// of the node and its children are known.
-    fn record_node(&mut self, ast: &Ast<'_>, order: &TreeOrder, data: NodeKindData) {
-        let node = data.node_id();
-        match data {
-            NodeKindData::VariableDeclaration(declaration) => {
-                let kind = declaration.kind(ast);
-                for id in declaration.declarators(ast).iter() {
-                    let declarator = ast.get_node_in_sub_range(id);
-                    if let BindingPatternData::BindingIdentifier(binding) =
-                        ast.binding_pattern_data(declarator.id(ast))
-                    {
-                        let declarator = Declarator {
-                            node: declarator,
-                            holder: declaration,
-                            init: declarator.init(ast),
-                            kind,
-                            extent: order.extent(declarator.node_id()),
-                        };
-                        record(&mut self.declarators, binding.node_id(), declarator);
-                    }
-                }
-            }
-            NodeKindData::ForStatement(statement) => {
-                self.loops.push(order.extent(node));
-                self.branches.push(node);
-                if let Some(init) = statement.init(ast)
-                    && let ForStatementInitData::VariableDeclaration(declaration) =
-                        ast.for_statement_init_data(init)
-                {
-                    self.loop_heads.insert(declaration.node_id());
-                }
-            }
-            NodeKindData::ForInStatement(statement) => {
-                self.loops.push(order.extent(node));
-                self.loop_head(ast, statement.left(ast));
-            }
-            NodeKindData::ForOfStatement(statement) => {
-                self.loops.push(order.extent(node));
-                self.loop_head(ast, statement.left(ast));
-            }
-            NodeKindData::WhileStatement(_) => {
-                self.loops.push(order.extent(node));
-                self.branches.push(node);
-            }
-            NodeKindData::DoWhileStatement(_) => {
-                self.loops.push(order.extent(node));
-            }
-            NodeKindData::IfStatement(_)
-            | NodeKindData::ConditionalExpression(_)
-            | NodeKindData::LogicalExpression(_) => {
-                self.branches.push(node);
-            }
-            NodeKindData::PrivateIdentifier(_) => {
-                self.private_names.push(order.extent(node).start);
-            }
-            NodeKindData::AssignmentExpression(assignment)
-                if assignment.operator(ast) == AssignmentOperator::Assign =>
-            {
-                if let AssignmentTargetData::SimpleAssignmentTarget(target) =
-                    ast.assignment_target_data(assignment.left(ast))
-                    && let SimpleAssignmentTargetData::IdentifierReference(reference) =
-                        ast.simple_assignment_target_data(target)
-                {
-                    let write = Write {
-                        assignment,
-                        unused: false,
-                    };
-                    self.writes.insert(reference.node_id(), write);
-                    self.write_targets.insert(node, reference.node_id());
-                }
-            }
-            NodeKindData::SequenceExpression(sequence) => {
-                let items = sequence.expressions(ast);
-                for id in items.iter().take(items.len().saturating_sub(1)) {
-                    self.unused_value(ast, ast.get_node_in_sub_range(id));
-                }
-            }
-            NodeKindData::ExpressionStatement(statement) => {
-                self.unused_value(ast, statement.expression(ast));
-                self.unused_calls(ast, statement.expression(ast));
-            }
-            NodeKindData::CallExpression(call) => {
-                let callee = skip_parentheses(ast, call.callee(ast));
-                let named = ast.node_kind(callee.node_id()) == NodeKind::IdentifierReference;
-                // The annotation comes before the call, which starts at the
-                // parenthesis of a parenthesized callee.
-                if named && noinline(ast, ast.span(node).start) {
-                    self.noinline.insert(callee.node_id());
-                }
-                if named {
-                    if !call.optional(ast) {
-                        self.callees.insert(callee.node_id());
-                    }
-                    self.callee_calls.push((callee.node_id(), node));
-                } else if super::parameters::is_function(ast, call.callee(ast)) {
-                    self.iife_calls.push(node);
-                }
-            }
-            NodeKindData::UnaryExpression(unary)
-                if unary.operator(ast) == UnaryOperator::Delete =>
-            {
-                let argument = skip_parentheses(ast, unary.argument(ast));
-                self.deleted.insert(argument.node_id());
-            }
-            NodeKindData::FunctionBody(body) => {
-                self.top_level_vars(ast, body.body(ast));
-            }
-            NodeKindData::Program(program) => {
-                self.top_level_vars(ast, program.body(ast));
-            }
-            NodeKindData::Function(function)
-                if function.function_type(ast) == FunctionType::FunctionDeclaration =>
-            {
-                if let Some(binding) = function.id(ast) {
-                    record(&mut self.functions, binding.node_id(), function);
-                }
-            }
-            NodeKindData::Class(class) if class.class_type(ast) == ClassType::ClassDeclaration => {
-                if let Some(binding) = class.id(ast) {
-                    record(&mut self.classes, binding.node_id(), class);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// Records that the value of `expr` is unused. Items of a sequence
-    /// other than the last were recorded with the sequence.
-    fn unused_value(&mut self, ast: &Ast<'_>, expr: Expr) {
-        let expr = skip_parentheses(ast, expr);
-        match ast.expr_data(expr) {
-            ExprData::AssignmentExpression(assignment) => {
-                if let Some(reference) = self.write_targets.get(&expr.node_id())
-                    && let Some(write) = self.writes.get_mut(reference)
-                {
-                    write.unused = true;
-                } else if assignment.operator(ast) == AssignmentOperator::Assign
-                    && let AssignmentTargetData::SimpleAssignmentTarget(target) =
-                        ast.assignment_target_data(assignment.left(ast))
-                    && let SimpleAssignmentTargetData::MemberExpression(member) =
-                        ast.simple_assignment_target_data(target)
-                    && let ExprData::IdentifierReference(receiver) =
-                        ast.expr_data(skip_parentheses(ast, member.object(ast)))
-                    && let Some(key) = super::calls::property_name(ast, member)
-                    // These keys have special descriptors on functions or their prototypes.
-                    && !matches!(key, "__proto__" | "name" | "length" | "prototype" | "caller" | "arguments")
-                {
-                    self.property_writes.insert(receiver.node_id(), assignment);
-                }
-            }
-            ExprData::SequenceExpression(sequence) => {
-                if let Some(id) = sequence.expressions(ast).iter().next_back() {
-                    self.unused_value(ast, ast.get_node_in_sub_range(id));
-                }
-            }
-            _ => {}
-        }
     }
 
     /// Records the annotated calls in the expression of an expression
@@ -588,27 +824,51 @@ impl Declarations {
     /// body or a program, and of the blocks in it.
     fn top_level_vars(&mut self, ast: &Ast<'_>, body: SubRange<Stmt>) {
         for id in body.iter() {
-            self.top_level_statement(ast, ast.get_node_in_sub_range(id), &FxHashMap::default());
+            self.top_level_statement_initial(ast, ast.get_node_in_sub_range(id));
+        }
+    }
+
+    /// Fast path of `top_level_statement` during initial scanning when no
+    /// branches have been decided yet.
+    fn top_level_statement_initial(&mut self, ast: &Ast<'_>, statement: Stmt) {
+        match ast.kind_data(statement.node_id()) {
+            NodeKindData::VariableDeclaration(declaration) => {
+                if declaration.kind(ast) == VariableKind::Var {
+                    self.top_level.insert(declaration.node_id());
+                }
+            }
+            // A labeled block can end early.
+            NodeKindData::BlockStatement(block) => {
+                for id in block.body(ast).iter() {
+                    self.top_level_statement_initial(ast, ast.get_node_in_sub_range(id));
+                }
+            }
+            NodeKindData::IfStatement(if_statement) => {
+                self.top_level_ifs.insert(statement.node_id());
+                self.joinable_statement(ast, if_statement.consequent(ast));
+                if let Some(alternate) = if_statement.alternate(ast) {
+                    self.joinable_statement(ast, alternate);
+                }
+            }
+            _ => {}
         }
     }
 
     /// Records the `var` declarations of a statement in an `if` branch that
     /// may join the top level, and of the blocks and `if` branches in it.
     fn joinable_statement(&mut self, ast: &Ast<'_>, statement: Stmt) {
-        match ast.stmt_data(statement) {
-            StmtData::Declaration(declaration) => {
-                if let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
-                    && declaration.kind(ast) == VariableKind::Var
-                {
+        match ast.kind_data(statement.node_id()) {
+            NodeKindData::VariableDeclaration(declaration) => {
+                if declaration.kind(ast) == VariableKind::Var {
                     self.joinable.insert(declaration.node_id());
                 }
             }
-            StmtData::BlockStatement(block) => {
+            NodeKindData::BlockStatement(block) => {
                 for id in block.body(ast).iter() {
                     self.joinable_statement(ast, ast.get_node_in_sub_range(id));
                 }
             }
-            StmtData::IfStatement(statement) => {
+            NodeKindData::IfStatement(statement) => {
                 self.joinable_statement(ast, statement.consequent(ast));
                 if let Some(alternate) = statement.alternate(ast) {
                     self.joinable_statement(ast, alternate);
@@ -628,17 +888,14 @@ impl Declarations {
         statement: Stmt,
         branches: &FxHashMap<NodeId, bool>,
     ) -> bool {
-        match ast.stmt_data(statement) {
-            StmtData::Declaration(declaration) => match ast.decl_data(declaration) {
-                DeclData::VariableDeclaration(declaration)
-                    if declaration.kind(ast) == VariableKind::Var =>
-                {
-                    self.top_level.insert(declaration.node_id())
-                }
-                _ => false,
-            },
+        match ast.kind_data(statement.node_id()) {
+            NodeKindData::VariableDeclaration(declaration)
+                if declaration.kind(ast) == VariableKind::Var =>
+            {
+                self.top_level.insert(declaration.node_id())
+            }
             // A labeled block can end early.
-            StmtData::BlockStatement(block) => {
+            NodeKindData::BlockStatement(block) => {
                 let mut changed = false;
                 for id in block.body(ast).iter() {
                     changed |=
@@ -646,7 +903,7 @@ impl Declarations {
                 }
                 changed
             }
-            StmtData::IfStatement(if_statement) => {
+            NodeKindData::IfStatement(if_statement) => {
                 self.top_level_ifs.insert(statement.node_id());
                 let kept = match branches.get(&statement.node_id()) {
                     Some(true) => Some(if_statement.consequent(ast)),
@@ -761,7 +1018,7 @@ impl Reduction {
     pub(super) fn build(
         ast: &mut Ast<'_>,
         context: &Context<'_, '_>,
-        mut declarations: Declarations,
+        declarations: &mut Declarations,
     ) -> Self {
         let mut reduction = Self::default();
         let options = context.options;
@@ -811,24 +1068,24 @@ impl Reduction {
         }
         reduction.block_functions = declarations.block_functions.clone();
         if options.reduce_funcs {
-            reduction.moved = MovedFunctions::collect(ast, context, &declarations);
-            reduction.update_moved(ast, context, &declarations);
+            reduction.moved = MovedFunctions::collect(ast, context, declarations);
+            reduction.update_moved(ast, context, declarations);
         }
         if options.unused {
             for entry in context.semantic.iter_symbols() {
-                if is_removable_kind(ast, context, &declarations, entry.id) {
+                if is_removable_kind(ast, context, declarations, entry.id) {
                     reduction.removable.insert(entry.id);
                 }
             }
             reduction.pending = reduction.removable.iter().collect();
             reduction.writes = std::mem::take(&mut declarations.writes);
-            reduction.collect_write_only(context, &declarations);
+            reduction.collect_write_only(context, declarations);
             if options.pristine_globals && !declarations.property_writes.is_empty() {
-                reduction.collect_property_writes(ast, context, &declarations);
+                reduction.collect_property_writes(ast, context, declarations);
             }
         }
         if options.reduce_vars {
-            reduction.collect_inline_candidates(ast, context, &declarations);
+            reduction.collect_inline_candidates(ast, context, declarations);
         }
         // The reads in removed code are not uses. The references are found
         // in the nodes, because a generated call can have the span of other
@@ -873,7 +1130,7 @@ impl Reduction {
         if options.dead_code {
             reduction.pending_branches = std::mem::take(&mut declarations.branches);
         }
-        reduction.reduce(ast, context, &mut declarations);
+        reduction.reduce(ast, context, declarations);
         if options.reduce_funcs {
             reduction.decide_moves(ast, context);
         }
@@ -882,12 +1139,12 @@ impl Reduction {
         // stay, so the reductions continue from the moves decided so far.
         loop {
             let inlined = reduction.inlined.len();
-            reduction.parameters = reduction.trailing_parameters(ast, context, &declarations);
+            reduction.parameters = reduction.trailing_parameters(ast, context, declarations);
             if !options.dead_code || reduction.inlined.len() == inlined {
                 break;
             }
             let removed = reduction.removed_count;
-            reduction.reduce(ast, context, &mut declarations);
+            reduction.reduce(ast, context, declarations);
             if !options.reduce_funcs
                 || reduction.removed_count == removed
                 || !reduction.decide_moves(ast, context)
@@ -899,7 +1156,7 @@ impl Reduction {
         for symbol in reduction.removed_symbols.iter() {
             let declaration = semantic.declarations(symbol).next().unwrap();
             reduction.removed.insert(declaration.node);
-            if let Some((_, true)) = reduction.container(ast, context, &declarations, symbol) {
+            if let Some((_, true)) = reduction.container(ast, context, declarations, symbol) {
                 reduction.constant_bindings.insert(declaration.node);
             }
             if semantic
@@ -923,7 +1180,7 @@ impl Reduction {
             }
         }
         if options.collapse_vars {
-            reduction.collect_collapse_reads(ast, context, &declarations);
+            reduction.collect_collapse_reads(ast, context, declarations);
         }
         reduction
     }
@@ -1153,6 +1410,7 @@ impl Reduction {
             match second {
                 None => {
                     self.collapse_reads.insert(declaration.node, read);
+                    collect_callable(ast, init, &mut self.collapse_functions);
                 }
                 Some(second) => {
                     let Some(second) = movable(second) else {
@@ -1165,6 +1423,7 @@ impl Reduction {
                         (second, read)
                     };
                     self.collapse_pairs.insert(declaration.node, pair);
+                    collect_callable(ast, init, &mut self.collapse_functions);
                 }
             }
         }
