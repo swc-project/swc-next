@@ -20,26 +20,27 @@ impl MultiPassTransformer<'_, '_> {
         // and signature injection retain source handles and allocate new handles in this AST.
         let ast = unsafe { self.ctx.ast_mut() };
         let semantic = &self.semantic;
-        let mut uid = UidGenerator::new(ast.allocator());
+        let interner = &mut self.interner;
+        let mut uid = UidGenerator::new();
         for entry in semantic.iter_symbols() {
-            uid.observe(ast.get_wtf8(entry.symbol.name).as_bytes());
+            uid.observe_wtf8(ast, interner, entry.symbol.name);
         }
         for entry in semantic.iter_references() {
-            uid.observe(ast.get_utf8(entry.reference.name).as_bytes());
+            uid.observe_utf8(ast, interner, entry.reference.name);
         }
         for name in bindings.implicit_roots().into_iter().flatten() {
-            uid.observe(name.as_bytes());
+            uid.observe_str(interner, name);
         }
         for callback in [&options.refresh_reg, &options.refresh_sig] {
             let root = callback
                 .split_once('.')
                 .map_or(callback.as_str(), |(root, _)| root);
-            uid.observe(root.as_bytes());
+            uid.observe_str(interner, root);
         }
-        registration::transform(program, ast, semantic, options, &mut uid);
+        registration::transform(program, ast, semantic, options, interner, &mut uid);
 
         // Registration keeps source functions, references, and scopes intact.
-        let mut signatures = SignatureTransformer::new(ast, semantic, options, uid);
+        let mut signatures = SignatureTransformer::new(ast, semantic, options, interner, uid);
         program.visit_mut_children_with(&mut signatures);
         let runtime_import_anchor = signatures.program_signature_declaration();
         self.analyze();

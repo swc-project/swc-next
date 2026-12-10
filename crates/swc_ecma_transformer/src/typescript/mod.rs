@@ -16,6 +16,7 @@ impl MultiPassTransformer<'_, '_> {
         // uses only handles from this AST and preserves its invariants.
         let ast = unsafe { self.ctx.ast_mut() };
         let semantic = &self.semantic;
+        let interner = &mut self.interner;
         if ast.lang() == Lang::Dts {
             program.set_directives(ast, SubRange::empty());
             program.set_body(ast, SubRange::empty());
@@ -28,7 +29,7 @@ impl MultiPassTransformer<'_, '_> {
             analysis::jsx_dependencies(program, ast, semantic, &options.jsx, jsx_automatic);
         let analysis =
             analysis::TypeScriptAnalysis::analyze(program, ast, semantic, options, dependencies);
-        lower::TypeScriptLowerer::new(options, jsx_automatic, analysis, ast, semantic)
+        lower::TypeScriptLowerer::new(options, jsx_automatic, analysis, ast, semantic, interner)
             .lower_program(program);
         let lang = match ast.lang() {
             Lang::Ts => Lang::Js,
