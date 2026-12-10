@@ -1,0 +1,132 @@
+name: Paired Wall Time
+
+# Used by the optimize-performace skill. Compares the wall time of a base and a
+# head revision with the Criterion benchmarks of the `benchmark` package. Each
+# architecture builds both revisions on one GitHub-hosted runner and runs them
+# in alternating rounds in the same job, so both see the same runner noise.
+# Results appear in the job summary and in the `paired-walltime-<arch>` artifact.
+# The workflow reports only; it never fails because of a performance change.
+
+on:
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Base branch, tag, or full commit SHA
+        required: true
+        type: string
+      head:
+        description: Head branch, tag, or full commit SHA
+        required: true
+        type: string
+      targets:
+        description: Targets (affected, all, or a comma-separated list such as parser,minifier)
+        default: affected
+        type: string
+      rounds:
+        description: Number of base/head rounds (even; base and head alternate running first)
+        default: 6
+        type: number
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paired-walltime-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  paired-walltime:
+    name: Measure paired wall time (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    # Each architecture runs on its own runner. Results of different
+    # architectures are never comparable.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    env:
+      INPUT_BASE: ${{ inputs.base }}
+      INPUT_HEAD: ${{ inputs.head }}
+      INPUT_TARGETS: ${{ inputs.targets }}
+      INPUT_ROUNDS: ${{ inputs.rounds }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Resolve revisions and preserve the driver script
+        run: |
+          # The driver script comes from the dispatch revision, and neither
+          # measured revision needs to contain it.
+          cp .github/scripts/paired-walltime.mjs "$RUNNER_TEMP/paired-walltime.mjs"
+
+          resolve_remote() {
+            git fetch --no-tags -- origin "$1" || return $?
+            git rev-parse --verify 'FETCH_HEAD^{commit}'
+          }
+
+          base_sha="$(resolve_remote "$INPUT_BASE")"
+          head_sha="$(resolve_remote "$INPUT_HEAD")"
+          {
+            echo "BASE_SHA=$base_sha"
+            echo "HEAD_SHA=$head_sha"
+            echo "SCRIPT=$RUNNER_TEMP/paired-walltime.mjs"
+            echo "WALLTIME_BIN=$RUNNER_TEMP/walltime-bin"
+            echo "RESULTS=$RUNNER_TEMP/paired-walltime"
+          } >> "$GITHUB_ENV"
+          echo "Base: $base_sha, head: $head_sha"
+
+          # Use the head revision's toolchain for both builds.
+          git checkout --detach "$head_sha"
+
+      - name: Setup rust toolchain and cache
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
+        with:
+          cache-key: paired-walltime-${{ matrix.arch }}
+
+      # The head revision is checked out here. `affected` keeps only the
+      # targets that depend on a file changed between base and head.
+      - name: Select targets
+        run: |
+          targets="$(node "$SCRIPT" select "$BASE_SHA" "$HEAD_SHA" "${INPUT_TARGETS:-affected}")"
+          echo "PAIRED_WALLTIME_TARGETS=$targets" >> "$GITHUB_ENV"
+          echo "Targets: ${targets:-none}"
+
+      # Both revisions use the same Cargo target directory, so Cargo compiles
+      # shared dependencies once.
+      - name: Build base benchmarks
+        run: |
+          git checkout --detach "$BASE_SHA"
+          node "$SCRIPT" build "$WALLTIME_BIN/base"
+
+      - name: Build head benchmarks
+        run: |
+          git checkout --detach "$HEAD_SHA"
+          node "$SCRIPT" build "$WALLTIME_BIN/head"
+
+      - name: Run base and head in alternating rounds
+        env:
+          PAIRED_WALLTIME_ROUNDS: ${{ inputs.rounds }}
+        run: |
+          mkdir -p "$RESULTS"
+          node "$SCRIPT" run "$WALLTIME_BIN/base" "$WALLTIME_BIN/head" "$RESULTS/results.json"
+          node "$SCRIPT" render "$RESULTS/results.json" > "$RESULTS/summary.md"
+          cat "$RESULTS/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: paired-walltime-${{ matrix.arch }}
+          path: |
+            ${{ runner.temp }}/paired-walltime/results.json
+            ${{ runner.temp }}/paired-walltime/summary.md
+          if-no-files-found: ignore
+          retention-days: 90
