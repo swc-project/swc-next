@@ -1,6 +1,6 @@
 name: Paired Wall Time
 
-# Used by the optimize-performace skill. Compares the wall time of a base and a
+# Used by the optimize-performance skill. Compares the wall time of a base and a
 # head revision with the Criterion benchmarks of the `benchmark` package. Each
 # architecture builds both revisions on one GitHub-hosted runner and runs them
 # in alternating rounds in the same job, so both see the same runner noise.

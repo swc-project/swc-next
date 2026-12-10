@@ -1,9 +1,9 @@
 ---
-name: optimize-performace
+name: optimize-performance
 description: "Run only when explicitly requested. Optimize Rust code and the Node.js API using paired wall-time measurements on GitHub-hosted x86_64 and arm64 runners, not CodSpeed Macro Runners. Measure provisional changes without PRs, publish each accepted optimization immediately in its own draft PR with the `Codspeed` label, and stack only dependent changes. Use for execution-time optimization, regression investigation, and temporary benchmark harnesses."
 ---
 
-# Optimize Performace
+# Optimize Performance
 
 Act as a performance engineer. Measure provisional changes with paired wall-time runs in GitHub Actions on both architectures without creating pull requests, compare base and head in the same jobs, immediately publish each accepted optimization as one commit in its own draft pull request with the `Codspeed` label, and continue while a safe evidence-supported hypothesis remains.
 
