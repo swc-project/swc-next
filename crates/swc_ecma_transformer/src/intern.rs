@@ -127,8 +127,12 @@ impl<'a> StringInterner<'a> {
     #[inline(never)]
     fn init_tables(&mut self) {
         self.initialized = true;
-        let short_cap = (self.source_len / 64).clamp(1 << 6, 1 << 14).next_power_of_two();
-        let long_cap = (self.source_len / 512).clamp(1 << 4, 1 << 10).next_power_of_two();
+        let short_cap = (self.source_len / 64)
+            .clamp(1 << 6, 1 << 14)
+            .next_power_of_two();
+        let long_cap = (self.source_len / 512)
+            .clamp(1 << 4, 1 << 10)
+            .next_power_of_two();
 
         self.short_rows = alloc_filled(self.allocator, short_cap, EMPTY_SHORT_ROW);
         self.short_shift = 64 - short_cap.trailing_zeros();
@@ -272,10 +276,7 @@ impl<'a> StringInterner<'a> {
             }
         }
         let id = self.entries.push(bytes);
-        self.long_rows[index] = LongRow {
-            hash,
-            id: Some(id),
-        };
+        self.long_rows[index] = LongRow { hash, id: Some(id) };
         self.long_count += 1;
         if (self.long_count as usize) * 2 > self.long_rows.len() {
             self.grow_long();
