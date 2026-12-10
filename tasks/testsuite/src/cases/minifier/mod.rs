@@ -1,6 +1,6 @@
 pub mod swc_minifier;
 pub mod terser_exec;
-pub mod test262_runtime;
+pub mod test262_exec;
 
 use std::{
     collections::BTreeMap,

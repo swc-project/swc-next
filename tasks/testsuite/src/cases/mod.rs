@@ -61,17 +61,17 @@ pub trait TransformCase: Case {
     }
 }
 
-/// Fixture adapters for the minifier runner.
-pub trait MinifierCase: Case {
+/// Fixture adapters for the minifier snapshot runner.
+pub trait MinifierSnapshotCase: Case {
     fn minifier_options(&self) -> MinifierOptions;
 
     /// Output of the reference minifier. An absent oracle skips the case.
     fn expected_output(&self) -> Option<&str>;
 }
 
-/// How a runtime minifier differential test is executed and checked.
+/// How a minifier execution differential test is executed and checked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RuntimeMode {
+pub enum ExecMode {
     /// Compare stdout between the original source and the minified output.
     Stdout { require_non_empty: bool },
     /// Compare stdout across the original source and two minification passes.
@@ -81,15 +81,15 @@ pub enum RuntimeMode {
     Test262,
 }
 
-/// Fixture adapters for the runtime minifier differential runner.
-pub trait MinifierRuntimeCase: Case {
+/// Fixture adapters for the minifier execution differential runner.
+pub trait MinifierExecCase: Case {
     fn minifier_options(&self) -> MinifierOptions;
 
-    /// Returns `None` if this case is not eligible for runtime testing.
-    fn runtime_mode(&self) -> Option<RuntimeMode>;
+    /// Returns `None` if this case is not eligible for execution testing.
+    fn exec_mode(&self) -> Option<ExecMode>;
 
     /// Optional JavaScript prelude injected before executing the case.
-    fn runtime_prelude(&self) -> Option<String> {
+    fn exec_prelude(&self) -> Option<String> {
         None
     }
 

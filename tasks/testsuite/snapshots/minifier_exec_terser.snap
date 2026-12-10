@@ -1,4 +1,4 @@
-minifier_runtime * terser
+minifier_exec * terser
 ========================
 Positive Passed: 1064/1285 (82.80%)
 Negative Passed: 0/0 (0.00%)

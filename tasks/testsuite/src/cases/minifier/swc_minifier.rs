@@ -4,7 +4,7 @@ use swc_next_ecma_ast::{Lang, SourceType};
 use swc_next_ecma_minifier::MinifierOptions;
 
 use super::MinifierFixture;
-use crate::cases::{Case, MinifierCase, MinifierRuntimeCase, RuntimeMode};
+use crate::cases::{Case, ExecMode, MinifierExecCase, MinifierSnapshotCase};
 
 const SWC_MINIFIER_DIRS: &[&str] = &["fixture", "pass-1", "pass-default"];
 
@@ -48,7 +48,7 @@ impl Case for SwcMinifierCase {
     }
 }
 
-impl MinifierCase for SwcMinifierCase {
+impl MinifierSnapshotCase for SwcMinifierCase {
     fn minifier_options(&self) -> MinifierOptions {
         self.0.options.clone()
     }
@@ -58,19 +58,19 @@ impl MinifierCase for SwcMinifierCase {
     }
 }
 
-impl MinifierRuntimeCase for SwcMinifierCase {
+impl MinifierExecCase for SwcMinifierCase {
     fn minifier_options(&self) -> MinifierOptions {
         self.0.runtime_options.clone()
     }
 
-    fn runtime_mode(&self) -> Option<RuntimeMode> {
+    fn exec_mode(&self) -> Option<ExecMode> {
         if self.0.skip_runtime {
             return None;
         }
         if self.0.has_repeat_stdout {
-            Some(RuntimeMode::RepeatStdout)
+            Some(ExecMode::RepeatStdout)
         } else if self.0.has_expected_stdout {
-            Some(RuntimeMode::Stdout {
+            Some(ExecMode::Stdout {
                 require_non_empty: false,
             })
         } else {

@@ -42,7 +42,9 @@ import { ConformanceTable } from "../../theme/Conformance";
 - **Negative passed**: the reference output equals the input, and the minifier keeps the code unchanged.
 - **Skipped**: fixtures without a reference output, fixtures with `mangle.json`, or inputs and reference outputs that cannot be parsed. Included in the positive total, but not passes.
 
-<ConformanceTable kind="minifier" />
+<ConformanceTable kind="minifier_snapshot" />
+
+<ConformanceTable kind="minifier_exec" />
 
 ### ESTree
 

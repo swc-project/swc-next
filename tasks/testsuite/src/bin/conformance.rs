@@ -14,8 +14,8 @@ use testsuite::{
     runner::{
         Runner,
         codegen::CodegenRunner,
-        minifier::MinifierRunner,
-        minifier_runtime::MinifierRuntimeRunner,
+        minifier_exec::MinifierExecRunner,
+        minifier_snapshot::MinifierSnapshotRunner,
         parser::ParserRunner,
         transform::{TransformerV1Runner, TransformerV2Runner},
     },
@@ -44,10 +44,10 @@ pub fn main() -> ExitCode {
         update_snapshot::<TransformerV2Runner, SwcTransformCase>(&swc_transform_cases),
         update_snapshot::<TransformerV1Runner, TypeScriptTransformCase>(&ts_transform_cases),
         update_snapshot::<TransformerV2Runner, TypeScriptTransformCase>(&ts_transform_cases),
-        update_snapshot::<MinifierRunner, SwcMinifierCase>(&swc_minifier_cases),
-        update_snapshot::<MinifierRuntimeRunner, SwcMinifierCase>(&swc_minifier_cases),
-        update_snapshot::<MinifierRuntimeRunner, TerserMinifierCase>(&terser_minifier_cases),
-        update_snapshot::<MinifierRuntimeRunner, Test262Case>(&test262_cases),
+        update_snapshot::<MinifierSnapshotRunner, SwcMinifierCase>(&swc_minifier_cases),
+        update_snapshot::<MinifierExecRunner, SwcMinifierCase>(&swc_minifier_cases),
+        update_snapshot::<MinifierExecRunner, TerserMinifierCase>(&terser_minifier_cases),
+        update_snapshot::<MinifierExecRunner, Test262Case>(&test262_cases),
     ]
     .contains(&true);
 

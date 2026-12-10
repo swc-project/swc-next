@@ -21,8 +21,8 @@ use swc_next_ecma_ast::SourceType;
 use swc_next_ecma_minifier::MinifierOptions;
 
 use crate::{
-    cases::{MinifierRuntimeCase, RuntimeMode},
-    runner::{Runner, minifier::minify},
+    cases::{ExecMode, MinifierExecCase},
+    runner::{Runner, minifier_snapshot::minify},
     suite::TestResult,
 };
 
@@ -30,13 +30,13 @@ const EXEC_TIMEOUT: Duration = Duration::from_secs(2);
 const MEMORY_LIMIT: usize = 128 * 1024 * 1024;
 const STACK_LIMIT: usize = 4 * 1024 * 1024;
 
-pub struct MinifierRuntimeRunner;
+pub struct MinifierExecRunner;
 
-impl<C: MinifierRuntimeCase> Runner<C> for MinifierRuntimeRunner {
-    const NAME: &'static str = "minifier_runtime";
+impl<C: MinifierExecCase> Runner<C> for MinifierExecRunner {
+    const NAME: &'static str = "minifier_exec";
 
     fn should_run(case: &C) -> bool {
-        case.runtime_mode().is_some()
+        case.exec_mode().is_some()
     }
 
     fn run(case: &C) -> TestResult {
@@ -57,18 +57,18 @@ impl<C: MinifierRuntimeCase> Runner<C> for MinifierRuntimeRunner {
     }
 }
 
-fn run_case<C: MinifierRuntimeCase>(case: &C) -> Option<(bool, Result<(), String>)> {
-    let mode = case.runtime_mode()?;
+fn run_case<C: MinifierExecCase>(case: &C) -> Option<(bool, Result<(), String>)> {
+    let mode = case.exec_mode()?;
     let source_type = case.source_type();
     let options = case.minifier_options();
-    let prelude = case.runtime_prelude();
+    let prelude = case.exec_prelude();
 
     let first = minify(case.code(), source_type, options.clone()).ok()?;
     let is_module = first.module;
     let entry_path = case.path();
 
     match mode {
-        RuntimeMode::Stdout { require_non_empty } => {
+        ExecMode::Stdout { require_non_empty } => {
             let orig = eval_js(
                 entry_path,
                 prelude.as_deref(),
@@ -108,7 +108,7 @@ fn run_case<C: MinifierRuntimeCase>(case: &C) -> Option<(bool, Result<(), String
             };
             Some((false, result))
         }
-        RuntimeMode::RepeatStdout => {
+        ExecMode::RepeatStdout => {
             if is_module {
                 return None;
             }
@@ -143,7 +143,7 @@ fn run_case<C: MinifierRuntimeCase>(case: &C) -> Option<(bool, Result<(), String
             );
             Some((false, result))
         }
-        RuntimeMode::Test262 => {
+        ExecMode::Test262 => {
             let orig = eval_js(
                 entry_path,
                 prelude.as_deref(),

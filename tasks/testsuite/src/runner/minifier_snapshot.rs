@@ -8,15 +8,15 @@ use swc_next_ecma_parser::{CommentMode, Options as ParserOptions};
 use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
 
 use crate::{
-    cases::MinifierCase,
+    cases::MinifierSnapshotCase,
     runner::{Runner, parse_with_options},
     suite::TestResult,
 };
 
-pub struct MinifierRunner;
+pub struct MinifierSnapshotRunner;
 
-impl<C: MinifierCase> Runner<C> for MinifierRunner {
-    const NAME: &'static str = "minifier";
+impl<C: MinifierSnapshotCase> Runner<C> for MinifierSnapshotRunner {
+    const NAME: &'static str = "minifier_snapshot";
 
     fn run(case: &C) -> TestResult {
         let path = case.relative_path().to_path_buf();
@@ -43,7 +43,7 @@ impl<C: MinifierCase> Runner<C> for MinifierRunner {
 /// Returns `None` for a skipped case. Otherwise, the result is negative when
 /// the reference output equals the input, which checks that the minifier keeps
 /// the code unchanged.
-fn run_case<C: MinifierCase>(case: &C) -> Option<(bool, Result<(), String>)> {
+fn run_case<C: MinifierSnapshotCase>(case: &C) -> Option<(bool, Result<(), String>)> {
     let source_type = case.source_type();
     // Inputs that are not valid JavaScript, such as JSX, are out of scope, and
     // a reference output that the parser rejects cannot be compared.

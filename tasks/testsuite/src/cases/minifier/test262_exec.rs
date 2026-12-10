@@ -1,8 +1,8 @@
 use swc_next_ecma_minifier::{CompressOptions, MangleOptions, MinifierOptions};
 
-use crate::cases::{Case, MinifierRuntimeCase, RuntimeMode, test262::Test262Case};
+use crate::cases::{Case, ExecMode, MinifierExecCase, test262::Test262Case};
 
-impl MinifierRuntimeCase for Test262Case {
+impl MinifierExecCase for Test262Case {
     fn minifier_options(&self) -> MinifierOptions {
         MinifierOptions {
             compress: Some(CompressOptions {
@@ -18,7 +18,7 @@ impl MinifierRuntimeCase for Test262Case {
         }
     }
 
-    fn runtime_mode(&self) -> Option<RuntimeMode> {
+    fn exec_mode(&self) -> Option<ExecMode> {
         if !self.is_runtime_eligible() {
             return None;
         }
@@ -29,10 +29,10 @@ impl MinifierRuntimeCase for Test262Case {
         if path.contains("built-ins/Function/prototype/toString/") {
             return None;
         }
-        Some(RuntimeMode::Test262)
+        Some(ExecMode::Test262)
     }
 
-    fn runtime_prelude(&self) -> Option<String> {
+    fn exec_prelude(&self) -> Option<String> {
         self.runtime_prelude()
     }
 

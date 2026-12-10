@@ -1,4 +1,4 @@
-minifier_runtime * test262
+minifier_exec * test262
 ========================
 Positive Passed: 72284/91727 (78.80%)
 Negative Passed: 64/64 (100.00%)

@@ -1,4 +1,4 @@
-minifier * swc
+minifier_snapshot * swc
 ========================
 Positive Passed: 168/864 (19.44%)
 Negative Passed: 102/104 (98.08%)

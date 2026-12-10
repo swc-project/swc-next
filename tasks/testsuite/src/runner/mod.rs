@@ -5,8 +5,8 @@ use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
 use crate::{cases::Case, suite::TestResult};
 
 pub mod codegen;
-pub mod minifier;
-pub mod minifier_runtime;
+pub mod minifier_exec;
+pub mod minifier_snapshot;
 pub mod parser;
 pub mod transform;
 

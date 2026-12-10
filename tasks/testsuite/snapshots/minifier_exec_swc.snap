@@ -1,4 +1,4 @@
-minifier_runtime * swc
+minifier_exec * swc
 ========================
 Positive Passed: 214/247 (86.64%)
 Negative Passed: 0/0 (0.00%)
