@@ -162,6 +162,8 @@ pub(super) struct Reduction {
     /// in their list, which the traversal removes; see
     /// `remove_unreachable`.
     pub(super) unreachable: IdSet<NodeId>,
+    /// Number of decided branches when statement lists were last checked for jumps.
+    unreachable_branches: Option<usize>,
     /// Branches whose tests are not constant yet.
     pending_branches: Vec<NodeId>,
     /// The statements and expressions in code that the decided branches
@@ -2071,6 +2073,11 @@ impl Reduction {
         context: &Context<'_, '_>,
         ready: &mut Vec<SymbolId>,
     ) {
+        // The AST and the semantic model stay fixed during reduction. Only a
+        // newly decided branch can change which statements always jump.
+        if self.unreachable_branches.replace(self.branches.len()) == Some(self.branches.len()) {
+            return;
+        }
         let semantic = context.semantic;
         // The statement lists of the program, found from its root, so a
         // list that a transform detached is not one.
