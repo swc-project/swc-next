@@ -35,6 +35,11 @@ export interface DecodeOptions {
   metadata?: AstRoundtripMetadata;
 }
 
+/** Check whether a parser buffer carries any serialized diagnostics without allocating a DecodeResult.
+ * Internal API/format, not covered by semver.
+ */
+export declare function hasDiagnostics(buffer: Uint8Array): boolean;
+
 /** Decode a buffer produced by a matching SWC Next parser crate into ESTree.
  * Internal use only: this API and format do not follow semver and may change in any release.
  */
