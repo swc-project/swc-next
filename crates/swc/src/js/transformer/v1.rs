@@ -4,7 +4,7 @@ use swc_next_allocator::Allocator;
 #[cfg(feature = "bridge")]
 use swc_next_allocator::vec::ArenaVec;
 #[cfg(feature = "bridge")]
-use swc_next_ecma_ast::{AstCtx, Comment};
+use swc_next_ecma_ast::AstCtx;
 use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Lang, SourceType};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
@@ -398,6 +398,25 @@ impl JsPluginRunner for NoJsPlugins {
 #[cfg(not(feature = "bridge"))]
 impl JsPluginRunner for NoJsPlugins {}
 
+#[cfg(feature = "bridge")]
+fn run_plugin_stage<'a, R: JsPluginRunner>(
+    runner: &mut R,
+    stage: u32,
+    ast: &AstCtx<'a>,
+    source: &'a str,
+    allocator: &'a Allocator,
+) -> Result<AstCtx<'a>, JsPluginError> {
+    let saved_comments = ast.comments().to_vec();
+    let mut edited = runner.run_stage(stage, ast, source, allocator)?;
+    if !saved_comments.is_empty() {
+        let mut comments = ArenaVec::with_capacity_in(saved_comments.len(), allocator);
+        comments.extend_from_slice_copy(&saved_comments);
+        // SAFETY: Comments come from the same original `source`.
+        unsafe { edited.ast_mut() }.set_attached_comments(comments);
+    }
+    Ok(edited)
+}
+
 /// Transform a source file using the v1 transformer pipeline.
 pub fn transform_js(source: &str, options: JsTransformApiOptions) -> JsOutput {
     transform_js_inner::<true, NoJsPlugins>(source, options, None).unwrap_or_else(|_| {
@@ -497,26 +516,16 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool, R: JsPluginRunner>(
     }
 
     #[cfg(feature = "bridge")]
-    if plugin_runner.is_some()
-        && output_comments == CommentsOption::All
-        && !ast.comments().is_empty()
-    {
-        return Err(JsPluginError::UnsupportedComments);
-    }
-
-    #[cfg(feature = "bridge")]
     if let Some(runner) = plugin_runner.as_deref_mut()
         && runner.has_stage(STAGE_AFTER_PARSE)
     {
-        let saved_comments: Vec<Comment> = ast.comments().to_vec();
-        ast = runner.run_stage(STAGE_AFTER_PARSE, &ast, source, &after_parse_allocator)?;
-        if !saved_comments.is_empty() {
-            let mut comments =
-                ArenaVec::with_capacity_in(saved_comments.len(), &after_parse_allocator);
-            comments.extend_from_slice_copy(&saved_comments);
-            // SAFETY: Comments come from the same original `source`.
-            unsafe { ast.ast_mut() }.set_attached_comments(comments);
-        }
+        ast = run_plugin_stage(
+            runner,
+            STAGE_AFTER_PARSE,
+            &ast,
+            source,
+            &after_parse_allocator,
+        )?;
         if semantic_errors {
             output
                 .diagnostics
@@ -545,7 +554,8 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool, R: JsPluginRunner>(
     if let Some(runner) = plugin_runner
         && runner.has_stage(STAGE_BEFORE_CODEGEN)
     {
-        ast = runner.run_stage(
+        ast = run_plugin_stage(
+            runner,
             STAGE_BEFORE_CODEGEN,
             &ast,
             source,

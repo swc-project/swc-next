@@ -103,7 +103,8 @@ The next stage starts an independent walk.
 With `sourceMap: true`, moved nodes map back to their original source locations.
 Set a node's `start` and `end` to the original UTF-16 offsets if it represents
 existing source.
-Active plugins do not support preserving existing source comments.
+Existing comments are restored after each plugin stage and printed by their
+original source positions, so moving a node does not move its comments with it.
 Use `comments: "none"` to suppress output comments. `parser.comments` controls
 collection during parsing; the built-in transforms can still use collected pragmas.
 Parser-only context checks are not rerun after edits.

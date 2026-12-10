@@ -13,7 +13,6 @@ pub const STAGE_BEFORE_CODEGEN: u32 = 2;
 const ALL_STAGES: u32 = STAGE_AFTER_PARSE | STAGE_BEFORE_CODEGEN;
 
 pub enum JsPluginError {
-    UnsupportedComments,
     Invalid(String),
     #[cfg(not(target_family = "wasm"))]
     Napi(napi::Error),
@@ -24,9 +23,6 @@ pub enum JsPluginError {
 impl JsPluginError {
     pub fn message(&self) -> &str {
         match self {
-            Self::UnsupportedComments => {
-                "Comment preservation across JavaScript plugins is unsupported"
-            }
             Self::Invalid(message) => message,
             #[cfg(not(target_family = "wasm"))]
             Self::Napi(error) => &error.reason,

@@ -74,7 +74,7 @@ export declare function generateSync(
  * Without active plugins, syntax and transform diagnostics are returned in `diagnostics`.
  * With active plugins, invalid input, enabled semantic errors, or errors from built-in
  * transforms throw SyntaxError before later hooks.
- * Source maps use node positions in the original source. Active plugins do not preserve source comments.
+ * Source maps and preserved comments use positions in the original source.
  * Options encoding is not reentrant. Option getters and Proxy traps must not
  * call this transformSync again while it is encoding options.
  */

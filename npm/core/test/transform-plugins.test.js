@@ -300,7 +300,7 @@ test("semanticErrors checks input, rechecks afterParse edits, and accepts valid 
   }
 });
 
-test("diagnostics format 1-based line:column and syntax errors take precedence over comments", () => {
+test("diagnostics format 1-based line:column and syntax errors throw with plugins", () => {
   for (const [, transformSync] of transforms) {
     assert.throws(
       () =>
@@ -317,7 +317,6 @@ test("diagnostics format 1-based line:column and syntax errors take precedence o
       },
     );
 
-    // Invalid input with a comment throws SyntaxError, not unsupported comments TypeError.
     assert.throws(
       () =>
         transformSync("// comment\nconst = 1;", {
@@ -325,17 +324,47 @@ test("diagnostics format 1-based line:column and syntax errors take precedence o
         }),
       SyntaxError,
     );
+  }
+});
 
-    // Valid input with a comment and default comments: "all" throws TypeError.
-    assert.throws(
-      () =>
-        transformSync("// comment\nconst x = 1;", {
-          plugins: [{ name: "noop", visitor: {} }],
-        }),
-      TypeError,
-    );
+test("transformSync preserves comments across plugin stages", () => {
+  for (const [, transformSync] of transforms) {
+    const source =
+      '/** @license demo */\n// @ts-ignore\nconst chunk = import(/* webpackChunkName: "demo" */ "./demo.js"); // trailing\n';
+    const expected = transformSync(source).code;
+    for (const stage of ["afterParse", "beforeCodegen"]) {
+      const result = transformSync(source, {
+        plugins: [{ name: `noop-${stage}`, stage, visitor: {} }],
+      });
+      assert.deepEqual(result.diagnostics, []);
+      assert.equal(result.code, expected);
+    }
+    const bothStages = transformSync(source, {
+      plugins: ["afterParse", "beforeCodegen"].map((stage) => ({
+        name: `noop-${stage}`,
+        stage,
+        visitor: {},
+      })),
+    });
+    assert.equal(bothStages.code, expected);
 
-    // comments: "none" allows pragmas to remain effective across afterParse.
+    const edited = transformSync("/** @license demo */\nconst answer = 1; // keep\n", {
+      plugins: [
+        {
+          name: "rename-with-comments",
+          visitor: {
+            Identifier(node) {
+              if (node.name === "answer") node.name = "renamed";
+            },
+          },
+        },
+      ],
+    });
+    assert.match(edited.code, /\/\*\* @license demo \*\//);
+    assert.match(edited.code, /const renamed = 1;/);
+    assert.match(edited.code, /\/\/ keep/);
+
+    // comments: "none" still allows pragmas to remain effective across afterParse.
     const pragma = transformSync("/** @jsx h */\nconst el = <div />;", {
       filename: "App.jsx",
       comments: "none",
@@ -343,6 +372,7 @@ test("diagnostics format 1-based line:column and syntax errors take precedence o
       plugins: [{ name: "noop", visitor: {} }],
     });
     assert.match(pragma.code, /h\("div", null\)/);
+    assert.doesNotMatch(pragma.code, /@jsx/);
   }
 });
 
