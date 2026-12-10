@@ -1,3 +1,8 @@
+//! Transformer-local string interner adapted from
+//! [Ladybird's LibJS Rust parser interner][ladybird] (BSD-2-Clause).
+//!
+//! [ladybird]: https://github.com/LadybirdBrowser/ladybird/blob/c87319cd8b89404aff26d791fb6a2c8007fe1b65/Libraries/LibJS/Parser/Rust/src/intern.rs
+
 use swc_next_allocator::{
     Allocator, CloneIn,
     vec::{ArenaIndexVec, ArenaVec},
