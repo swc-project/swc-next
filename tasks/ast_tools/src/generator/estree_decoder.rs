@@ -84,12 +84,17 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
                     || name.starts_with("Ts"))
         })
         .collect();
-    let mut enums = String::from("const ENUMS = Object.freeze([\n");
-    for (name, values) in &decoder_enums {
-        writeln!(enums, "  [{}], // {name}", values.join(", ")).unwrap();
+    let mut enums = String::new();
+    for (idx, (enum_name, values)) in decoder_enums.iter().enumerate() {
+        writeln!(
+            enums,
+            "const ENUM_{idx} = [{}]; // {enum_name}",
+            values.join(", ")
+        )
+        .unwrap();
     }
-    enums.push_str("\n]);");
-    output.push_str(&PREAMBLE.replace("__ENUMS__", &enums));
+    output.push_str(&PREAMBLE.replace("__ENUMS__", enums.trim_end()));
+    output.push('\n');
     let mut hot_cases = String::new();
     let mut all_cases = String::new();
     let mut hot_kind_map = [0u8; 256];
@@ -143,18 +148,13 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         output.push_str("]);\n");
     }
     output.push_str(DECODE_HELPERS);
-    writeln!(
-        output,
-        "export const {name} = ({PIFE_START} function {name}(buffer, source, options) {{"
-    )
-    .unwrap();
-    output.push_str(DECODE_PREAMBLE);
+    output.push_str(MODULE_STATE_AND_ARRAY_HELPERS);
     if is_ts {
         let hot_dispatch =
-            format!("const nodeHot = ({PIFE_START} function nodeHot(index, typeOverride)");
+            format!("\nconst nodeHot = ({PIFE_START} function nodeHot(index, typeOverride)");
         output.push_str(
             &NODE_PREAMBLE
-                .replace("function node(index)", &hot_dispatch)
+                .replace("  function node(index)", &hot_dispatch)
                 .replace(
                     "switch (bytes[kinds + index]) {",
                     "switch (HOT_KIND_MAP[bytes[kinds + index]]) {",
@@ -162,36 +162,46 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
         );
         output.push_str(&hot_cases.replace("node(", "nodeHot("));
         output.push_str(HOT_POSTAMBLE);
-        writeln!(output, "  }} {PIFE_END});").unwrap();
+        writeln!(output, "}} {PIFE_END});").unwrap();
         output.push_str(&NODE_PREAMBLE.replace(
-            "function node(index)",
-            &format!("const nodeAll = ({PIFE_START} function nodeAll(index, typeOverride)"),
+            "  function node(index)",
+            &format!("\nconst nodeAll = ({PIFE_START} function nodeAll(index, typeOverride)"),
         ));
         output.push_str(&all_cases);
     } else {
-        let dispatch = format!("const node = ({PIFE_START} function node(index)");
-        output.push_str(&NODE_PREAMBLE.replace("function node(index)", &dispatch));
+        let dispatch = format!("\nconst node = ({PIFE_START} function node(index)");
+        output.push_str(&NODE_PREAMBLE.replace("  function node(index)", &dispatch));
         output.push_str(&all_cases);
     }
     output.push_str(NODE_POSTAMBLE);
-    writeln!(output, "  }} {PIFE_END});").unwrap();
+    writeln!(output, "}} {PIFE_END});").unwrap();
     if is_ts {
-        output.push_str("\n  let node = nodeHot;\n  let coldDepth = 0;\n");
+        output.push_str("\nlet node = nodeHot;\nlet coldDepth = 0;\n\n");
+    } else {
+        output.push('\n');
+    }
+    writeln!(
+        output,
+        "export const {name} = ({PIFE_START} function {name}(buffer, src, options) {{"
+    )
+    .unwrap();
+    output.push_str(DECODE_PREAMBLE);
+    if is_ts {
         output.push_str(TS_DECODE_PROGRAM);
     } else {
-        output.push_str("  const decodeProgram = () => node(programIndex);\n");
+        output.push_str(JS_DECODE_PROGRAM);
     }
-    output.push_str(DECODE_RESULT);
+    output.push_str(DECODE_TAIL);
     writeln!(output, "}} {PIFE_END});").unwrap();
-    // Assign indices from the same filtered table used to emit the enum arrays.
-    for (index, (name, _)) in decoder_enums.iter().enumerate() {
+    // Assign indices from the same filtered table used to emit the 1D enum arrays.
+    for (index, (enum_name, _)) in decoder_enums.iter().enumerate() {
         output = output.replace(
-            &format!("ENUM_LOOKUP(\"{name}\","),
-            &format!("ENUMS[{index}]["),
+            &format!("ENUM_LOOKUP(\"{enum_name}\","),
+            &format!("ENUM_{index}["),
         );
         output = output.replace(
-            &format!("optionalEnum(\"{name}\","),
-            &format!("optionalEnum({index},"),
+            &format!("optionalEnum(\"{enum_name}\","),
+            &format!("optionalEnum(ENUM_{index},"),
         );
     }
     output
@@ -1051,53 +1061,52 @@ for (let length = 0; length <= 64; length++) {
   shortStringChars[length] = Array(length).fill(0);
 }
 
-__ENUMS__
-"#;
+__ENUMS__"#;
 
 const DECODE_HELPERS: &str = r#"
-function decodePool(bytes) {
-  const length = bytes.length;
+function decodePool(poolBytes) {
+  const length = poolBytes.length;
   if (length <= 64) {
     const chars = shortStringChars[length];
     let i = 0;
     for (; i < length; i++) {
-      const byte = bytes[i];
+      const byte = poolBytes[i];
       if (byte >= 0x80) break;
       chars[i] = byte;
     }
     if (i === length) return fromCharCode.apply(null, chars);
   }
   let hasSurrogate = false;
-  for (const byte of bytes) {
+  for (const byte of poolBytes) {
     if (byte === 0xed) {
       hasSurrogate = true;
       break;
     }
   }
-  if (!hasSurrogate) return utf8Slice.call(bytes, 0, length);
+  if (!hasSurrogate) return utf8Slice.call(poolBytes, 0, length);
 
   let result = "";
-  for (let i = 0; i < bytes.length;) {
-    const first = bytes[i];
+  for (let i = 0; i < poolBytes.length;) {
+    const first = poolBytes[i];
     if (first < 0x80) {
       result += String.fromCharCode(first);
       i++;
     } else if (first < 0xe0) {
-      result += String.fromCharCode(((first & 0x1f) << 6) | (bytes[i + 1] & 0x3f));
+      result += String.fromCharCode(((first & 0x1f) << 6) | (poolBytes[i + 1] & 0x3f));
       i += 2;
     } else if (first < 0xf0) {
       result += String.fromCharCode(
         ((first & 0x0f) << 12) |
-        ((bytes[i + 1] & 0x3f) << 6) |
-        (bytes[i + 2] & 0x3f),
+        ((poolBytes[i + 1] & 0x3f) << 6) |
+        (poolBytes[i + 2] & 0x3f),
       );
       i += 3;
     } else {
       result += String.fromCodePoint(
         ((first & 0x07) << 18) |
-        ((bytes[i + 1] & 0x3f) << 12) |
-        ((bytes[i + 2] & 0x3f) << 6) |
-        (bytes[i + 3] & 0x3f),
+        ((poolBytes[i + 1] & 0x3f) << 12) |
+        ((poolBytes[i + 2] & 0x3f) << 6) |
+        (poolBytes[i + 3] & 0x3f),
       );
       i += 4;
     }
@@ -1128,100 +1137,184 @@ function copyLittleEndianI32(view) {
 }
 "#;
 
-const DECODE_PREAMBLE: &str = r#"
-  const sourceBytes = options?.sourceBytes;
-  const parameterSpans = options?.metadata?.parameterSpans;
-  const pureCalls = options?.metadata?.pureCalls;
+const MODULE_STATE_AND_ARRAY_HELPERS: &str = r#"
+// Active cursor state populated synchronously during decodeProgram() and cleared
+// to empty TypedArrays on exit so V8 keeps invariant TypedArray/String slot maps.
+const EMPTY_U8 = new Uint8Array(0);
+const EMPTY_I32 = new Int32Array(0);
+let bytes = EMPTY_U8;
+let _i32 = EMPTY_I32;
+let source = "";
+let sourceBytes;
+let parameterSpans;
+let pureCalls;
+let sourceLength = 0;
+let kinds = 0;
+let nodeFlags = 0;
+let payloadsI32 = 0;
+let extraI32 = 0;
+let strings = 0;
+let sourceType = "module";
+
+const str = (start, end) => start === end
+  ? ""
+  : start < sourceLength
+    ? decodePool(sourceBytes.subarray(start, end))
+    : decodePool(bytes.subarray(
+        strings + start - sourceLength,
+        strings + end - sourceLength,
+      ));
+const optionalEnum = (table, value) =>
+  value === 0xff ? null : table[value];
+const optionalNode = index => index === NULL ? null : node(index);
+const nodeArray = (start, end) => {
+  const len = end - start;
+  if (len === 0) return [];
+  const result = new Array(len);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    result[i] = node(_i32[base + i]);
+  }
+  return result;
+};
+const nodeArrayHoles = (start, end) => {
+  const len = end - start;
+  if (len === 0) return [];
+  const result = new Array(len);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    const index = _i32[base + i];
+    result[i] = index === NULL ? null : node(index);
+  }
+  return result;
+};
+const nodeArrayPair = (firstStart, firstEnd, secondStart, secondEnd) => {
+  if (firstStart === firstEnd) return nodeArray(secondStart, secondEnd);
+  const result = new Array(firstEnd - firstStart + secondEnd - secondStart);
+  let out = 0;
+  for (let i = firstStart; i < firstEnd; i++) {
+    result[out++] = node(_i32[extraI32 + i]);
+  }
+  for (let i = secondStart; i < secondEnd; i++) {
+    result[out++] = node(_i32[extraI32 + i]);
+  }
+  return result;
+};
+"#;
+
+const DECODE_PREAMBLE: &str = r#"  const srcBytes = options?.sourceBytes;
+  const paramSpans = options?.metadata?.parameterSpans;
+  const pureCallSet = options?.metadata?.pureCalls;
   const arrayBuffer = buffer instanceof ArrayBuffer ? buffer : buffer.buffer;
   const byteOffset = buffer.byteOffset ?? 0;
   const byteLength = buffer.byteLength;
   if (byteLength > 0x7fffffff) {
     throw new RangeError("AST buffer exceeds signed 32-bit range");
   }
-  const bytes = new Uint8Array(arrayBuffer, byteOffset, byteLength);
-  const _i32 = NATIVE_LITTLE_ENDIAN && (byteOffset & 3) === 0
+  const b = new Uint8Array(arrayBuffer, byteOffset, byteLength);
+  const i32 = NATIVE_LITTLE_ENDIAN && (byteOffset & 3) === 0
     ? new Int32Array(arrayBuffer, byteOffset, byteLength >> 2)
     : copyLittleEndianI32(new DataView(arrayBuffer, byteOffset, byteLength));
-  const nodeCount = _i32[0];
-  const extraCount = _i32[1];
-  const stringPoolLength = _i32[2] >>> 0;
-  const sourceLength = _i32[3] >>> 0;
-  if (sourceLength + stringPoolLength > 0x7fffffff) {
+  const nodeCount = i32[0];
+  const extraCount = i32[1];
+  const stringPoolLength = i32[2] >>> 0;
+  const srcLen = i32[3] >>> 0;
+  if (srcLen + stringPoolLength > 0x7fffffff) {
     throw new RangeError("AST string offsets exceed signed 32-bit range");
   }
-  const commentCount = _i32[4];
-  const diagnosticCount = _i32[6];
-  const programIndex = _i32[7];
-  const flags = _i32[8];
+  const commentCount = i32[4];
+  const diagnosticCount = i32[6];
+  const programIndex = i32[7];
+  const flags = i32[8];
 
-  const kinds = HEADER_SIZE + nodeCount * 8;
-  const nodeFlags = kinds + nodeCount;
-  const payloads = (nodeFlags + nodeCount + 7) & ~7;
-  const payloadsI32 = payloads >> 2;
-  const extra = payloads + nodeCount * 8;
-  const extraI32 = extra >> 2;
-  const strings = extra + extraCount * 4;
-  const comments = strings + ((stringPoolLength + 3) & ~3);
-  const diagnostics = comments + commentCount * 16;
-  const str = (start, end) => start === end
-    ? ""
-    : start < sourceLength
-      ? decodePool(sourceBytes.subarray(start, end))
-      : decodePool(bytes.subarray(
-          strings + start - sourceLength,
-          strings + end - sourceLength,
-        ));
-  const sourceType = ENUM_LOOKUP("SourceType",flags & 3];
-  const optionalEnum = (index, value) =>
-    value === 0xff ? null : ENUMS[index][value];
-  const optionalNode = index => index === NULL ? null : node(index);
-  const nodeArray = (start, end) => {
-    const len = end - start;
-    if (len === 0) return [];
-    const result = new Array(len);
-    const base = extraI32 + start;
-    for (let i = 0; i < len; i++) {
-      result[i] = node(_i32[base + i]);
-    }
-    return result;
-  };
-  const nodeArrayHoles = (start, end) => {
-    const len = end - start;
-    if (len === 0) return [];
-    const result = new Array(len);
-    const base = extraI32 + start;
-    for (let i = 0; i < len; i++) {
-      const index = _i32[base + i];
-      result[i] = index === NULL ? null : node(index);
-    }
-    return result;
-  };
-  const nodeArrayPair = (firstStart, firstEnd, secondStart, secondEnd) => {
-    if (firstStart === firstEnd) return nodeArray(secondStart, secondEnd);
-    const result = new Array(firstEnd - firstStart + secondEnd - secondStart);
-    let out = 0;
-    for (let i = firstStart; i < firstEnd; i++) {
-      result[out++] = node(_i32[extraI32 + i]);
-    }
-    for (let i = secondStart; i < secondEnd; i++) {
-      result[out++] = node(_i32[extraI32 + i]);
-    }
-    return result;
-  };
+  const kOff = HEADER_SIZE + nodeCount * 8;
+  const nfOff = kOff + nodeCount;
+  const pOff = (nfOff + nodeCount + 7) & ~7;
+  const pI32 = pOff >> 2;
+  const eOff = pOff + nodeCount * 8;
+  const eI32 = eOff >> 2;
+  const sOff = eOff + extraCount * 4;
+  const cOff = sOff + ((stringPoolLength + 3) & ~3);
+  const dOff = cOff + commentCount * 16;
+  const st = ENUM_LOOKUP("SourceType",flags & 3];
+"#;
 
+const JS_DECODE_PROGRAM: &str = r#"
+  const decodeProgram = () => {
+    bytes = b;
+    _i32 = i32;
+    source = src;
+    sourceBytes = srcBytes;
+    parameterSpans = paramSpans;
+    pureCalls = pureCallSet;
+    sourceLength = srcLen;
+    kinds = kOff;
+    nodeFlags = nfOff;
+    payloadsI32 = pI32;
+    extraI32 = eI32;
+    strings = sOff;
+    sourceType = st;
+    try {
+      return node(programIndex);
+    } finally {
+      bytes = EMPTY_U8;
+      _i32 = EMPTY_I32;
+      source = "";
+      sourceBytes = undefined;
+      parameterSpans = undefined;
+      pureCalls = undefined;
+    }
+  };
+"#;
+
+const TS_DECODE_PROGRAM: &str = r#"
+  const decodeProgram = () => {
+    bytes = b;
+    _i32 = i32;
+    source = src;
+    sourceBytes = srcBytes;
+    parameterSpans = paramSpans;
+    pureCalls = pureCallSet;
+    sourceLength = srcLen;
+    kinds = kOff;
+    nodeFlags = nfOff;
+    payloadsI32 = pI32;
+    extraI32 = eI32;
+    strings = sOff;
+    sourceType = st;
+    try {
+      return nodeAll(programIndex);
+    } catch (error) {
+      if (error !== DEEP_AST) throw error;
+      node = nodeAll;
+      return nodeAll(programIndex);
+    } finally {
+      node = nodeHot;
+      coldDepth = 0;
+      bytes = EMPTY_U8;
+      _i32 = EMPTY_I32;
+      source = "";
+      sourceBytes = undefined;
+      parameterSpans = undefined;
+      pureCalls = undefined;
+    }
+  };
+"#;
+
+const DECODE_TAIL: &str = r#"
   const decodeComments = commentCount === 0 ? emptyRecords : () => {
     const result = new Array(commentCount);
     for (let index = 0; index < commentCount; index++) {
-      const offsetI32 = (comments + index * 16) >> 2;
-      const start = _i32[offsetI32];
-      const end = _i32[offsetI32 + 1];
-      const first = source.charCodeAt(start);
-      const kind = source.charCodeAt(start + 1) === 0x2a ? 1 : 0;
+      const offsetI32 = (cOff + index * 16) >> 2;
+      const start = i32[offsetI32];
+      const end = i32[offsetI32 + 1];
+      const first = src.charCodeAt(start);
+      const kind = src.charCodeAt(start + 1) === 0x2a ? 1 : 0;
       const valueStart = start + (first === 0x3c ? 4 : first === 0x2d ? 3 : 2);
       const valueEnd = end - (kind === 1 ? 2 : 0);
       result[index] = {
         type: kind === 1 ? "Block" : "Line",
-        value: source.slice(valueStart, valueEnd),
+        value: src.slice(valueStart, valueEnd),
         start,
         end,
       };
@@ -1231,8 +1324,8 @@ const DECODE_PREAMBLE: &str = r#"
 
   const decodeDiagnostics = diagnosticCount === 0 ? emptyRecords : () => {
     const dv = new DataView(arrayBuffer, byteOffset, byteLength);
-    let offset = diagnostics;
-    const readU8 = () => bytes[offset++];
+    let offset = dOff;
+    const readU8 = () => b[offset++];
     const readU32 = () => {
       const value = dv.getUint32(offset, true);
       offset += 4;
@@ -1240,7 +1333,7 @@ const DECODE_PREAMBLE: &str = r#"
     };
     const readDiagnosticString = () => {
       const length = readU32();
-      const value = utf8Slice.call(bytes, offset, offset + length);
+      const value = utf8Slice.call(b, offset, offset + length);
       offset += length;
       return value;
     };
@@ -1270,17 +1363,16 @@ const DECODE_PREAMBLE: &str = r#"
     return result;
   };
 
-  // Each reference is decoded into a fresh value, so parents can finish their
-  // owned children in place before exposing the result.
+  return createDecodeResult(decodeProgram, decodeComments, decodeDiagnostics);
 "#;
 
 const NODE_PREAMBLE: &str = r#"  function node(index) {
-    const spanI32 = 10 + (index << 1);
-    const start = _i32[spanI32];
-    const end = _i32[spanI32 + 1];
-    const payloadI32 = payloadsI32 + (index << 1);
-    let result, extraId, s, e;
-    switch (bytes[kinds + index]) {
+  const spanI32 = 10 + (index << 1);
+  const start = _i32[spanI32];
+  const end = _i32[spanI32 + 1];
+  const payloadI32 = payloadsI32 + (index << 1);
+  let result, extraId, s, e;
+  switch (bytes[kinds + index]) {
 "#;
 
 const HOT_POSTAMBLE: &str = r#"      default:
@@ -1292,26 +1384,12 @@ const HOT_POSTAMBLE: &str = r#"      default:
         } finally {
           coldDepth--;
         }
-    }
-    return result;
-"#;
-
-const TS_DECODE_PROGRAM: &str = r#"  const decodeProgram = () => {
-    try {
-      return nodeAll(programIndex);
-    } catch (error) {
-      if (error !== DEEP_AST) throw error;
-      node = nodeAll;
-      return nodeAll(programIndex);
-    }
-  };
+  }
+  return result;
 "#;
 
 const NODE_POSTAMBLE: &str = r#"      default:
         throw new RangeError(`Unknown AST node kind ${bytes[kinds + index]}`);
-    }
-    return result;
-"#;
-
-const DECODE_RESULT: &str = r#"  return createDecodeResult(decodeProgram, decodeComments, decodeDiagnostics);
+  }
+  return result;
 "#;

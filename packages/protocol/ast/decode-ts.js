@@ -21,75 +21,72 @@ for (let length = 0; length <= 64; length++) {
   shortStringChars[length] = Array(length).fill(0);
 }
 
-const ENUMS = Object.freeze([
-  ["js", "ts", "jsx", "tsx", "dts"], // Lang
-  ["module", "script", "commonjs", "unambiguous"], // SourceType
-  ["constructor", "method", "get", "set"], // MethodDefinitionKind
-  ["ClassDeclaration", "ClassExpression"], // ClassType
-  ["==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "**", "|", "^", "&", "<<", ">>", ">>>", "in", "instanceof"], // BinaryOperator
-  ["&&", "||", "??"], // LogicalOperator
-  ["-", "+", "!", "~", "typeof", "void", "delete"], // UnaryOperator
-  ["++", "--"], // UpdateOperator
-  ["=", "+=", "-=", "*=", "/=", "%=", "**=", "<<=", ">>=", ">>>=", "|=", "^=", "&=", "||=", "&&=", "??="], // AssignmentOperator
-  ["var", "let", "const", "using", "await using"], // VariableKind
-  ["FunctionDeclaration", "FunctionExpression"], // FunctionType
-  ["formal", "unique", "arrow", "signature"], // FormalParameterKind
-  ["init", "get", "set"], // PropertyKind
-  ["source", "defer"], // ImportPhase
-  [null, "public", "private", "protected"], // Accessibility
-  ["value", "type"], // ImportOrExportKind
-  ["keyof", "unique", "readonly"], // TsTypeOperatorKind
-  ["method", "get", "set"], // TsMethodSignatureKind
-  ["namespace", "module"], // TsModuleDeclarationKind
-  [null, true, "+", "-"], // TsMappedTypeModifier
-
-]);
+const ENUM_0 = ["js", "ts", "jsx", "tsx", "dts"]; // Lang
+const ENUM_1 = ["module", "script", "commonjs", "unambiguous"]; // SourceType
+const ENUM_2 = ["constructor", "method", "get", "set"]; // MethodDefinitionKind
+const ENUM_3 = ["ClassDeclaration", "ClassExpression"]; // ClassType
+const ENUM_4 = ["==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "**", "|", "^", "&", "<<", ">>", ">>>", "in", "instanceof"]; // BinaryOperator
+const ENUM_5 = ["&&", "||", "??"]; // LogicalOperator
+const ENUM_6 = ["-", "+", "!", "~", "typeof", "void", "delete"]; // UnaryOperator
+const ENUM_7 = ["++", "--"]; // UpdateOperator
+const ENUM_8 = ["=", "+=", "-=", "*=", "/=", "%=", "**=", "<<=", ">>=", ">>>=", "|=", "^=", "&=", "||=", "&&=", "??="]; // AssignmentOperator
+const ENUM_9 = ["var", "let", "const", "using", "await using"]; // VariableKind
+const ENUM_10 = ["FunctionDeclaration", "FunctionExpression"]; // FunctionType
+const ENUM_11 = ["formal", "unique", "arrow", "signature"]; // FormalParameterKind
+const ENUM_12 = ["init", "get", "set"]; // PropertyKind
+const ENUM_13 = ["source", "defer"]; // ImportPhase
+const ENUM_14 = [null, "public", "private", "protected"]; // Accessibility
+const ENUM_15 = ["value", "type"]; // ImportOrExportKind
+const ENUM_16 = ["keyof", "unique", "readonly"]; // TsTypeOperatorKind
+const ENUM_17 = ["method", "get", "set"]; // TsMethodSignatureKind
+const ENUM_18 = ["namespace", "module"]; // TsModuleDeclarationKind
+const ENUM_19 = [null, true, "+", "-"]; // TsMappedTypeModifier
 const DEEP_AST = {};
 const HOT_KIND_MAP = new Uint8Array([0,0,2,3,4,0,5,6,0,0,0,1,0,1,1,0,0,0,0,0,0,7,8,9,10,0,11,12,13,14,0,0,0,0,0,0,0,0,0,0,15,16,0,0,0,0,0,0,0,0,0,0,0,17,18,0,0,0,19,0,0,20,21,0,22,23,0,0,24,25,0,0,0,0,0,0,0,26,27,0,0,0,0,0,0,0,0,0,0,28,0,0,0,0,0,0,29,0,0,0,0,0,0,0,30,0,0,0,0,0,31,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,32,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,33,34,35,0,0,0,36,0,0,37,0,38,0,39,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]);
 
-function decodePool(bytes) {
-  const length = bytes.length;
+function decodePool(poolBytes) {
+  const length = poolBytes.length;
   if (length <= 64) {
     const chars = shortStringChars[length];
     let i = 0;
     for (; i < length; i++) {
-      const byte = bytes[i];
+      const byte = poolBytes[i];
       if (byte >= 0x80) break;
       chars[i] = byte;
     }
     if (i === length) return fromCharCode.apply(null, chars);
   }
   let hasSurrogate = false;
-  for (const byte of bytes) {
+  for (const byte of poolBytes) {
     if (byte === 0xed) {
       hasSurrogate = true;
       break;
     }
   }
-  if (!hasSurrogate) return utf8Slice.call(bytes, 0, length);
+  if (!hasSurrogate) return utf8Slice.call(poolBytes, 0, length);
 
   let result = "";
-  for (let i = 0; i < bytes.length;) {
-    const first = bytes[i];
+  for (let i = 0; i < poolBytes.length;) {
+    const first = poolBytes[i];
     if (first < 0x80) {
       result += String.fromCharCode(first);
       i++;
     } else if (first < 0xe0) {
-      result += String.fromCharCode(((first & 0x1f) << 6) | (bytes[i + 1] & 0x3f));
+      result += String.fromCharCode(((first & 0x1f) << 6) | (poolBytes[i + 1] & 0x3f));
       i += 2;
     } else if (first < 0xf0) {
       result += String.fromCharCode(
         ((first & 0x0f) << 12) |
-        ((bytes[i + 1] & 0x3f) << 6) |
-        (bytes[i + 2] & 0x3f),
+        ((poolBytes[i + 1] & 0x3f) << 6) |
+        (poolBytes[i + 2] & 0x3f),
       );
       i += 3;
     } else {
       result += String.fromCodePoint(
         ((first & 0x07) << 18) |
-        ((bytes[i + 1] & 0x3f) << 12) |
-        ((bytes[i + 2] & 0x3f) << 6) |
-        (bytes[i + 3] & 0x3f),
+        ((poolBytes[i + 1] & 0x3f) << 12) |
+        ((poolBytes[i + 2] & 0x3f) << 6) |
+        (poolBytes[i + 3] & 0x3f),
       );
       i += 4;
     }
@@ -118,158 +115,77 @@ function copyLittleEndianI32(view) {
   }
   return i32;
 }
-export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, source, options) {
 
-  const sourceBytes = options?.sourceBytes;
-  const parameterSpans = options?.metadata?.parameterSpans;
-  const pureCalls = options?.metadata?.pureCalls;
-  const arrayBuffer = buffer instanceof ArrayBuffer ? buffer : buffer.buffer;
-  const byteOffset = buffer.byteOffset ?? 0;
-  const byteLength = buffer.byteLength;
-  if (byteLength > 0x7fffffff) {
-    throw new RangeError("AST buffer exceeds signed 32-bit range");
+// Active cursor state populated synchronously during decodeProgram() and cleared
+// to empty TypedArrays on exit so V8 keeps invariant TypedArray/String slot maps.
+const EMPTY_U8 = new Uint8Array(0);
+const EMPTY_I32 = new Int32Array(0);
+let bytes = EMPTY_U8;
+let _i32 = EMPTY_I32;
+let source = "";
+let sourceBytes;
+let parameterSpans;
+let pureCalls;
+let sourceLength = 0;
+let kinds = 0;
+let nodeFlags = 0;
+let payloadsI32 = 0;
+let extraI32 = 0;
+let strings = 0;
+let sourceType = "module";
+
+const str = (start, end) => start === end
+  ? ""
+  : start < sourceLength
+    ? decodePool(sourceBytes.subarray(start, end))
+    : decodePool(bytes.subarray(
+        strings + start - sourceLength,
+        strings + end - sourceLength,
+      ));
+const optionalEnum = (table, value) =>
+  value === 0xff ? null : table[value];
+const optionalNode = index => index === NULL ? null : node(index);
+const nodeArray = (start, end) => {
+  const len = end - start;
+  if (len === 0) return [];
+  const result = new Array(len);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    result[i] = node(_i32[base + i]);
   }
-  const bytes = new Uint8Array(arrayBuffer, byteOffset, byteLength);
-  const _i32 = NATIVE_LITTLE_ENDIAN && (byteOffset & 3) === 0
-    ? new Int32Array(arrayBuffer, byteOffset, byteLength >> 2)
-    : copyLittleEndianI32(new DataView(arrayBuffer, byteOffset, byteLength));
-  const nodeCount = _i32[0];
-  const extraCount = _i32[1];
-  const stringPoolLength = _i32[2] >>> 0;
-  const sourceLength = _i32[3] >>> 0;
-  if (sourceLength + stringPoolLength > 0x7fffffff) {
-    throw new RangeError("AST string offsets exceed signed 32-bit range");
+  return result;
+};
+const nodeArrayHoles = (start, end) => {
+  const len = end - start;
+  if (len === 0) return [];
+  const result = new Array(len);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    const index = _i32[base + i];
+    result[i] = index === NULL ? null : node(index);
   }
-  const commentCount = _i32[4];
-  const diagnosticCount = _i32[6];
-  const programIndex = _i32[7];
-  const flags = _i32[8];
+  return result;
+};
+const nodeArrayPair = (firstStart, firstEnd, secondStart, secondEnd) => {
+  if (firstStart === firstEnd) return nodeArray(secondStart, secondEnd);
+  const result = new Array(firstEnd - firstStart + secondEnd - secondStart);
+  let out = 0;
+  for (let i = firstStart; i < firstEnd; i++) {
+    result[out++] = node(_i32[extraI32 + i]);
+  }
+  for (let i = secondStart; i < secondEnd; i++) {
+    result[out++] = node(_i32[extraI32 + i]);
+  }
+  return result;
+};
 
-  const kinds = HEADER_SIZE + nodeCount * 8;
-  const nodeFlags = kinds + nodeCount;
-  const payloads = (nodeFlags + nodeCount + 7) & ~7;
-  const payloadsI32 = payloads >> 2;
-  const extra = payloads + nodeCount * 8;
-  const extraI32 = extra >> 2;
-  const strings = extra + extraCount * 4;
-  const comments = strings + ((stringPoolLength + 3) & ~3);
-  const diagnostics = comments + commentCount * 16;
-  const str = (start, end) => start === end
-    ? ""
-    : start < sourceLength
-      ? decodePool(sourceBytes.subarray(start, end))
-      : decodePool(bytes.subarray(
-          strings + start - sourceLength,
-          strings + end - sourceLength,
-        ));
-  const sourceType = ENUMS[1][flags & 3];
-  const optionalEnum = (index, value) =>
-    value === 0xff ? null : ENUMS[index][value];
-  const optionalNode = index => index === NULL ? null : node(index);
-  const nodeArray = (start, end) => {
-    const len = end - start;
-    if (len === 0) return [];
-    const result = new Array(len);
-    const base = extraI32 + start;
-    for (let i = 0; i < len; i++) {
-      result[i] = node(_i32[base + i]);
-    }
-    return result;
-  };
-  const nodeArrayHoles = (start, end) => {
-    const len = end - start;
-    if (len === 0) return [];
-    const result = new Array(len);
-    const base = extraI32 + start;
-    for (let i = 0; i < len; i++) {
-      const index = _i32[base + i];
-      result[i] = index === NULL ? null : node(index);
-    }
-    return result;
-  };
-  const nodeArrayPair = (firstStart, firstEnd, secondStart, secondEnd) => {
-    if (firstStart === firstEnd) return nodeArray(secondStart, secondEnd);
-    const result = new Array(firstEnd - firstStart + secondEnd - secondStart);
-    let out = 0;
-    for (let i = firstStart; i < firstEnd; i++) {
-      result[out++] = node(_i32[extraI32 + i]);
-    }
-    for (let i = secondStart; i < secondEnd; i++) {
-      result[out++] = node(_i32[extraI32 + i]);
-    }
-    return result;
-  };
-
-  const decodeComments = commentCount === 0 ? emptyRecords : () => {
-    const result = new Array(commentCount);
-    for (let index = 0; index < commentCount; index++) {
-      const offsetI32 = (comments + index * 16) >> 2;
-      const start = _i32[offsetI32];
-      const end = _i32[offsetI32 + 1];
-      const first = source.charCodeAt(start);
-      const kind = source.charCodeAt(start + 1) === 0x2a ? 1 : 0;
-      const valueStart = start + (first === 0x3c ? 4 : first === 0x2d ? 3 : 2);
-      const valueEnd = end - (kind === 1 ? 2 : 0);
-      result[index] = {
-        type: kind === 1 ? "Block" : "Line",
-        value: source.slice(valueStart, valueEnd),
-        start,
-        end,
-      };
-    }
-    return result;
-  };
-
-  const decodeDiagnostics = diagnosticCount === 0 ? emptyRecords : () => {
-    const dv = new DataView(arrayBuffer, byteOffset, byteLength);
-    let offset = diagnostics;
-    const readU8 = () => bytes[offset++];
-    const readU32 = () => {
-      const value = dv.getUint32(offset, true);
-      offset += 4;
-      return value;
-    };
-    const readDiagnosticString = () => {
-      const length = readU32();
-      const value = utf8Slice.call(bytes, offset, offset + length);
-      offset += length;
-      return value;
-    };
-    const severities = ["error", "warning", "hint", "info"];
-    const result = new Array(diagnosticCount);
-    for (let index = 0; index < diagnosticCount; index++) {
-      const severityValue = readU8();
-      const severity = severities[severityValue];
-      if (severity === undefined) {
-        throw new RangeError(`Unknown diagnostic severity ${severityValue}`);
-      }
-      const start = readU32();
-      const end = readU32();
-      const message = readDiagnosticString();
-      const help = readU8() === 0 ? undefined : readDiagnosticString();
-      const labelCount = readU32();
-      const labels = new Array(labelCount);
-      for (let label = 0; label < labelCount; label++) {
-        labels[label] = {
-          start: readU32(),
-          end: readU32(),
-          message: readDiagnosticString(),
-        };
-      }
-      result[index] = { severity, message, start, end, help, labels };
-    }
-    return result;
-  };
-
-  // Each reference is decoded into a fresh value, so parents can finish their
-  // owned children in place before exposing the result.
-  const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index, typeOverride) {
-    const spanI32 = 10 + (index << 1);
-    const start = _i32[spanI32];
-    const end = _i32[spanI32 + 1];
-    const payloadI32 = payloadsI32 + (index << 1);
-    let result, extraId, s, e;
-    switch (HOT_KIND_MAP[bytes[kinds + index]]) {
+const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index, typeOverride) {
+  const spanI32 = 10 + (index << 1);
+  const start = _i32[spanI32];
+  const end = _i32[spanI32 + 1];
+  const payloadI32 = payloadsI32 + (index << 1);
+  let result, extraId, s, e;
+  switch (HOT_KIND_MAP[bytes[kinds + index]]) {
       case 2: {
         result = { type: "ThisExpression", start, end,
         };
@@ -315,7 +231,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "BinaryExpression", start, end,
           left: nodeHot(_i32[payloadI32]),
           right: nodeHot(_i32[payloadI32 + 1]),
-          operator: ENUMS[4][(bytes[nodeFlags + index] & 31)],
+          operator: ENUM_4[(bytes[nodeFlags + index] & 31)],
         };
         break;
       }
@@ -323,7 +239,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "LogicalExpression", start, end,
           left: nodeHot(_i32[payloadI32]),
           right: nodeHot(_i32[payloadI32 + 1]),
-          operator: ENUMS[5][(bytes[nodeFlags + index] & 3)],
+          operator: ENUM_5[(bytes[nodeFlags + index] & 3)],
         };
         break;
       }
@@ -338,7 +254,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 10: {
         const f_argument = nodeHot(_i32[payloadI32]);
-        const f_operator = ENUMS[6][(bytes[nodeFlags + index] & 7)];
+        const f_operator = ENUM_6[(bytes[nodeFlags + index] & 7)];
         result = {
           type: "UnaryExpression", start, end,
           operator: f_operator, prefix: true, argument: f_argument,
@@ -349,13 +265,13 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "AssignmentExpression", start, end,
           left: nodeHot(_i32[payloadI32]),
           right: nodeHot(_i32[payloadI32 + 1]),
-          operator: ENUMS[8][(bytes[nodeFlags + index] & 15)],
+          operator: ENUM_8[(bytes[nodeFlags + index] & 15)],
         };
         break;
       }
       case 12: {
         result = { type: "VariableDeclaration", start, end,
-          kind: ENUMS[9][(bytes[nodeFlags + index] & 7)],
+          kind: ENUM_9[(bytes[nodeFlags + index] & 7)],
           declarations: nodeArray(_i32[payloadI32], _i32[payloadI32 + 1]),
           declare: ((bytes[nodeFlags + index] >> 3) & 1) !== 0,
         };
@@ -432,7 +348,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "Property", start, end,
           key: nodeHot(_i32[payloadI32]),
           value: nodeHot(_i32[payloadI32 + 1]),
-          kind: ENUMS[12][(bytes[nodeFlags + index] & 3)],
+          kind: ENUM_12[(bytes[nodeFlags + index] & 3)],
           method: ((bytes[nodeFlags + index] >> 2) & 1) !== 0,
           shorthand: ((bytes[nodeFlags + index] >> 3) & 1) !== 0,
           computed: ((bytes[nodeFlags + index] >> 4) & 1) !== 0,
@@ -472,8 +388,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           specifiers: nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]),
           source: nodeHot(_i32[payloadI32]),
           attributes: nodeArray(_i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 2 + 1]),
-          phase: optionalEnum(13, bytes[(extraI32 + extraId + 4) << 2]),
-          importKind: ENUMS[15][(bytes[nodeFlags + index] & 1)],
+          phase: optionalEnum(ENUM_13, bytes[(extraI32 + extraId + 4) << 2]),
+          importKind: ENUM_15[(bytes[nodeFlags + index] & 1)],
         };
         break;
       }
@@ -481,7 +397,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "ImportSpecifier", start, end,
           imported: nodeHot(_i32[payloadI32]),
           local: nodeHot(_i32[payloadI32 + 1]),
-          importKind: ENUMS[15][(bytes[nodeFlags + index] & 1)],
+          importKind: ENUM_15[(bytes[nodeFlags + index] & 1)],
         };
         break;
       }
@@ -588,16 +504,17 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         } finally {
           coldDepth--;
         }
-    }
-    return result;
-  } /* @swc-next-pife-end */);
-  const nodeAll = (/* @swc-next-pife-start */ function nodeAll(index, typeOverride) {
-    const spanI32 = 10 + (index << 1);
-    const start = _i32[spanI32];
-    const end = _i32[spanI32 + 1];
-    const payloadI32 = payloadsI32 + (index << 1);
-    let result, extraId, s, e;
-    switch (bytes[kinds + index]) {
+  }
+  return result;
+} /* @swc-next-pife-end */);
+
+const nodeAll = (/* @swc-next-pife-start */ function nodeAll(index, typeOverride) {
+  const spanI32 = 10 + (index << 1);
+  const start = _i32[spanI32];
+  const end = _i32[spanI32 + 1];
+  const payloadI32 = payloadsI32 + (index << 1);
+  let result, extraId, s, e;
+  switch (bytes[kinds + index]) {
       case 0: {
         extraId = _i32[payloadI32 + 1];
         const f_hashbang = optionalNode(_i32[payloadI32]);
@@ -777,7 +694,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "BinaryExpression", start, end,
           left: node(_i32[payloadI32]),
           right: node(_i32[payloadI32 + 1]),
-          operator: ENUMS[4][(bytes[nodeFlags + index] & 31)],
+          operator: ENUM_4[(bytes[nodeFlags + index] & 31)],
         };
         break;
       }
@@ -785,7 +702,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "LogicalExpression", start, end,
           left: node(_i32[payloadI32]),
           right: node(_i32[payloadI32 + 1]),
-          operator: ENUMS[5][(bytes[nodeFlags + index] & 3)],
+          operator: ENUM_5[(bytes[nodeFlags + index] & 3)],
         };
         break;
       }
@@ -800,7 +717,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 24: {
         const f_argument = node(_i32[payloadI32]);
-        const f_operator = ENUMS[6][(bytes[nodeFlags + index] & 7)];
+        const f_operator = ENUM_6[(bytes[nodeFlags + index] & 7)];
         result = {
           type: "UnaryExpression", start, end,
           operator: f_operator, prefix: true, argument: f_argument,
@@ -810,7 +727,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       case 25: {
         result = { type: "UpdateExpression", start, end,
           argument: node(_i32[payloadI32]),
-          operator: ENUMS[7][(bytes[nodeFlags + index] & 1)],
+          operator: ENUM_7[(bytes[nodeFlags + index] & 1)],
           prefix: ((bytes[nodeFlags + index] >> 1) & 1) !== 0,
         };
         break;
@@ -819,13 +736,13 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "AssignmentExpression", start, end,
           left: node(_i32[payloadI32]),
           right: node(_i32[payloadI32 + 1]),
-          operator: ENUMS[8][(bytes[nodeFlags + index] & 15)],
+          operator: ENUM_8[(bytes[nodeFlags + index] & 15)],
         };
         break;
       }
       case 27: {
         result = { type: "VariableDeclaration", start, end,
-          kind: ENUMS[9][(bytes[nodeFlags + index] & 7)],
+          kind: ENUM_9[(bytes[nodeFlags + index] & 7)],
           declarations: nodeArray(_i32[payloadI32], _i32[payloadI32 + 1]),
           declare: ((bytes[nodeFlags + index] >> 3) & 1) !== 0,
         };
@@ -983,7 +900,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 47: {
         extraId = _i32[payloadI32 + 1];
-        const f_classType = ENUMS[3][(bytes[nodeFlags + index] & 1)];
+        const f_classType = ENUM_3[(bytes[nodeFlags + index] & 1)];
         const f_decorators = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
         const f_id = optionalNode(_i32[payloadI32]);
         const f_typeParameters = optionalNode(_i32[extraI32 + extraId + 2]);
@@ -1018,13 +935,13 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_decorators = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
         const f_key = node(_i32[extraI32 + extraId + 2]);
         const f_value = node(_i32[extraI32 + extraId + 3]);
-        const f_kind = ENUMS[2][(bytes[nodeFlags + index] & 3)];
+        const f_kind = ENUM_2[(bytes[nodeFlags + index] & 3)];
         const f_computed = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
         const f_static = ((bytes[nodeFlags + index] >> 3) & 1) !== 0;
         const f_override = ((bytes[nodeFlags + index] >> 4) & 1) !== 0;
         const f_optional = ((bytes[nodeFlags + index] >> 5) & 1) !== 0;
         const f_abstract = ((bytes[nodeFlags + index] >> 6) & 1) !== 0;
-        const f_accessibility = ENUMS[14][bytes[(payloadI32 << 2)]];
+        const f_accessibility = ENUM_14[bytes[(payloadI32 << 2)]];
         result = {
           type: f_abstract ? "TSAbstractMethodDefinition" : "MethodDefinition",
           start, end,
@@ -1055,7 +972,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_definite = ((bytes[nodeFlags + index] >> 6) & 1) !== 0;
         const f_readonly = ((bytes[nodeFlags + index] >> 7) & 1) !== 0;
         const f_abstract = bytes[(payloadI32 << 2)] !== 0;
-        const f_accessibility = ENUMS[14][bytes[(payloadI32 << 2) + 1]];
+        const f_accessibility = ENUM_14[bytes[(payloadI32 << 2) + 1]];
         const accessor = f_accessor;
         result = {
           type: f_abstract ? (accessor ? "TSAbstractAccessorProperty" : "TSAbstractPropertyDefinition") : (accessor ? "AccessorProperty" : "PropertyDefinition"),
@@ -1083,7 +1000,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 52: {
         extraId = _i32[payloadI32 + 1];
-        const f_functionType = ENUMS[10][(bytes[nodeFlags + index] & 1)];
+        const f_functionType = ENUM_10[(bytes[nodeFlags + index] & 1)];
         const f_id = optionalNode(_i32[payloadI32]);
         const f_typeParameters = optionalNode(_i32[extraI32 + extraId]);
         const f_thisParam = optionalNode(_i32[extraI32 + extraId + 1]);
@@ -1206,7 +1123,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "Property", start, end,
           key: node(_i32[payloadI32]),
           value: node(_i32[payloadI32 + 1]),
-          kind: ENUMS[12][(bytes[nodeFlags + index] & 3)],
+          kind: ENUM_12[(bytes[nodeFlags + index] & 3)],
           method: ((bytes[nodeFlags + index] >> 2) & 1) !== 0,
           shorthand: ((bytes[nodeFlags + index] >> 3) & 1) !== 0,
           computed: ((bytes[nodeFlags + index] >> 4) & 1) !== 0,
@@ -1313,7 +1230,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "ImportExpression", start, end,
           source: node(_i32[payloadI32]),
           options: optionalNode(_i32[extraI32 + extraId]),
-          phase: optionalEnum(13, bytes[(extraI32 + extraId + 1) << 2]),
+          phase: optionalEnum(ENUM_13, bytes[(extraI32 + extraId + 1) << 2]),
         };
         break;
       }
@@ -1323,8 +1240,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           specifiers: nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]),
           source: node(_i32[payloadI32]),
           attributes: nodeArray(_i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 2 + 1]),
-          phase: optionalEnum(13, bytes[(extraI32 + extraId + 4) << 2]),
-          importKind: ENUMS[15][(bytes[nodeFlags + index] & 1)],
+          phase: optionalEnum(ENUM_13, bytes[(extraI32 + extraId + 4) << 2]),
+          importKind: ENUM_15[(bytes[nodeFlags + index] & 1)],
         };
         break;
       }
@@ -1332,7 +1249,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "ImportSpecifier", start, end,
           imported: node(_i32[payloadI32]),
           local: node(_i32[payloadI32 + 1]),
-          importKind: ENUMS[15][(bytes[nodeFlags + index] & 1)],
+          importKind: ENUM_15[(bytes[nodeFlags + index] & 1)],
         };
         break;
       }
@@ -1362,7 +1279,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           specifiers: nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]),
           source: optionalNode(_i32[extraI32 + extraId + 2]),
           attributes: nodeArray(_i32[extraI32 + extraId + 3], _i32[extraI32 + extraId + 3 + 1]),
-          exportKind: ENUMS[15][(bytes[nodeFlags + index] & 1)],
+          exportKind: ENUM_15[(bytes[nodeFlags + index] & 1)],
         };
         break;
       }
@@ -1379,7 +1296,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           exported: optionalNode(_i32[payloadI32]),
           source: node(_i32[extraI32 + extraId]),
           attributes: nodeArray(_i32[extraI32 + extraId + 1], _i32[extraI32 + extraId + 1 + 1]),
-          exportKind: ENUMS[15][(bytes[nodeFlags + index] & 1)],
+          exportKind: ENUM_15[(bytes[nodeFlags + index] & 1)],
         };
         break;
       }
@@ -1387,7 +1304,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "ExportSpecifier", start, end,
           local: node(_i32[payloadI32]),
           exported: node(_i32[payloadI32 + 1]),
-          exportKind: ENUMS[15][(bytes[nodeFlags + index] & 1)],
+          exportKind: ENUM_15[(bytes[nodeFlags + index] & 1)],
         };
         break;
       }
@@ -1428,13 +1345,13 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_decorators = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
         const f_key = node(_i32[extraI32 + extraId + 2]);
         const f_value = node(_i32[extraI32 + extraId + 3], "TSEmptyBodyFunctionExpression");
-        const f_kind = ENUMS[2][(bytes[nodeFlags + index] & 3)];
+        const f_kind = ENUM_2[(bytes[nodeFlags + index] & 3)];
         const f_computed = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
         const f_static = ((bytes[nodeFlags + index] >> 3) & 1) !== 0;
         const f_override = ((bytes[nodeFlags + index] >> 4) & 1) !== 0;
         const f_optional = ((bytes[nodeFlags + index] >> 5) & 1) !== 0;
         const f_abstract = ((bytes[nodeFlags + index] >> 6) & 1) !== 0;
-        const f_accessibility = ENUMS[14][bytes[(payloadI32 << 2)]];
+        const f_accessibility = ENUM_14[bytes[(payloadI32 << 2)]];
         result = {
           type: f_abstract ? "TSAbstractMethodDefinition" : "MethodDefinition",
           start, end,
@@ -1683,7 +1600,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 126: {
         result = { type: "TSTypeOperator", start, end,
-          operator: ENUMS[16][(bytes[nodeFlags + index] & 3)],
+          operator: ENUM_16[(bytes[nodeFlags + index] & 3)],
           typeAnnotation: node(_i32[payloadI32]),
         };
         break;
@@ -1744,8 +1661,8 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_constraint = node(_i32[extraI32 + extraId]);
         const f_nameType = optionalNode(_i32[extraI32 + extraId + 1]);
         const f_typeAnnotation = optionalNode(_i32[extraI32 + extraId + 2]);
-        const f_optional = ENUMS[19][(bytes[nodeFlags + index] & 3)];
-        const f_readonly = ENUMS[19][((bytes[nodeFlags + index] >> 2) & 3)];
+        const f_optional = ENUM_19[(bytes[nodeFlags + index] & 3)];
+        const f_readonly = ENUM_19[((bytes[nodeFlags + index] >> 2) & 3)];
         result = {
           type: "TSMappedType", start, end,
           key: f_key, constraint: f_constraint,
@@ -1774,7 +1691,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_thisParam = optionalNode(_i32[extraI32 + extraId + 1]);
         const f_params = node(_i32[extraI32 + extraId + 2]);
         const f_returnType = optionalNode(_i32[extraI32 + extraId + 3]);
-        const f_kind = ENUMS[17][(bytes[nodeFlags + index] & 3)];
+        const f_kind = ENUM_17[(bytes[nodeFlags + index] & 3)];
         const f_computed = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
         const f_optional = ((bytes[nodeFlags + index] >> 3) & 1) !== 0;
         if (f_thisParam !== null) f_params.params.unshift(f_thisParam);
@@ -1901,7 +1818,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_id = node(_i32[payloadI32]);
         const f_attributes = optionalNode(_i32[extraI32 + extraId]);
         const f_body = optionalNode(_i32[extraI32 + extraId + 1]);
-        const f_kind = ENUMS[18][(bytes[nodeFlags + index] & 1)];
+        const f_kind = ENUM_18[(bytes[nodeFlags + index] & 1)];
         const f_declare = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
         result = f_body === null
           ? { type: "TSModuleDeclaration", start, end, id: f_id, kind: f_kind, declare: f_declare, global: false }
@@ -1932,7 +1849,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           parameter: node(_i32[payloadI32]),
           override: (bytes[nodeFlags + index] & 1) !== 0,
           readonly: ((bytes[nodeFlags + index] >> 1) & 1) !== 0,
-          accessibility: ENUMS[14][((bytes[nodeFlags + index] >> 2) & 3)],
+          accessibility: ENUM_14[((bytes[nodeFlags + index] >> 2) & 3)],
           static: false,
         };
         break;
@@ -1996,7 +1913,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         result = { type: "TSImportEqualsDeclaration", start, end,
           id: node(_i32[payloadI32]),
           moduleReference: node(_i32[payloadI32 + 1]),
-          importKind: ENUMS[15][(bytes[nodeFlags + index] & 1)],
+          importKind: ENUM_15[(bytes[nodeFlags + index] & 1)],
         };
         break;
       }
@@ -2125,20 +2042,142 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       default:
         throw new RangeError(`Unknown AST node kind ${bytes[kinds + index]}`);
-    }
-    return result;
-  } /* @swc-next-pife-end */);
+  }
+  return result;
+} /* @swc-next-pife-end */);
 
-  let node = nodeHot;
-  let coldDepth = 0;
+let node = nodeHot;
+let coldDepth = 0;
+
+export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, src, options) {
+  const srcBytes = options?.sourceBytes;
+  const paramSpans = options?.metadata?.parameterSpans;
+  const pureCallSet = options?.metadata?.pureCalls;
+  const arrayBuffer = buffer instanceof ArrayBuffer ? buffer : buffer.buffer;
+  const byteOffset = buffer.byteOffset ?? 0;
+  const byteLength = buffer.byteLength;
+  if (byteLength > 0x7fffffff) {
+    throw new RangeError("AST buffer exceeds signed 32-bit range");
+  }
+  const b = new Uint8Array(arrayBuffer, byteOffset, byteLength);
+  const i32 = NATIVE_LITTLE_ENDIAN && (byteOffset & 3) === 0
+    ? new Int32Array(arrayBuffer, byteOffset, byteLength >> 2)
+    : copyLittleEndianI32(new DataView(arrayBuffer, byteOffset, byteLength));
+  const nodeCount = i32[0];
+  const extraCount = i32[1];
+  const stringPoolLength = i32[2] >>> 0;
+  const srcLen = i32[3] >>> 0;
+  if (srcLen + stringPoolLength > 0x7fffffff) {
+    throw new RangeError("AST string offsets exceed signed 32-bit range");
+  }
+  const commentCount = i32[4];
+  const diagnosticCount = i32[6];
+  const programIndex = i32[7];
+  const flags = i32[8];
+
+  const kOff = HEADER_SIZE + nodeCount * 8;
+  const nfOff = kOff + nodeCount;
+  const pOff = (nfOff + nodeCount + 7) & ~7;
+  const pI32 = pOff >> 2;
+  const eOff = pOff + nodeCount * 8;
+  const eI32 = eOff >> 2;
+  const sOff = eOff + extraCount * 4;
+  const cOff = sOff + ((stringPoolLength + 3) & ~3);
+  const dOff = cOff + commentCount * 16;
+  const st = ENUM_1[flags & 3];
+
   const decodeProgram = () => {
+    bytes = b;
+    _i32 = i32;
+    source = src;
+    sourceBytes = srcBytes;
+    parameterSpans = paramSpans;
+    pureCalls = pureCallSet;
+    sourceLength = srcLen;
+    kinds = kOff;
+    nodeFlags = nfOff;
+    payloadsI32 = pI32;
+    extraI32 = eI32;
+    strings = sOff;
+    sourceType = st;
     try {
       return nodeAll(programIndex);
     } catch (error) {
       if (error !== DEEP_AST) throw error;
       node = nodeAll;
       return nodeAll(programIndex);
+    } finally {
+      node = nodeHot;
+      coldDepth = 0;
+      bytes = EMPTY_U8;
+      _i32 = EMPTY_I32;
+      source = "";
+      sourceBytes = undefined;
+      parameterSpans = undefined;
+      pureCalls = undefined;
     }
   };
+
+  const decodeComments = commentCount === 0 ? emptyRecords : () => {
+    const result = new Array(commentCount);
+    for (let index = 0; index < commentCount; index++) {
+      const offsetI32 = (cOff + index * 16) >> 2;
+      const start = i32[offsetI32];
+      const end = i32[offsetI32 + 1];
+      const first = src.charCodeAt(start);
+      const kind = src.charCodeAt(start + 1) === 0x2a ? 1 : 0;
+      const valueStart = start + (first === 0x3c ? 4 : first === 0x2d ? 3 : 2);
+      const valueEnd = end - (kind === 1 ? 2 : 0);
+      result[index] = {
+        type: kind === 1 ? "Block" : "Line",
+        value: src.slice(valueStart, valueEnd),
+        start,
+        end,
+      };
+    }
+    return result;
+  };
+
+  const decodeDiagnostics = diagnosticCount === 0 ? emptyRecords : () => {
+    const dv = new DataView(arrayBuffer, byteOffset, byteLength);
+    let offset = dOff;
+    const readU8 = () => b[offset++];
+    const readU32 = () => {
+      const value = dv.getUint32(offset, true);
+      offset += 4;
+      return value;
+    };
+    const readDiagnosticString = () => {
+      const length = readU32();
+      const value = utf8Slice.call(b, offset, offset + length);
+      offset += length;
+      return value;
+    };
+    const severities = ["error", "warning", "hint", "info"];
+    const result = new Array(diagnosticCount);
+    for (let index = 0; index < diagnosticCount; index++) {
+      const severityValue = readU8();
+      const severity = severities[severityValue];
+      if (severity === undefined) {
+        throw new RangeError(`Unknown diagnostic severity ${severityValue}`);
+      }
+      const start = readU32();
+      const end = readU32();
+      const message = readDiagnosticString();
+      const help = readU8() === 0 ? undefined : readDiagnosticString();
+      const labelCount = readU32();
+      const labels = new Array(labelCount);
+      for (let label = 0; label < labelCount; label++) {
+        labels[label] = {
+          start: readU32(),
+          end: readU32(),
+          message: readDiagnosticString(),
+        };
+      }
+      result[index] = { severity, message, start, end, help, labels };
+    }
+    return result;
+  };
+
   return createDecodeResult(decodeProgram, decodeComments, decodeDiagnostics);
 } /* @swc-next-pife-end */);
