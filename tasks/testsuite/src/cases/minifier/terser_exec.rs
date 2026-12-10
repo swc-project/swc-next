@@ -203,10 +203,8 @@ fn parse_compress_block(file: &Path, stem: &str, source: &str, out: &mut Vec<Ter
         } else {
             SourceType::Unambiguous
         };
-        let skip_exec = config.ie8
-            || config.drop_console
-            || has_global_defs
-            || has_purity_annotation(&input);
+        let skip_exec =
+            config.ie8 || config.drop_console || has_global_defs || has_purity_annotation(&input);
         let mut options = minifier_options(config);
         options.mangle = mangle;
 

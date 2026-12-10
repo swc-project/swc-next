@@ -64,8 +64,7 @@ impl SwcMinifierCase {
                     SourceType::Unambiguous
                 };
                 let input = fs::read_to_string(&path)?;
-                let skip_exec =
-                    config.ie8 || config.drop_console || has_purity_annotation(&input);
+                let skip_exec = config.ie8 || config.drop_console || has_purity_annotation(&input);
                 let mangle = if has_mangle_file {
                     read_mangle(&mangle_path)?
                 } else {
