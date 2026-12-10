@@ -20,7 +20,7 @@
 use std::cell::{Cell, RefCell};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use swc_next_allocator::wtf8::Wtf8;
+use swc_next_allocator::{Idx, wtf8::Wtf8};
 use swc_next_ecma_ast::{
     ArrowFunctionBody, ArrowFunctionBodyData, ArrowFunctionExpression, AssignmentExpression,
     AssignmentOperator, AssignmentPattern, AssignmentTargetData, Ast, AstCtx, AstUtf8,
@@ -94,7 +94,7 @@ struct Candidates {
     /// chain.
     globals: FxHashMap<NodeId, Constant>,
     typeofs: FxHashMap<NodeId, NodeId>,
-    /// Reads of the global constructors in `builtins::CONSTRUCTORS` that
+    /// Reads of the global constructors in `builtins::constructor_index` that
     /// no binding, assignment, `eval`, or `with` statement can change, each
     /// with the index of its name.
     constructors: FxHashMap<NodeId, usize>,
@@ -242,14 +242,16 @@ impl Candidates {
             || options.inline
             || options.dead_code
             || !options.keep_fargs;
+        let track_globals = options.collapse_vars && options.pristine_globals && dynamic.is_empty();
         let (declarations, order) = if positions {
-            Declarations::scan(ast, options.dead_code)
+            Declarations::scan(ast, options.dead_code, track_globals)
         } else {
             Default::default()
         };
+        let scope_info = ScopeInfo::build(ast, &semantic);
         let mut collapse = options
             .collapse_vars
-            .then(|| collapse::Builder::new(options.pristine_globals));
+            .then(|| collapse::Builder::new(track_globals));
         let mut starts = ParameterStarts::new(&order);
         let mut local_vars = IdMap::default();
         let mut in_function = IdSet::default();
@@ -286,6 +288,7 @@ impl Candidates {
                 collapse.symbol(
                     ast,
                     &semantic,
+                    &scope_info,
                     &mut starts,
                     entry.id,
                     entry.symbol.flags,
@@ -319,16 +322,7 @@ impl Candidates {
             {
                 local_vars.insert(entry.id, declaration.node);
             }
-            let mut ancestor = Some(declaration.scope);
-            let mut top_level = true;
-            while let Some(id) = ancestor {
-                let scope = semantic.scope(id);
-                if matches!(scope.kind, ScopeKind::Function | ScopeKind::FunctionBody) {
-                    top_level = scope.node == ast.root_program().node_id();
-                    break;
-                }
-                ancestor = scope.parent;
-            }
+            let top_level = scope_info.top_level(declaration.scope);
             if options.conditionals
                 && options.target >= 2020
                 && (!top_level || ast.source_type() == SourceType::Module)
@@ -375,57 +369,58 @@ impl Candidates {
             || !options.keep_fargs;
         for entry in semantic.iter_references() {
             let reference = entry.reference;
-            if find_arguments && ast.get_utf8(reference.name) == "arguments" {
-                add_own_arguments(ast, &semantic, reference.scope, &mut own_arguments);
-            }
+            let name = if find_arguments {
+                let name = ast.get_utf8(reference.name);
+                if name == "arguments" {
+                    add_own_arguments(ast, &semantic, reference.scope, &mut own_arguments);
+                }
+                Some(name)
+            } else {
+                None
+            };
             if let Some(collapse) = &mut collapse {
                 collapse.reference(
                     ast,
                     &order,
-                    &semantic,
+                    &scope_info,
                     &dynamic,
                     &mut candidates.collapse,
                     reference,
+                    name,
                 );
             }
-            if options.pristine_globals
-                && reference.resolution() == NameResolution::Unresolved
-                && let Some(index) = builtins::CONSTRUCTORS
-                    .iter()
-                    .position(|name| *name == ast.get_utf8(reference.name).as_bytes())
-            {
-                if reference.flags.is_write() {
-                    written_constructors |= 1 << index;
-                } else if !dynamic.shadows(reference.scope)
-                    && matches!(
-                        ast.kind_data(reference.node),
-                        NodeKindData::IdentifierReference(_)
-                    )
-                {
-                    candidates.constructors.insert(reference.node, index);
-                }
-            }
             match reference.resolution() {
-                NameResolution::Unresolved
-                    if reference.flags.is_read_only() && !dynamic.shadows(reference.scope) =>
-                {
-                    let name = ast.get_utf8(reference.name);
-                    if options.drop_console && name == "console" {
-                        console.insert(reference.node);
+                NameResolution::Unresolved => {
+                    let name = name.unwrap_or_else(|| ast.get_utf8(reference.name));
+                    if options.pristine_globals
+                        && let Some(index) = builtins::constructor_index(name.as_bytes())
+                    {
+                        if reference.flags.is_write() {
+                            written_constructors |= 1 << index;
+                        } else if !dynamic.shadows(reference.scope)
+                            && ast.node_kind(reference.node) == NodeKind::IdentifierReference
+                        {
+                            candidates.constructors.insert(reference.node, index);
+                        }
                     }
-                    if defines.is_chain_root(name) {
-                        chain_roots.insert(reference.node);
+                    if reference.flags.is_read_only() && !dynamic.shadows(reference.scope) {
+                        if options.drop_console && name == "console" {
+                            console.insert(reference.node);
+                        }
+                        if defines.is_chain_root(name) {
+                            chain_roots.insert(reference.node);
+                        }
+                        let global = match (defines.names.get(name), name) {
+                            (Some(&constant), _) => constant,
+                            (None, _) if !options.global_defs => continue,
+                            (None, "undefined") => Constant::Undefined,
+                            (None, "Infinity") => Constant::Number(f64::INFINITY),
+                            (None, "NaN") => Constant::Number(f64::NAN),
+                            (None, _) => continue,
+                        };
+                        candidates.globals.insert(reference.node, global);
+                        candidates.replaced.insert(reference.node);
                     }
-                    let global = match (defines.names.get(name), name) {
-                        (Some(&constant), _) => constant,
-                        (None, _) if !options.global_defs => continue,
-                        (None, "undefined") => Constant::Undefined,
-                        (None, "Infinity") => Constant::Number(f64::INFINITY),
-                        (None, "NaN") => Constant::Number(f64::NAN),
-                        (None, _) => continue,
-                    };
-                    candidates.globals.insert(reference.node, global);
-                    candidates.replaced.insert(reference.node);
                 }
                 NameResolution::Resolved(symbol) => {
                     if let Some(&binding) = local_vars.get(symbol) {
@@ -436,7 +431,7 @@ impl Candidates {
                         candidates.local_references.insert(reference.node);
                     }
                 }
-                _ => {}
+                NameResolution::Uncertain { .. } => {}
             }
         }
         candidates
@@ -444,10 +439,11 @@ impl Candidates {
             .retain(|_, index| written_constructors & (1 << *index) == 0);
         if let Some(collapse) = collapse {
             collapse.finish(
-                ast,
                 &semantic,
                 &dynamic,
                 &own_arguments,
+                declarations.patched_globals,
+                &declarations.safe_global_reads,
                 &mut candidates.collapse,
             );
         }
@@ -874,6 +870,81 @@ fn parameters_end(ast: &Ast<'_>, order: &TreeOrder, scope: NodeId) -> Option<u32
         _ => return None,
     };
     Some(order.extent(pattern).end)
+}
+
+/// Per-scope metadata precomputed in one pass over `semantic.iter_scopes()`.
+pub(super) struct ScopeInfo {
+    entries: Vec<ScopeEntryInfo>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct ScopeEntryInfo {
+    /// Nearest enclosing `ScopeKind::Function` or `ScopeKind::StaticBlock`
+    /// scope (including this scope itself), or `None` outside them.
+    enclosing_function: Option<ScopeId>,
+    /// Whether no enclosing non-program `Function` or `FunctionBody` scope
+    /// wraps this scope.
+    top_level: bool,
+    /// Whether this scope is in the body of a generator function, outside
+    /// nested functions and class static blocks.
+    in_generator: bool,
+}
+
+impl ScopeInfo {
+    fn build(ast: &Ast<'_>, semantic: &Semantic<'_>) -> Self {
+        let root_program = ast.root_program().node_id();
+        let mut entries: Vec<ScopeEntryInfo> = Vec::new();
+        // Scopes are created before their descendants, in id order.
+        for entry in semantic.iter_scopes() {
+            let index = entry.id.index();
+            let scope = entry.scope;
+            let parent = scope.parent.map(|id| entries[id.index()]);
+            let top_level = match scope.kind {
+                ScopeKind::Function | ScopeKind::FunctionBody => scope.node == root_program,
+                _ => parent.is_none_or(|parent| parent.top_level),
+            };
+            let in_generator = match scope.kind {
+                ScopeKind::Block | ScopeKind::FunctionBody | ScopeKind::With => {
+                    parent.is_some_and(|parent| parent.in_generator)
+                }
+                ScopeKind::Function => {
+                    matches!(ast.kind_data(scope.node), NodeKindData::Function(function) if function.generator(ast))
+                }
+                _ => false,
+            };
+            let enclosing_function = match scope.kind {
+                ScopeKind::Function | ScopeKind::StaticBlock => Some(entry.id),
+                _ => parent.and_then(|parent| parent.enclosing_function),
+            };
+            let info = ScopeEntryInfo {
+                enclosing_function,
+                top_level,
+                in_generator,
+            };
+            if index == entries.len() {
+                entries.push(info);
+            } else {
+                entries.resize(index + 1, ScopeEntryInfo::default());
+                entries[index] = info;
+            }
+        }
+        Self { entries }
+    }
+
+    #[inline]
+    pub(super) fn top_level(&self, scope: ScopeId) -> bool {
+        self.entries[scope.index()].top_level
+    }
+
+    #[inline]
+    pub(super) fn in_generator(&self, scope: ScopeId) -> bool {
+        self.entries[scope.index()].in_generator
+    }
+
+    #[inline]
+    pub(super) fn enclosing_function(&self, scope: ScopeId) -> Option<ScopeId> {
+        self.entries[scope.index()].enclosing_function
+    }
 }
 
 /// `initialized_from` for the parameters of each scope. The parameters of

@@ -17,20 +17,19 @@ use std::{collections::BTreeMap, ops::Bound};
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, ArrowFunctionExpression, AssignmentOperator, AssignmentTarget,
-    AssignmentTargetData, Ast, AstUtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class,
-    CommentKind, DeclData, Expr, ExprData, ForStatementInit, ForStatementInitData,
-    ForStatementLeftData, Function, NodeId, NodeKindData, ObjectPropertyKindData, PropertyKey,
-    PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, SymbolId,
-    UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
-    YieldExpression,
+    Argument, ArgumentData, ArrowFunctionExpression, AssignmentOperator, AssignmentTargetData, Ast,
+    AstUtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class, CommentKind, DeclData,
+    Expr, ExprData, ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, NodeId,
+    NodeKind, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
+    SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
+    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, YieldExpression,
 };
 use swc_next_ecma_semantic::{
     Declaration, NameResolution, Reference, Semantic, SymbolFlags, scope::ScopeKind,
 };
 
 use super::{
-    Compressor, ParameterStarts,
+    Compressor, ParameterStarts, ScopeInfo,
     booleans::{self, Context, Flags, TRUTHY, UNUSED},
     effects::may_have_side_effects,
     is_global_var, is_initialized,
@@ -75,16 +74,42 @@ pub(super) struct Collapse {
     namespaces: IdSet<NodeId>,
 }
 
-/// Standard globals whose reads are stable when the program does not assign
-/// them, with `pristine_globals`. The first `STABLE_NAMESPACES` names also
-/// have only data properties, unlike `RegExp`, whose legacy static
-/// properties such as `RegExp.$1` change when a regular expression runs.
-const STABLE_GLOBALS: [&[u8]; 18] = [
-    b"Object", b"Array", b"Math", b"JSON", b"Number", b"String", b"Symbol", b"Reflect", b"Promise",
-    b"Boolean", b"Date", b"Error", b"Map", b"Set", b"WeakMap", b"WeakSet", b"RegExp", b"BigInt",
-];
+/// Returns the index of `name` if it is a standard global whose reads are
+/// stable when the program does not assign it, with `pristine_globals`.
+///
+/// The first `STABLE_NAMESPACES` indices also have only data properties,
+/// unlike `RegExp`, whose legacy static properties such as `RegExp.$1` change
+/// when a regular expression runs.
+#[inline]
+pub(super) fn stable_global_index(name: &[u8]) -> Option<usize> {
+    let first = *name.first()?;
+    if !(b'A'..=b'W').contains(&first) {
+        return None;
+    }
+    Some(match name {
+        b"Object" => 0,
+        b"Array" => 1,
+        b"Math" => 2,
+        b"JSON" => 3,
+        b"Number" => 4,
+        b"String" => 5,
+        b"Symbol" => 6,
+        b"Reflect" => 7,
+        b"Promise" => 8,
+        b"Boolean" => 9,
+        b"Date" => 10,
+        b"Error" => 11,
+        b"Map" => 12,
+        b"Set" => 13,
+        b"WeakMap" => 14,
+        b"WeakSet" => 15,
+        b"RegExp" => 16,
+        b"BigInt" => 17,
+        _ => return None,
+    })
+}
 
-/// The number of names at the start of `STABLE_GLOBALS` whose static
+/// The number of indices at the start of [`stable_global_index`] whose static
 /// properties are data.
 const STABLE_NAMESPACES: usize = 9;
 
@@ -119,19 +144,19 @@ pub(super) struct Builder {
     /// tree position from which their reads are initialized, and the
     /// function of a parameter.
     initialized: IdMap<SymbolId, (u32, Option<ScopeId>)>,
-    /// The declaration scopes of `var` names. A declarator writes its name
-    /// without a write reference.
-    vars: IdMap<SymbolId, ScopeId>,
+    /// The enclosing function or class static block of each `var` name. A
+    /// declarator writes its name without a write reference.
+    vars: IdMap<SymbolId, Option<ScopeId>>,
     /// Symbols whose writes `collapse_vars` can move.
     assignable: IdSet<SymbolId>,
     /// Reads of initialized symbols, which are stable if nothing writes the
     /// symbol.
     reads: Vec<(NodeId, SymbolId, bool)>,
-    /// Whether reads of `STABLE_GLOBALS` can be stable.
+    /// Whether reads of [`stable_global_index`] globals can be stable.
     pristine_globals: bool,
-    /// Reads of `STABLE_GLOBALS`, with the index of the name.
+    /// Reads of [`stable_global_index`] globals, with the index of the name.
     global_reads: Vec<(NodeId, usize)>,
-    /// The `STABLE_GLOBALS` names that the program assigns.
+    /// The [`stable_global_index`] globals that the program assigns.
     written_globals: u32,
 }
 
@@ -145,10 +170,12 @@ impl Builder {
 
     /// Classifies a symbol with a single declaration that dynamic lookup
     /// cannot see.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn symbol(
         &mut self,
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
+        scopes: &ScopeInfo,
         starts: &mut ParameterStarts<'_>,
         symbol: SymbolId,
         flags: SymbolFlags,
@@ -185,7 +212,7 @@ impl Builder {
         if !is_initialized(flags)
             || scope.kind == ScopeKind::Global && declaration.flags.contains(SymbolFlags::FUNCTION)
             || flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
-                && in_generator(ast, semantic, declaration.scope)
+                && scopes.in_generator(declaration.scope)
         {
             return;
         }
@@ -207,58 +234,62 @@ impl Builder {
                 .flags
                 .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
         {
-            self.vars.insert(symbol, declaration.scope);
+            self.vars
+                .insert(symbol, scopes.enclosing_function(declaration.scope));
         }
     }
 
     /// Records a reference.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn reference(
         &mut self,
         ast: &Ast<'_>,
         order: &TreeOrder,
-        semantic: &Semantic<'_>,
+        scopes: &ScopeInfo,
         dynamic: &DynamicScopes,
         collapse: &mut Collapse,
         reference: Reference,
+        name: Option<&str>,
     ) {
         if reference.flags.is_read() && dynamic.shadows(reference.scope) {
             collapse.dynamic.insert(reference.node);
         }
-        if self.pristine_globals
-            && reference.resolution() == NameResolution::Unresolved
-            && let Some(index) = STABLE_GLOBALS
-                .iter()
-                .position(|name| *name == ast.get_utf8(reference.name).as_bytes())
-        {
-            if reference.flags.is_write() {
-                self.written_globals |= 1 << index;
-            } else if !dynamic.shadows(reference.scope)
-                && matches!(
-                    ast.kind_data(reference.node),
-                    NodeKindData::IdentifierReference(_)
-                )
-            {
-                self.global_reads.push((reference.node, index));
+        match reference.resolution() {
+            NameResolution::Unresolved => {
+                if self.pristine_globals
+                    && let Some(index) = stable_global_index(
+                        name.unwrap_or_else(|| ast.get_utf8(reference.name))
+                            .as_bytes(),
+                    )
+                {
+                    if reference.flags.is_write() {
+                        self.written_globals |= 1 << index;
+                    } else if !dynamic.shadows(reference.scope)
+                        && ast.node_kind(reference.node) == NodeKind::IdentifierReference
+                    {
+                        self.global_reads.push((reference.node, index));
+                    }
+                }
             }
-        }
-        let NameResolution::Resolved(symbol) = reference.resolution() else {
-            return;
-        };
-        if reference.flags.is_write() {
-            self.written.insert(symbol);
-            if self.assignable.contains(symbol) {
-                collapse.assignable.insert(reference.node);
+            NameResolution::Resolved(symbol) => {
+                if reference.flags.is_write() {
+                    self.written.insert(symbol);
+                    if self.assignable.contains(symbol) {
+                        collapse.assignable.insert(reference.node);
+                    }
+                } else if reference.flags.is_read()
+                    && self.initialized.get(symbol).is_some_and(|(start, _)| {
+                        *start == 0 || order.extent(reference.node).start >= *start
+                    })
+                {
+                    let captured = self.vars.get(symbol).is_some_and(|&declared_fn| {
+                        let ref_fn = scopes.enclosing_function(reference.scope);
+                        ref_fn.is_some() && ref_fn != declared_fn
+                    });
+                    self.reads.push((reference.node, symbol, captured));
+                }
             }
-        } else if reference.flags.is_read()
-            && self.initialized.get(symbol).is_some_and(|(start, _)| {
-                *start == 0 || order.extent(reference.node).start >= *start
-            })
-        {
-            let captured = self
-                .vars
-                .get(symbol)
-                .is_some_and(|&declared| in_nested_function(semantic, reference.scope, declared));
-            self.reads.push((reference.node, symbol, captured));
+            NameResolution::Uncertain { .. } => {}
         }
     }
 
@@ -269,23 +300,27 @@ impl Builder {
     /// write them.
     pub(super) fn finish(
         self,
-        ast: &Ast<'_>,
         semantic: &Semantic<'_>,
         dynamic: &DynamicScopes,
         own_arguments: &IdSet<NodeId>,
+        patched_globals: u32,
+        safe_global_reads: &IdSet<NodeId>,
         collapse: &mut Collapse,
     ) {
         // A direct `eval` or a `with` statement can assign any global.
-        let written = if dynamic.is_empty() {
-            self.written_globals | patched_globals(ast, &self.global_reads)
-        } else {
-            u32::MAX
-        };
-        for (node, index) in self.global_reads {
-            if written & (1 << index) == 0 {
-                collapse.stable.insert(node);
-                if index < STABLE_NAMESPACES {
-                    collapse.namespaces.insert(node);
+        if dynamic.is_empty() && !self.global_reads.is_empty() {
+            let mut written = self.written_globals | patched_globals;
+            for &(node, index) in &self.global_reads {
+                if written & (1 << index) == 0 && !safe_global_reads.contains(node) {
+                    written |= 1 << index;
+                }
+            }
+            for (node, index) in self.global_reads {
+                if written & (1 << index) == 0 {
+                    collapse.stable.insert(node);
+                    if index < STABLE_NAMESPACES {
+                        collapse.namespaces.insert(node);
+                    }
                 }
             }
         }
@@ -305,190 +340,6 @@ impl Builder {
             }
         }
     }
-}
-
-/// The indices of the `STABLE_GLOBALS` in `reads` whose static properties
-/// the program can change: it assigns, updates, or deletes a property of
-/// one, as in `Object.keys = a`, or through a property named after one, as
-/// in `globalThis.Object = a` and `globalThis.Object.keys = a`, or lets the
-/// global escape, as in `const O = Object` or
-/// `Object.defineProperty(Object, "keys", a)`. A global read that a member
-/// access, a call, `new`, `typeof`, or a binary operator takes does not
-/// escape.
-fn patched_globals(ast: &Ast<'_>, reads: &[(NodeId, usize)]) -> u32 {
-    let mut finder = Patched {
-        ast,
-        reads: reads.iter().copied().collect(),
-        parents: Vec::new(),
-        patched: 0,
-    };
-    ast.root_program().visit_with(&mut finder);
-    finder.patched
-}
-
-/// Finds the globals that `patched_globals` returns.
-struct Patched<'a, 'b> {
-    ast: &'b Ast<'a>,
-    reads: FxHashMap<NodeId, usize>,
-    /// The nodes around the current node, innermost last.
-    parents: Vec<NodeKindData>,
-    patched: u32,
-}
-
-impl Patched<'_, '_> {
-    /// The parent of the node at `depth` in `parents`, past parentheses.
-    fn parent(&self, mut depth: usize) -> Option<(usize, NodeKindData)> {
-        while depth > 0 {
-            depth -= 1;
-            let node = self.parents[depth];
-            if !matches!(node, NodeKindData::ParenthesizedExpression(_)) {
-                return Some((depth, node));
-            }
-        }
-        None
-    }
-
-    /// Whether `member`, whose parent is at `depth`, is written.
-    fn written(&self, member: NodeId, depth: usize) -> bool {
-        let ast = self.ast;
-        let is_member = |target: AssignmentTarget| {
-            matches!(ast.assignment_target_data(target),
-                AssignmentTargetData::SimpleAssignmentTarget(target)
-                    if matches!(ast.simple_assignment_target_data(target),
-                        SimpleAssignmentTargetData::MemberExpression(written)
-                            if written.node_id() == member))
-        };
-        match self.parent(depth) {
-            Some((_, NodeKindData::AssignmentExpression(assignment))) => {
-                is_member(assignment.left(ast))
-            }
-            Some((_, NodeKindData::ForInStatement(statement))) => {
-                matches!(ast.for_statement_left_data(statement.left(ast)),
-                    ForStatementLeftData::AssignmentTarget(target) if is_member(target))
-            }
-            Some((_, NodeKindData::ForOfStatement(statement))) => {
-                matches!(ast.for_statement_left_data(statement.left(ast)),
-                    ForStatementLeftData::AssignmentTarget(target) if is_member(target))
-            }
-            Some((_, NodeKindData::UnaryExpression(unary))) => {
-                unary.operator(ast) == UnaryOperator::Delete
-            }
-            Some((
-                _,
-                NodeKindData::UpdateExpression(_)
-                | NodeKindData::ArrayPattern(_)
-                | NodeKindData::ObjectPattern(_)
-                | NodeKindData::AssignmentPattern(_)
-                | NodeKindData::BindingRestElement(_)
-                | NodeKindData::BindingProperty(_),
-            )) => true,
-            _ => false,
-        }
-    }
-}
-
-impl<'a> Visit<'a> for Patched<'a, '_> {
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    fn enter_node(&mut self, node: NodeKindData) {
-        let ast = self.ast;
-        match node {
-            // `globalThis.Object = a` replaces a global, and
-            // `globalThis.Object.assign = a` changes one of its properties.
-            NodeKindData::AssignmentExpression(assignment) => {
-                if let AssignmentTargetData::SimpleAssignmentTarget(target) =
-                    ast.assignment_target_data(assignment.left(ast))
-                    && let SimpleAssignmentTargetData::MemberExpression(member) =
-                        ast.simple_assignment_target_data(target)
-                {
-                    let object = match ast.expr_data(skip_parentheses(ast, member.object(ast))) {
-                        ExprData::MemberExpression(object) => Some(object),
-                        _ => None,
-                    };
-                    for member in std::iter::once(member).chain(object) {
-                        if let PropertyKeyData::IdentifierName(name) =
-                            ast.property_key_data(member.property(ast))
-                            && let Some(index) = STABLE_GLOBALS.iter().position(|global| {
-                                *global == ast.get_utf8(name.name(ast)).as_bytes()
-                            })
-                        {
-                            self.patched |= 1 << index;
-                        }
-                    }
-                }
-            }
-            NodeKindData::IdentifierReference(reference) => {
-                if let Some(&index) = self.reads.get(&reference.node_id()) {
-                    let read = reference.node_id();
-                    let escapes = match self.parent(self.parents.len()) {
-                        Some((depth, NodeKindData::MemberExpression(member))) => {
-                            skip_parentheses(ast, member.object(ast)).node_id() != read
-                                || self.written(member.node_id(), depth)
-                        }
-                        Some((_, NodeKindData::CallExpression(call))) => {
-                            skip_parentheses(ast, call.callee(ast)).node_id() != read
-                        }
-                        Some((_, NodeKindData::NewExpression(new))) => {
-                            skip_parentheses(ast, new.callee(ast)).node_id() != read
-                        }
-                        Some((_, NodeKindData::UnaryExpression(unary))) => {
-                            unary.operator(ast) != UnaryOperator::Typeof
-                        }
-                        Some((_, NodeKindData::BinaryExpression(_))) => false,
-                        _ => true,
-                    };
-                    if escapes {
-                        self.patched |= 1 << index;
-                    }
-                }
-            }
-            _ => {}
-        }
-        self.parents.push(node);
-    }
-
-    fn leave_node(&mut self, _node: NodeKindData) {
-        self.parents.pop();
-    }
-}
-
-/// Whether `scope` is in a function or a class static block that is nested
-/// in `declared`.
-fn in_nested_function(semantic: &Semantic<'_>, scope: ScopeId, declared: ScopeId) -> bool {
-    let mut ancestor = Some(scope);
-    while let Some(id) = ancestor {
-        if id == declared {
-            return false;
-        }
-        let scope = semantic.scope(id);
-        if matches!(scope.kind, ScopeKind::Function | ScopeKind::StaticBlock) {
-            return true;
-        }
-        ancestor = scope.parent;
-    }
-    false
-}
-
-/// Whether `scope` is in the body of a generator function, outside nested
-/// functions and class static blocks.
-fn in_generator(ast: &Ast<'_>, semantic: &Semantic<'_>, scope: ScopeId) -> bool {
-    let mut ancestor = Some(scope);
-    while let Some(id) = ancestor {
-        let scope = semantic.scope(id);
-        match scope.kind {
-            ScopeKind::Block | ScopeKind::FunctionBody | ScopeKind::With => {
-                ancestor = scope.parent;
-            }
-            ScopeKind::Function => {
-                return matches!(ast.kind_data(scope.node),
-                    NodeKindData::Function(function) if function.generator(ast));
-            }
-            _ => return false,
-        }
-    }
-    false
 }
 
 /// A declarator or an expression item of a statement list or a sequence.
