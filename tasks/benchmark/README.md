@@ -26,7 +26,7 @@ The CodSpeed benchmark IDs end with the target architecture, such as
 
 The [Paired Wall Time workflow](../../.github/workflows/paired-walltime.yml) compares a
 `base` and a `head` revision without CodSpeed. It runs only by manual dispatch, for the
-`optimize-performace` skill. Each architecture builds both revisions on one
+`optimize-performance` skill. Each architecture builds both revisions on one
 GitHub-hosted runner (`ubuntu-24.04` for x86_64, `ubuntu-24.04-arm` for arm64) and
 runs them in alternating rounds, so both see the same runner noise. By default it
 measures only the targets that depend on a changed file:
