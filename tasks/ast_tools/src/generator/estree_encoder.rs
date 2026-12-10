@@ -285,6 +285,9 @@ fn write_struct_encoder(
         "FormalParameters" => "n, from = 0, kind = \"formal\"",
         "Function" | "TsFunction" => "n, parameterKind = \"formal\"",
         "TemplateElement" => "n, delimited",
+        "TsQualifiedName" => "n, namespace = false",
+        "ArrayPattern" | "ObjectPattern" | "AssignmentPattern" | "BindingRestElement"
+        | "BindingProperty" => "n, assignment = false",
         _ => "n",
     };
     writeln!(output, "  function enc{name}({parameters}) {{").unwrap();
@@ -696,6 +699,13 @@ fn child_expression(node: &str, field: &str, encoder: &str, source: &str) -> Str
         ("MemberExpression", "property") => {
             format!("n.computed ? encExpr({source}) : {encoder}({source})")
         }
+        ("TsQualifiedName", "left") => format!(
+            "namespace ? ({source}.type === \"Identifier\" ? encBindingIdentifier({source}) : encTsQualifiedName({source}, true)) : {encoder}({source})"
+        ),
+        ("ArrayPattern" | "ObjectPattern", "rest")
+        | ("AssignmentPattern", "left")
+        | ("BindingRestElement", "argument")
+        | ("BindingProperty", "value") => format!("{encoder}({source}, assignment)"),
         (
             "MethodDefinition"
             | "TsMethodDefinition"
@@ -891,12 +901,17 @@ fn write_special_prelude(output: &mut String, name: &str, is_ts: bool) {
 "#,
         ),
         "FormalParameters" => {
-            write_rest_array_prelude(output, "n", "from", "encFormalParameterItem", true)
+            write_rest_array_prelude(output, "n", "from", "encFormalParameterItem", true, false)
         }
         "ArrayPattern" => write_array_pattern_prelude(output),
-        "ObjectPattern" => {
-            write_rest_array_prelude(output, "n.properties", "0", "encBindingProperty", false)
-        }
+        "ObjectPattern" => write_rest_array_prelude(
+            output,
+            "n.properties",
+            "0",
+            "encBindingProperty",
+            false,
+            true,
+        ),
         "NumericLiteral" => {
             output.push_str("    const _numericRaw = n.raw == null ? null : numericRaw(n);\n")
         }
@@ -914,7 +929,7 @@ fn write_array_pattern_prelude(output: &mut String) {
     const _itemsStart = _itemCount ? allocExtra(_itemCount) : 0;
     for (let index = 0; index < _itemCount; index++) {
       const value = _values[index];
-      const id = value == null ? NULL : encBindingPattern(value);
+      const id = value == null ? NULL : encBindingPattern(value, assignment);
       setExtraU32(_itemsStart + index, 0, id);
     }
 "#,
@@ -927,6 +942,7 @@ fn write_rest_array_prelude(
     from: &str,
     encoder: &str,
     spans: bool,
+    pass_assignment: bool,
 ) {
     writeln!(output, "    const _values = {values};").unwrap();
     output.push_str("    const _length = _values?.length ?? 0;\n");
@@ -959,7 +975,11 @@ fn write_rest_array_prelude(
     output.push_str(
         "      const value = _values[i];\n      if (value?.type !== \"RestElement\") {\n",
     );
-    writeln!(output, "        const id = {encoder}(value);").unwrap();
+    if pass_assignment {
+        writeln!(output, "        const id = {encoder}(value, assignment);").unwrap();
+    } else {
+        writeln!(output, "        const id = {encoder}(value);").unwrap();
+    }
     output.push_str("        setExtraU32(slot++, 0, id);\n      }\n    }\n");
 }
 
@@ -1074,7 +1094,12 @@ impl EncoderDispatch {
 fn write_enum_encoders(output: &mut String, dispatch: &EncoderDispatch) {
     for current in &dispatch.enums {
         let name = &current.name;
-        writeln!(output, "  function enc{name}(n) {{").unwrap();
+        let params = if name == "BindingPattern" {
+            "n, assignment = false"
+        } else {
+            "n"
+        };
+        writeln!(output, "  function enc{name}({params}) {{").unwrap();
         if name == "JsxAttributeValue" {
             output.push_str("    if (n.type === \"Literal\" && typeof n.value === \"string\") return encStringLiteral({ ...n, raw: jsxStringRaw(n) });\n");
         }
@@ -1104,7 +1129,7 @@ fn write_enum_encoders(output: &mut String, dispatch: &EncoderDispatch) {
                 writeln!(output, "      case \"{estree}\": return enc{nested}(n);").unwrap();
             } else {
                 writeln!(output, "      case \"{estree}\":").unwrap();
-                write_dispatch(output, estree, &current.direct.groups[estree]);
+                write_dispatch(output, name, estree, &current.direct.groups[estree]);
             }
         }
         if let [(nested, _)] = current.nested.as_slice() {
@@ -1118,7 +1143,32 @@ fn write_enum_encoders(output: &mut String, dispatch: &EncoderDispatch) {
     }
 }
 
-fn write_dispatch(output: &mut String, estree: &str, candidates: &[String]) {
+fn write_dispatch(output: &mut String, enum_name: &str, estree: &str, candidates: &[String]) {
+    if enum_name == "BindingPattern" {
+        match estree {
+            "Identifier" => {
+                output.push_str("        return assignment ? encIdentifierReference(n) : encBindingIdentifier(n);\n");
+                return;
+            }
+            "ArrayPattern" | "ObjectPattern" | "AssignmentPattern" => {
+                writeln!(output, "        return enc{estree}(n, assignment);").unwrap();
+                return;
+            }
+            "RestElement" => {
+                output.push_str("        return encBindingRestElement(n, assignment);\n");
+                return;
+            }
+            _ => {}
+        }
+    }
+    if enum_name == "AssignmentTarget" && matches!(estree, "ArrayPattern" | "ObjectPattern") {
+        writeln!(output, "        return enc{estree}(n, true);").unwrap();
+        return;
+    }
+    if enum_name == "TsModuleName" && estree == "TSQualifiedName" {
+        output.push_str("        return encTsQualifiedName(n, true);\n");
+        return;
+    }
     if let [candidate] = candidates {
         writeln!(output, "        return enc{candidate}(n);").unwrap();
         return;
