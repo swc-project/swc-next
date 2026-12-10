@@ -1,8 +1,9 @@
 minifier_exec * swc
 ========================
-Positive Passed: 214/247 (86.64%)
+Positive Passed: 213/247 (86.23%)
 Negative Passed: 0/0 (0.00%)
 Panicked: 0/247 (0.00%)
 Skipped: 31/247 (12.55%)
+Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12177/input.js - stdout differs: expected "function-expression,helper-call,whole-call,sequence,direct-call,optional-call,constructor,tagged-template\\n", got "function-expression,helper-call,sequence,direct-call,optional-call,constructor,tagged-template\\n"
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12306/keep-fnames-false/input.js - stdout differs: expected "false\\n", got "true\\n"
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12735/mangle-keep-fnames/input.js - stdout differs: expected "true true is is\\n", got "true true  \\n"
