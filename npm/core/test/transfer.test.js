@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createRoundtripMetadata, decode } from "@swc-next/protocol/ast/decode";
+import { decode } from "@swc-next/protocol/ast/decode";
 import { encode } from "@swc-next/protocol/ast/encode";
+import { createRoundtripMetadata } from "../../../packages/protocol/ast/roundtrip.js";
 import { encodeGeneratorConfig } from "@swc-next/protocol/generator";
 import { generateSync as generateStandalone } from "@swc-next/generator";
 import * as binding from "../dist/binding.js";

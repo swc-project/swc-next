@@ -1,5 +1,5 @@
 import type { Program } from "@swc-next/types";
-import type { AstRoundtripMetadata } from "./decode.js";
+import type { AstRoundtripMetadata } from "./roundtrip.js";
 
 /** Borrowed sections in canonical little-endian order. Consume before calling
  * the same encoder again, and keep them immutable during printing.
