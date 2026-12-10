@@ -26,7 +26,7 @@ gh workflow run paired-walltime.yml --ref <workflow-branch> \
 ```
 
 - The inputs are `base` and `head` (both required), `targets` (`affected`, `all`, or a comma-separated list; default `affected`), and `rounds` (positive even integer; default 6). `head` is the measured head, not the dispatch revision. Keep the workflow branch at a recorded fixed revision across comparable runs. One dispatch starts both architecture jobs.
-- Run standalone (attempt versus parent), marginal (integration plus attempt versus integration), and cumulative (integration plus attempt versus frozen trunk) comparisons. Reuse a run only when both base and head SHAs match exactly.
+- Compare each attempt against its parent only. Do not measure accepted optimizations together. Reuse a run only when both base and head SHAs match exactly.
 - Record dispatch time and workflow revision. Identify the matching task-owned run by event, dispatch SHA, time, and run ID:
 
 ```bash
@@ -66,11 +66,11 @@ Use the per-round portfolio calculations and acceptance rules in `SKILL.md`. Pre
 
 Use temporary plumbing only when the existing suite does not cover the requested operation or cannot compare base and head. Keep it on task-owned branches without PRs.
 
-- Create a harness branch from frozen trunk. Commit only benchmark definitions, fixtures, required manifests, and workflow/script changes. Record all temporary paths and manifest hunks. This harness-only revision supplies the cumulative baseline and independent attempt parent for measurement.
+- Create a harness branch from frozen trunk. Commit only benchmark definitions, fixtures, required manifests, and workflow/script changes. Record all temporary paths and manifest hunks. This harness-only revision is the parent of independent attempts for measurement.
 - Reuse the paired workflow's same-job, alternating-order design. Add representative Criterion targets to the driver's target list when needed. For a JS boundary, add a paired elapsed-time harness that exercises the public N-API operation with consistent Node settings and runs in both architecture jobs. Verify that the base API supports the identical workload before changing production code.
 - Keep setup outside the measured operation unless it belongs to the requested boundary. Prevent elimination of Rust inputs/results with `std::hint::black_box`. Keep case identities and fixtures stable. Do not compare changed workloads under the same ID.
 - Push the task-owned harness branch and dispatch the workflow there. Keep the driver revision fixed across that set of comparisons. If measurement settings or plumbing must change, document why and remeasure all affected comparisons with matching plumbing.
-- Create attempts from the harness baseline or a measured dependency. Keep a measured integration branch containing the same harness and accepted optimizations. Every baseline and head must contain identical plumbing; never bootstrap optimized production code onto a baseline.
+- Create attempts from the harness baseline or a measured dependency. Every baseline and head must contain identical plumbing; never bootstrap optimized production code onto a baseline.
 - On acceptance, create a publication branch from trunk or the dependency's publication branch. Transfer only the accepted production commit. Verify one optimization commit relative to its parent, identical production diffs, correctness, and no temporary harness ancestry or hunks. If transfer changes production code, remeasure before publication.
 - Preserve measured/published SHA mappings and CI evidence. Delete only task-owned temporary branches after finishing; retain accepted publication branches. Verify no temporary changes or commits entered any published branch.
 
