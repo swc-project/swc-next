@@ -157,6 +157,8 @@ pub mod bridge {
     //! packed option words do not follow semantic versioning and may change in
     //! any release. Use matching `@swc-next/protocol/ast/decode` and native/Wasm bindings.
 
+    use std::cell::RefCell;
+
     use swc_next_allocator::Allocator;
     use swc_next_bridge::{BridgeDecodeOptional, bridge};
     use swc_next_ecma_ast::ffi::ast::{buffer_size, serialize_into};
@@ -168,6 +170,47 @@ pub mod bridge {
 
     #[cfg(not(target_family = "wasm"))]
     use swc_next_bridge::{BridgeDecode, napi};
+
+    const MAX_RETAINED_ALLOCATOR_BYTES: usize = 16 * 1024 * 1024;
+
+    thread_local! {
+        static PARSER_ALLOCATOR: RefCell<Option<Allocator>> = const { RefCell::new(None) };
+    }
+
+    struct PooledAllocator(Option<Allocator>);
+
+    impl PooledAllocator {
+        fn acquire() -> Self {
+            let alloc = PARSER_ALLOCATOR
+                .with(|slot| slot.borrow_mut().take())
+                .unwrap_or_default();
+            Self(Some(alloc))
+        }
+    }
+
+    impl std::ops::Deref for PooledAllocator {
+        type Target = Allocator;
+
+        fn deref(&self) -> &Self::Target {
+            self.0.as_ref().unwrap()
+        }
+    }
+
+    impl Drop for PooledAllocator {
+        fn drop(&mut self) {
+            if let Some(mut alloc) = self.0.take()
+                && alloc.allocated_bytes() <= MAX_RETAINED_ALLOCATOR_BYTES
+            {
+                alloc.reset();
+                PARSER_ALLOCATOR.with(|slot| {
+                    let mut guard = slot.borrow_mut();
+                    if guard.is_none() {
+                        *guard = Some(alloc);
+                    }
+                });
+            }
+        }
+    }
 
     /// # Safety
     ///
@@ -226,7 +269,7 @@ pub mod bridge {
         allocate: impl FnOnce(usize) -> Result<T, E>,
     ) -> Result<T, E> {
         let source = unsafe { std::str::from_utf8_unchecked(source) };
-        let allocator = Allocator::default();
+        let allocator = PooledAllocator::acquire();
         let options = options.unwrap_or_default();
         let mut parser_options = Options::from(options);
         parser_options.decode_jsx_html_entities = true;
