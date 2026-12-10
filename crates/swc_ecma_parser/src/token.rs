@@ -54,11 +54,12 @@ pub enum TokenTag {
     BigIntLiteral = 5 | NUMERIC_LITERAL_FLAGS.bits(),
     StringLiteral = 6 | flags!(CAN_HAVE_TRAILING_COMMENT),
     RegexLiteral = 7 | flags!(CAN_HAVE_TRAILING_COMMENT),
-    NoSubstitutionTemplate = 8 | ((Precedence::Call as u32) << PREC_SHIFT),
+    NoSubstitutionTemplate =
+        8 | ((Precedence::Call as u32) << PREC_SHIFT) | flags!(CAN_HAVE_TRAILING_COMMENT),
     TemplateHead =
         9 | ((Precedence::Call as u32) << PREC_SHIFT) | flags!(CAN_HAVE_TRAILING_COMMENT),
     TemplateMiddle = 10 | flags!(CAN_HAVE_TRAILING_COMMENT),
-    TemplateTail = 11,
+    TemplateTail = 11 | flags!(CAN_HAVE_TRAILING_COMMENT),
 
     True = 12 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
     False = 13 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
