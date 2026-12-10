@@ -374,7 +374,13 @@ fn eval_js(
         let outcome = run_in_runtime(runtime, entry_path, prelude, source, is_module, &timed_out);
 
         runtime.set_interrupt_handler(None);
-        runtime.run_gc();
+        if runtime.is_job_pending()
+            || matches!(outcome, ExecOutcome::Timeout | ExecOutcome::PreludeError(_))
+        {
+            *borrow = None;
+        } else {
+            runtime.run_gc();
+        }
         outcome
     })
 }
