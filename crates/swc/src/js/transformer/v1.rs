@@ -1,6 +1,10 @@
 use std::collections::BTreeMap;
 
 use swc_next_allocator::Allocator;
+#[cfg(feature = "bridge")]
+use swc_next_allocator::vec::ArenaVec;
+#[cfg(feature = "bridge")]
+use swc_next_ecma_ast::{AstCtx, Comment};
 use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Lang, SourceType};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
@@ -21,6 +25,10 @@ use crate::{
     js::{CommentsOption, JsOutput, JsTransformApiOptions},
 };
 
+#[cfg(feature = "bridge")]
+use super::js_plugin_runner::{
+    JsPluginError, JsPluginRunner, STAGE_AFTER_PARSE, STAGE_BEFORE_CODEGEN,
+};
 use super::{
     JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule,
     JsModuleConfig, JsModuleInterop, JsModuleType, JsPolyfillConfig, JsPolyfillMode,
@@ -362,20 +370,62 @@ impl From<JsDecoratorConfig> for DecoratorOptions {
     }
 }
 
+#[cfg(not(feature = "bridge"))]
+enum JsPluginError {}
+
+#[cfg(not(feature = "bridge"))]
+trait JsPluginRunner {}
+
+struct NoJsPlugins;
+
+#[cfg(feature = "bridge")]
+impl JsPluginRunner for NoJsPlugins {
+    fn stages(&self) -> u32 {
+        0
+    }
+
+    fn run_stage<'a>(
+        &mut self,
+        _stage: u32,
+        _ast: &AstCtx<'a>,
+        _source: &'a str,
+        _allocator: &'a Allocator,
+    ) -> Result<AstCtx<'a>, JsPluginError> {
+        unreachable!("NoJsPlugins does not run plugin stages")
+    }
+}
+
+#[cfg(not(feature = "bridge"))]
+impl JsPluginRunner for NoJsPlugins {}
+
 /// Transform a source file using the v1 transformer pipeline.
 pub fn transform_js(source: &str, options: JsTransformApiOptions) -> JsOutput {
-    transform_js_inner::<true>(source, options)
+    transform_js_inner::<true, NoJsPlugins>(source, options, None).unwrap_or_else(|_| {
+        unreachable!("transform_js without plugins cannot return JsPluginError")
+    })
+}
+
+#[cfg(feature = "bridge")]
+pub(super) fn transform_js_with_plugins<R: JsPluginRunner>(
+    source: &str,
+    options: JsTransformApiOptions,
+    runner: &mut R,
+) -> Result<JsOutput, JsPluginError> {
+    transform_js_inner::<true, R>(source, options, Some(runner))
 }
 
 #[doc(hidden)]
 pub fn transform_js_recovering(source: &str, options: JsTransformApiOptions) -> JsOutput {
-    transform_js_inner::<false>(source, options)
+    transform_js_inner::<false, NoJsPlugins>(source, options, None).unwrap_or_else(|_| {
+        unreachable!("transform_js_recovering without plugins cannot return JsPluginError")
+    })
 }
 
-fn transform_js_inner<const STOP_ON_ERRORS: bool>(
+fn transform_js_inner<const STOP_ON_ERRORS: bool, R: JsPluginRunner>(
     source: &str,
     options: JsTransformApiOptions,
-) -> JsOutput {
+    #[cfg_attr(not(feature = "bridge"), allow(unused_mut))] mut plugin_runner: Option<&mut R>,
+) -> Result<JsOutput, JsPluginError> {
     let mut output = JsOutput::default();
 
     // ======================= Options =======================
@@ -397,6 +447,10 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
 
     // ======================= Parse =======================
     let allocator = Allocator::default();
+    #[cfg(feature = "bridge")]
+    let after_parse_allocator = Allocator::default();
+    #[cfg(feature = "bridge")]
+    let before_codegen_allocator = Allocator::default();
     let mut ast = {
         let jsx_enabled = !matches!(&transform.jsx, None | Some(BoolOr::Bool(false)));
         let typescript_enabled = !matches!(&transform.typescript, None | Some(BoolOr::Bool(false)));
@@ -426,30 +480,77 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
         let parsed = parser.parse();
         output.diagnostics.extend(parsed.diagnostics);
         if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
-            return output;
+            return Ok(output);
         }
         parsed.ast
     };
 
-    // ======================= Analyze and Transform =======================
+    // ======================= Analyze, Plugins, and Transform =======================
     let semantic_errors = parser_options.semantic_errors.unwrap_or(false);
     if semantic_errors {
         output
             .diagnostics
             .extend(check_syntax(&ast, SyntaxChecks::all()));
         if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
-            return output;
+            return Ok(output);
         }
     }
+
+    #[cfg(feature = "bridge")]
+    if plugin_runner.is_some()
+        && output_comments == CommentsOption::All
+        && !ast.comments().is_empty()
+    {
+        return Err(JsPluginError::UnsupportedComments);
+    }
+
+    #[cfg(feature = "bridge")]
+    if let Some(runner) = plugin_runner.as_deref_mut()
+        && runner.has_stage(STAGE_AFTER_PARSE)
+    {
+        let saved_comments: Vec<Comment> = ast.comments().to_vec();
+        ast = runner.run_stage(STAGE_AFTER_PARSE, &ast, source, &after_parse_allocator)?;
+        if !saved_comments.is_empty() {
+            let mut comments =
+                ArenaVec::with_capacity_in(saved_comments.len(), &after_parse_allocator);
+            comments.extend_from_slice_copy(&saved_comments);
+            // SAFETY: Comments come from the same original `source`.
+            unsafe { ast.ast_mut() }.set_attached_comments(comments);
+        }
+        if semantic_errors {
+            output
+                .diagnostics
+                .extend(check_syntax(&ast, SyntaxChecks::all()));
+            if STOP_ON_ERRORS && has_errors(&output.diagnostics) {
+                return Ok(output);
+            }
+        }
+    }
+
     match to_options(transform, options.filename.clone()) {
         Ok(transform_options) => {
             let transformed = Transformer::transform(&mut ast, transform_options);
             output.diagnostics.extend(transformed.diagnostics);
+            if plugin_runner.is_some() && STOP_ON_ERRORS && has_errors(&output.diagnostics) {
+                return Ok(output);
+            }
         }
         Err(diagnostic) => {
             output.diagnostics.push(diagnostic);
-            return output;
+            return Ok(output);
         }
+    }
+
+    #[cfg(feature = "bridge")]
+    if let Some(runner) = plugin_runner
+        && runner.has_stage(STAGE_BEFORE_CODEGEN)
+    {
+        ast = runner.run_stage(
+            STAGE_BEFORE_CODEGEN,
+            &ast,
+            source,
+            &before_codegen_allocator,
+        )?;
     }
 
     // ======================= Generate =======================
@@ -468,5 +569,5 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool>(
         output.map = generated.map.map(SourceMap::into_owned);
     }
 
-    output
+    Ok(output)
 }

@@ -11,6 +11,8 @@ use crate::BoolOr;
 
 #[cfg(all(feature = "bridge", feature = "js_transformer_v1"))]
 pub mod bridge;
+#[cfg(all(feature = "bridge", feature = "js_transformer_v1"))]
+pub(crate) mod js_plugin_runner;
 #[cfg(feature = "js_transformer_v1")]
 mod v1;
 #[cfg(feature = "js_transformer_v2")]
