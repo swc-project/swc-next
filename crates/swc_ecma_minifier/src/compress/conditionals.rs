@@ -54,6 +54,7 @@ impl Compressor {
             };
             if let StmtData::ExpressionStatement(kept) = ast.stmt_data(kept) {
                 let expression = guard(ast, span, test, kept.expression(ast), false);
+                let expression = self.shorten_guard(ast, expression);
                 return Some(ast.stmt_expression_statement(span, expression));
             }
             test = negate(ast, test, true);
@@ -88,6 +89,7 @@ impl Compressor {
         ) {
             (StmtData::ExpressionStatement(kept), None) => {
                 let expression = guard(ast, span, test, kept.expression(ast), true);
+                let expression = self.shorten_guard(ast, expression);
                 return Some(ast.stmt_expression_statement(span, expression));
             }
             (StmtData::ExpressionStatement(left), Some(StmtData::ExpressionStatement(right))) => {

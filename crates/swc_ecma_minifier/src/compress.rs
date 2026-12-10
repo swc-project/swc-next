@@ -61,6 +61,7 @@ mod effects;
 mod iife;
 mod inline;
 mod loops;
+mod modern;
 mod order;
 mod parameters;
 mod properties;
@@ -86,6 +87,9 @@ pub(crate) use value::skip_parentheses;
 
 #[derive(Default)]
 struct Candidates {
+    /// Resolved references whose lookup cannot run user code or change between reads.
+    stable_bindings: FxHashMap<NodeId, SymbolId>,
+    nullish_rewrites: FxHashMap<NodeId, modern::NullishRewrite>,
     /// The constant that replaces each read of a global name or property
     /// chain.
     globals: FxHashMap<NodeId, Constant>,
@@ -228,7 +232,8 @@ impl Candidates {
         }
         // The analyses that compare positions in the tree take them from the
         // walk that scans the declarations.
-        let positions = options.unused
+        let positions = (options.conditionals && options.target >= 2020)
+            || options.unused
             || options.reduce_vars
             || options.collapse_vars
             || options.reduce_funcs
@@ -323,6 +328,17 @@ impl Candidates {
                     break;
                 }
                 ancestor = scope.parent;
+            }
+            if options.conditionals
+                && options.target >= 2020
+                && (!top_level || ast.source_type() == SourceType::Module)
+            {
+                for &id in semantic.uses(entry.id) {
+                    let reference = semantic.reference(id);
+                    if reference.resolution() == NameResolution::Resolved(entry.id) {
+                        candidates.stable_bindings.insert(reference.node, entry.id);
+                    }
+                }
             }
             // Exports and `export { a }` specifiers, which are not identifier
             // references, keep a top-level binding.
@@ -454,7 +470,7 @@ impl Candidates {
         }
 
         // Removed calls do not evaluate their arguments.
-        let removed_code = if options.drop_console {
+        let mut removed_code = if options.drop_console {
             calls::console_calls(ast, &console)
         } else {
             Vec::new()
@@ -463,6 +479,31 @@ impl Candidates {
             candidates.dropped_calls.insert(node);
         }
 
+        if options.conditionals && options.target >= 2020 {
+            let removable_temp = |symbol| {
+                options.unused
+                    && in_function.contains(symbol)
+                    && semantic.uses(symbol).len() == 3
+                    && semantic
+                        .declarations(symbol)
+                        .next()
+                        .and_then(|decl| declarations.statement(decl.node))
+                        .is_some_and(|decl| decl.kind == VariableKind::Var)
+            };
+            for &node in &declarations.branches {
+                if let NodeKindData::ConditionalExpression(conditional) = ast.kind_data(node)
+                    && let Some(rewrite) = modern::NullishRewrite::plan(
+                        ast,
+                        &candidates,
+                        conditional,
+                        removable_temp,
+                        &mut removed_code,
+                    )
+                {
+                    candidates.nullish_rewrites.insert(node, rewrite);
+                }
+            }
+        }
         let renames = &candidates.renames;
         let name_length = |ast: &Ast<'_>, node: NodeId| match renames.slot(node) {
             Some(slot) => renames.names[slot].len(),
@@ -493,7 +534,7 @@ impl Candidates {
         // The bindings of `catch` clauses that are identifiers, which are
         // removed when they are unused.
         let mut catch_params = IdSet::default();
-        if options.unused {
+        if options.unused && options.target >= 2019 {
             for entry in semantic.iter_symbols() {
                 if entry.symbol.flags.contains(SymbolFlags::CATCH_VAR)
                     && !dynamic.contains(&semantic, entry.id)
@@ -632,9 +673,10 @@ impl Candidates {
 
 pub(super) fn compress(
     ast: &mut AstCtx<'_>,
-    options: CompressOptions,
+    mut options: CompressOptions,
     mangle: Option<&MangleOptions>,
 ) {
+    options.const_to_let &= options.target >= 2015;
     let mut candidates = Candidates::build(ast, &options, mangle);
     // SAFETY: Compression keeps all handles within their originating AST.
     let ast = unsafe { ast.ast_mut() };
@@ -1126,7 +1168,7 @@ fn redundant_directives(
 /// including through direct `eval`. An arrow takes these from its surroundings. The
 /// arrow function gets the name of the key too. `__proto__` keeps its
 /// method, because `__proto__: a` sets the prototype.
-fn method_to_arrow(ast: &mut Ast<'_>, property: ObjectProperty) {
+fn method_to_arrow(ast: &mut Ast<'_>, property: ObjectProperty, target: u16) {
     if !property.method(ast) || property.kind(ast) != PropertyKind::Init {
         return;
     }
@@ -1145,7 +1187,10 @@ fn method_to_arrow(ast: &mut Ast<'_>, property: ObjectProperty) {
     let ExprData::Function(function) = ast.expr_data(property.value(ast)) else {
         return;
     };
-    if function.generator(ast) || function.id(ast).is_some() {
+    if function.generator(ast)
+        || function.id(ast).is_some()
+        || (function.r#async(ast) && target < 2017)
+    {
         return;
     }
     let body = function.body(ast);
@@ -1644,6 +1689,10 @@ impl Compressor {
         let marked = match ast.expr_data(expr) {
             ExprData::ConditionalExpression(_) | ExprData::LogicalExpression(_) => {
                 self.options.dead_code
+                    || self
+                        .candidates
+                        .nullish_rewrites
+                        .contains_key(&expr.node_id())
             }
             ExprData::SequenceExpression(_) => {
                 self.options.side_effects || self.options.collapse_vars
@@ -2981,8 +3030,8 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         }
         // Without `keep_fargs`, the unused parameters of an arrow function
         // are removed, but not those of a method.
-        if self.options.arrows && self.options.keep_fargs {
-            method_to_arrow(ast, node);
+        if self.options.arrows && self.options.keep_fargs && self.options.target >= 2015 {
+            method_to_arrow(ast, node, self.options.target);
         }
         TraverseAction::Continue
     }
@@ -3094,6 +3143,23 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: Expr,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Expr> {
+        if let Some(rewrite) = self.candidates.nullish_rewrites.remove(&node.node_id()) {
+            let replacement = rewrite.apply(ctx.ast, node.span(ctx.ast));
+            let replacement = if self.reference_positions.contains(node.node_id()) {
+                let value = self.kept_branch(ctx.ast, node, replacement);
+                self.mark_reference_position(ctx.ast, value);
+                value
+            } else {
+                replacement
+            };
+            if self.naming_positions.remove(node.node_id()) {
+                self.naming_positions.insert(replacement.node_id());
+            }
+            if let Some(flags) = self.contexts.remove(&node.node_id()) {
+                self.contexts.insert(replacement.node_id(), flags);
+            }
+            return TraverseAction::ReplaceContinue(replacement);
+        }
         // The moved function is visited here, where it now is; its
         // declaration is removed without a visit.
         if self.candidates.moved.use_nodes.contains(node.node_id())
@@ -3260,6 +3326,7 @@ impl Compressor {
                     None
                 };
                 removed
+                    .or_else(|| self.logical_assignment(ast, logical))
                     .or_else(|| {
                         self.options
                             .comparisons

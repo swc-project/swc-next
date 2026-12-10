@@ -7,9 +7,14 @@ const encoder = new TextEncoder();
 const empty = new Uint8Array();
 const comments = ["all", "none"];
 
-const minifyApiKeys = new Set(["filename", "sourceMap", "comments", "minifier", "generator"]);
+const targets = [
+  "es5", "es2015", "es2016", "es2017", "es2018", "es2019", "es2020",
+  "es2021", "es2022", "es2023", "es2024", "es2025", "es2026", "esnext",
+];
+
+const minifyApiKeys = new Set(["filename", "sourceMap", "comments", "minifier", "generator", "target"]);
 const generatorKeys = new Set(["asciiOnly", "inlineScript", "minify"]);
-const minifierKeys = new Set(["compress", "mangle"]);
+const minifierKeys = new Set(["compress", "mangle", "target"]);
 // Optional booleans of the compress options, in the order of the Rust decoder.
 const compressFlags = [
   "arrows",
@@ -230,7 +235,8 @@ function writeMinifierConfig(minifier) {
   assertKnownKeys(minifier, minifierKeys, "minifier");
   const compressMode = boolOrObject(minifier.compress, "minifier.compress");
   const mangleMode = boolOrObject(minifier.mangle, "minifier.mangle");
-  writeU8(compressMode | (mangleMode << 2));
+  const target = enumeration(minifier.target, targets, "minifier.target");
+  writeU8(compressMode | (mangleMode << 2) | (target << 4));
   if (compressMode === 3) writeCompressConfig(minifier.compress);
   if (mangleMode === 3) writeMangleConfig(minifier.mangle);
 }
@@ -256,7 +262,8 @@ export function encodeMinifyApiOptions(options) {
     boolean(options.sourceMap, "sourceMap") |
     (enumeration(options.comments, comments, "comments") << 2) |
     (filename != null ? 0x10 : 0) |
-    (minifier != null ? 0x20 : 0);
+    (minifier != null ? 0x20 : 0) |
+    (enumeration(options.target, targets, "target") << 6);
   const generatorConfig = encodeGeneratorConfig(generator);
 
   offset = 0;

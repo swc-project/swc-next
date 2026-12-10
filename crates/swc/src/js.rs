@@ -75,8 +75,9 @@ pub struct JsMinifyApiOptions {
     ///
     /// @default false
     pub source_map: Option<bool>,
-    // Override the shared target for all JavaScript stages.
-    // pub target: Option<Target>,
+    /// Newest syntax compression can introduce. Defaults to ES2019.
+    #[cfg(feature = "js_minifier")]
+    pub target: Option<minifier::JsMinifyTarget>,
     /// Comment policy.
     pub comments: Option<CommentsOption>,
     /// Minifier configuration.
