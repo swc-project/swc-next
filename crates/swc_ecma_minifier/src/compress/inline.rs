@@ -67,6 +67,12 @@ pub(super) struct MovedFunctions {
     /// pass makes the same decision.
     pub(super) blockers: IdSet<NodeId>,
     candidates: Vec<Candidate>,
+    /// Eligible single-use variable-declared functions indexed by their only
+    /// use reference; see `candidate_function`.
+    candidate_functions: FxHashMap<ReferenceId, Expr>,
+    /// Symbols currently in `pending` or `candidate_functions` that could
+    /// still yield an eligible `candidate_function`.
+    may_move: IdSet<SymbolId>,
     /// Functions that stay in place, by function node, because a call of
     /// the function or of an alias of it has a `/*@__NOINLINE__*/`
     /// annotation.
@@ -92,11 +98,15 @@ impl MovedFunctions {
         context: &Context<'_, '_>,
         declarations: &Declarations,
     ) -> Self {
+        let mut may_move = IdSet::default();
         let pending: Vec<_> = context
             .semantic
             .iter_symbols()
             .filter(|entry| may_name_function(ast, context, declarations, entry.id))
-            .map(|entry| (entry.id, true))
+            .map(|entry| {
+                may_move.insert(entry.id);
+                (entry.id, true)
+            })
             .collect();
         let awaits = if pending.is_empty() {
             Vec::new()
@@ -104,6 +114,7 @@ impl MovedFunctions {
             await_names(ast, context)
         };
         Self {
+            may_move,
             pending,
             loops: Loops::new(&declarations.loops),
             awaits,
@@ -116,26 +127,29 @@ impl MovedFunctions {
     /// top level of its function, see `function_of`, and the use follows the
     /// declarator outside nested functions and classes, which can run
     /// earlier.
-    pub(super) fn candidate_function(
-        &self,
-        semantic: &Semantic<'_>,
-        use_id: ReferenceId,
-    ) -> Option<Expr> {
-        let candidate = self
-            .candidates
-            .iter()
-            .find(|candidate| candidate.use_id == use_id)?;
-        let declarator = candidate.declarator?;
-        let nested = candidate.between.iter().any(|&scope| {
-            matches!(
-                semantic.scope(scope).kind,
-                ScopeKind::Function
-                    | ScopeKind::FunctionBody
-                    | ScopeKind::Class
-                    | ScopeKind::StaticBlock
-            )
-        });
-        (declarator.end <= candidate.use_extent.start && !nested).then_some(candidate.function)
+    pub(super) fn candidate_function(&self, use_id: ReferenceId) -> Option<Expr> {
+        if self.candidate_functions.is_empty() {
+            return None;
+        }
+        self.candidate_functions.get(&use_id).copied()
+    }
+
+    /// Whether any single-use variable-declared function is currently eligible
+    /// for `candidate_function`.
+    pub(super) fn has_candidate_functions(&self) -> bool {
+        !self.candidate_functions.is_empty()
+    }
+
+    /// Whether any symbol is still pending or already eligible for
+    /// `candidate_function`.
+    pub(super) fn has_may_move(&self) -> bool {
+        !self.pending.is_empty() || !self.candidate_functions.is_empty()
+    }
+
+    /// Whether `symbol` is still pending or already eligible for
+    /// `candidate_function`.
+    pub(super) fn may_move(&self, symbol: SymbolId) -> bool {
+        self.may_move.contains(symbol)
     }
 
     /// Adds the functions whose bindings have one use left outside removed
@@ -161,7 +175,10 @@ impl MovedFunctions {
             }
             let use_id = match live(symbol) {
                 LiveUses::One(use_id) => use_id,
-                LiveUses::None => return false,
+                LiveUses::None => {
+                    self.may_move.remove(symbol);
+                    return false;
+                }
                 LiveUses::Many => {
                     *waits = false;
                     return true;
@@ -187,16 +204,26 @@ impl MovedFunctions {
                         self.targets.entry(function).or_insert(candidate.use_id);
                     }
                     self.functions.insert(function);
+                    if let Some(func) = eligible_candidate_function(context.semantic, &candidate) {
+                        self.candidate_functions.insert(candidate.use_id, func);
+                    } else {
+                        self.may_move.remove(symbol);
+                    }
                     self.candidates.push(candidate);
                     false
                 }
                 Found::Kept(function) => {
                     self.kept.insert(function.node_id());
+                    self.may_move.remove(symbol);
                     false
                 }
-                Found::Never => false,
+                Found::Never => {
+                    self.may_move.remove(symbol);
+                    false
+                }
                 Found::Nested(use_node) => {
                     self.nested_uses.insert(use_node);
+                    self.may_move.remove(symbol);
                     false
                 }
                 Found::NotYet => {
@@ -224,9 +251,18 @@ impl MovedFunctions {
         references: &mut Vec<(u32, ReferenceId)>,
     ) -> bool {
         let semantic = context.semantic;
+        let prev_len = self.candidates.len();
         let candidates = without_carried_private_names(std::mem::take(&mut self.candidates));
         let candidates = without_moved_await_operators(ast, context, candidates);
         let candidates = without_deep_moves(semantic, candidates);
+        if candidates.len() != prev_len && !self.candidate_functions.is_empty() {
+            self.candidate_functions.clear();
+            for candidate in &candidates {
+                if let Some(func) = eligible_candidate_function(semantic, candidate) {
+                    self.candidate_functions.insert(candidate.use_id, func);
+                }
+            }
+        }
         // A function that moves leaves its scope, so its name shadows no
         // other function, and its use is replaced, so a binding cannot
         // shadow the use. Only these moves count, so decisions repeat until
@@ -679,6 +715,20 @@ struct Candidate {
     await_params: bool,
 }
 
+fn eligible_candidate_function(semantic: &Semantic<'_>, candidate: &Candidate) -> Option<Expr> {
+    let declarator = candidate.declarator?;
+    let nested = candidate.between.iter().any(|&scope| {
+        matches!(
+            semantic.scope(scope).kind,
+            ScopeKind::Function
+                | ScopeKind::FunctionBody
+                | ScopeKind::Class
+                | ScopeKind::StaticBlock
+        )
+    });
+    (declarator.end <= candidate.use_extent.start && !nested).then_some(candidate.function)
+}
+
 /// Whether `symbol` is a local binding that is declared once and may name
 /// a function.
 fn may_name_function(
@@ -896,8 +946,11 @@ pub(super) fn pure_annotation(ast: &Ast<'_>, span: Span) -> bool {
 /// Whether a block comment with one of `annotations` comes right before
 /// `start`, with only whitespace and other comments between them.
 pub(super) fn annotated_before(ast: &Ast<'_>, start: u32, annotations: &[&[u8]]) -> bool {
-    let source = ast.source().as_bytes();
     let comments = ast.comments();
+    if comments.is_empty() {
+        return false;
+    }
+    let source = ast.source().as_bytes();
     let before = comments.partition_point(|comment| comment.span.end <= start);
     let mut end = start;
     for comment in comments[..before].iter().rev() {

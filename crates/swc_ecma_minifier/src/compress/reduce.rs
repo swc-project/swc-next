@@ -23,10 +23,10 @@ use swc_next_ecma_ast::{
     ArgumentData, AssignmentExpression, AssignmentOperator, AssignmentTargetData, Ast, AstWtf8,
     BinaryOperator, BindingPatternData, CallExpression, Class, ClassType, DeclData, Expr, ExprData,
     ForStatementInitData, ForStatementLeft, ForStatementLeftData, FormalParameterItemData,
-    FormalParameterPatternData, Function, FunctionType, LogicalOperator, NodeId, NodeKind,
-    NodeKindData, ObjectPropertyKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData,
-    Stmt, StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator,
-    VariableKind, Visit, VisitWith,
+    FormalParameterPatternData, FormalParameters, Function, FunctionType, LogicalOperator, NodeId,
+    NodeKind, NodeKindData, ObjectPropertyKindData, PropertyKeyData, ScopeId,
+    SimpleAssignmentTargetData, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
+    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     Declaration, NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -75,9 +75,10 @@ pub(super) struct Reduction {
     pub(super) removed: IdSet<NodeId>,
     /// Names of the removed function declarations.
     pub(super) functions: IdSet<NodeId>,
-    /// Each function declaration of a function scope, by its name; see
+    /// Eligible read-only local function declarations of a function scope that
+    /// only return a value without rest parameters, by symbol; see
     /// `call_constant`.
-    function_declarations: FxHashMap<NodeId, Function>,
+    inlinable_functions: FxHashMap<SymbolId, (FormalParameters, Expr)>,
     /// Names of the removed class declarations. The traversal keeps their
     /// heritage.
     pub(super) classes: IdSet<NodeId>,
@@ -172,6 +173,17 @@ pub(super) struct Reduction {
     /// The number of inlined reads when branches were last decided, plus
     /// one. Tests read only constants, so they change only with new ones.
     decided_with: usize,
+}
+
+/// Result of single-pass constant evaluation.
+enum Eval<'a> {
+    /// The expression evaluates to a constant now.
+    Constant(Value<'a>),
+    /// The expression is not constant yet, but may become constant when more
+    /// bindings are inlined.
+    Pending,
+    /// The expression is not constant and can never become constant.
+    Never,
 }
 
 /// What the traversal does with a branch.
@@ -712,7 +724,8 @@ impl Declarations {
     /// Whether a `let` or `const` named `name` can keep a function in a
     /// nested block from binding its name in the enclosing function.
     pub(super) fn blocks_function(&self, ast: &Ast<'_>, name: AstWtf8) -> bool {
-        self.block_functions.contains(ast.get_wtf8(name).as_bytes())
+        !self.block_functions.is_empty()
+            && self.block_functions.contains(ast.get_wtf8(name).as_bytes())
     }
 
     /// The declarator of a binding and the declaration statement that holds
@@ -755,7 +768,8 @@ impl Reduction {
     /// nested block from binding its name in the enclosing function; see
     /// `Declarations::blocks_function`.
     pub(super) fn blocks_function(&self, ast: &Ast<'_>, name: AstWtf8) -> bool {
-        self.block_functions.contains(ast.get_wtf8(name).as_bytes())
+        !self.block_functions.is_empty()
+            && self.block_functions.contains(ast.get_wtf8(name).as_bytes())
     }
 
     pub(super) fn build(
@@ -781,11 +795,53 @@ impl Reduction {
             );
             return reduction;
         }
-        reduction.function_declarations = declarations
-            .functions
-            .iter()
-            .filter_map(|(&name, &function)| Some((name, function?)))
-            .collect();
+        if options.inline {
+            let semantic = context.semantic;
+            for (&name, &function) in &declarations.functions {
+                let Some(function) = function else {
+                    continue;
+                };
+                if function.generator(ast)
+                    || function.r#async(ast)
+                    || function.params(ast).rest(ast).is_some()
+                {
+                    continue;
+                }
+                let Some(symbol) = semantic.symbol_of(name) else {
+                    continue;
+                };
+                let flags = semantic.symbol(symbol).flags;
+                if !flags.contains(SymbolFlags::FUNCTION)
+                    || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+                    || !context.in_function.contains(symbol)
+                    || context.dynamic.contains(semantic, symbol)
+                {
+                    continue;
+                }
+                let mut decls = semantic.declarations(symbol);
+                let (Some(declaration), None) = (decls.next(), decls.next()) else {
+                    continue;
+                };
+                if declaration.node != name
+                    || semantic.scope(declaration.scope).kind != ScopeKind::Function
+                {
+                    continue;
+                }
+                let Some((params, value)) = iife::function_value(ast, function) else {
+                    continue;
+                };
+                if semantic
+                    .uses(symbol)
+                    .iter()
+                    .any(|id| !semantic.reference(*id).flags.is_read_only())
+                {
+                    continue;
+                }
+                reduction
+                    .inlinable_functions
+                    .insert(symbol, (params, value));
+            }
+        }
         for entry in context.semantic.iter_symbols() {
             let flags = entry.symbol.flags;
             // Strict code has no such binding in the enclosing function.
@@ -1721,6 +1777,7 @@ impl Reduction {
         declarations: &Declarations,
     ) {
         let semantic = context.semantic;
+        let mut candidate_symbols = IdSet::default();
         for entry in semantic.iter_symbols() {
             // `arguments` can also name the arguments object, and a value
             // in place of `__proto__` in `{ __proto__ }` sets the prototype.
@@ -1759,7 +1816,8 @@ impl Reduction {
                 }
                 _ => (false, None),
             };
-            if dominates {
+            if dominates && self.may_become_constant_init(ast, context, init) {
+                candidate_symbols.insert(entry.id);
                 self.inline_candidates.push(InlineCandidate {
                     holder: var_holder,
                     declarator: declarator.node,
@@ -1774,14 +1832,19 @@ impl Reduction {
         // An initializer can read a binding inlined before it.
         self.inline_candidates
             .sort_unstable_by_key(|candidate| candidate.extent.start);
-        if context.options.evaluate {
-            for index in 0..ast.node_count() {
-                let node = NodeId::from_usize(index);
-                let NodeKindData::BinaryExpression(binary) = ast.kind_data(node) else {
+        if context.options.evaluate && !self.inline_candidates.is_empty() {
+            for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
+                if kind != NodeKind::BinaryExpression {
                     continue;
+                }
+                let NodeKindData::BinaryExpression(binary) =
+                    ast.kind_data(NodeId::from_usize(index))
+                else {
+                    unreachable!();
                 };
+                let operator = binary.operator(ast);
                 if !matches!(
-                    binary.operator(ast),
+                    operator,
                     BinaryOperator::Equal
                         | BinaryOperator::NotEqual
                         | BinaryOperator::StrictEqual
@@ -1794,11 +1857,15 @@ impl Reduction {
                     skip_parentheses(ast, binary.right(ast)),
                 );
                 for (read, other) in [(left, right), (right, left)] {
-                    if ast.node_kind(read.node_id()) == NodeKind::IdentifierReference
+                    let read_id = read.node_id();
+                    if ast.node_kind(read_id) == NodeKind::IdentifierReference
+                        && let Some(ref_id) = semantic.reference_of(read_id)
+                        && let NameResolution::Resolved(symbol) =
+                            semantic.reference(ref_id).resolution()
+                        && candidate_symbols.contains(symbol)
                         && self.constant(ast, context, other).is_some()
                     {
-                        self.compared_reads
-                            .insert(read.node_id(), (binary.operator(ast), other));
+                        self.compared_reads.insert(read_id, (operator, other));
                     }
                 }
             }
@@ -1815,8 +1882,9 @@ impl Reduction {
     ) -> bool {
         let semantic = context.semantic;
         let mut changed = false;
-        let candidates = std::mem::take(&mut self.inline_candidates);
-        for candidate in &candidates {
+        let mut uses = Vec::new();
+        let mut candidates = std::mem::take(&mut self.inline_candidates);
+        candidates.retain(|&candidate| {
             let InlineCandidate {
                 holder,
                 declarator,
@@ -1825,42 +1893,54 @@ impl Reduction {
                 binding,
                 scope,
                 init,
-            } = *candidate;
-            if self.removed_symbols.contains(symbol)
-                || self.inlined_symbols.contains(symbol)
-                || holder.is_some_and(|holder| !declarations.top_level.contains(holder))
-            {
-                continue;
+            } = candidate;
+            if self.removed_symbols.contains(symbol) || self.inlined_symbols.contains(symbol) {
+                return false;
+            }
+            if holder.is_some_and(|holder| !declarations.top_level.contains(holder)) {
+                return true;
             }
             // Cheap checks first: most initializers are not constant.
-            let Some(value) = self.constant(ast, context, init) else {
-                continue;
+            let value = match self.eval::<true>(ast, context, init) {
+                Eval::Constant(value) => value,
+                Eval::Pending => return true,
+                Eval::Never => return false,
             };
             let Some(cost) = cost(value, context.options.booleans) else {
-                continue;
+                return false;
             };
-            let uses: Vec<_> = self.live_uses(semantic, symbol).collect();
+            uses.clear();
+            uses.extend(self.live_uses(semantic, symbol));
+            if uses.is_empty() {
+                return false;
+            }
             let name = (context.name_length)(ast, binding);
-            // A comparison with a constant that folds costs nothing.
-            let printed = uses
-                .iter()
-                .filter(|id| {
-                    !self
-                        .compared_reads
-                        .get(&semantic.reference(**id).node)
-                        .is_some_and(|&(operator, other)| {
-                            self.constant(ast, context, other).is_some_and(|other| {
-                                Value::binary(ast, operator, value, other).is_some()
-                            })
-                        })
-                })
-                .count();
             // The declarator `a=value,` is removed.
-            if uses.is_empty()
-                || printed * cost > uses.len() * name + name + cost + 2
-                || !reads_follow(ast, context, &self.moved, &uses, symbol, scope, extent)
-            {
-                continue;
+            let limit = uses.len() * name + name + cost + 2;
+            if uses.len().saturating_mul(cost) > limit {
+                if self.compared_reads.is_empty() {
+                    return true;
+                }
+                // A comparison with a constant that folds costs nothing.
+                let printed = uses
+                    .iter()
+                    .filter(|id| {
+                        !self
+                            .compared_reads
+                            .get(&semantic.reference(**id).node)
+                            .is_some_and(|&(operator, other)| {
+                                self.constant(ast, context, other).is_some_and(|other| {
+                                    Value::binary(ast, operator, value, other).is_some()
+                                })
+                            })
+                    })
+                    .count();
+                if printed * cost > limit {
+                    return true;
+                }
+            }
+            if !reads_follow(ast, context, &self.moved, &uses, symbol, scope, extent) {
+                return true;
             }
             let constant = match value {
                 Value::Undefined => Constant::Undefined,
@@ -1868,20 +1948,21 @@ impl Reduction {
                 Value::Boolean(value) => Constant::Boolean(value),
                 Value::Number(value) => Constant::Number(value),
                 Value::String(value) => Constant::String(ast.add_wtf8(value)),
-                Value::BigInt => continue,
+                Value::BigInt => return false,
             };
             self.removed.insert(binding);
             self.constant_bindings.insert(binding);
             self.inlined_symbols.insert(symbol);
             changed = true;
-            for id in uses {
+            for &id in &uses {
                 self.inlined.insert(semantic.reference(id).node, constant);
             }
             // The reads and writes in the removed declarator are removed.
             let mut ready = std::mem::take(&mut self.ready);
             self.remove_references(ast, context, Container::Declarator(declarator), &mut ready);
             self.ready = ready;
-        }
+            false
+        });
         self.inline_candidates = candidates;
         changed
     }
@@ -1902,21 +1983,30 @@ impl Reduction {
         self.decided_with = self.inlined.len() + 1;
         let mut pending = std::mem::take(&mut self.pending_branches);
         let mut decided = Vec::new();
-        // The logical expressions left undecided in this round, with whether
-        // they never become constant. Branches are listed after their
-        // children, so an operand comes before the expression that holds it.
-        let mut undecided = FxHashMap::default();
-        pending.retain(
-            |&node| match self.branch(ast, context, node, fresh, &undecided) {
+        // The logical expressions left undecided in this round, split into
+        // those that may still become constant and those that never will.
+        // Branches are listed after their children, so an operand comes before
+        // the expression that holds it.
+        let mut undecided_pending = IdSet::default();
+        let mut undecided_never = IdSet::default();
+        pending.retain(|&node| {
+            match self.branch(
+                ast,
+                context,
+                node,
+                fresh,
+                &undecided_pending,
+                &undecided_never,
+            ) {
                 BranchDecision::Pending => {
                     if ast.node_kind(node) == NodeKind::LogicalExpression {
-                        undecided.insert(node, false);
+                        undecided_pending.insert(node);
                     }
                     true
                 }
                 BranchDecision::Never => {
                     if ast.node_kind(node) == NodeKind::LogicalExpression {
-                        undecided.insert(node, true);
+                        undecided_never.insert(node);
                     }
                     false
                 }
@@ -1924,8 +2014,8 @@ impl Reduction {
                     decided.push((node, first, dead));
                     false
                 }
-            },
-        );
+            }
+        });
         self.pending_branches = pending;
         let mut joined = false;
         let mut ready = std::mem::take(&mut self.ready);
@@ -1974,32 +2064,36 @@ impl Reduction {
     /// `Compressor::exit_branch`, `Compressor::conditional`, and
     /// `Compressor::logical`.
     /// `fresh` tells whether the branch is inspected for the first time.
-    /// `undecided_logical` holds the logical expressions left undecided in
-    /// this round, with whether they never become constant.
+    /// `undecided_pending` and `undecided_never` hold the logical expressions
+    /// left undecided in this round.
     fn branch(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         node: NodeId,
         fresh: bool,
-        undecided_logical: &FxHashMap<NodeId, bool>,
+        undecided_pending: &IdSet<NodeId>,
+        undecided_never: &IdSet<NodeId>,
     ) -> BranchDecision {
         // A test that can never become constant is not inspected again.
-        let undecided = |expr: Expr| {
-            if fresh && !may_become_constant(ast, context, expr) {
-                BranchDecision::Never
-            } else {
-                BranchDecision::Pending
-            }
-        };
         let test = |expr: Expr| {
-            self.constant(ast, context, expr)
-                .and_then(Value::to_boolean)
+            if fresh {
+                match self.eval::<false>(ast, context, expr) {
+                    Eval::Constant(value) => value.to_boolean().ok_or(BranchDecision::Never),
+                    Eval::Pending => Err(BranchDecision::Pending),
+                    Eval::Never => Err(BranchDecision::Never),
+                }
+            } else {
+                self.constant(ast, context, expr)
+                    .and_then(Value::to_boolean)
+                    .ok_or(BranchDecision::Pending)
+            }
         };
         let (first, dead) = match ast.kind_data(node) {
             NodeKindData::IfStatement(statement) => {
-                let Some(test) = test(statement.test(ast)) else {
-                    return undecided(statement.test(ast));
+                let test = match test(statement.test(ast)) {
+                    Ok(test) => test,
+                    Err(decision) => return decision,
                 };
                 let dead = if test {
                     statement.alternate(ast)
@@ -2010,9 +2104,9 @@ impl Reduction {
                 (test, [dead, None])
             }
             NodeKindData::WhileStatement(statement) => match test(statement.test(ast)) {
-                None => return undecided(statement.test(ast)),
-                Some(true) => return BranchDecision::Never,
-                Some(false) => (false, [Some(Skipped::Stmt(statement.body(ast))), None]),
+                Err(decision) => return decision,
+                Ok(true) => return BranchDecision::Never,
+                Ok(false) => (false, [Some(Skipped::Stmt(statement.body(ast))), None]),
             },
             NodeKindData::ForStatement(statement) => {
                 // A lexical initializer is scoped to the loop.
@@ -2025,9 +2119,9 @@ impl Reduction {
                     return BranchDecision::Never;
                 };
                 match test(test_expr) {
-                    None => return undecided(test_expr),
-                    Some(true) => return BranchDecision::Never,
-                    Some(false) => (
+                    Err(decision) => return decision,
+                    Ok(true) => return BranchDecision::Never,
+                    Ok(false) => (
                         false,
                         [
                             Some(Skipped::Stmt(statement.body(ast))),
@@ -2037,8 +2131,9 @@ impl Reduction {
                 }
             }
             NodeKindData::ConditionalExpression(conditional) => {
-                let Some(test) = test(conditional.test(ast)) else {
-                    return undecided(conditional.test(ast));
+                let test = match test(conditional.test(ast)) {
+                    Ok(test) => test,
+                    Err(decision) => return decision,
                 };
                 let dead = if test {
                     conditional.alternate(ast)
@@ -2052,18 +2147,31 @@ impl Reduction {
                 // constant, so the chain `a || b || c` is not inspected again
                 // for each operator.
                 let left = skip_parentheses(ast, logical.left(ast));
-                if let Some(&never) = undecided_logical.get(&left.node_id()) {
-                    return if never {
-                        BranchDecision::Never
-                    } else {
-                        BranchDecision::Pending
-                    };
+                if undecided_never.contains(left.node_id()) {
+                    return BranchDecision::Never;
                 }
-                let Some(keep_left) = self
-                    .constant(ast, context, logical.left(ast))
-                    .and_then(|left| keeps_left(logical.operator(ast), left))
-                else {
-                    return undecided(logical.left(ast));
+                if undecided_pending.contains(left.node_id()) {
+                    return BranchDecision::Pending;
+                }
+                let keep_left = if fresh {
+                    match self.eval::<false>(ast, context, left) {
+                        Eval::Constant(value) => {
+                            let Some(keep) = keeps_left(logical.operator(ast), value) else {
+                                return BranchDecision::Never;
+                            };
+                            keep
+                        }
+                        Eval::Pending => return BranchDecision::Pending,
+                        Eval::Never => return BranchDecision::Never,
+                    }
+                } else {
+                    let Some(keep) = self
+                        .constant(ast, context, left)
+                        .and_then(|left| keeps_left(logical.operator(ast), left))
+                    else {
+                        return BranchDecision::Pending;
+                    };
+                    keep
                 };
                 let dead = keep_left.then(|| Skipped::Expr(logical.right(ast)));
                 (keep_left, [dead, None])
@@ -2187,9 +2295,9 @@ impl Reduction {
         ast: &Ast<'a>,
         context: &Context<'_, '_>,
         call: CallExpression,
-        outer: &FxHashMap<SymbolId, Value<'a>>,
+        outer: Option<&FxHashMap<SymbolId, Value<'a>>>,
     ) -> Option<Value<'a>> {
-        if call.optional(ast) || noinline(ast, ast.span(call.node_id()).start) {
+        if call.optional(ast) {
             return None;
         }
         let callee = skip_parentheses(ast, call.callee(ast));
@@ -2197,25 +2305,37 @@ impl Reduction {
             // A local function, which `reduce_funcs` can move to the call. Its
             // body is not evaluated in itself, which a recursive function
             // would do.
-            ExprData::IdentifierReference(_) if outer.is_empty() => {
-                match self.declared_function(context, callee) {
-                    Some(function) => iife::function_value(ast, function)?,
-                    None => {
-                        let semantic = context.semantic;
-                        let use_id = semantic.reference_of(callee.node_id())?;
-                        iife::inlinable(ast, self.moved.candidate_function(semantic, use_id)?)?
-                    }
+            ExprData::IdentifierReference(_) if outer.is_none() => {
+                if self.inlinable_functions.is_empty() && !self.moved.has_candidate_functions() {
+                    return None;
+                }
+                let semantic = context.semantic;
+                let use_id = semantic.reference_of(callee.node_id())?;
+                if !self.inlinable_functions.is_empty()
+                    && let NameResolution::Resolved(symbol) =
+                        semantic.reference(use_id).resolution()
+                    && let Some(&inlinable) = self.inlinable_functions.get(&symbol)
+                {
+                    inlinable
+                } else {
+                    iife::inlinable(ast, self.moved.candidate_function(use_id)?)?
                 }
             }
-            _ => iife::inlinable(ast, callee)?,
+            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
+                iife::inlinable(ast, callee)?
+            }
+            _ => return None,
         };
+        if !ast.comments().is_empty() && noinline(ast, ast.span(call.node_id()).start) {
+            return None;
+        }
         if params.rest(ast).is_some() {
             return None;
         }
         let items = params.items(ast);
         let arguments = call.arguments(ast);
         // A nested call also reads the parameters of the calls around it.
-        let mut values = outer.clone();
+        let mut values = outer.cloned().unwrap_or_default();
         for index in 0..items.len().max(arguments.len()) {
             let argument = match arguments
                 .get_node(ast, index)
@@ -2246,36 +2366,341 @@ impl Reduction {
             let symbol = context.semantic.symbol_of(binding.node_id())?;
             values.insert(symbol, argument.unwrap_or(Value::Undefined));
         }
-        self.constant_with(ast, context, value, &values)
+        let nested = (!values.is_empty()).then_some(&values);
+        self.constant_with(ast, context, value, nested)
     }
 
-    /// The function that `callee` reads: a function declaration of a
-    /// function scope that only local code can see and that nothing assigns
-    /// or redeclares.
-    fn declared_function(&self, context: &Context<'_, '_>, callee: Expr) -> Option<Function> {
-        let semantic = context.semantic;
-        let reference = semantic.reference(semantic.reference_of(callee.node_id())?);
-        let NameResolution::Resolved(symbol) = reference.resolution() else {
-            return None;
-        };
-        let flags = semantic.symbol(symbol).flags;
-        let mut declarations = semantic.declarations(symbol);
-        let (Some(declaration), None) = (declarations.next(), declarations.next()) else {
-            return None;
-        };
-        if !flags.contains(SymbolFlags::FUNCTION)
-            || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
-            || !context.in_function.contains(symbol)
-            || context.dynamic.contains(semantic, symbol)
-            || semantic.scope(declaration.scope).kind != ScopeKind::Function
-            || semantic
-                .uses(symbol)
-                .iter()
-                .any(|id| !semantic.reference(*id).flags.is_read_only())
-        {
-            return None;
+    /// Whether `call` could evaluate to a constant in `call_constant` once
+    /// more bindings are inlined or single-use functions move.
+    fn call_may_become_constant(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        call: CallExpression,
+    ) -> bool {
+        if call.optional(ast) {
+            return false;
         }
-        self.function_declarations.get(&declaration.node).copied()
+        let callee = skip_parentheses(ast, call.callee(ast));
+        match ast.expr_data(callee) {
+            ExprData::IdentifierReference(_) => {
+                if self.inlinable_functions.is_empty() && !self.moved.has_may_move() {
+                    return false;
+                }
+                let semantic = context.semantic;
+                let Some(use_id) = semantic.reference_of(callee.node_id()) else {
+                    return false;
+                };
+                let NameResolution::Resolved(symbol) = semantic.reference(use_id).resolution()
+                else {
+                    return false;
+                };
+                if !self.inlinable_functions.contains_key(&symbol) && !self.moved.may_move(symbol) {
+                    return false;
+                }
+            }
+            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
+                if iife::inlinable(ast, callee).is_none() {
+                    return false;
+                }
+            }
+            _ => return false,
+        }
+        call.arguments(ast).iter().all(|id| {
+            let ArgumentData::Expr(arg) = ast.argument_data(ast.get_node_in_sub_range(id)) else {
+                return false;
+            };
+            self.may_become_constant_init(ast, context, arg)
+        })
+    }
+
+    /// Whether `expr` can ever evaluate to a constant in `Reduction::constant`,
+    /// including calls to local inlinable functions or candidate moved functions.
+    fn may_become_constant_init(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        expr: Expr,
+    ) -> bool {
+        let options = context.options;
+        match ast.expr_data(expr) {
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                self.may_become_constant_init(ast, context, parenthesized.expression(ast))
+            }
+            ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::IdentifierReference(_) => true,
+            ExprData::MemberExpression(_) => {
+                !context.globals.is_empty() && context.globals.contains_key(&expr.node_id())
+            }
+            ExprData::UnaryExpression(unary) => {
+                if unary.operator(ast) == UnaryOperator::Delete {
+                    false
+                } else if options.evaluate {
+                    self.may_become_constant_init(ast, context, unary.argument(ast))
+                } else {
+                    Value::of(ast, expr).is_some()
+                }
+            }
+            ExprData::BinaryExpression(binary) => {
+                if matches!(
+                    binary.operator(ast),
+                    BinaryOperator::In | BinaryOperator::Instanceof
+                ) {
+                    false
+                } else if options.evaluate {
+                    self.may_become_constant_init(ast, context, binary.left(ast))
+                        && self.may_become_constant_init(ast, context, binary.right(ast))
+                } else {
+                    Value::of(ast, expr).is_some()
+                }
+            }
+            ExprData::LogicalExpression(logical) => {
+                options.dead_code && self.may_become_constant_init(ast, context, logical.left(ast))
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                options.dead_code
+                    && self.may_become_constant_init(ast, context, conditional.test(ast))
+            }
+            ExprData::SequenceExpression(sequence) => {
+                if !options.side_effects {
+                    return false;
+                }
+                let mut items = sequence.expressions(ast).iter();
+                let Some(last) = items.next_back() else {
+                    return false;
+                };
+                !items.any(|id| may_have_side_effects(ast, ast.get_node_in_sub_range(id)))
+                    && self.may_become_constant_init(ast, context, ast.get_node_in_sub_range(last))
+            }
+            ExprData::CallExpression(call) => {
+                context.dropped_calls.contains(expr.node_id())
+                    || options.inline && self.call_may_become_constant(ast, context, call)
+            }
+            ExprData::ChainExpression(_) => context.dropped_calls.contains(expr.node_id()),
+            ExprData::TemplateLiteral(template) => {
+                if template.expressions(ast).is_empty() {
+                    Value::of(ast, expr).is_some()
+                } else {
+                    options.evaluate
+                        && template.expressions(ast).iter().all(|id| {
+                            self.may_become_constant_init(
+                                ast,
+                                context,
+                                ast.get_node_in_sub_range(id),
+                            )
+                        })
+                }
+            }
+            _ => false,
+        }
+    }
+
+    /// Evaluates `expr` in a single pass, reporting whether it is currently a
+    /// constant, may become constant once more bindings are inlined, or can
+    /// never become constant.
+    fn eval<'a, const CALL_MAY_BECOME_CONSTANT: bool>(
+        &self,
+        ast: &Ast<'a>,
+        context: &Context<'_, '_>,
+        expr: Expr,
+    ) -> Eval<'a> {
+        let options = context.options;
+        match ast.expr_data(expr) {
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                self.eval::<CALL_MAY_BECOME_CONSTANT>(ast, context, parenthesized.expression(ast))
+            }
+            ExprData::StringLiteral(literal) => {
+                Eval::Constant(Value::String(ast.get_wtf8(literal.value(ast))))
+            }
+            ExprData::NumericLiteral(literal) => Eval::Constant(Value::Number(literal.value(ast))),
+            ExprData::BigIntLiteral(_) => Eval::Constant(Value::BigInt),
+            ExprData::BooleanLiteral(literal) => Eval::Constant(Value::Boolean(literal.value(ast))),
+            ExprData::NullLiteral(_) => Eval::Constant(Value::Null),
+            ExprData::IdentifierReference(_) => {
+                if !self.inlined.is_empty()
+                    && let Some(constant) = self.inlined.get(&expr.node_id())
+                {
+                    return Eval::Constant(constant.value(ast));
+                }
+                if !context.globals.is_empty()
+                    && let Some(constant) = context.globals.get(&expr.node_id())
+                {
+                    return Eval::Constant(constant.value(ast));
+                }
+                Eval::Pending
+            }
+            ExprData::MemberExpression(_) => {
+                if !context.globals.is_empty()
+                    && let Some(constant) = context.globals.get(&expr.node_id())
+                {
+                    Eval::Constant(constant.value(ast))
+                } else {
+                    Eval::Never
+                }
+            }
+            ExprData::UnaryExpression(unary) => {
+                let operator = unary.operator(ast);
+                if operator == UnaryOperator::Delete {
+                    Eval::Never
+                } else if options.evaluate {
+                    match self.eval::<CALL_MAY_BECOME_CONSTANT>(ast, context, unary.argument(ast)) {
+                        Eval::Constant(argument) => {
+                            Value::unary(operator, argument).map_or(Eval::Never, Eval::Constant)
+                        }
+                        other => other,
+                    }
+                } else {
+                    Value::of(ast, expr).map_or(Eval::Never, Eval::Constant)
+                }
+            }
+            ExprData::BinaryExpression(binary) => {
+                let operator = binary.operator(ast);
+                if matches!(operator, BinaryOperator::In | BinaryOperator::Instanceof) {
+                    Eval::Never
+                } else if options.evaluate {
+                    match self.eval::<CALL_MAY_BECOME_CONSTANT>(ast, context, binary.left(ast)) {
+                        Eval::Never => Eval::Never,
+                        Eval::Pending => {
+                            if matches!(
+                                self.eval::<CALL_MAY_BECOME_CONSTANT>(
+                                    ast,
+                                    context,
+                                    binary.right(ast),
+                                ),
+                                Eval::Never
+                            ) {
+                                Eval::Never
+                            } else {
+                                Eval::Pending
+                            }
+                        }
+                        Eval::Constant(left) => {
+                            match self.eval::<CALL_MAY_BECOME_CONSTANT>(
+                                ast,
+                                context,
+                                binary.right(ast),
+                            ) {
+                                Eval::Constant(right) => Value::binary(ast, operator, left, right)
+                                    .map_or(Eval::Never, Eval::Constant),
+                                other => other,
+                            }
+                        }
+                    }
+                } else {
+                    Value::of(ast, expr).map_or(Eval::Never, Eval::Constant)
+                }
+            }
+            ExprData::LogicalExpression(logical) if options.dead_code => {
+                match self.eval::<CALL_MAY_BECOME_CONSTANT>(ast, context, logical.left(ast)) {
+                    Eval::Constant(left) => match keeps_left(logical.operator(ast), left) {
+                        Some(true) => Eval::Constant(left),
+                        Some(false) => {
+                            self.eval::<CALL_MAY_BECOME_CONSTANT>(ast, context, logical.right(ast))
+                        }
+                        None => Eval::Never,
+                    },
+                    other => other,
+                }
+            }
+            ExprData::ConditionalExpression(conditional) if options.dead_code => {
+                match self.eval::<CALL_MAY_BECOME_CONSTANT>(ast, context, conditional.test(ast)) {
+                    Eval::Constant(test) => match test.to_boolean() {
+                        Some(true) => self.eval::<CALL_MAY_BECOME_CONSTANT>(
+                            ast,
+                            context,
+                            conditional.consequent(ast),
+                        ),
+                        Some(false) => self.eval::<CALL_MAY_BECOME_CONSTANT>(
+                            ast,
+                            context,
+                            conditional.alternate(ast),
+                        ),
+                        None => Eval::Never,
+                    },
+                    other => other,
+                }
+            }
+            ExprData::CallExpression(call) => {
+                if context.dropped_calls.contains(expr.node_id()) {
+                    Eval::Constant(Value::Undefined)
+                } else if options.inline {
+                    if let Some(value) = self.call_constant(ast, context, call, None) {
+                        Eval::Constant(value)
+                    } else if CALL_MAY_BECOME_CONSTANT
+                        && self.call_may_become_constant(ast, context, call)
+                    {
+                        Eval::Pending
+                    } else {
+                        Eval::Never
+                    }
+                } else {
+                    Eval::Never
+                }
+            }
+            ExprData::ChainExpression(_) => {
+                if context.dropped_calls.contains(expr.node_id()) {
+                    Eval::Constant(Value::Undefined)
+                } else {
+                    Eval::Never
+                }
+            }
+            // A template that prints longer as a string is not inlined; see
+            // `Compressor::compress_expr`.
+            ExprData::TemplateLiteral(template) => {
+                if !options.evaluate {
+                    return Value::of(ast, expr).map_or(Eval::Never, Eval::Constant);
+                }
+                let mut saw_pending = false;
+                let mut evaluated = 0usize;
+                let value = |expr| {
+                    evaluated += 1;
+                    match self.eval::<CALL_MAY_BECOME_CONSTANT>(ast, context, expr) {
+                        Eval::Constant(value) => Some(value),
+                        Eval::Pending => {
+                            saw_pending = true;
+                            None
+                        }
+                        Eval::Never => None,
+                    }
+                };
+                let cost = |value| super::substitution_length(value, options.booleans);
+                match Value::template(ast, template, value, cost) {
+                    Some((value, length)) if !matches!(value, Value::String(text) if super::quoted_length(text) > length) => {
+                        Eval::Constant(value)
+                    }
+                    None if saw_pending
+                        && template.expressions(ast).iter().skip(evaluated).all(|id| {
+                            !matches!(
+                                self.eval::<CALL_MAY_BECOME_CONSTANT>(
+                                    ast,
+                                    context,
+                                    ast.get_node_in_sub_range(id),
+                                ),
+                                Eval::Never
+                            )
+                        }) =>
+                    {
+                        Eval::Pending
+                    }
+                    _ => Eval::Never,
+                }
+            }
+            ExprData::SequenceExpression(sequence) if options.side_effects => {
+                let mut items = sequence.expressions(ast).iter();
+                let Some(last) = items.next_back() else {
+                    return Eval::Never;
+                };
+                if items.any(|id| may_have_side_effects(ast, ast.get_node_in_sub_range(id))) {
+                    return Eval::Never;
+                }
+                self.eval::<CALL_MAY_BECOME_CONSTANT>(ast, context, ast.get_node_in_sub_range(last))
+            }
+            _ => Eval::Never,
+        }
     }
 
     /// The value of an initializer, as the traversal would compute it.
@@ -2285,7 +2710,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         expr: Expr,
     ) -> Option<Value<'a>> {
-        self.constant_with(ast, context, expr, &FxHashMap::default())
+        self.constant_with(ast, context, expr, None)
     }
 
     /// The value of `expr`, where the reads of the symbols in `params` hold
@@ -2295,37 +2720,70 @@ impl Reduction {
         ast: &Ast<'a>,
         context: &Context<'_, '_>,
         expr: Expr,
-        params: &FxHashMap<SymbolId, Value<'a>>,
+        params: Option<&FxHashMap<SymbolId, Value<'a>>>,
     ) -> Option<Value<'a>> {
         let options = context.options;
         match ast.expr_data(expr) {
             ExprData::ParenthesizedExpression(parenthesized) => {
                 self.constant_with(ast, context, parenthesized.expression(ast), params)
             }
+            ExprData::StringLiteral(literal) => {
+                Some(Value::String(ast.get_wtf8(literal.value(ast))))
+            }
+            ExprData::NumericLiteral(literal) => Some(Value::Number(literal.value(ast))),
+            ExprData::BigIntLiteral(_) => Some(Value::BigInt),
+            ExprData::BooleanLiteral(literal) => Some(Value::Boolean(literal.value(ast))),
+            ExprData::NullLiteral(_) => Some(Value::Null),
             ExprData::IdentifierReference(_) => {
-                let semantic = context.semantic;
-                if let Some(id) = semantic.reference_of(expr.node_id())
-                    && let NameResolution::Resolved(symbol) = semantic.reference(id).resolution()
+                if let Some(params) = params
+                    && let Some(id) = context.semantic.reference_of(expr.node_id())
+                    && let NameResolution::Resolved(symbol) =
+                        context.semantic.reference(id).resolution()
                     && let Some(&value) = params.get(&symbol)
                 {
                     return Some(value);
                 }
-                if let Some(constant) = self.inlined.get(&expr.node_id()) {
+                if !self.inlined.is_empty()
+                    && let Some(constant) = self.inlined.get(&expr.node_id())
+                {
                     return Some(constant.value(ast));
                 }
-                context.globals.get(&expr.node_id()).map(|c| c.value(ast))
+                if !context.globals.is_empty()
+                    && let Some(constant) = context.globals.get(&expr.node_id())
+                {
+                    return Some(constant.value(ast));
+                }
+                None
             }
             ExprData::MemberExpression(_) => {
-                context.globals.get(&expr.node_id()).map(|c| c.value(ast))
+                if context.globals.is_empty() {
+                    None
+                } else {
+                    context.globals.get(&expr.node_id()).map(|c| c.value(ast))
+                }
             }
-            ExprData::UnaryExpression(unary) if options.evaluate => {
-                let argument = self.constant_with(ast, context, unary.argument(ast), params)?;
-                Value::unary(unary.operator(ast), argument)
+            ExprData::UnaryExpression(unary) => {
+                let operator = unary.operator(ast);
+                if operator == UnaryOperator::Delete {
+                    None
+                } else if options.evaluate {
+                    let argument = self.constant_with(ast, context, unary.argument(ast), params)?;
+                    Value::unary(operator, argument)
+                } else {
+                    Value::of(ast, expr)
+                }
             }
-            ExprData::BinaryExpression(binary) if options.evaluate => {
-                let left = self.constant_with(ast, context, binary.left(ast), params)?;
-                let right = self.constant_with(ast, context, binary.right(ast), params)?;
-                Value::binary(ast, binary.operator(ast), left, right)
+            ExprData::BinaryExpression(binary) => {
+                let operator = binary.operator(ast);
+                if matches!(operator, BinaryOperator::In | BinaryOperator::Instanceof) {
+                    None
+                } else if options.evaluate {
+                    let left = self.constant_with(ast, context, binary.left(ast), params)?;
+                    let right = self.constant_with(ast, context, binary.right(ast), params)?;
+                    Value::binary(ast, operator, left, right)
+                } else {
+                    Value::of(ast, expr)
+                }
             }
             ExprData::LogicalExpression(logical) if options.dead_code => {
                 let left = self.constant_with(ast, context, logical.left(ast), params)?;
@@ -2354,7 +2812,10 @@ impl Reduction {
             }
             // A template that prints longer as a string is not inlined; see
             // `Compressor::compress_expr`.
-            ExprData::TemplateLiteral(template) if options.evaluate => {
+            ExprData::TemplateLiteral(template) => {
+                if !options.evaluate {
+                    return Value::of(ast, expr);
+                }
                 let value = |expr| self.constant_with(ast, context, expr, params);
                 let cost = |value| super::substitution_length(value, options.booleans);
                 Value::template(ast, template, value, cost)
@@ -2371,7 +2832,7 @@ impl Reduction {
                 }
                 self.constant_with(ast, context, last, params)
             }
-            _ => Value::of(ast, expr),
+            _ => None,
         }
     }
 }
@@ -2562,7 +3023,9 @@ fn may_become_constant(ast: &Ast<'_>, context: &Context<'_, '_>, expr: Expr) -> 
             may_become_constant(ast, context, parenthesized.expression(ast))
         }
         ExprData::IdentifierReference(_) => true,
-        ExprData::MemberExpression(_) => context.globals.contains_key(&expr.node_id()),
+        ExprData::MemberExpression(_) => {
+            !context.globals.is_empty() && context.globals.contains_key(&expr.node_id())
+        }
         ExprData::UnaryExpression(unary) => {
             unary.operator(ast) != UnaryOperator::Delete
                 && may_become_constant(ast, context, unary.argument(ast))
