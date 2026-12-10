@@ -21,12 +21,12 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
     ArgumentData, AssignmentExpression, AssignmentOperator, AssignmentTargetData, Ast, AstWtf8,
-    BinaryOperator, BindingPatternData, CallExpression, Class, ClassType, DeclData, Expr, ExprData,
-    ForStatementInitData, ForStatementLeft, ForStatementLeftData, FormalParameterItemData,
-    FormalParameterPatternData, Function, FunctionType, LogicalOperator, NodeId, NodeKind,
-    NodeKindData, ObjectPropertyKindData, PropertyKeyData, ScopeId, SimpleAssignmentTargetData,
-    Stmt, StmtData, SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator,
-    VariableKind, Visit, VisitWith,
+    BinaryOperator, BindingPattern, BindingPatternData, CallExpression, Class, ClassType, DeclData,
+    Expr, ExprData, ForStatementInitData, ForStatementLeft, ForStatementLeftData,
+    FormalParameterItemData, FormalParameterPatternData, Function, FunctionType, LogicalOperator,
+    MemberExpression, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData, PropertyKeyData,
+    ScopeId, SimpleAssignmentTargetData, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
+    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     Declaration, NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -303,6 +303,13 @@ pub(super) struct Declarations {
     property_writes: FxHashMap<NodeId, AssignmentExpression>,
     /// The name reference of each plain write, by the assignment.
     write_targets: FxHashMap<NodeId, NodeId>,
+    /// Globals from `collapse::stable_global_index` written through a member
+    /// property, as in `globalThis.Object = a` or `globalThis.Object.assign = a`.
+    pub(super) patched_globals: u32,
+    /// `IdentifierReference` nodes in non-escaping positions for
+    /// `collapse::Builder` (an unwritten member object, a call or `new`
+    /// callee, a `typeof` operand, or a binary operand).
+    pub(super) safe_global_reads: IdSet<NodeId>,
 }
 
 /// An assignment whose right-hand side survives removal of its target.
@@ -321,6 +328,7 @@ struct Scan<'a, 'b> {
     declarations: Declarations,
     order: TreeOrder,
     collect_statement_lists: bool,
+    track_globals: bool,
 }
 
 impl<'a> Visit<'a> for Scan<'a, '_> {
@@ -346,7 +354,8 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
 
     fn leave_node(&mut self, node: NodeKindData) {
         self.order.leave(node.node_id());
-        self.declarations.record_node(self.ast, &self.order, node);
+        self.declarations
+            .record_node(self.ast, &self.order, node, self.track_globals);
     }
 }
 
@@ -381,12 +390,21 @@ fn record<K: std::hash::Hash + Eq, V: Copy + PartialEq>(
 
 impl Declarations {
     /// Scans the program tree, and numbers its nodes in the same walk.
-    pub(super) fn scan(ast: &Ast<'_>, collect_statement_lists: bool) -> (Self, TreeOrder) {
+    pub(super) fn scan(
+        ast: &Ast<'_>,
+        collect_statement_lists: bool,
+        track_globals: bool,
+    ) -> (Self, TreeOrder) {
+        let mut declarations = Self::default();
+        if track_globals {
+            declarations.safe_global_reads = IdSet::with_capacity(ast.node_count());
+        }
         let mut scan = Scan {
             ast,
-            declarations: Self::default(),
+            declarations,
             order: TreeOrder::with_capacity(ast.node_count()),
             collect_statement_lists,
+            track_globals,
         };
         scan.visit_program(ast.root_program());
         let mut declarations = scan.declarations;
@@ -397,7 +415,13 @@ impl Declarations {
     /// Records `node`. Nodes are recorded after their children, so an
     /// operand comes before the expression that holds it, and the extents
     /// of the node and its children are known.
-    fn record_node(&mut self, ast: &Ast<'_>, order: &TreeOrder, data: NodeKindData) {
+    fn record_node(
+        &mut self,
+        ast: &Ast<'_>,
+        order: &TreeOrder,
+        data: NodeKindData,
+        track_globals: bool,
+    ) {
         let node = data.node_id();
         match data {
             NodeKindData::VariableDeclaration(declaration) => {
@@ -430,11 +454,11 @@ impl Declarations {
             }
             NodeKindData::ForInStatement(statement) => {
                 self.loops.push(order.extent(node));
-                self.loop_head(ast, statement.left(ast));
+                self.loop_head(ast, statement.left(ast), track_globals);
             }
             NodeKindData::ForOfStatement(statement) => {
                 self.loops.push(order.extent(node));
-                self.loop_head(ast, statement.left(ast));
+                self.loop_head(ast, statement.left(ast), track_globals);
             }
             NodeKindData::WhileStatement(_) => {
                 self.loops.push(order.extent(node));
@@ -451,20 +475,53 @@ impl Declarations {
             NodeKindData::PrivateIdentifier(_) => {
                 self.private_names.push(order.extent(node).start);
             }
-            NodeKindData::AssignmentExpression(assignment)
-                if assignment.operator(ast) == AssignmentOperator::Assign =>
-            {
+            NodeKindData::AssignmentExpression(assignment) => {
                 if let AssignmentTargetData::SimpleAssignmentTarget(target) =
                     ast.assignment_target_data(assignment.left(ast))
-                    && let SimpleAssignmentTargetData::IdentifierReference(reference) =
-                        ast.simple_assignment_target_data(target)
                 {
-                    let write = Write {
-                        assignment,
-                        unused: false,
-                    };
-                    self.writes.insert(reference.node_id(), write);
-                    self.write_targets.insert(node, reference.node_id());
+                    match ast.simple_assignment_target_data(target) {
+                        SimpleAssignmentTargetData::IdentifierReference(reference)
+                            if assignment.operator(ast) == AssignmentOperator::Assign =>
+                        {
+                            let write = Write {
+                                assignment,
+                                unused: false,
+                            };
+                            self.writes.insert(reference.node_id(), write);
+                            self.write_targets.insert(node, reference.node_id());
+                        }
+                        // `globalThis.Object = a` replaces a global,
+                        // `globalThis.Object.assign = a` changes one of its properties,
+                        // and `Object.keys = a` writes a property of the global directly.
+                        SimpleAssignmentTargetData::MemberExpression(member) if track_globals => {
+                            if let PropertyKeyData::IdentifierName(name) =
+                                ast.property_key_data(member.property(ast))
+                                && let Some(index) = super::collapse::stable_global_index(
+                                    ast.get_utf8(name.name(ast)).as_bytes(),
+                                )
+                            {
+                                self.patched_globals |= 1 << index;
+                            }
+                            let object = skip_parentheses(ast, member.object(ast));
+                            match ast.expr_data(object) {
+                                ExprData::IdentifierReference(_) => {
+                                    self.safe_global_reads.remove(object.node_id());
+                                }
+                                ExprData::MemberExpression(object) => {
+                                    if let PropertyKeyData::IdentifierName(name) =
+                                        ast.property_key_data(object.property(ast))
+                                        && let Some(index) = super::collapse::stable_global_index(
+                                            ast.get_utf8(name.name(ast)).as_bytes(),
+                                        )
+                                    {
+                                        self.patched_globals |= 1 << index;
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        _ => {}
+                    }
                 }
             }
             NodeKindData::SequenceExpression(sequence) => {
@@ -486,6 +543,9 @@ impl Declarations {
                     self.noinline.insert(callee.node_id());
                 }
                 if named {
+                    if track_globals {
+                        self.safe_global_reads.insert(callee.node_id());
+                    }
                     if !call.optional(ast) {
                         self.callees.insert(callee.node_id());
                     }
@@ -494,11 +554,57 @@ impl Declarations {
                     self.iife_calls.push(node);
                 }
             }
-            NodeKindData::UnaryExpression(unary)
-                if unary.operator(ast) == UnaryOperator::Delete =>
-            {
-                let argument = skip_parentheses(ast, unary.argument(ast));
-                self.deleted.insert(argument.node_id());
+            NodeKindData::MemberExpression(member) if track_globals => {
+                self.mark_safe_global(ast, member.object(ast));
+            }
+            NodeKindData::NewExpression(new) if track_globals => {
+                self.mark_safe_global(ast, new.callee(ast));
+            }
+            NodeKindData::BinaryExpression(binary) if track_globals => {
+                self.mark_safe_global(ast, binary.left(ast));
+                self.mark_safe_global(ast, binary.right(ast));
+            }
+            NodeKindData::UnaryExpression(unary) => match unary.operator(ast) {
+                UnaryOperator::Delete => {
+                    let argument = skip_parentheses(ast, unary.argument(ast));
+                    self.deleted.insert(argument.node_id());
+                    if track_globals
+                        && let ExprData::MemberExpression(member) = ast.expr_data(argument)
+                    {
+                        self.unmark_member_global(ast, member);
+                    }
+                }
+                UnaryOperator::Typeof if track_globals => {
+                    self.mark_safe_global(ast, unary.argument(ast));
+                }
+                _ => {}
+            },
+            NodeKindData::UpdateExpression(update) if track_globals => {
+                if let SimpleAssignmentTargetData::MemberExpression(member) =
+                    ast.simple_assignment_target_data(update.argument(ast))
+                {
+                    self.unmark_member_global(ast, member);
+                }
+            }
+            NodeKindData::ArrayPattern(array) if track_globals => {
+                for id in array.elements(ast).iter() {
+                    if let Some(element) = ast.get_node_in_sub_range(id) {
+                        self.unmark_binding_pattern_member_global(ast, element);
+                    }
+                }
+            }
+            NodeKindData::AssignmentPattern(pattern) if track_globals => {
+                self.unmark_binding_pattern_member_global(ast, pattern.left(ast));
+                self.unmark_expr_member_global(ast, pattern.right(ast));
+            }
+            NodeKindData::BindingRestElement(rest) if track_globals => {
+                self.unmark_binding_pattern_member_global(ast, rest.argument(ast));
+            }
+            NodeKindData::BindingProperty(property) if track_globals => {
+                if let PropertyKeyData::Expr(expr) = ast.property_key_data(property.key(ast)) {
+                    self.unmark_expr_member_global(ast, expr);
+                }
+                self.unmark_binding_pattern_member_global(ast, property.value(ast));
             }
             NodeKindData::FunctionBody(body) => {
                 self.top_level_vars(ast, body.body(ast));
@@ -519,6 +625,40 @@ impl Declarations {
                 }
             }
             _ => {}
+        }
+    }
+
+    #[inline]
+    fn mark_safe_global(&mut self, ast: &Ast<'_>, expr: Expr) {
+        let expr = skip_parentheses(ast, expr);
+        if ast.node_kind(expr.node_id()) == NodeKind::IdentifierReference {
+            self.safe_global_reads.insert(expr.node_id());
+        }
+    }
+
+    #[inline]
+    fn unmark_member_global(&mut self, ast: &Ast<'_>, member: MemberExpression) {
+        let object = skip_parentheses(ast, member.object(ast));
+        if ast.node_kind(object.node_id()) == NodeKind::IdentifierReference {
+            self.safe_global_reads.remove(object.node_id());
+        }
+    }
+
+    #[inline]
+    fn unmark_expr_member_global(&mut self, ast: &Ast<'_>, expr: Expr) {
+        if let ExprData::MemberExpression(member) = ast.expr_data(skip_parentheses(ast, expr)) {
+            self.unmark_member_global(ast, member);
+        }
+    }
+
+    #[inline]
+    fn unmark_binding_pattern_member_global(&mut self, ast: &Ast<'_>, pattern: BindingPattern) {
+        if let BindingPatternData::SimpleAssignmentTarget(target) =
+            ast.binding_pattern_data(pattern)
+            && let SimpleAssignmentTargetData::MemberExpression(member) =
+                ast.simple_assignment_target_data(target)
+        {
+            self.unmark_member_global(ast, member);
         }
     }
 
@@ -666,11 +806,21 @@ impl Declarations {
         }
     }
 
-    fn loop_head(&mut self, ast: &Ast<'_>, left: ForStatementLeft) {
-        if let ForStatementLeftData::VariableDeclaration(declaration) =
-            ast.for_statement_left_data(left)
-        {
-            self.loop_heads.insert(declaration.node_id());
+    fn loop_head(&mut self, ast: &Ast<'_>, left: ForStatementLeft, track_globals: bool) {
+        match ast.for_statement_left_data(left) {
+            ForStatementLeftData::VariableDeclaration(declaration) => {
+                self.loop_heads.insert(declaration.node_id());
+            }
+            ForStatementLeftData::AssignmentTarget(target) if track_globals => {
+                if let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                    ast.assignment_target_data(target)
+                    && let SimpleAssignmentTargetData::MemberExpression(member) =
+                        ast.simple_assignment_target_data(target)
+                {
+                    self.unmark_member_global(ast, member);
+                }
+            }
+            _ => {}
         }
     }
 
