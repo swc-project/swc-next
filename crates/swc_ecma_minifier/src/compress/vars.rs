@@ -22,7 +22,7 @@ use swc_next_ecma_ast::{
     Stmt, StmtData, VariableDeclaration, VariableDeclarator, VariableKind,
 };
 
-use super::{dead_code, statements};
+use super::dead_code;
 
 /// The `var` names of an open function that move to one declaration.
 #[derive(Default)]
@@ -39,35 +39,10 @@ pub(super) struct Scope {
     /// `names`. Their declarations are replaced with the names only when the
     /// function keeps or gets a `var` declaration for other reasons.
     pub(super) loop_heads: Vec<Stmt>,
-    /// The open statements and `catch` clauses of the function that declare
-    /// block-scoped names. A declaration inside one is not a target.
-    pub(super) lexical: Vec<NodeId>,
-}
-
-/// Whether a statement declares block-scoped names for the statements it
-/// holds: a block or a `switch` with a block-scoped declaration, or a loop
-/// whose head declares `let`, `const`, or `using` names.
-pub(super) fn declares_lexical(ast: &Ast<'_>, statement: Stmt) -> bool {
-    let left = match ast.stmt_data(statement) {
-        StmtData::BlockStatement(block) => return statements::declares_lexical(ast, block),
-        StmtData::SwitchStatement(statement) => {
-            return statement.cases(ast).iter().any(|id| {
-                let case = ast.get_node_in_sub_range(id);
-                case.consequent(ast)
-                    .iter()
-                    .any(|id| dead_code::is_lexical(ast, ast.get_node_in_sub_range(id)))
-            });
-        }
-        StmtData::ForStatement(statement) => {
-            return for_declaration(ast, statement)
-                .is_some_and(|declaration| declaration.kind(ast) != VariableKind::Var);
-        }
-        StmtData::ForInStatement(statement) => statement.left(ast),
-        StmtData::ForOfStatement(statement) => statement.left(ast),
-        _ => return false,
-    };
-    matches!(ast.for_statement_left_data(left), ForStatementLeftData::VariableDeclaration(declaration)
-        if declaration.kind(ast) != VariableKind::Var)
+    /// The outermost open statement or `catch` clause of the function that
+    /// declares block-scoped names, tracked until the first `var` target is
+    /// found. A declaration inside one is not a target.
+    pub(super) lexical: Option<NodeId>,
 }
 
 /// Whether replacing `declarators` with assignments and declaring their

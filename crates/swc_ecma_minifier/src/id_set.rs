@@ -24,6 +24,7 @@ impl<I> Default for IdSet<I> {
 
 impl<I: Idx> IdSet<I> {
     /// Adds `id`, and returns whether it was absent.
+    #[inline]
     pub(crate) fn insert(&mut self, id: I) -> bool {
         let (word, bit) = position(id);
         if word >= self.words.len() {
@@ -35,6 +36,7 @@ impl<I: Idx> IdSet<I> {
     }
 
     /// Removes `id`, and returns whether it was present.
+    #[inline]
     pub(crate) fn remove(&mut self, id: I) -> bool {
         let (word, bit) = position(id);
         let Some(word) = self.words.get_mut(word) else {
@@ -45,6 +47,7 @@ impl<I: Idx> IdSet<I> {
         present
     }
 
+    #[inline]
     pub(crate) fn contains(&self, id: I) -> bool {
         let (word, bit) = position(id);
         self.words.get(word).is_some_and(|word| word & bit != 0)
@@ -120,6 +123,7 @@ impl<I: Idx, V> FromIterator<(I, V)> for IdMap<I, V> {
     }
 }
 
+#[inline]
 fn position<I: Idx>(id: I) -> (usize, u64) {
     let index = id.index();
     (index / 64, 1 << (index % 64))
