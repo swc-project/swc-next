@@ -21,8 +21,8 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, ClassBody, ClassElementData, ExprData, NodeKindData, PrivateIdentifier, PropertyKey,
-    PropertyKeyData, Visit, VisitWith,
+    Ast, ClassBody, ClassElementData, ExprData, NodeKind, NodeKindData, PrivateIdentifier,
+    PropertyKey, PropertyKeyData, Visit, VisitWith,
 };
 
 /// Characters that can start a name, then the characters that can follow.
@@ -36,6 +36,11 @@ pub(crate) fn rename(
     keep_class_names: bool,
     reserved: &[String],
 ) {
+    // Scan the node kinds before walking the tree to collect private names.
+    if !ast.node_kinds().raw.contains(&NodeKind::PrivateIdentifier) {
+        return;
+    }
+
     let mut collector = Collector {
         ast,
         keep_fn_names,
