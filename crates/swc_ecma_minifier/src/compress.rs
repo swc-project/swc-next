@@ -243,7 +243,7 @@ impl Candidates {
             || options.dead_code
             || !options.keep_fargs;
         let (declarations, order) = if positions {
-            Declarations::scan(ast)
+            Declarations::scan(ast, options.dead_code)
         } else {
             Default::default()
         };
