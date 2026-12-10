@@ -3,7 +3,7 @@ use std::{
     str,
 };
 
-use memchr::memchr2;
+use memchr::{memchr2, memrchr2};
 use rustc_hash::FxHashMap;
 use swc_next_simd::prelude::*;
 
@@ -457,6 +457,7 @@ pub(crate) struct ChunkBuilder<'a> {
     generated_column: i32,
     prev_generated_len: usize,
     prev_original_loc: Option<u32>,
+    pending_unmapped: usize,
     first_name_offset: Option<u32>,
     has_prev_state: bool,
 }
@@ -488,12 +489,73 @@ pub(crate) fn make_chunk_builder<'a>(
         generated_column: 0,
         prev_generated_len: 0,
         prev_original_loc: None,
+        pending_unmapped: usize::MAX,
         first_name_offset: None,
         has_prev_state: false,
     }
 }
 
 impl<'a> ChunkBuilder<'a> {
+    #[cold]
+    pub(crate) fn add_unmapped_source_mapping(&mut self, generated_len: usize) {
+        if self.prev_original_loc.is_some() && self.pending_unmapped == usize::MAX {
+            self.pending_unmapped = generated_len;
+        }
+    }
+
+    #[cold]
+    fn flush_unmapped(&mut self, output: &[u8]) {
+        let start = std::mem::replace(&mut self.pending_unmapped, usize::MAX);
+        if start == output.len() {
+            return;
+        }
+        if start == self.prev_generated_len {
+            self.remove_mappings_at_current_column();
+        } else {
+            self.update_generated_line_and_column(&output[..start]);
+        }
+
+        let state = SourceMapState {
+            generated_column: self.generated_column,
+            ..SourceMapState::default()
+        };
+        append_mapping_to_buffer::<true>(&mut self.source_map, self.prev_state, state);
+        self.prev_state.generated_column = self.generated_column;
+        self.prev_state.has_original_name = false;
+        self.prev_original_loc = None;
+    }
+
+    fn remove_mappings_at_current_column(&mut self) {
+        loop {
+            let delimiter = memrchr2(b',', b';', &self.source_map);
+            let start = delimiter.map_or(0, |index| index + 1);
+            let segment = &self.source_map[start..];
+            let mut values = segment.iter().copied();
+            let generated_delta = decode_vlq(&mut values).unwrap();
+            if let Some(source_delta) = decode_vlq(&mut values) {
+                self.prev_state.source_index -= source_delta;
+                self.prev_state.original_line -= decode_vlq(&mut values).unwrap();
+                self.prev_state.original_column -= decode_vlq(&mut values).unwrap();
+                self.prev_state.original_name -= decode_vlq(&mut values).unwrap_or(0);
+            }
+            self.prev_state.generated_column -= generated_delta;
+
+            let follows_segment = delimiter.is_some_and(|index| self.source_map[index] == b',');
+            self.source_map
+                .truncate(start - usize::from(follows_segment));
+            if self
+                .first_name_offset
+                .is_some_and(|offset| offset as usize >= start)
+            {
+                self.first_name_offset = None;
+            }
+            if !follows_segment || generated_delta != 0 {
+                break;
+            }
+        }
+        self.prev_line_end = 0;
+    }
+
     #[inline]
     pub(crate) fn add_source_mapping(&mut self, original_loc: u32, output: &[u8]) {
         self.add_source_mapping_inner::<false>(original_loc, &[], output);
@@ -519,6 +581,9 @@ impl<'a> ChunkBuilder<'a> {
         original_name: &'a [u8],
         output: &[u8],
     ) {
+        if self.pending_unmapped != usize::MAX {
+            self.flush_unmapped(output);
+        }
         if self.prev_original_loc == Some(original_loc)
             && (self.prev_generated_len == output.len()
                 || if HAS_NAME {
@@ -588,6 +653,9 @@ impl<'a> ChunkBuilder<'a> {
     }
 
     pub(crate) fn generate_chunk(mut self, output: &[u8]) -> Chunk<'a> {
+        if self.pending_unmapped != usize::MAX {
+            self.flush_unmapped(output);
+        }
         self.update_generated_line_and_column(output);
         let should_ignore = !self.has_prev_state;
         Chunk {
@@ -686,14 +754,8 @@ impl<'a> ChunkBuilder<'a> {
     }
 
     fn append_mapping_without_remapping(&mut self, current_state: SourceMapState) {
-        let last_byte = self.source_map.last().copied().unwrap_or_default();
-        let name_offset = append_mapping_to_buffer(
-            &mut self.source_map,
-            last_byte,
-            self.prev_state,
-            current_state,
-            false,
-        );
+        let name_offset =
+            append_mapping_to_buffer::<false>(&mut self.source_map, self.prev_state, current_state);
         let previous_original_name = self.prev_state.original_name;
         self.prev_state = current_state;
         if !current_state.has_original_name {
@@ -705,13 +767,12 @@ impl<'a> ChunkBuilder<'a> {
     }
 }
 
-fn append_mapping_to_buffer(
+fn append_mapping_to_buffer<const OMIT_SOURCE: bool>(
     buffer: &mut Vec<u8>,
-    last_byte: u8,
     previous_state: SourceMapState,
     current_state: SourceMapState,
-    omit_source: bool,
 ) -> Option<u32> {
+    let last_byte = buffer.last().copied().unwrap_or_default();
     // At most 1 comma + 5 VLQ-encoded i32 values (up to 7 bytes each) = 36 bytes.
     buffer.reserve(36);
     let orig_len = buffer.len();
@@ -729,7 +790,7 @@ fn append_mapping_to_buffer(
             ptr,
             current_state.generated_column - previous_state.generated_column,
         );
-        if !omit_source {
+        if !OMIT_SOURCE {
             let source_delta = current_state.source_index - previous_state.source_index;
             if source_delta == 0 {
                 ptr.write(b'A');
@@ -747,7 +808,7 @@ fn append_mapping_to_buffer(
             );
         }
 
-        let name_offset = if current_state.has_original_name {
+        let name_offset = if !OMIT_SOURCE && current_state.has_original_name {
             let offset = (orig_len + ptr.offset_from(base) as usize) as u32;
             ptr = encode_vlq_ptr(
                 ptr,
@@ -761,6 +822,32 @@ fn append_mapping_to_buffer(
         buffer.set_len(orig_len + ptr.offset_from(base) as usize);
         name_offset
     }
+}
+
+fn decode_vlq(bytes: &mut impl Iterator<Item = u8>) -> Option<i32> {
+    let mut value = 0i64;
+    let mut shift = 0;
+    for byte in bytes {
+        let digit = match byte {
+            b'A'..=b'Z' => byte - b'A',
+            b'a'..=b'z' => byte - b'a' + 26,
+            b'0'..=b'9' => byte - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => unreachable!(),
+        };
+        value |= i64::from(digit & 31) << shift;
+        if digit < 32 {
+            let magnitude = value >> 1;
+            return Some(if value & 1 == 0 {
+                magnitude
+            } else {
+                -magnitude
+            } as i32);
+        }
+        shift += 5;
+    }
+    None
 }
 
 /// # Safety
@@ -791,5 +878,34 @@ unsafe fn encode_vlq_ptr(mut ptr: *mut u8, value: i32) -> *mut u8 {
                 return ptr;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unmapped_segment_replaces_same_column_mappings() {
+        let source = b"first\nparent child\nlast";
+        let mut builder = make_chunk_builder(generate_line_offset_tables(source), source.len());
+        builder.add_source_mapping(0, b"");
+        builder.add_source_mapping_for_name(6, b"parent", b"first;");
+        builder.add_source_mapping_for_name(13, b"child", b"first;");
+        builder.add_unmapped_source_mapping(b"first;".len());
+        builder.add_source_mapping_for_name(19, b"last", b"first;generated;");
+        let chunk = builder.generate_chunk(b"first;generated;last;");
+        assert_eq!(
+            chunk.buffer.first_name_offset.unwrap() as usize,
+            chunk.buffer.data.len() - 1
+        );
+        let map = chunk.finalize("input.js".into());
+        let json = map.to_json_string(None);
+        let map = sourcemap::SourceMap::from_slice(json.as_bytes()).unwrap();
+        assert_eq!(map.tokens().count(), 3);
+        assert!(!map.lookup_token(0, 6).unwrap().has_source());
+        let last = map.lookup_token(0, 16).unwrap();
+        assert_eq!(last.get_src(), (2, 0));
+        assert_eq!(last.get_name(), Some("last"));
     }
 }

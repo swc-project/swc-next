@@ -373,6 +373,90 @@ fn test_expression_token_boundary_mappings() {
     expect_token_boundary_mapping("await import('x')", b"AAAA,MAAM,OAAO");
 }
 
+fn dummy_span_source_map(
+    source: &str,
+    options: &GeneratorOptions,
+    edit: impl FnOnce(&mut Ast<'_>, Stmt),
+) -> (String, sourcemap::SourceMap) {
+    let allocator = Allocator::new();
+    let mut parsed = Parser::init(
+        &allocator,
+        source,
+        ParseOptions::default(),
+        NoTokenParserConfig,
+    )
+    .parse();
+    assert!(parsed.diagnostics.is_empty());
+    let ast = unsafe { parsed.ast.ast_mut() };
+    let statement = ast.get_node_in_sub_range(ast.root_program().body(ast).iter().nth(1).unwrap());
+    edit(ast, statement);
+
+    let output = generate(&parsed.ast, options.clone());
+    let json = output.map.unwrap().to_json_string(None);
+    let map = sourcemap::SourceMap::from_slice(json.as_bytes()).unwrap();
+    (output.code, map)
+}
+
+fn source_map_token_at<'map>(
+    code: &str,
+    map: &'map sourcemap::SourceMap,
+    text: &str,
+) -> sourcemap::Token<'map> {
+    let prefix = &code[..code.find(text).unwrap()];
+    let line = prefix.bytes().filter(|&byte| byte == b'\n').count() as u32;
+    let column = prefix.rsplit('\n').next().unwrap().encode_utf16().count() as u32;
+    map.lookup_token(line, column).unwrap()
+}
+
+fn clear_expression_statement_span(ast: &mut Ast<'_>, statement: Stmt) {
+    statement.set_span(ast, DUMMY_SP);
+    clear_expression_span(ast, statement);
+}
+
+fn clear_expression_span(ast: &mut Ast<'_>, statement: Stmt) {
+    statement
+        .as_expression_statement(ast)
+        .unwrap()
+        .expression(ast)
+        .set_span(ast, DUMMY_SP);
+}
+
+#[test]
+fn test_dummy_span_source_maps() {
+    for minify in [false, true] {
+        let options = GeneratorOptions {
+            minify,
+            source_map_path: Some("input.js".into()),
+            ..GeneratorOptions::default()
+        };
+        let source = "const first = sourceName;\n[];\nlast();";
+        let (code, map) = dummy_span_source_map(source, &options, clear_expression_statement_span);
+        assert_eq!(map.lookup_token(0, 0).unwrap().get_src(), (0, 0));
+        assert_eq!(
+            source_map_token_at(&code, &map, "sourceName").get_name(),
+            Some("sourceName")
+        );
+        let generated = source_map_token_at(&code, &map, "[]");
+        assert!(!generated.has_source());
+        assert_eq!(generated.get_name(), None);
+        let last = source_map_token_at(&code, &map, "last");
+        assert_eq!(last.get_src(), (2, 0));
+
+        let source = "const first = sourceName;\nsynthetic;\nlast;";
+        let (code, map) = dummy_span_source_map(source, &options, clear_expression_span);
+        assert!(!source_map_token_at(&code, &map, "synthetic").has_source());
+        let last = source_map_token_at(&code, &map, "last");
+        assert_eq!(last.get_src(), (2, 0));
+
+        let source = "const first = sourceName;\nlast;";
+        let (code, map) =
+            dummy_span_source_map(source, &options, |ast, stmt| stmt.set_span(ast, DUMMY_SP));
+        let last = source_map_token_at(&code, &map, "last");
+        assert_eq!(last.get_src(), (1, 0));
+        assert_eq!(last.get_name(), Some("last"));
+    }
+}
+
 #[track_caller]
 fn expect_empty_statement(source: &str, expected_minified: &str) {
     let allocator = Allocator::new();
