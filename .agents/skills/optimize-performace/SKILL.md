@@ -42,7 +42,7 @@ Act as a performance engineer. Measure provisional changes with CodSpeed wall-ti
 
 ## Establish a valid CodSpeed harness
 
-Read [the CodSpeed CI reference](references/codspeed-ci.md) before dispatching or changing the harness. Reuse the existing workflow when it covers the target. It currently builds and measures the `parser`, `visit`, and `semantic` Criterion targets of the `benchmark` package on both architectures. The `type_strip` and `minifier` targets and the public JavaScript API are not measured.
+Read [the CodSpeed CI reference](references/codspeed-ci.md) before dispatching or changing the harness. Reuse the existing workflow when it covers the target. It currently builds and measures the `parser`, `visit`, `semantic`, and `minifier` Criterion targets of the `benchmark` package on both architectures. For native minifier work, use the existing `<fixture>/minifier/minify/<arch>` cases. They measure `Minifier::minify` with default options on a freshly parsed AST. The `type_strip` target and the public JavaScript API still require a separate harness.
 
 - Check that the frozen target and related cases exercise the changed code. For uncovered code, add the smallest representative workload on temporary PR-free measurement branches. For a Criterion target that the workflow does not list, add it to the `--bench` lists of `codspeed.yml` there.
 - Keep setup and teardown outside the measured operation unless they are part of the requested boundary. Protect inputs and results with `std::hint::black_box`.
