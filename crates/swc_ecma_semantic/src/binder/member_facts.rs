@@ -183,9 +183,7 @@ impl TsMemberFactsLookup<'_, '_> {
     }
 
     fn container_binding(&self, name: &[u8], scope: ScopeId) -> Option<SymbolId> {
-        let hash = self.tracker.scope_maps[ScopeId::ROOT]
-            .hasher()
-            .hash_one(name);
+        let hash = FxBuildHasher.hash_one(name);
         // TS has one locals table for a function, including its body when
         // ECMAScript needs separate parameter and body environments.
         let body = self.scopes[scope].function_body;

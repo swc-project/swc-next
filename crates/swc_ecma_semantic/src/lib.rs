@@ -24,7 +24,7 @@ use swc_next_allocator::{
     hash_map::{HashMap as ArenaHashMap, Values},
     vec::{ArenaIndexVec, ArenaVec},
 };
-use swc_next_ecma_ast::{Ast, AstCtx, AstWtf8, Diagnostic, NodeId, ScopeId, SymbolId, VisitWith};
+use swc_next_ecma_ast::{Ast, AstCtx, AstWtf8, Diagnostic, NodeId, ScopeId, SymbolId};
 
 use crate::{
     binder::{Range, SymbolLinks, TsMemberIndex},
@@ -62,8 +62,7 @@ type ScopeMap<'a> = ArenaHashMap<'a, &'a [u8], SymbolId>;
 type ScopeMaps<'a> = IndexSlice<ScopeId, [ScopeMap<'a>]>;
 // Most scopes have no var declarations hoisting through them.
 // Keep the var declaration, since its symbol may also contain functions.
-type HoistingMap<'a> =
-    Option<swc_next_allocator::boxed::Box<'a, ArenaHashMap<'a, &'a [u8], DeclarationId>>>;
+type HoistingVariables<'a> = ArenaHashMap<'a, ScopeId, ArenaHashMap<'a, &'a [u8], DeclarationId>>;
 type Redeclarations<'a> = ArenaHashMap<'a, SymbolId, ArenaVec<'a, DeclarationId>>;
 
 /// JSX syntax whose implicit factory dependencies can be resolved by a consumer.
@@ -98,12 +97,15 @@ pub struct Semantic<'a> {
     declarations: ArenaIndexVec<'a, DeclarationId, Declaration>,
     /// Additional declaration ids for redeclared symbols, in source order.
     redeclarations: Redeclarations<'a>,
+    /// Compact bitset of symbols that have entries in `redeclarations`.
+    /// Empty when `redeclarations` is empty so common lookups do no hashing.
+    redeclared: ArenaVec<'a, u64>,
 
     use_ids: ArenaVec<'a, ReferenceId>,
     use_ranges: ArenaIndexVec<'a, SymbolId, Range>,
     scope_maps: ArenaIndexVec<'a, ScopeId, ScopeMap<'a>>,
     internal_names: InternalNames<'a>,
-    hoisting_variables: ArenaIndexVec<'a, ScopeId, HoistingMap<'a>>,
+    hoisting_variables: HoistingVariables<'a>,
 
     /// Each node records one binding, reference, or created scope identity.
     node_semantic: ArenaIndexVec<'a, NodeId, NodeSemanticId>,
@@ -111,36 +113,75 @@ pub struct Semantic<'a> {
     ts_members: TsMemberIndex<'a>,
 }
 
+/// Compact 4-byte node -> semantic identity mapping.
+///
+/// Layout: `0` is `None`; otherwise the top 2 bits store the kind tag
+/// (`1` = Symbol, `2` = Reference, `3` = Scope) and the low 30 bits store
+/// the index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum NodeSemanticId {
-    None,
-    Symbol(SymbolId),
-    Reference(ReferenceId),
-    Scope(ScopeId),
-}
+struct NodeSemanticId(u32);
 
 impl NodeSemanticId {
-    #[inline]
+    const TAG_MASK: u32 = 0b11 << 30;
+    const PAYLOAD_MASK: u32 = !Self::TAG_MASK;
+    const TAG_SYMBOL: u32 = 1 << 30;
+    const TAG_REFERENCE: u32 = 2 << 30;
+    const TAG_SCOPE: u32 = 3 << 30;
+
+    const NONE: Self = Self(0);
+
+    #[inline(always)]
+    fn from_symbol(id: SymbolId) -> Self {
+        let raw = id.index() as u32;
+        assert!(raw <= Self::PAYLOAD_MASK, "symbol id exceeds 30 bits");
+        Self(Self::TAG_SYMBOL | raw)
+    }
+
+    #[inline(always)]
+    fn from_reference(id: ReferenceId) -> Self {
+        let raw = id.index() as u32;
+        assert!(raw <= Self::PAYLOAD_MASK, "reference id exceeds 30 bits");
+        Self(Self::TAG_REFERENCE | raw)
+    }
+
+    #[inline(always)]
+    fn from_scope(id: ScopeId) -> Self {
+        let raw = id.index() as u32;
+        assert!(raw <= Self::PAYLOAD_MASK, "scope id exceeds 30 bits");
+        Self(Self::TAG_SCOPE | raw)
+    }
+
+    #[inline(always)]
+    fn is_none(self) -> bool {
+        self.0 == 0
+    }
+
+    #[inline(always)]
     fn symbol(self) -> Option<SymbolId> {
-        match self {
-            Self::Symbol(id) => Some(id),
-            _ => None,
+        if (self.0 & Self::TAG_MASK) == Self::TAG_SYMBOL {
+            Some(SymbolId::from_usize((self.0 & Self::PAYLOAD_MASK) as usize))
+        } else {
+            None
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn reference(self) -> Option<ReferenceId> {
-        match self {
-            Self::Reference(id) => Some(id),
-            _ => None,
+        if (self.0 & Self::TAG_MASK) == Self::TAG_REFERENCE {
+            Some(ReferenceId::from_usize(
+                (self.0 & Self::PAYLOAD_MASK) as usize,
+            ))
+        } else {
+            None
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn scope(self) -> Option<ScopeId> {
-        match self {
-            Self::Scope(id) => Some(id),
-            _ => None,
+        if (self.0 & Self::TAG_MASK) == Self::TAG_SCOPE {
+            Some(ScopeId::from_usize((self.0 & Self::PAYLOAD_MASK) as usize))
+        } else {
+            None
         }
     }
 }
@@ -161,6 +202,7 @@ impl<'a> Semantic<'a> {
     }
 
     /// The symbol with the given id.
+    #[inline]
     pub fn symbol(&self, id: SymbolId) -> Symbol {
         self.symbols[id]
     }
@@ -175,21 +217,25 @@ impl<'a> Semantic<'a> {
     ///
     /// This describes name coupling only. The chosen name must still avoid
     /// capture and preserve dynamic names and external interfaces.
+    #[inline]
     pub fn linked_symbols(&self, id: SymbolId) -> impl Iterator<Item = SymbolId> + '_ {
         self.symbol_links.symbols(id)
     }
 
     /// The reference with the given id.
+    #[inline]
     pub fn reference(&self, id: ReferenceId) -> Reference {
         self.references[id]
     }
 
     /// The declaration with the given id.
+    #[inline]
     pub fn declaration(&self, id: DeclarationId) -> Declaration {
         self.declarations[id]
     }
 
     /// The scope with the given id.
+    #[inline]
     pub fn scope(&self, id: ScopeId) -> scope::Scope {
         self.scopes.get(id)
     }
@@ -197,12 +243,14 @@ impl<'a> Semantic<'a> {
     /// The symbol declared at `node`, or `None` when the node is not a
     /// binding or member declaration site. Source-module and anonymous default
     /// export symbols are queried through the TypeScript export APIs.
+    #[inline]
     pub fn symbol_of(&self, node: NodeId) -> Option<SymbolId> {
         self.node_semantic[node].symbol()
     }
 
     /// The reference recorded at `node`, or `None` when the node is
     /// not a reference site.
+    #[inline]
     pub fn reference_of(&self, node: NodeId) -> Option<ReferenceId> {
         self.node_semantic[node].reference()
     }
@@ -210,6 +258,7 @@ impl<'a> Semantic<'a> {
     /// The scope created by the given node, or `None` if the node is not a
     /// scope-creating site. If a node creates multiple scopes, returns the
     /// last one created (for example, the program's source-type wrapper).
+    #[inline]
     pub fn scope_of(&self, node: NodeId) -> Option<ScopeId> {
         self.node_semantic[node].scope()
     }
@@ -231,6 +280,7 @@ impl<'a> Semantic<'a> {
     ///
     /// TypeScript symbols can merge declarations across multiple scopes;
     /// use the relevant [`Declaration::scope`] for TypeScript analysis.
+    #[inline]
     pub fn scope_of_symbol(&self, id: SymbolId) -> ScopeId {
         let declaration = self.symbol(id).declaration;
         self.declaration(declaration).scope
@@ -265,12 +315,30 @@ impl<'a> Semantic<'a> {
         self.reference_of(node)
     }
 
-    /// Iterates the ids of every declaration of `id`, in source order.
-    pub fn declaration_ids(&self, id: SymbolId) -> DeclarationIdIterator<'_> {
-        let additional = self
-            .redeclarations
+    #[inline]
+    fn is_redeclared(&self, id: SymbolId) -> bool {
+        let index = id.index();
+        self.redeclared
+            .get(index >> 6)
+            .is_some_and(|&word| (word & (1u64 << (index & 63))) != 0)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn redeclaration_slice(&self, id: SymbolId) -> &[DeclarationId] {
+        self.redeclarations
             .get(&id)
-            .map_or(&[][..], |declarations| declarations.as_slice());
+            .map_or(&[][..], |declarations| declarations.as_slice())
+    }
+
+    /// Iterates the ids of every declaration of `id`, in source order.
+    #[inline]
+    pub fn declaration_ids(&self, id: SymbolId) -> DeclarationIdIterator<'_> {
+        let additional = if self.is_redeclared(id) {
+            self.redeclaration_slice(id)
+        } else {
+            &[]
+        };
         DeclarationIdIterator {
             first: Some(self.symbols[id].declaration),
             additional: additional.iter().copied(),
@@ -290,6 +358,7 @@ impl<'a> Semantic<'a> {
     ///
     /// A conflicting redeclaration is recorded here too, aliased onto
     /// the existing symbol so tooling on broken code still maps the node.
+    #[inline]
     pub fn declarations(
         &self,
         id: SymbolId,
@@ -302,6 +371,7 @@ impl<'a> Semantic<'a> {
     /// not uses; those are returned by [`Semantic::declarations`].
     /// An uncertain TypeScript reference is included under every candidate,
     /// even when [`Reference::symbol`] names a different, nearer candidate.
+    #[inline]
     pub fn uses(&self, id: SymbolId) -> &[ReferenceId] {
         let range = self.use_ranges[id];
         let start = range.start as usize;
@@ -438,8 +508,11 @@ impl<'a> Semantic<'a> {
             .get(name)
             .copied()
             .or_else(|| {
-                self.hoisting_variables[scope_id]
-                    .as_deref()
+                if self.hoisting_variables.is_empty() {
+                    return None;
+                }
+                self.hoisting_variables
+                    .get(&scope_id)
                     .and_then(|bindings| bindings.get(name).copied())
                     .map(|declaration| self.declarations[declaration].symbol)
             })
@@ -479,8 +552,8 @@ impl<'a> Semantic<'a> {
         &self,
         scope_id: ScopeId,
     ) -> impl Iterator<Item = DeclarationId> + '_ {
-        self.hoisting_variables[scope_id]
-            .as_deref()
+        self.hoisting_variables
+            .get(&scope_id)
             .into_iter()
             .flat_map(|declarations| declarations.values().copied())
     }
@@ -528,6 +601,7 @@ impl<'a> Semantic<'a> {
     }
 
     /// Iterates every `(id, scope)` pair in creation order.
+    #[inline]
     pub fn iter_scopes(&self) -> ScopeIterator<'_> {
         ScopeIterator {
             list: &self.scopes.list,
@@ -536,6 +610,7 @@ impl<'a> Semantic<'a> {
     }
 
     /// Iterates every `(id, symbol)` pair in declaration order.
+    #[inline]
     pub fn iter_symbols(&self) -> SymbolIterator<'_> {
         SymbolIterator {
             symbols: &self.symbols,
@@ -544,15 +619,17 @@ impl<'a> Semantic<'a> {
     }
 
     /// Iterates every `(id, reference)` pair in source order.
+    #[inline]
     pub fn iter_references(&self) -> ReferenceIterator<'_> {
         ReferenceIterator {
             references: &self.references,
-            node_semantic: &self.node_semantic,
+            node_semantic: None,
             index: 0,
         }
     }
 
     /// Iterates every `(id, declaration)` pair in source order.
+    #[inline]
     pub fn iter_declarations(&self) -> DeclarationIterator<'_> {
         DeclarationIterator {
             declarations: &self.declarations,
@@ -595,10 +672,12 @@ pub struct DeclarationIdIterator<'a> {
 impl Iterator for DeclarationIdIterator<'_> {
     type Item = DeclarationId;
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         self.first.take().or_else(|| self.additional.next())
     }
 
+    #[inline]
     fn size_hint(&self) -> (usize, Option<usize>) {
         let len = self.len();
         (len, Some(len))
@@ -606,12 +685,14 @@ impl Iterator for DeclarationIdIterator<'_> {
 }
 
 impl DoubleEndedIterator for DeclarationIdIterator<'_> {
+    #[inline]
     fn next_back(&mut self) -> Option<Self::Item> {
         self.additional.next_back().or_else(|| self.first.take())
     }
 }
 
 impl ExactSizeIterator for DeclarationIdIterator<'_> {
+    #[inline]
     fn len(&self) -> usize {
         usize::from(self.first.is_some()) + self.additional.len()
     }
@@ -627,6 +708,7 @@ pub struct ScopeIterator<'a> {
 impl Iterator for ScopeIterator<'_> {
     type Item = ScopeEntry;
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             let index = self.index as usize;
@@ -650,6 +732,7 @@ pub struct BindingIterator<'a> {
 impl Iterator for BindingIterator<'_> {
     type Item = SymbolId;
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         self.inner
             .next()
@@ -666,6 +749,7 @@ pub struct SymbolIterator<'a> {
 impl Iterator for SymbolIterator<'_> {
     type Item = SymbolEntry;
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         let index = self.index as usize;
         let symbol = *self.symbols.raw.get(index)?;
@@ -679,7 +763,7 @@ impl Iterator for SymbolIterator<'_> {
 
 pub struct ReferenceIterator<'a> {
     references: &'a IndexSlice<ReferenceId, [Reference]>,
-    node_semantic: &'a IndexSlice<NodeId, [NodeSemanticId]>,
+    node_semantic: Option<&'a IndexSlice<NodeId, [NodeSemanticId]>>,
     index: u32,
 }
 
@@ -691,13 +775,17 @@ pub struct DeclarationIterator<'a> {
 impl Iterator for ReferenceIterator<'_> {
     type Item = ReferenceEntry;
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             let index = self.index as usize;
             let reference = *self.references.raw.get(index)?;
             self.index += 1;
             let id = ReferenceId::from_usize(index);
-            if self.node_semantic[reference.node].reference().is_some() {
+            if self
+                .node_semantic
+                .is_none_or(|node_semantic| node_semantic[reference.node].reference().is_some())
+            {
                 return Some(ReferenceEntry { id, reference });
             }
         }
@@ -707,6 +795,7 @@ impl Iterator for ReferenceIterator<'_> {
 impl Iterator for DeclarationIterator<'_> {
     type Item = DeclarationEntry;
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         let index = self.index as usize;
         let declaration = *self.declarations.raw.get(index)?;
@@ -821,9 +910,8 @@ pub fn analyze<'a, A: AstBorrow<'a>>(ast: A, options: AnalyzeOptions) -> Semanti
 
 // Keep AST traversal non-generic over the context's ownership or borrow form.
 fn analyze_impl<'a>(tree: &Ast<'a>, options: AnalyzeOptions) -> (Semantic<'a>, Vec<Diagnostic>) {
-    let root = tree.root_program();
     let mut builder = SemanticBuilder::new(tree, options.check_syntax);
-    root.visit_with(&mut builder);
+    builder.visit_program();
     builder.build()
 }
 
@@ -841,6 +929,6 @@ pub fn check_syntax(ast: &AstCtx<'_>, checks: SyntaxChecks) -> Vec<Diagnostic> {
     // SAFETY: Syntax checking only reads handles obtained from this AST.
     let ast = unsafe { ast.ast() };
     let mut builder = SemanticBuilder::new(ast, checks);
-    ast.root_program().visit_with(&mut builder);
+    builder.visit_program();
     builder.into_diagnostics()
 }

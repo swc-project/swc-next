@@ -29,6 +29,7 @@ pub struct ScopeModel<'a> {
     references: ArenaIndexVec<'a, ReferenceId, Reference>,
     declarations: ArenaIndexVec<'a, DeclarationId, Declaration>,
     redeclarations: Redeclarations<'a>,
+    redeclared: ArenaVec<'a, u64>,
     /// Independently growable use lists, indexed by SymbolId.
     uses: ArenaIndexVec<'a, SymbolId, ArenaVec<'a, ReferenceId>>,
     scope_maps: ArenaIndexVec<'a, ScopeId, ScopeMap<'a>>,
@@ -60,6 +61,7 @@ impl<'a> ScopeModel<'a> {
             references: semantic.references,
             declarations: semantic.declarations,
             redeclarations: semantic.redeclarations,
+            redeclared: semantic.redeclared,
             uses,
             scope_maps: semantic.scope_maps,
             node_semantic: semantic.node_semantic,
@@ -67,26 +69,31 @@ impl<'a> ScopeModel<'a> {
     }
 
     /// The scope with the given id.
+    #[inline]
     pub fn scope(&self, id: ScopeId) -> Scope {
         self.scopes.get(id)
     }
 
     /// The symbol with the given id.
+    #[inline]
     pub fn symbol(&self, id: SymbolId) -> Symbol {
         self.symbols[id]
     }
 
     /// Retained name-coupling constraints; see [`Semantic::linked_symbols`].
+    #[inline]
     pub fn linked_symbols(&self, id: SymbolId) -> impl Iterator<Item = SymbolId> + '_ {
         self.symbol_links.symbols(id)
     }
 
     /// The reference with the given id.
+    #[inline]
     pub fn reference(&self, id: ReferenceId) -> Reference {
         self.references[id]
     }
 
     /// The declaration with the given id.
+    #[inline]
     pub fn declaration(&self, id: DeclarationId) -> Declaration {
         self.declarations[id]
     }
@@ -94,12 +101,14 @@ impl<'a> ScopeModel<'a> {
     /// The symbol declared at `node`, or `None` when the node is not a
     /// binding or member declaration site. Source-module and anonymous default
     /// export symbols do not have a node mapping.
+    #[inline]
     pub fn symbol_of(&self, node: NodeId) -> Option<SymbolId> {
         self.node_semantic[node].symbol()
     }
 
     /// The reference recorded at `node`, or `None` when the node is
     /// not a reference site.
+    #[inline]
     pub fn reference_of(&self, node: NodeId) -> Option<ReferenceId> {
         self.node_semantic[node].reference()
     }
@@ -107,22 +116,51 @@ impl<'a> ScopeModel<'a> {
     /// The scope created by the given node, or `None` if the node is not a
     /// scope-creating site. If a node creates multiple scopes, returns the
     /// last one created (for example, the program's source-type wrapper).
+    #[inline]
     pub fn scope_of(&self, node: NodeId) -> Option<ScopeId> {
         self.node_semantic[node].scope()
     }
 
     /// The scope of the symbol's first declaration. Merged TypeScript symbols
     /// may have additional declarations in other scopes.
+    #[inline]
     pub fn scope_of_symbol(&self, id: SymbolId) -> ScopeId {
         self.declaration(self.symbol(id).declaration).scope
     }
 
-    /// Iterates the ids of every declaration of `id`, in source order.
-    pub fn declaration_ids(&self, id: SymbolId) -> DeclarationIdIterator<'_> {
-        let additional = self
-            .redeclarations
+    #[inline]
+    fn is_redeclared(&self, id: SymbolId) -> bool {
+        let index = id.index();
+        self.redeclared
+            .get(index >> 6)
+            .is_some_and(|&word| (word & (1u64 << (index & 63))) != 0)
+    }
+
+    fn mark_redeclared(&mut self, id: SymbolId) {
+        let index = id.index();
+        let word = index >> 6;
+        if word >= self.redeclared.len() {
+            self.redeclared.resize(word + 1, 0);
+        }
+        self.redeclared[word] |= 1u64 << (index & 63);
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn redeclaration_slice(&self, id: SymbolId) -> &[DeclarationId] {
+        self.redeclarations
             .get(&id)
-            .map_or(&[][..], |declarations| declarations.as_slice());
+            .map_or(&[][..], |declarations| declarations.as_slice())
+    }
+
+    /// Iterates the ids of every declaration of `id`, in source order.
+    #[inline]
+    pub fn declaration_ids(&self, id: SymbolId) -> DeclarationIdIterator<'_> {
+        let additional = if self.is_redeclared(id) {
+            self.redeclaration_slice(id)
+        } else {
+            &[]
+        };
         DeclarationIdIterator {
             first: Some(self.symbol(id).declaration),
             additional: additional.iter().copied(),
@@ -130,6 +168,7 @@ impl<'a> ScopeModel<'a> {
     }
 
     /// Every declaration of `id`, in source order. Usually a single element.
+    #[inline]
     pub fn declarations(
         &self,
         id: SymbolId,
@@ -139,6 +178,7 @@ impl<'a> ScopeModel<'a> {
 
     /// Every definite or possible use retained from Semantic, in source order.
     /// An uncertain reference may occur in more than one symbol's list.
+    #[inline]
     pub fn uses(&self, id: SymbolId) -> &[ReferenceId] {
         &self.uses[id]
     }
@@ -146,6 +186,7 @@ impl<'a> ScopeModel<'a> {
     /// A binding owned by this lexical scope. Hoisting declarations are only
     /// recorded at their hoist target; passing-through hoisting occurrences
     /// and TypeScript source-export and member views are not retained by this model.
+    #[inline]
     pub fn binding(&self, scope: ScopeId, name: &[u8]) -> Option<SymbolId> {
         self.scope_maps[scope].get(name).copied()
     }
@@ -176,10 +217,11 @@ impl<'a> ScopeModel<'a> {
     }
 
     /// Iterates every `(id, reference)` pair in source order.
+    #[inline]
     pub fn iter_references(&self) -> ReferenceIterator<'_> {
         ReferenceIterator {
             references: &self.references,
-            node_semantic: &self.node_semantic,
+            node_semantic: Some(&self.node_semantic),
             index: 0,
         }
     }
@@ -205,7 +247,7 @@ impl<'a> ScopeModel<'a> {
     pub fn grow_to(&mut self, node_count: usize) {
         // Never truncate indexes when an already registered node is reused.
         if node_count > self.node_semantic.len() {
-            self.node_semantic.resize(node_count, NodeSemanticId::None);
+            self.node_semantic.resize(node_count, NodeSemanticId::NONE);
         }
     }
 
@@ -248,15 +290,17 @@ impl<'a> ScopeModel<'a> {
                 .entry(symbol)
                 .or_insert_with(|| ArenaVec::new_in(self.declarations.bump()))
                 .push(declaration);
+            self.mark_redeclared(symbol);
             symbol
         } else {
             let symbol = self.symbols.next_idx();
+            let allocator = self.symbols.bump();
             self.symbols.push(Symbol {
                 name: previous.map_or(name.into(), |symbol| self.symbol(symbol).name),
                 flags,
                 declaration,
             });
-            self.uses.push(ArenaVec::new_in(self.symbols.bump()));
+            self.uses.push(ArenaVec::new_in(allocator));
             self.scope_maps[scope].insert(text.as_bytes(), symbol);
             symbol
         };
@@ -266,8 +310,8 @@ impl<'a> ScopeModel<'a> {
             scope,
             flags,
         });
-        debug_assert_eq!(self.node_semantic[node], NodeSemanticId::None);
-        self.node_semantic[node] = NodeSemanticId::Symbol(symbol);
+        debug_assert!(self.node_semantic[node].is_none());
+        self.node_semantic[node] = NodeSemanticId::from_symbol(symbol);
         symbol
     }
 
@@ -297,8 +341,8 @@ impl<'a> ScopeModel<'a> {
         );
         let id = self.references.next_idx();
         self.references.push(reference);
-        debug_assert_eq!(self.node_semantic[node], NodeSemanticId::None);
-        self.node_semantic[node] = NodeSemanticId::Reference(id);
+        debug_assert!(self.node_semantic[node].is_none());
+        self.node_semantic[node] = NodeSemanticId::from_reference(id);
         if let Some(symbol) = target {
             self.uses[symbol].push(id);
         }
@@ -351,11 +395,10 @@ impl ScopeModel<'_> {
         });
         self.scope_maps
             .push(ScopeMap::new_in(self.scopes.list.bump()));
-        debug_assert!(matches!(
-            self.node_semantic[owner],
-            NodeSemanticId::None | NodeSemanticId::Scope(_)
-        ));
-        self.node_semantic[owner] = NodeSemanticId::Scope(id);
+        debug_assert!(
+            self.node_semantic[owner].is_none() || self.node_semantic[owner].scope().is_some()
+        );
+        self.node_semantic[owner] = NodeSemanticId::from_scope(id);
         if kind == ScopeKind::FunctionBody {
             self.scopes.list[parent].function_body = Some(id);
         }
@@ -402,13 +445,12 @@ impl ScopeModel<'_> {
         self.grow_to(owner.index() + 1);
         if original.node != owner {
             debug_assert_eq!(self.scope_of(original.node), Some(scope));
-            self.node_semantic[original.node] = NodeSemanticId::None;
+            self.node_semantic[original.node] = NodeSemanticId::NONE;
         }
-        debug_assert!(matches!(
-            self.node_semantic[owner],
-            NodeSemanticId::None | NodeSemanticId::Scope(_)
-        ));
-        self.node_semantic[owner] = NodeSemanticId::Scope(scope);
+        debug_assert!(
+            self.node_semantic[owner].is_none() || self.node_semantic[owner].scope().is_some()
+        );
+        self.node_semantic[owner] = NodeSemanticId::from_scope(scope);
         if original.kind == ScopeKind::FunctionBody && kind != ScopeKind::FunctionBody {
             self.scopes.list[parent].function_body = None;
         } else if kind == ScopeKind::FunctionBody {
@@ -531,7 +573,7 @@ impl ScopeModel<'_> {
             self.scopes.list[parent].function_body = None;
         }
         self.scopes.list[scope].active = false;
-        self.node_semantic[original.node] = NodeSemanticId::None;
+        self.node_semantic[original.node] = NodeSemanticId::NONE;
     }
 
     /// Refresh inherited hoist targets in a changed scope's branch without changing bindings.
