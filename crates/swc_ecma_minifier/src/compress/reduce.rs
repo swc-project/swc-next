@@ -2655,12 +2655,17 @@ pub(super) fn sorted_references(
     order: &TreeOrder,
     semantic: &Semantic<'_>,
 ) -> Vec<(u32, ReferenceId)> {
-    let mut references: Vec<_> = semantic
-        .iter_references()
-        .map(|entry| (order.extent(entry.reference.node).start, entry.id))
-        .collect();
+    let mut references = Vec::new();
+    let mut sorted = true;
+    let mut prev = 0;
+    for entry in semantic.iter_references() {
+        let start = order.extent(entry.reference.node).start;
+        sorted &= start >= prev;
+        prev = start;
+        references.push((start, entry.id));
+    }
     // References are listed in tree order.
-    if !references.is_sorted_by_key(|entry| entry.0) {
+    if !sorted {
         references.sort_unstable_by_key(|entry| entry.0);
     }
     references
