@@ -3,4 +3,5 @@ typescript microsoft/TypeScript 7141cc0b494f07bdb0171029644c51ac451e267f
 babel babel/babel ab263aa580b7d5dfd995018a2bf7cf614c50e2da
 estree-conformance oxc-project/estree-conformance 3bb57b043c7df8e2001cdf5125bfcf8ab3588a14
 swc swc-project/swc 49957544a2049c4a57ff5ec7ff40387f0f3f7436
+terser terser/terser bd270d079070403e398df8a3b6652de0ed4dcc20
 prettier prettier/prettier deda65fd47c285b974e2a4397f26a33cfc1746b8 fixed

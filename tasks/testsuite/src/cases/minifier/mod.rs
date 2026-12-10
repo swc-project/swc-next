@@ -112,12 +112,6 @@ impl MinifierFixture {
 }
 
 #[derive(Deserialize)]
-struct TestDefaults {
-    #[serde(default)]
-    defaults: bool,
-}
-
-#[derive(Deserialize)]
 #[serde(untagged)]
 enum MangleConfigFile {
     Bool(bool),
@@ -136,14 +130,11 @@ struct MangleConfigObject {
     toplevel: bool,
 }
 
-fn read_mangle(path: &Path) -> io::Result<Option<MangleOptions>> {
-    let Some(source) = read_optional(path)? else {
-        return Ok(None);
+pub(super) fn parse_mangle_value(value: Value) -> Option<MangleOptions> {
+    let Ok(config) = serde_json::from_value::<MangleConfigFile>(value) else {
+        return Some(MangleOptions::default());
     };
-    let Ok(config) = serde_json::from_str::<MangleConfigFile>(&source) else {
-        return Ok(Some(MangleOptions::default()));
-    };
-    Ok(match config {
+    match config {
         MangleConfigFile::Bool(false) => None,
         MangleConfigFile::Bool(true) => Some(MangleOptions::default()),
         MangleConfigFile::Object(obj) => Some(MangleOptions {
@@ -153,24 +144,46 @@ fn read_mangle(path: &Path) -> io::Result<Option<MangleOptions>> {
             reserved: obj.reserved,
             top_level: obj.toplevel,
         }),
-    })
+    }
+}
+
+fn read_mangle(path: &Path) -> io::Result<Option<MangleOptions>> {
+    let Some(source) = read_optional(path)? else {
+        return Ok(None);
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&source) else {
+        return Ok(Some(MangleOptions::default()));
+    };
+    Ok(parse_mangle_value(value))
+}
+
+pub(super) fn parse_config_value(value: Value) -> TerserCompressorOptions {
+    let defaults = value
+        .as_object()
+        .and_then(|obj| obj.get("defaults"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let Ok(mut config) = serde_json::from_value::<TerserCompressorOptions>(value) else {
+        return TerserCompressorOptions {
+            defaults: false,
+            ..TerserCompressorOptions::default()
+        };
+    };
+    config.defaults = defaults;
+    config
 }
 
 /// Reads the nearest `config.json` within the suite, as SWC does.
 fn read_config(suite_root: &Path, case_dir: &Path) -> io::Result<TerserCompressorOptions> {
     for dir in case_dir.ancestors() {
         if let Some(source) = read_optional(&dir.join("config.json"))? {
-            let Ok(mut config) = serde_json::from_str::<TerserCompressorOptions>(&source) else {
+            let Ok(value) = serde_json::from_str::<Value>(&source) else {
                 return Ok(TerserCompressorOptions {
                     defaults: false,
                     ..TerserCompressorOptions::default()
                 });
             };
-            let test_defaults: TestDefaults =
-                serde_json::from_str(&source).map_err(io::Error::other)?;
-            // SWC's test runner overrides `defaults` to `false` when omitted.
-            config.defaults = test_defaults.defaults;
-            return Ok(config);
+            return Ok(parse_config_value(value));
         }
         if dir == suite_root {
             break;
@@ -183,7 +196,7 @@ fn read_config(suite_root: &Path, case_dir: &Path) -> io::Result<TerserCompresso
 }
 
 /// Maps SWC's compress options to this minifier's options.
-fn minifier_options(config: TerserCompressorOptions) -> MinifierOptions {
+pub(super) fn minifier_options(config: TerserCompressorOptions) -> MinifierOptions {
     let defaults = config.defaults;
     let unused = config.unused.unwrap_or(defaults);
     let reduce_vars = config.reduce_vars.unwrap_or(defaults);

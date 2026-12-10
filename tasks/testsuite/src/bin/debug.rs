@@ -109,10 +109,7 @@ fn main() {
         },
         RunnerName::MinifierSnapshot => match args.case {
             CaseSet::Swc => run_filtered::<MinifierSnapshotRunner, SwcMinifierCase>(&args.filter),
-            CaseSet::Terser => {
-                run_filtered::<MinifierSnapshotRunner, TerserMinifierCase>(&args.filter)
-            }
-            _ => Err("`minifier-snapshot` runner requires `--case swc` or `--case terser`".into()),
+            _ => Err("`minifier-snapshot` runner requires `--case swc`".into()),
         },
         RunnerName::MinifierExec => match args.case {
             CaseSet::Swc => run_filtered::<MinifierExecRunner, SwcMinifierCase>(&args.filter),
