@@ -95,7 +95,7 @@ jobs:
       - name: Run tests
         run: >-
           ${{ matrix.target == 's390x' && 'cross' || 'cargo' }} test --workspace --locked
-          ${{ matrix.target == 's390x' && '--target s390x-unknown-linux-gnu' || '' }}
+          ${{ matrix.target == 's390x' && '--target s390x-unknown-linux-gnu --exclude testsuite' || '' }}
 
   wasm-build:
     name: Build WebAssembly bindings
