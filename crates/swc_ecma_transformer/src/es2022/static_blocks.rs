@@ -113,7 +113,7 @@ fn transform_supporting_non_extensible_class(
     class: Class,
     name: Option<InferredName>,
     layout: &ClassLayout,
-    names: &mut UidGenerator<'_>,
+    names: &mut UidGenerator,
     ctx: &mut TransformCtx<'_, '_>,
 ) -> Option<Expr> {
     let body = class.body(ctx.ast());
@@ -648,7 +648,7 @@ fn static_property(element: ClassElement, ast: &Ast<'_>) -> Option<PropertyDefin
 /// ```
 fn transform_class_as_private_fields(
     body: ClassBody,
-    names: &mut UidGenerator<'_>,
+    names: &mut UidGenerator,
     ctx: &mut TransformCtx<'_, '_>,
 ) {
     let mut index = 0;
@@ -809,31 +809,32 @@ impl ClassLayout {
     }
 }
 
-fn private_names<'a>(body: ClassBody, ctx: &TransformCtx<'_, 'a>) -> UidGenerator<'a> {
-    let mut names = UidGenerator::new(ctx.ast().allocator());
-    for member in ctx.container_class_body(body) {
-        let key = match ctx.ast().class_element_data(member) {
-            swc_next_ecma_ast::ClassElementData::PropertyDefinition(property) => {
-                property.key(ctx.ast())
-            }
-            swc_next_ecma_ast::ClassElementData::MethodDefinition(method) => method.key(ctx.ast()),
-            swc_next_ecma_ast::ClassElementData::TsMethodDefinition(property) => {
-                property.key(ctx.ast())
-            }
+fn private_names(body: ClassBody, ctx: &mut TransformCtx<'_, '_>) -> UidGenerator {
+    let mut names = UidGenerator::new();
+    let members: Vec<_> = ctx.container_class_body(body).collect();
+    let (ast, interner) = ctx.ast_and_interner();
+    for member in members {
+        let key = match ast.class_element_data(member) {
+            swc_next_ecma_ast::ClassElementData::PropertyDefinition(property) => property.key(ast),
+            swc_next_ecma_ast::ClassElementData::MethodDefinition(method) => method.key(ast),
+            swc_next_ecma_ast::ClassElementData::TsMethodDefinition(property) => property.key(ast),
             _ => continue,
         };
         if let Some(id) = key
-            .as_expr(ctx.ast())
-            .and_then(|expr| expr.as_private_identifier(ctx.ast()))
+            .as_expr(ast)
+            .and_then(|expr| expr.as_private_identifier(ast))
         {
-            names.observe(ctx.ast().get_utf8(id.name(ctx.ast())).as_bytes());
+            names.observe_utf8(ast, interner, id.name(ast));
         }
     }
     names
 }
 
-fn private_name(names: &mut UidGenerator<'_>, ctx: &mut TransformCtx<'_, '_>) -> PropertyKey {
-    let name = ctx.ast.add_utf8(names.next_name("_", 2));
+fn private_name(names: &mut UidGenerator, ctx: &mut TransformCtx<'_, '_>) -> PropertyKey {
+    let name = {
+        let (ast, interner) = ctx.ast_and_interner();
+        names.next_name(ast, interner, "_", 2)
+    };
     PropertyKey::Expr(Expr::PrivateIdentifier(
         ctx.add_node(|ast| ast.private_identifier(DUMMY_SP, name)),
     ))

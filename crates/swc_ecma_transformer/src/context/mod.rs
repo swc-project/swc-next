@@ -11,7 +11,7 @@ pub(crate) use container::{Container, ContainerOwner, ContainerOwnerChild};
 pub(crate) use semantic::BoundIdentifier;
 pub(crate) use statement_injector::StatementInjector;
 
-use crate::{helpers::Helpers, uid::UidGenerator};
+use crate::{helpers::Helpers, intern::StringInterner, uid::UidGenerator};
 use swc_next_ecma_semantic::{ScopeModel, SymbolFlags};
 
 /// Configuration, caches and pending work for a single transform.
@@ -24,11 +24,12 @@ pub(crate) struct TransformerState<'a> {
     pub(crate) statement_injector: StatementInjector,
     pub(crate) container: Container,
     pub(crate) comments: CommentState,
-    pub(crate) used_names: Option<UidGenerator<'a>>,
+    pub(crate) interner: StringInterner<'a>,
+    pub(crate) used_names: Option<UidGenerator>,
 }
 
 impl<'a> TransformerState<'a> {
-    pub(crate) fn new(semantic: ScopeModel<'a>) -> Self {
+    pub(crate) fn new(semantic: ScopeModel<'a>, interner: StringInterner<'a>) -> Self {
         Self {
             path: Vec::with_capacity(64),
             scope_stack: Vec::with_capacity(64),
@@ -37,6 +38,7 @@ impl<'a> TransformerState<'a> {
             statement_injector: Default::default(),
             container: Default::default(),
             comments: Default::default(),
+            interner,
             used_names: None,
         }
     }
@@ -58,6 +60,10 @@ impl<'c, 'a> TransformCtx<'c, 'a> {
 
     pub fn ast(&self) -> &Ast<'a> {
         self.ast
+    }
+
+    pub(crate) fn ast_and_interner(&mut self) -> (&mut Ast<'a>, &mut StringInterner<'a>) {
+        (self.ast, &mut self.state.interner)
     }
 
     pub(crate) fn current_scope(&self) -> ScopeId {

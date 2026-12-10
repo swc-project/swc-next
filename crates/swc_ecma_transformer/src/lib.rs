@@ -16,6 +16,7 @@ use crate::{
 
 mod context;
 mod helpers;
+mod intern;
 mod uid;
 
 pub mod assumptions;
@@ -99,12 +100,20 @@ impl Transformer {
 struct MultiPassTransformer<'ctx, 'a> {
     ctx: &'ctx mut AstCtx<'a>,
     semantic: Semantic<'a>,
+    interner: intern::StringInterner<'a>,
 }
 
 impl<'ctx, 'a> MultiPassTransformer<'ctx, 'a> {
     fn new(analyzed: SemanticAst<'a, &'ctx mut AstCtx<'a>>) -> Self {
         let (ctx, semantic) = analyzed.into_parts();
-        Self { ctx, semantic }
+        // SAFETY: Only reads arena allocator and source length.
+        let ast = unsafe { ctx.ast() };
+        let interner = intern::StringInterner::new(ast.allocator(), ast.source().len());
+        Self {
+            ctx,
+            semantic,
+            interner,
+        }
     }
 
     fn analyze(&mut self) {
@@ -126,9 +135,13 @@ impl ECMAScriptTransformer {
         multi_pass: MultiPassTransformer<'_, 'a>,
         options: &TransformerOptions,
     ) -> ScopeModel<'a> {
-        let MultiPassTransformer { ctx: ast, semantic } = multi_pass;
+        let MultiPassTransformer {
+            ctx: ast,
+            semantic,
+            interner,
+        } = multi_pass;
         let program = ast.root_program();
-        let state = TransformerState::new(ScopeModel::new(semantic));
+        let state = TransformerState::new(ScopeModel::new(semantic), interner);
         let mut transformer = Self {
             es2019: es2019::ES2019::new(options.es2019),
             es2022: es2022::ES2022::new(options.es2022),

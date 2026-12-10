@@ -134,26 +134,29 @@ impl TransformCtx<'_, '_> {
     /// // Reserve _temp3 immediately so another allocation cannot reuse it; no binding is registered yet.
     /// ```
     pub fn generate_name(&mut self, base: &str, start_suffix: u64) -> AstUtf8 {
+        let ast = &mut *self.ast;
+        let interner = &mut self.state.interner;
+        let semantic = &self.state.semantic;
         let names = self.state.used_names.get_or_insert_with(|| {
-            let mut names = UidGenerator::new(self.ast.allocator());
-            for entry in self.state.semantic.iter_symbols() {
-                names.observe(self.ast.get_wtf8(entry.symbol.name).as_bytes());
+            let mut names = UidGenerator::new();
+            for entry in semantic.iter_symbols() {
+                names.observe_wtf8(ast, interner, entry.symbol.name);
             }
             // Merged TypeScript declarations can have different source names
             // while sharing a canonical symbol, notably default exports.
-            for entry in self.state.semantic.iter_declarations() {
+            for entry in semantic.iter_declarations() {
                 if let NodeKindData::BindingIdentifier(identifier) =
-                    self.ast.kind_data(entry.declaration.node)
+                    ast.kind_data(entry.declaration.node)
                 {
-                    names.observe(self.ast.get_utf8(identifier.name(self.ast)).as_bytes());
+                    names.observe_utf8(ast, interner, identifier.name(ast));
                 }
             }
-            for entry in self.state.semantic.iter_references() {
-                names.observe(self.ast.get_utf8(entry.reference.name).as_bytes());
+            for entry in semantic.iter_references() {
+                names.observe_utf8(ast, interner, entry.reference.name);
             }
             names
         });
-        self.ast.add_utf8(names.next_name(base, start_suffix))
+        names.next_name(ast, interner, base, start_suffix)
     }
 }
 

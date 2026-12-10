@@ -34,18 +34,19 @@ impl MultiPassTransformer<'_, '_> {
         // obtains all handles from this AST and preserves their ownership and validity.
         let ast = unsafe { self.ctx.ast_mut() };
         let semantic = &self.semantic;
+        let interner = &mut self.interner;
         let implicit_roots = bindings.implicit_roots();
-        let mut uid = UidGenerator::new(ast.allocator());
+        let mut uid = UidGenerator::new();
         for entry in semantic.iter_symbols() {
-            uid.observe(ast.get_wtf8(entry.symbol.name).as_bytes());
+            uid.observe_wtf8(ast, interner, entry.symbol.name);
         }
         for entry in semantic.iter_references() {
-            uid.observe(ast.get_utf8(entry.reference.name).as_bytes());
+            uid.observe_utf8(ast, interner, entry.reference.name);
         }
         for name in implicit_roots.into_iter().flatten() {
-            uid.observe(name.as_bytes());
+            uid.observe_str(interner, name);
         }
-        let mut lowerer = lower::JsxLowerer::new(options, bindings, uid, source_path);
+        let mut lowerer = lower::JsxLowerer::new(options, bindings, interner, uid, source_path);
         lowerer.set_runtime_import_anchor(runtime_import_anchor);
         {
             let mut visitor = lower::JsxVisitor::new(ast, &mut lowerer);
