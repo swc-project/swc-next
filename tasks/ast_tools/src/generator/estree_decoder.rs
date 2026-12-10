@@ -14,13 +14,65 @@ const OUTPUT_DIR: &str = "packages/protocol/ast";
 const PIFE_START: &str = "/* @swc-next-pife-start */";
 const PIFE_END: &str = "/* @swc-next-pife-end */";
 
-// TypeScript keeps common small node bodies in a dense hot dispatcher with an
-// O(1) V8 jump table. Identical Identifier kinds share one case, and TSX hot
-// nodes are included so `node` stays monomorphic (`nodeHot`) across TS and TSX.
+// Common JS/JSX node bodies kept in a dense hot dispatcher with an O(1) V8 jump
+// table so rare cold AST nodes never deoptimize or bloat the hot loop.
+const HOT_JS_NODE_KINDS: &[&str] = &[
+    "IdentifierReference",
+    "IdentifierName",
+    "BindingIdentifier",
+    "LabelIdentifier",
+    "MemberExpression",
+    "CallExpression",
+    "ObjectProperty",
+    "StringLiteral",
+    "VariableDeclarator",
+    "VariableDeclaration",
+    "ObjectExpression",
+    "ExpressionStatement",
+    "BinaryExpression",
+    "NumericLiteral",
+    "ReturnStatement",
+    "FunctionBody",
+    "BlockStatement",
+    "IfStatement",
+    "AssignmentExpression",
+    "UnaryExpression",
+    "ThisExpression",
+    "LogicalExpression",
+    "ConditionalExpression",
+    "ArrayExpression",
+    "ParenthesizedExpression",
+    "Function",
+    "ArrowFunctionExpression",
+    "FormalParameter",
+    "NewExpression",
+    "UpdateExpression",
+    "PropertyDefinition",
+    "MethodDefinition",
+    "TemplateLiteral",
+    "TemplateElement",
+    "SpreadElement",
+    "ChainExpression",
+    "BindingProperty",
+    "BooleanLiteral",
+    "NullLiteral",
+    "JsxElement",
+    "JsxOpeningElement",
+    "JsxClosingElement",
+    "JsxIdentifier",
+    "JsxAttribute",
+    "JsxExpressionContainer",
+    "JsxText",
+];
+
+// TypeScript keeps common node bodies in a dense hot dispatcher with an O(1) V8
+// jump table. Identical Identifier kinds share one case, and TSX hot nodes are
+// included so `node` stays monomorphic (`nodeHot`) across TS and TSX.
 const HOT_TS_NODE_KINDS: &[&str] = &[
     "IdentifierReference",
     "IdentifierName",
     "BindingIdentifier",
+    "LabelIdentifier",
     "MemberExpression",
     "CallExpression",
     "ObjectProperty",
@@ -33,6 +85,7 @@ const HOT_TS_NODE_KINDS: &[&str] = &[
     "BinaryExpression",
     "TsTypeReference",
     "NumericLiteral",
+    "ArrowFunctionExpression",
     "JsxIdentifier",
     "ImportSpecifier",
     "ArrayExpression",
@@ -58,6 +111,15 @@ const HOT_TS_NODE_KINDS: &[&str] = &[
     "JsxElement",
     "JsxOpeningElement",
     "JsxClosingElement",
+    "YieldExpression",
+    "TemplateElement",
+    "Function",
+    "TemplateLiteral",
+    "SpreadElement",
+    "TsUnionType",
+    "ExportNamedDeclaration",
+    "ChainExpression",
+    "BindingProperty",
 ];
 
 pub fn estree_decoder(schema: &Schema) -> Vec<RawOutput> {
@@ -120,13 +182,20 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
     }
     output.push_str(&PREAMBLE.replace("__ENUMS__", enums.trim_end()));
     output.push('\n');
+
+    let hot_list = if is_ts {
+        HOT_TS_NODE_KINDS
+    } else {
+        HOT_JS_NODE_KINDS
+    };
     let mut hot_cases = String::new();
-    let mut all_cases = String::new();
+    let mut cold_cases = String::new();
     let mut formal_param_fn = String::new();
     let mut formal_param_kind: Option<usize> = None;
     let mut hot_kind_map = [0u8; 256];
     let mut next_hot_slot: u8 = 2; // 0 = cold, 1 = merged Identifier kinds
     let mut ident_emitted = false;
+
     for (kind, ty) in schema
         .types
         .iter()
@@ -143,41 +212,36 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
             formal_param_kind = Some(kind);
             write_formal_parameter_fn(&mut formal_param_fn, ty, schema, is_ts);
         }
-        if is_ts {
-            write_node_case(&mut all_cases, kind, ty, schema, true);
-            if ty.name != "FormalParameter" && HOT_TS_NODE_KINDS.contains(&ty.name.as_str()) {
-                if matches!(
-                    ty.name.as_str(),
-                    "IdentifierReference" | "BindingIdentifier" | "IdentifierName"
-                ) {
-                    hot_kind_map[kind] = 1;
-                    if !ident_emitted {
-                        write_node_case(&mut hot_cases, 1, ty, schema, true);
-                        ident_emitted = true;
-                    }
-                } else {
-                    let slot = next_hot_slot;
-                    next_hot_slot += 1;
-                    hot_kind_map[kind] = slot;
-                    write_node_case(&mut hot_cases, slot as usize, ty, schema, true);
+        if ty.name != "FormalParameter" && hot_list.contains(&ty.name.as_str()) {
+            if matches!(
+                ty.name.as_str(),
+                "IdentifierReference" | "BindingIdentifier" | "IdentifierName" | "LabelIdentifier"
+            ) {
+                hot_kind_map[kind] = 1;
+                if !ident_emitted {
+                    write_node_case(&mut hot_cases, 1, ty, schema, is_ts, "nodeHot");
+                    ident_emitted = true;
                 }
+            } else {
+                let slot = next_hot_slot;
+                next_hot_slot += 1;
+                hot_kind_map[kind] = slot;
+                write_node_case(&mut hot_cases, slot as usize, ty, schema, is_ts, "nodeHot");
             }
         } else {
-            write_node_case(&mut all_cases, kind, ty, schema, false);
+            write_node_case(&mut cold_cases, kind, ty, schema, is_ts, "node");
         }
     }
 
-    if is_ts {
-        output.push_str("const DEEP_AST = {};\n");
-        output.push_str("const HOT_KIND_MAP = new Uint8Array([");
-        for (i, slot) in hot_kind_map.iter().enumerate() {
-            if i > 0 {
-                output.push(',');
-            }
-            write!(output, "{slot}").unwrap();
+    output.push_str("const HOT_KIND_MAP = new Uint8Array([");
+    for (i, slot) in hot_kind_map.iter().enumerate() {
+        if i > 0 {
+            output.push(',');
         }
-        output.push_str("]);\n");
+        write!(output, "{slot}").unwrap();
     }
+    output.push_str("]);\n");
+
     output.push_str(DECODE_HELPERS);
     output.push_str(MODULE_STATE_AND_ARRAY_HELPERS);
     if is_ts {
@@ -192,50 +256,47 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
             JS_FORMAL_PARAMETERS_HELPER.to_string()
         }),
     );
-    if is_ts {
-        let hot_dispatch =
-            format!("\nconst nodeHot = ({PIFE_START} function nodeHot(index, typeOverride)");
-        output.push_str(
-            &NODE_PREAMBLE
-                .replace("  function node(index)", &hot_dispatch)
-                .replace(
-                    "switch (bytes[kinds + index]) {",
-                    "switch (HOT_KIND_MAP[bytes[kinds + index]]) {",
-                ),
-        );
-        output.push_str(&hot_cases.replace("node(", "nodeHot("));
-        output.push_str(HOT_POSTAMBLE);
-        writeln!(output, "}} {PIFE_END});").unwrap();
-        output.push_str(&NODE_PREAMBLE.replace(
-            "  function node(index)",
-            &format!("\nconst nodeAll = ({PIFE_START} function nodeAll(index, typeOverride)"),
-        ));
-        output.push_str(&all_cases);
-    } else {
-        let dispatch = format!("\nconst node = ({PIFE_START} function node(index)");
-        output.push_str(&NODE_PREAMBLE.replace("  function node(index)", &dispatch));
-        output.push_str(&all_cases);
-    }
-    output.push_str(NODE_POSTAMBLE);
+
+    // Hot dispatcher (1 parameter `index` in both JS and TS)
+    writeln!(
+        output,
+        "\nconst nodeHot = ({PIFE_START} function nodeHot(index) {{"
+    )
+    .unwrap();
+    output.push_str(HOT_NODE_PREAMBLE);
+    output.push_str(&hot_cases);
+    output.push_str(HOT_NODE_POSTAMBLE);
     writeln!(output, "}} {PIFE_END});").unwrap();
+
+    // Cold dispatcher (only non-hot kinds; delegates hot kinds in deep-tree fallback mode)
     if is_ts {
-        output.push_str("\nlet node = nodeHot;\nlet coldDepth = 0;\n\n");
+        writeln!(
+            output,
+            "\nconst nodeCold = ({PIFE_START} function nodeCold(index, typeOverride) {{"
+        )
+        .unwrap();
     } else {
-        output.push('\n');
+        writeln!(
+            output,
+            "\nconst nodeCold = ({PIFE_START} function nodeCold(index) {{"
+        )
+        .unwrap();
     }
+    output.push_str(COLD_NODE_PREAMBLE);
+    output.push_str(&cold_cases);
+    output.push_str(COLD_NODE_POSTAMBLE);
+    writeln!(output, "}} {PIFE_END});").unwrap();
+
+    output.push_str("\nlet node = nodeHot;\nlet unknownAstError = null;\n\n");
+
     writeln!(
         output,
         "export const {name} = ({PIFE_START} function {name}(buffer, src, options) {{"
     )
     .unwrap();
-    output.push_str(DECODE_PREAMBLE);
-    if is_ts {
-        output.push_str(TS_DECODE_PROGRAM);
-    } else {
-        output.push_str(JS_DECODE_PROGRAM);
-    }
-    output.push_str(DECODE_TAIL);
+    output.push_str(DECODE_ENTRY_BODY);
     writeln!(output, "}} {PIFE_END});").unwrap();
+
     // Assign indices from the same filtered table used to emit the 1D enum arrays.
     for (index, (enum_name, _)) in decoder_enums.iter().enumerate() {
         output = output.replace(
@@ -256,24 +317,31 @@ fn write_node_case(
     ast: &AstStruct,
     schema: &Schema,
     is_ts: bool,
+    child_fn: &str,
 ) {
-    writeln!(output, "      case {kind}: {{").unwrap();
-    write_node_body(output, ast, schema, is_ts);
-    writeln!(output, "        break;\n      }}").unwrap();
+    writeln!(output, "    case {kind}: {{").unwrap();
+    write_node_body(output, ast, schema, is_ts, child_fn);
+    writeln!(output, "      break;\n    }}").unwrap();
 }
 
-fn write_node_body(output: &mut String, ast: &AstStruct, schema: &Schema, is_ts: bool) {
+fn write_node_body(
+    output: &mut String,
+    ast: &AstStruct,
+    schema: &Schema,
+    is_ts: bool,
+    child_fn: &str,
+) {
     if ast.name == "FormalParameters" {
         if is_ts {
-            output.push_str("        result = { params: formalParameters(index, NULL) };\n");
+            output.push_str("      result = { params: formalParameters(index, NULL) };\n");
         } else {
-            output.push_str("        result = { params: formalParameters(index) };\n");
+            output.push_str("      result = { params: formalParameters(index) };\n");
         }
         return;
     }
     if ast.name == "RegExpLiteral" {
         output.push_str(
-            "        const separator = sourceBytes === undefined ? source.lastIndexOf(\"/\", end - 1) : 0;\n",
+            "      const separator = sourceBytes === undefined ? source.lastIndexOf(\"/\", end - 1) : 0;\n",
         );
     }
 
@@ -360,7 +428,7 @@ fn write_node_body(output: &mut String, ast: &AstStruct, schema: &Schema, is_ts:
                     "start"
                 };
                 format!(
-                    "sourceBytes === undefined && {name_start} < sourceLength ? source.slice({span_start}, end) : str({name_start}, {name_end})"
+                    "(sourceBytes === undefined && (s = {name_start}) < sourceLength ? sliceSource({span_start}, end) : str({name_start}, {name_end}))"
                 )
             }
             ("StringLiteral", "value")
@@ -376,21 +444,21 @@ fn write_node_body(output: &mut String, ast: &AstStruct, schema: &Schema, is_ts:
                     _ => ("start", "end"),
                 };
                 format!(
-                    "((s = {value_start}) === (e = {value_end}) ? \"\" : sourceBytes === undefined && s < sourceLength ? source.slice({slice_start}, {slice_end}) : str(s, e))"
+                    "((s = {value_start}) === (e = {value_end}) ? \"\" : sourceBytes === undefined && s < sourceLength ? sliceSource({slice_start}, {slice_end}) : str(s, e))"
                 )
             }
             ("StringLiteral", "raw") => {
                 let raw_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
                 let raw_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 format!(
-                    "sourceBytes === undefined ? source.slice(start, end) : ((s = {raw_start}) === (e = {raw_end}) ? JSON.stringify(f_value) : str(s, e))"
+                    "(sourceBytes === undefined ? source.slice(start, end) : ((s = {raw_start}) === (e = {raw_end}) ? JSON.stringify(f_value) : str(s, e)))"
                 )
             }
             ("NumericLiteral", "raw") => {
                 let raw_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
                 let raw_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 format!(
-                    "sourceBytes === undefined ? source.slice(start, end) : ((s = {raw_start}) === NULL || s === (e = {raw_end}) ? String(f_value) : str(s, e))"
+                    "(sourceBytes === undefined ? sliceSource(start, end) : ((s = {raw_start}) === NULL || s === (e = {raw_end}) ? String(f_value) : str(s, e)))"
                 )
             }
             ("TemplateElement", "raw") => {
@@ -401,31 +469,31 @@ fn write_node_body(output: &mut String, ast: &AstStruct, schema: &Schema, is_ts:
                 } else {
                     r#"source.slice(start, end).replace(/\r\n?/g, "\n")"#
                 };
-                format!("sourceBytes === undefined ? {from_source} : str({raw_start}, {raw_end})")
+                format!("(sourceBytes === undefined ? {from_source} : str({raw_start}, {raw_end}))")
             }
             ("JsxText", "value") => "source.slice(start, end)".into(),
             ("BigIntLiteral", "raw") => {
                 let raw_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
                 let raw_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 format!(
-                    "sourceBytes === undefined ? source.slice(start, end - 1) : str({raw_start}, {raw_end})"
+                    "(sourceBytes === undefined ? source.slice(start, end - 1) : str({raw_start}, {raw_end}))"
                 )
             }
             ("RegExpLiteral", "pattern") => {
                 let p_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
                 let p_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 format!(
-                    "sourceBytes === undefined ? source.slice(start + 1, separator) : str({p_start}, {p_end})"
+                    "(sourceBytes === undefined ? source.slice(start + 1, separator) : str({p_start}, {p_end}))"
                 )
             }
             ("RegExpLiteral", "flags") => {
                 let f_start = read_i32(&byte_loc, i32_loc.as_deref(), 0);
                 let f_end = read_i32(&byte_loc, i32_loc.as_deref(), 1);
                 format!(
-                    "sourceBytes === undefined ? source.slice(separator + 1, end) : str({f_start}, {f_end})"
+                    "(sourceBytes === undefined ? source.slice(separator + 1, end) : str({f_start}, {f_end}))"
                 )
             }
-            _ => read_expression(field_ty, schema, &byte_loc, i32_loc.as_deref()),
+            _ => read_expression(field_ty, schema, &byte_loc, i32_loc.as_deref(), child_fn),
         };
         let field_name = estree_field_name(&ast.name, &field.name);
         let word_pair = match field_ty {
@@ -461,7 +529,7 @@ fn write_node_body(output: &mut String, ast: &AstStruct, schema: &Schema, is_ts:
     if let Some(pure_raw) = call_pure_flag {
         writeln!(
             body,
-            "        if (pureCalls !== undefined && {pure_raw} !== 0) pureCalls.add(result);"
+            "      if (pureCalls !== undefined && {pure_raw} !== 0) pureCalls.add(result);"
         )
         .unwrap();
     }
@@ -471,9 +539,9 @@ fn write_node_body(output: &mut String, ast: &AstStruct, schema: &Schema, is_ts:
             .expect("extra fields need a payload pointer");
         let word = offset / 4;
         if word == 0 {
-            writeln!(output, "        extraId = _i32[payloadI32];").unwrap();
+            writeln!(output, "      extraId = _i32[payloadI32];").unwrap();
         } else {
-            writeln!(output, "        extraId = _i32[payloadI32 + {word}];").unwrap();
+            writeln!(output, "      extraId = _i32[payloadI32 + {word}];").unwrap();
         }
     }
     output.push_str(&body);
@@ -486,10 +554,16 @@ struct DecodedField {
     raw_i32: Option<String>,
 }
 
-fn read_expression(ty: &AstType, schema: &Schema, byte_loc: &str, i32_loc: Option<&str>) -> String {
+fn read_expression(
+    ty: &AstType,
+    schema: &Schema,
+    byte_loc: &str,
+    i32_loc: Option<&str>,
+    child_fn: &str,
+) -> String {
     match ty {
         AstType::Struct(_) | AstType::Enum(_) => {
-            format!("node({})", read_i32(byte_loc, i32_loc, 0))
+            format!("{child_fn}({})", read_i32(byte_loc, i32_loc, 0))
         }
         AstType::SubRange(range) => {
             let inner = &schema.types[range.inner_type_id];
@@ -597,25 +671,53 @@ fn read_u32(byte_loc: &str, i32_loc: Option<&str>) -> String {
 }
 
 fn write_generic_node(output: &mut String, name: &str, fields: &[DecodedField], is_ts: bool) {
+    let active_fields: Vec<&DecodedField> = fields
+        .iter()
+        .filter(|field| is_ts || !is_ts_field(name, &field.name))
+        .collect();
     write_object_literal(
         output,
         name,
-        fields
-            .iter()
-            .filter(|field| is_ts || !is_ts_field(name, &field.name)),
+        &active_fields,
         if is_ts { ts_extra_fields(name) } else { &[] },
-        8,
+        6,
     );
 }
 
-fn write_object_literal<'a>(
+fn expr_may_call_or_alloc(expr: &str) -> bool {
+    expr.contains("node")
+        || expr.contains("optional")
+        || expr.contains("source.slice")
+        || expr.contains("sliceSource(")
+        || expr.contains("str(")
+        || expr.contains("readF64(")
+        || expr.contains("formalParameters(")
+        || expr.contains("{ start:")
+}
+
+fn write_object_literal(
     output: &mut String,
     name: &str,
-    fields: impl Iterator<Item = &'a DecodedField>,
+    fields: &[&DecodedField],
     extras: &[(&str, &str)],
     indent: usize,
 ) {
     let padding = " ".repeat(indent);
+    // Evaluate all child calls and allocations bottom-up before allocating the
+    // parent JSObject so V8 eliminates write barriers and avoids Old-to-New GC refs.
+    let hoist = fields
+        .iter()
+        .any(|field| expr_may_call_or_alloc(&field.expression));
+    if hoist {
+        for field in fields {
+            writeln!(
+                output,
+                "{padding}const f_{} = {};",
+                field.name, field.expression
+            )
+            .unwrap();
+        }
+    }
     writeln!(
         output,
         "{padding}result = {{ type: \"{}\", start, end,",
@@ -623,7 +725,11 @@ fn write_object_literal<'a>(
     )
     .unwrap();
     for field in fields {
-        writeln!(output, "{padding}  {}: {},", field.name, field.expression).unwrap();
+        if hoist {
+            writeln!(output, "{padding}  {}: f_{},", field.name, field.name).unwrap();
+        } else {
+            writeln!(output, "{padding}  {}: {},", field.name, field.expression).unwrap();
+        }
     }
     for (field, value) in extras {
         writeln!(output, "{padding}  {field}: {value},").unwrap();
@@ -697,450 +803,483 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
     {
         let output = &mut body;
         match name {
-        "Program" => {
-            writeln!(output, "        const body = {};", combined_body_expression(fields)).unwrap();
-            output.push_str("        result = { type: \"Program\", start, end, sourceType, hashbang: f_hashbang, body };\n");
-        }
-        "FunctionBody" | "TsModuleBlock" => {
-            writeln!(
-                output,
-                "        result = {{ type: \"{}\", start, end, body: {} }};",
-                if name == "TsModuleBlock" {
-                    "TSModuleBlock"
-                } else {
-                    "BlockStatement"
-                },
-                combined_body_expression(fields)
-            )
-            .unwrap();
-        }
-        "FormalParameter" => {
-            if is_ts {
-                let (dec_start, dec_end) = field_word_pair(fields, "decorators");
-                writeln!(
-                    output,
-                    "        const decStart = {dec_start}, decEnd = {dec_end};"
-                )
-                .unwrap();
-                output.push_str(
-                    r#"        const pDecorators = decStart === decEnd ? null : nodeArray(decStart, decEnd);
-        if (f_initializer === null) {
-          f_pattern.optional = f_optional;
-          if (f_typeAnnotation !== null) f_pattern.typeAnnotation = f_typeAnnotation;
-          f_pattern.end = end;
-          if (pDecorators !== null) f_pattern.decorators = pDecorators;
-          result = f_pattern;
-        } else {
-          const left = f_pattern;
-          left.optional = f_optional;
-          if (f_typeAnnotation !== null) {
-            left.typeAnnotation = f_typeAnnotation;
-            left.end = f_typeAnnotation.end;
-          } else if (f_optional) {
-            left.end += 1;
-          }
-          result = {
-            type: "AssignmentPattern", start: left.start, end,
-            left, right: f_initializer,
-            decorators: pDecorators ?? [], optional: false, typeAnnotation: null,
-          };
-        }
-"#,
-                );
-            } else {
-                output.push_str("        const left = f_pattern;\n");
-                output.push_str("        if (f_initializer === null) {\n          result = left;\n          result.end = end;\n");
-                output.push_str("        } else {\n          result = { type: \"AssignmentPattern\", start: left.start, end, left, right: f_initializer };\n");
-                output.push_str("        }\n");
-            }
-        }
-        "FormalParameterRest" => {
-            output.push_str(if is_ts {
-                "        result = { type: \"RestElement\", start, end, argument: f_argument, decorators: f_decorators, optional: false, typeAnnotation: f_typeAnnotation, value: null };\n"
-            } else {
-                "        result = { type: \"RestElement\", start, end, argument: f_argument };\n"
-            });
-        }
-        "VariableDeclarator" => {
-            output.push_str(if is_ts {
-                "        if (f_typeAnnotation !== null) attachTypeAnnotation(f_id, f_typeAnnotation);\n        result = { type: \"VariableDeclarator\", start, end, id: f_id, init: f_init, definite: f_definite };\n"
-            } else {
-                "        result = { type: \"VariableDeclarator\", start, end, id: f_id, init: f_init };\n"
-            });
-        }
-        "CatchClause" => {
-            output.push_str(if is_ts {
-                "        if (f_param !== null && f_typeAnnotation !== null) attachTypeAnnotation(f_param, f_typeAnnotation);\n        result = { type: \"CatchClause\", start, end, param: f_param, body: f_body };\n"
-            } else {
-                "        result = { type: \"CatchClause\", start, end, param: f_param, body: f_body };\n"
-            });
-        }
-        "TsIndexSignatureParameter" => output.push_str(
-            r#"        f_name.start = start;
-        f_name.end = end;
-        f_name.typeAnnotation = f_typeAnnotation;
-        result = f_name;
-"#,
-        ),
-        "FormalParameters" => unreachable!("handled directly in write_node_body"),
-        "Function" => {
-            let params_i32 = field_raw_i32(fields, "params");
-            if is_ts {
-                let this_i32 = field_raw_i32(fields, "thisParam");
-                writeln!(
-                    output,
-                    "        const params = formalParameters({params_i32}, {this_i32});"
-                )
-                .unwrap();
-            } else {
-                writeln!(output, "        const params = formalParameters({params_i32});")
+            "Program" => {
+                writeln!(output, "      const body = {};", combined_body_expression(fields))
                     .unwrap();
+                output.push_str("      result = { type: \"Program\", start, end, sourceType, hashbang: f_hashbang, body };\n");
             }
-            output.push_str(
-                r#"        result = {
-          type: f_functionType, start, end,
-          id: f_id,
-          generator: f_generator,
-          async: f_async,
-          params,
-          body: f_body,
-          expression: false,
-"#,
-            );
-            if is_ts {
-                output.push_str("          typeParameters: f_typeParameters,\n          returnType: f_returnType,\n          declare: false,\n");
-            }
-            output.push_str("        };\n");
-        }
-        "TsFunction" => {
-            let params_i32 = field_raw_i32(fields, "params");
-            let this_i32 = field_raw_i32(fields, "thisParam");
-            writeln!(
-                output,
-                "        const params = formalParameters({params_i32}, {this_i32});"
-            )
-            .unwrap();
-            output.push_str(
-                r#"        result = {
-          type: typeOverride ?? "TSDeclareFunction",
-          start, end,
-          id: f_id,
-          generator: f_generator,
-          async: f_async,
-          params,
-          body: null,
-          expression: false,
-          typeParameters: f_typeParameters,
-          returnType: f_returnType,
-          declare: f_declare,
-        };
-"#,
-            );
-        }
-        "ArrowFunctionExpression" => {
-            let params_i32 = field_raw_i32(fields, "params");
-            if is_ts {
+            "FunctionBody" | "TsModuleBlock" => {
+                writeln!(output, "      const body = {};", combined_body_expression(fields))
+                    .unwrap();
                 writeln!(
                     output,
-                    "        const params = formalParameters({params_i32}, NULL);"
+                    "      result = {{ type: \"{}\", start, end, body }};",
+                    if name == "TsModuleBlock" {
+                        "TSModuleBlock"
+                    } else {
+                        "BlockStatement"
+                    },
                 )
                 .unwrap();
-            } else {
-                writeln!(output, "        const params = formalParameters({params_i32});")
-                    .unwrap();
             }
-            output.push_str(
-                r#"        result = {
-          type: "ArrowFunctionExpression", start, end,
-          id: null, generator: false, async: f_async,
-          params,
-          body: f_body, expression: f_expression,
-"#,
-            );
-            if is_ts {
-                output.push_str("          typeParameters: f_typeParameters,\n          returnType: f_returnType,\n");
-            }
-            output.push_str("        };\n");
-        }
-        "Directive" => output.push_str(
-            r#"        result = {
-          type: "ExpressionStatement", start, end,
-          expression: f_expression, directive: f_value,
-        };
-"#,
-        ),
-        "StringLiteral" => output.push_str(
-            "        result = { type: \"Literal\", start, end, value: f_value, raw: f_raw };\n",
-        ),
-        "NumericLiteral" => output.push_str(
-            r#"        const value = f_value;
-        result = { type: "Literal", start, end, value, raw: f_raw };
-"#,
-        ),
-        "BigIntLiteral" => output.push_str(
-            r#"        const value = BigInt(f_raw.replaceAll("_", ""));
-        result = { type: "Literal", start, end, value, raw: sourceBytes === undefined ? source.slice(start, end) : f_raw + "n", bigint: value.toString() };
-"#,
-        ),
-        "BooleanLiteral" => output.push_str(
-            r#"        result = {
-          type: "Literal", start, end,
-          value: f_value, raw: f_value ? "true" : "false",
-        };
-"#,
-        ),
-        "NullLiteral" => output.push_str(
-            "        result = { type: \"Literal\", start, end, value: null, raw: \"null\" };\n",
-        ),
-        "RegExpLiteral" => output.push_str(
-            r#"        let value = null;
-        try {
-          value = new RegExp(f_pattern, f_flags);
-        } catch {}
-        result = {
-          type: "Literal", start, end, value,
-          raw: sourceBytes === undefined ? source.slice(start, end) : "/" + f_pattern + "/" + f_flags,
-          regex: { pattern: f_pattern, flags: [...f_flags].sort().join("") },
-        };
-"#,
-        ),
-        "TemplateElement" => {
-            let (val_s, val_e) = field_word_pair(fields, "cooked");
-            let (raw_s, raw_e) = field_word_pair(fields, "raw");
-            output.push_str("        let raw, cooked;\n        if (sourceBytes === undefined) {\n          const rawSlice = source.slice(start, end);\n");
-            if is_ts {
-                output.push_str("          raw = rawSlice;\n");
-            } else {
-                output.push_str("          raw = rawSlice.indexOf(\"\\r\") === -1 ? rawSlice : rawSlice.replace(/\\r\\n?/g, \"\\n\");\n");
-            }
-            writeln!(
-                output,
-                "          cooked = f_isCookedUndefined ? null : ((s = {val_s}) === (e = {val_e}) ? \"\" : s < sourceLength ? rawSlice : str(s, e));"
-            )
-            .unwrap();
-            writeln!(
-                output,
-                "        }} else {{\n          raw = str({raw_s}, {raw_e});\n          cooked = f_isCookedUndefined ? null : str({val_s}, {val_e});\n        }}"
-            )
-            .unwrap();
-            output.push_str("        const value = { raw, cooked };\n");
-            if is_ts {
-                output.push_str("        const emptySpan = start === 0 && end === 0;\n        result = { type: \"TemplateElement\", start: emptySpan ? 0 : start - 1, end: emptySpan ? 0 : f_tail ? end + 1 : end + 2, value, tail: f_tail };\n");
-            } else {
-                output.push_str("        result = { type: \"TemplateElement\", start, end, value, tail: f_tail };\n");
-            }
-        }
-        "Class" => {
-            output.push_str(
-                r#"        result = {
-          type: f_classType, start, end,
-          decorators: f_decorators,
-          id: f_id,
-          superClass: f_superClass,
-          body: f_body,
-"#,
-            );
-            if is_ts {
-                output.push_str("          typeParameters: f_typeParameters,\n          superTypeArguments: f_superTypeArguments,\n          implements: f_implements,\n          abstract: f_abstract,\n          declare: f_declare,\n");
-            }
-            output.push_str("        };\n");
-        }
-        "MethodDefinition" | "TsMethodDefinition" => {
-            writeln!(
-                output,
-                "        result = {{\n          type: {},",
+            "FormalParameter" => {
                 if is_ts {
-                    "f_abstract ? \"TSAbstractMethodDefinition\" : \"MethodDefinition\""
-                } else {
-                    "\"MethodDefinition\""
-                }
-            )
-            .unwrap();
-            output.push_str(
-                r#"          start, end,
-          decorators: f_decorators,
-          key: f_key,
-          value: f_value,
-          kind: f_kind,
-          computed: f_computed,
-          static: f_static,
-"#,
-            );
-            if is_ts {
-                output.push_str("          override: f_override,\n          optional: f_optional,\n          accessibility: f_accessibility,\n");
-            }
-            output.push_str("        };\n");
+                    let (dec_start, dec_end) = field_word_pair(fields, "decorators");
+                    writeln!(
+                        output,
+                        "      const decStart = {dec_start}, decEnd = {dec_end};"
+                    )
+                    .unwrap();
+                    output.push_str(
+                        r#"      const pDecorators = decStart === decEnd ? null : nodeArray(decStart, decEnd);
+      if (f_initializer === null) {
+        f_pattern.optional = f_optional;
+        if (f_typeAnnotation !== null) f_pattern.typeAnnotation = f_typeAnnotation;
+        f_pattern.end = end;
+        if (pDecorators !== null) f_pattern.decorators = pDecorators;
+        result = f_pattern;
+      } else {
+        const left = f_pattern;
+        left.optional = f_optional;
+        if (f_typeAnnotation !== null) {
+          left.typeAnnotation = f_typeAnnotation;
+          left.end = f_typeAnnotation.end;
+        } else if (f_optional) {
+          left.end += 1;
         }
-        "PropertyDefinition" => {
-            output.push_str("        const accessor = f_accessor;\n        result = {\n");
-            output.push_str(if is_ts {
-                "          type: f_abstract ? (accessor ? \"TSAbstractAccessorProperty\" : \"TSAbstractPropertyDefinition\") : (accessor ? \"AccessorProperty\" : \"PropertyDefinition\"),\n"
-            } else {
-                "          type: accessor ? \"AccessorProperty\" : \"PropertyDefinition\",\n"
-            });
-            output.push_str(
-                r#"          start, end,
-          decorators: f_decorators,
-          key: f_key,
-          value: f_value,
-          computed: f_computed,
-          static: f_static,
-"#,
-            );
-            if is_ts {
-                output.push_str("          typeAnnotation: f_typeAnnotation,\n          declare: f_declare,\n          override: f_override,\n          optional: f_optional,\n          definite: f_definite,\n          readonly: f_readonly,\n          accessibility: f_accessibility,\n");
-            }
-            output.push_str("        };\n");
-        }
-        "UnaryExpression" => output.push_str(
-            r#"        result = {
-          type: "UnaryExpression", start, end,
-          operator: f_operator, prefix: true, argument: f_argument,
+        result = {
+          type: "AssignmentPattern", start: left.start, end,
+          left, right: f_initializer,
+          decorators: pDecorators ?? [], optional: false, typeAnnotation: null,
         };
+      }
 "#,
-        ),
-        "BindingProperty" => {
-            output.push_str(
-                r#"        result = {
-          type: "Property", start, end, kind: "init",
-          key: f_key, value: f_value,
-          method: false, shorthand: f_shorthand, computed: f_computed,
-"#,
-            );
-            if is_ts {
-                output.push_str("          optional: false,\n");
+                    );
+                } else {
+                    output.push_str("      const left = f_pattern;\n");
+                    output.push_str(
+                        "      if (f_initializer === null) {\n        result = left;\n        result.end = end;\n",
+                    );
+                    output.push_str(
+                        "      } else {\n        result = { type: \"AssignmentPattern\", start: left.start, end, left, right: f_initializer };\n",
+                    );
+                    output.push_str("      }\n");
+                }
             }
-            output.push_str("        };\n");
-        }
-        "ArrayPattern" => {
-            let (elem_start, elem_end) = field_word_pair(fields, "elements");
-            let rest_i32 = field_raw_i32(fields, "rest");
-            writeln!(
-                output,
-                "        const elements = nodeArrayHolesRest({elem_start}, {elem_end}, {rest_i32});"
-            )
-            .unwrap();
-            output.push_str(if is_ts {
-                "        result = { type: \"ArrayPattern\", start, end, elements, decorators: [], optional: false, typeAnnotation: null };\n"
-            } else {
-                "        result = { type: \"ArrayPattern\", start, end, elements };\n"
-            });
-        }
-        "ObjectPattern" => {
-            let (prop_start, prop_end) = field_word_pair(fields, "properties");
-            let rest_i32 = field_raw_i32(fields, "rest");
-            writeln!(
-                output,
-                "        const properties = nodeArrayRest({prop_start}, {prop_end}, {rest_i32});"
-            )
-            .unwrap();
-            output.push_str(if is_ts {
-                "        result = { type: \"ObjectPattern\", start, end, properties, decorators: [], optional: false, typeAnnotation: null };\n"
-            } else {
-                "        result = { type: \"ObjectPattern\", start, end, properties };\n"
-            });
-        }
-        "JsxText" => output.push_str(
-            r#"        const valueStart = _i32[payloadI32];
-        const valueEnd = _i32[payloadI32 + 1];
-        let raw, value;
-        if (sourceBytes === undefined) {
-          raw = source.slice(start, end);
-          value = valueStart === valueEnd ? "" : valueStart < sourceLength ? raw : str(valueStart, valueEnd);
-        } else {
-          value = str(valueStart, valueEnd);
-          raw = value;
-        }
-        result = { type: "JSXText", start, end, value, raw };
+            "FormalParameterRest" => {
+                output.push_str(if is_ts {
+                    "      result = { type: \"RestElement\", start, end, argument: f_argument, decorators: f_decorators, optional: false, typeAnnotation: f_typeAnnotation, value: null };\n"
+                } else {
+                    "      result = { type: \"RestElement\", start, end, argument: f_argument };\n"
+                });
+            }
+            "VariableDeclarator" => {
+                output.push_str(if is_ts {
+                    "      if (f_typeAnnotation !== null) attachTypeAnnotation(f_id, f_typeAnnotation);\n      result = { type: \"VariableDeclarator\", start, end, id: f_id, init: f_init, definite: f_definite };\n"
+                } else {
+                    "      result = { type: \"VariableDeclarator\", start, end, id: f_id, init: f_init };\n"
+                });
+            }
+            "CatchClause" => {
+                output.push_str(if is_ts {
+                    "      if (f_param !== null && f_typeAnnotation !== null) attachTypeAnnotation(f_param, f_typeAnnotation);\n      result = { type: \"CatchClause\", start, end, param: f_param, body: f_body };\n"
+                } else {
+                    "      result = { type: \"CatchClause\", start, end, param: f_param, body: f_body };\n"
+                });
+            }
+            "TsIndexSignatureParameter" => output.push_str(
+                r#"      f_name.start = start;
+      f_name.end = end;
+      f_name.typeAnnotation = f_typeAnnotation;
+      result = f_name;
 "#,
-        ),
-        "TsFunctionType"
-        | "TsConstructorType"
-        | "TsMethodSignature"
-        | "TsCallSignatureDeclaration"
-        | "TsConstructSignatureDeclaration" => {
-            let params_i32 = field_raw_i32(fields, "params");
-            if matches!(
-                name,
-                "TsFunctionType" | "TsMethodSignature" | "TsCallSignatureDeclaration"
-            ) {
+            ),
+            "FormalParameters" => unreachable!("handled directly in write_node_case"),
+            "Function" => {
+                let params_i32 = field_raw_i32(fields, "params");
+                if is_ts {
+                    let this_i32 = field_raw_i32(fields, "thisParam");
+                    writeln!(
+                        output,
+                        "      const params = formalParameters({params_i32}, {this_i32});"
+                    )
+                    .unwrap();
+                    output.push_str(
+                        r#"      result = {
+        type: f_functionType, start, end,
+        id: f_id,
+        generator: f_generator,
+        async: f_async,
+        params,
+        body: f_body,
+        expression: false,
+        typeParameters: f_typeParameters,
+        returnType: f_returnType,
+        declare: false,
+      };
+"#,
+                    );
+                } else {
+                    writeln!(output, "      const params = formalParameters({params_i32});")
+                        .unwrap();
+                    output.push_str(
+                        r#"      result = {
+        type: f_functionType, start, end,
+        id: f_id,
+        generator: f_generator,
+        async: f_async,
+        params,
+        body: f_body,
+        expression: false,
+      };
+"#,
+                    );
+                }
+            }
+            "TsFunction" => {
+                let params_i32 = field_raw_i32(fields, "params");
                 let this_i32 = field_raw_i32(fields, "thisParam");
                 writeln!(
                     output,
-                    "        const params = formalParameters({params_i32}, {this_i32});"
+                    "      const params = formalParameters({params_i32}, {this_i32});"
                 )
                 .unwrap();
-            } else {
-                writeln!(
-                    output,
-                    "        const params = formalParameters({params_i32}, NULL);"
-                )
-                .unwrap();
-            }
-            writeln!(
-                output,
-                "        result = {{\n          type: \"{}\", start, end,",
-                estree_type(name)
-            )
-            .unwrap();
-            if name == "TsConstructorType" {
-                output.push_str("          abstract: f_abstract,\n");
-            }
-            if name == "TsMethodSignature" {
                 output.push_str(
-                    r#"          key: f_key,
-          computed: f_computed,
-          optional: f_optional,
-          kind: f_kind,
+                    r#"      result = {
+        type: typeOverride ?? "TSDeclareFunction",
+        start, end,
+        id: f_id,
+        generator: f_generator,
+        async: f_async,
+        params,
+        body: null,
+        expression: false,
+        typeParameters: f_typeParameters,
+        returnType: f_returnType,
+        declare: f_declare,
+      };
 "#,
                 );
             }
-            output.push_str(
-                r#"          typeParameters: f_typeParameters,
-          params,
-          returnType: f_returnType,
+            "ArrowFunctionExpression" => {
+                let params_i32 = field_raw_i32(fields, "params");
+                if is_ts {
+                    writeln!(
+                        output,
+                        "      const params = formalParameters({params_i32}, NULL);"
+                    )
+                    .unwrap();
+                    output.push_str(
+                        r#"      result = {
+        type: "ArrowFunctionExpression", start, end,
+        id: null, generator: false, async: f_async,
+        params,
+        body: f_body, expression: f_expression,
+        typeParameters: f_typeParameters,
+        returnType: f_returnType,
+      };
 "#,
-            );
-            if name == "TsMethodSignature" {
-                output.push_str("          accessibility: null,\n          readonly: false,\n          static: false,\n");
+                    );
+                } else {
+                    writeln!(output, "      const params = formalParameters({params_i32});")
+                        .unwrap();
+                    output.push_str(
+                        r#"      result = {
+        type: "ArrowFunctionExpression", start, end,
+        id: null, generator: false, async: f_async,
+        params,
+        body: f_body, expression: f_expression,
+      };
+"#,
+                    );
+                }
             }
-            output.push_str("        };\n");
+            "Directive" => output.push_str(
+                r#"      result = {
+        type: "ExpressionStatement", start, end,
+        expression: f_expression, directive: f_value,
+      };
+"#,
+            ),
+            "StringLiteral" => output.push_str(
+                "      result = { type: \"Literal\", start, end, value: f_value, raw: f_raw };\n",
+            ),
+            "NumericLiteral" => output.push_str(
+                "      result = { type: \"Literal\", start, end, value: f_value, raw: f_raw };\n",
+            ),
+            "BigIntLiteral" => output.push_str(
+                r#"      const value = BigInt(f_raw.replaceAll("_", ""));
+      const raw = sourceBytes === undefined ? source.slice(start, end) : f_raw + "n";
+      const bigint = value.toString();
+      result = { type: "Literal", start, end, value, raw, bigint };
+"#,
+            ),
+            "BooleanLiteral" => output.push_str(
+                r#"      result = {
+        type: "Literal", start, end,
+        value: f_value, raw: f_value ? "true" : "false",
+      };
+"#,
+            ),
+            "NullLiteral" => output.push_str(
+                "      result = { type: \"Literal\", start, end, value: null, raw: \"null\" };\n",
+            ),
+            "RegExpLiteral" => output.push_str(
+                r#"      let value = null;
+      try {
+        value = new RegExp(f_pattern, f_flags);
+      } catch {}
+      const raw = sourceBytes === undefined ? source.slice(start, end) : "/" + f_pattern + "/" + f_flags;
+      const flags = [...f_flags].sort().join("");
+      const regex = { pattern: f_pattern, flags };
+      result = {
+        type: "Literal", start, end, value,
+        raw,
+        regex,
+      };
+"#,
+            ),
+            "TemplateElement" => {
+                let (val_s, val_e) = field_word_pair(fields, "cooked");
+                let (raw_s, raw_e) = field_word_pair(fields, "raw");
+                output.push_str("      let raw, cooked;\n      if (sourceBytes === undefined) {\n        const rawSlice = source.slice(start, end);\n");
+                if is_ts {
+                    output.push_str("        raw = rawSlice;\n");
+                } else {
+                    output.push_str(
+                        "        raw = rawSlice.indexOf(\"\\r\") === -1 ? rawSlice : rawSlice.replace(/\\r\\n?/g, \"\\n\");\n",
+                    );
+                }
+                writeln!(
+                    output,
+                    "        cooked = f_isCookedUndefined ? null : ((s = {val_s}) === (e = {val_e}) ? \"\" : s < sourceLength ? rawSlice : str(s, e));"
+                )
+                .unwrap();
+                writeln!(
+                    output,
+                    "      }} else {{\n        raw = str({raw_s}, {raw_e});\n        cooked = f_isCookedUndefined ? null : str({val_s}, {val_e});\n      }}"
+                )
+                .unwrap();
+                output.push_str("      const value = { raw, cooked };\n");
+                if is_ts {
+                    output.push_str("      const emptySpan = start === 0 && end === 0;\n      result = { type: \"TemplateElement\", start: emptySpan ? 0 : start - 1, end: emptySpan ? 0 : f_tail ? end + 1 : end + 2, value, tail: f_tail };\n");
+                } else {
+                    output.push_str("      result = { type: \"TemplateElement\", start, end, value, tail: f_tail };\n");
+                }
+            }
+            "Class" => {
+                output.push_str(
+                    r#"      result = {
+        type: f_classType, start, end,
+        decorators: f_decorators,
+        id: f_id,
+        superClass: f_superClass,
+        body: f_body,
+"#,
+                );
+                if is_ts {
+                    output.push_str("        typeParameters: f_typeParameters,\n        superTypeArguments: f_superTypeArguments,\n        implements: f_implements,\n        abstract: f_abstract,\n        declare: f_declare,\n");
+                }
+                output.push_str("      };\n");
+            }
+            "MethodDefinition" | "TsMethodDefinition" => {
+                writeln!(
+                    output,
+                    "      result = {{\n        type: {},",
+                    if is_ts {
+                        "f_abstract ? \"TSAbstractMethodDefinition\" : \"MethodDefinition\""
+                    } else {
+                        "\"MethodDefinition\""
+                    }
+                )
+                .unwrap();
+                output.push_str(
+                    r#"        start, end,
+        decorators: f_decorators,
+        key: f_key,
+        value: f_value,
+        kind: f_kind,
+        computed: f_computed,
+        static: f_static,
+"#,
+                );
+                if is_ts {
+                    output.push_str("        override: f_override,\n        optional: f_optional,\n        accessibility: f_accessibility,\n");
+                }
+                output.push_str("      };\n");
+            }
+            "PropertyDefinition" => {
+                output.push_str("      const accessor = f_accessor;\n      result = {\n");
+                output.push_str(if is_ts {
+                    "        type: f_abstract ? (accessor ? \"TSAbstractAccessorProperty\" : \"TSAbstractPropertyDefinition\") : (accessor ? \"AccessorProperty\" : \"PropertyDefinition\"),\n"
+                } else {
+                    "        type: accessor ? \"AccessorProperty\" : \"PropertyDefinition\",\n"
+                });
+                output.push_str(
+                    r#"        start, end,
+        decorators: f_decorators,
+        key: f_key,
+        value: f_value,
+        computed: f_computed,
+        static: f_static,
+"#,
+                );
+                if is_ts {
+                    output.push_str("        typeAnnotation: f_typeAnnotation,\n        declare: f_declare,\n        override: f_override,\n        optional: f_optional,\n        definite: f_definite,\n        readonly: f_readonly,\n        accessibility: f_accessibility,\n");
+                }
+                output.push_str("      };\n");
+            }
+            "UnaryExpression" => output.push_str(
+                r#"      result = {
+        type: "UnaryExpression", start, end,
+        operator: f_operator, prefix: true, argument: f_argument,
+      };
+"#,
+            ),
+            "BindingProperty" => {
+                output.push_str(
+                    r#"      result = {
+        type: "Property", start, end, kind: "init",
+        key: f_key, value: f_value,
+        method: false, shorthand: f_shorthand, computed: f_computed,
+"#,
+                );
+                if is_ts {
+                    output.push_str("        optional: false,\n");
+                }
+                output.push_str("      };\n");
+            }
+            "ArrayPattern" => {
+                let (elem_start, elem_end) = field_word_pair(fields, "elements");
+                let rest_i32 = field_raw_i32(fields, "rest");
+                writeln!(
+                    output,
+                    "      const elements = nodeArrayHolesRest({elem_start}, {elem_end}, {rest_i32});"
+                )
+                .unwrap();
+                output.push_str(if is_ts {
+                    "      result = { type: \"ArrayPattern\", start, end, elements, decorators: [], optional: false, typeAnnotation: null };\n"
+                } else {
+                    "      result = { type: \"ArrayPattern\", start, end, elements };\n"
+                });
+            }
+            "ObjectPattern" => {
+                let (prop_start, prop_end) = field_word_pair(fields, "properties");
+                let rest_i32 = field_raw_i32(fields, "rest");
+                writeln!(
+                    output,
+                    "      const properties = nodeArrayRest({prop_start}, {prop_end}, {rest_i32});"
+                )
+                .unwrap();
+                output.push_str(if is_ts {
+                    "      result = { type: \"ObjectPattern\", start, end, properties, decorators: [], optional: false, typeAnnotation: null };\n"
+                } else {
+                    "      result = { type: \"ObjectPattern\", start, end, properties };\n"
+                });
+            }
+            "JsxText" => output.push_str(
+                r#"      const valueStart = _i32[payloadI32];
+      const valueEnd = _i32[payloadI32 + 1];
+      let raw, value;
+      if (sourceBytes === undefined) {
+        raw = source.slice(start, end);
+        value = valueStart === valueEnd ? "" : valueStart < sourceLength ? raw : str(valueStart, valueEnd);
+      } else {
+        value = str(valueStart, valueEnd);
+        raw = value;
+      }
+      result = { type: "JSXText", start, end, value, raw };
+"#,
+            ),
+            "TsFunctionType"
+            | "TsConstructorType"
+            | "TsMethodSignature"
+            | "TsCallSignatureDeclaration"
+            | "TsConstructSignatureDeclaration" => {
+                let params_i32 = field_raw_i32(fields, "params");
+                if matches!(
+                    name,
+                    "TsFunctionType" | "TsMethodSignature" | "TsCallSignatureDeclaration"
+                ) {
+                    let this_i32 = field_raw_i32(fields, "thisParam");
+                    writeln!(
+                        output,
+                        "      const params = formalParameters({params_i32}, {this_i32});"
+                    )
+                    .unwrap();
+                } else {
+                    writeln!(
+                        output,
+                        "      const params = formalParameters({params_i32}, NULL);"
+                    )
+                    .unwrap();
+                }
+                writeln!(
+                    output,
+                    "      result = {{\n        type: \"{}\", start, end,",
+                    estree_type(name)
+                )
+                .unwrap();
+                if name == "TsConstructorType" {
+                    output.push_str("        abstract: f_abstract,\n");
+                }
+                if name == "TsMethodSignature" {
+                    output.push_str(
+                        r#"        key: f_key,
+        computed: f_computed,
+        optional: f_optional,
+        kind: f_kind,
+"#,
+                    );
+                }
+                output.push_str(
+                    r#"        typeParameters: f_typeParameters,
+        params,
+        returnType: f_returnType,
+"#,
+                );
+                if name == "TsMethodSignature" {
+                    output.push_str(
+                        "        accessibility: null,\n        readonly: false,\n        static: false,\n",
+                    );
+                }
+                output.push_str("      };\n");
+            }
+            "TsMappedType" => output.push_str(
+                r#"      result = {
+        type: "TSMappedType", start, end,
+        key: f_key, constraint: f_constraint,
+        nameType: f_nameType, typeAnnotation: f_typeAnnotation,
+        optional: f_optional === null ? false : f_optional,
+        readonly: f_readonly,
+      };
+"#,
+            ),
+            "TsModuleDeclaration" => output.push_str(
+                r#"      result = f_body === null
+        ? { type: "TSModuleDeclaration", start, end, id: f_id, kind: f_kind, declare: f_declare, global: false }
+        : { type: "TSModuleDeclaration", start, end, id: f_id, kind: f_kind, declare: f_declare, global: false, body: f_body };
+      if (f_attributes !== null) result.attributes = f_attributes;
+"#,
+            ),
+            "TsGlobalDeclaration" => output.push_str(
+                r#"      result = {
+        type: "TSModuleDeclaration", start, end,
+        id: f_id, body: f_body, kind: "global",
+        declare: f_declare, global: true,
+      };
+"#,
+            ),
+            "TsThisParameter" => output.push_str(
+                r#"      result = {
+        type: "Identifier", start, end,
+        decorators: [], name: "this", optional: false,
+        typeAnnotation: f_typeAnnotation,
+      };
+"#,
+            ),
+            _ => unreachable!("missing special ESTree decoder for {name}"),
         }
-        "TsMappedType" => output.push_str(
-            r#"        result = {
-          type: "TSMappedType", start, end,
-          key: f_key, constraint: f_constraint,
-          nameType: f_nameType, typeAnnotation: f_typeAnnotation,
-          optional: f_optional === null ? false : f_optional,
-          readonly: f_readonly,
-        };
-"#,
-        ),
-        "TsModuleDeclaration" => output.push_str(
-            r#"        result = f_body === null
-          ? { type: "TSModuleDeclaration", start, end, id: f_id, kind: f_kind, declare: f_declare, global: false }
-          : { type: "TSModuleDeclaration", start, end, id: f_id, kind: f_kind, declare: f_declare, global: false, body: f_body };
-        if (f_attributes !== null) result.attributes = f_attributes;
-"#,
-        ),
-        "TsGlobalDeclaration" => output.push_str(
-            r#"        result = {
-          type: "TSModuleDeclaration", start, end,
-          id: f_id, body: f_body, kind: "global",
-          declare: f_declare, global: true,
-        };
-"#,
-        ),
-        "TsThisParameter" => output.push_str(
-            r#"        result = {
-          type: "Identifier", start, end,
-          decorators: [], name: "this", optional: false,
-          typeAnnotation: f_typeAnnotation,
-        };
-"#,
-        ),
-        _ => unreachable!("missing special ESTree decoder for {name}"),
-    }
     }
     for field in fields {
         if references_field(&body, &field.name) {
@@ -1148,14 +1287,14 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
                 let value_index = field_raw_i32(fields, "value");
                 writeln!(
                     output,
-                    "        const f_value = node({value_index}, \"TSEmptyBodyFunctionExpression\");"
+                    "      const f_value = nodeCold({value_index}, \"TSEmptyBodyFunctionExpression\");"
                 )
                 .unwrap();
                 continue;
             }
             writeln!(
                 output,
-                "        const f_{} = {};",
+                "      const f_{} = {};",
                 field.name, field.expression
             )
             .unwrap();
@@ -1176,7 +1315,7 @@ fn write_formal_parameter_fn(output: &mut String, ast: &AstStruct, schema: &Sche
     output.push_str("  const end = _i32[spanI32 + 1];\n");
     output.push_str("  const payloadI32 = payloadsI32 + (index << 1);\n");
     output.push_str("  let result, extraId;\n");
-    write_node_body(output, ast, schema, is_ts);
+    write_node_body(output, ast, schema, is_ts, "node");
     output.push_str("  return result;\n}\n");
 }
 
@@ -1207,6 +1346,10 @@ const utf8Slice = typeof Buffer !== "undefined" &&
       };
     })();
 const fromCharCode = String.fromCharCode;
+const ASCII_CHARS = Array(128);
+for (let code = 0; code < 128; code++) {
+  ASCII_CHARS[code] = fromCharCode(code);
+}
 const shortStringChars = Array(65);
 for (let length = 0; length <= 64; length++) {
   shortStringChars[length] = Array(length).fill(0);
@@ -1315,6 +1458,13 @@ const str = (start, end) => start === end
         strings + start - sourceLength,
         strings + end - sourceLength,
       ));
+const sliceSource = (start, end) => {
+  if (end - start === 1) {
+    const code = source.charCodeAt(start);
+    if (code < 128) return ASCII_CHARS[code];
+  }
+  return source.slice(start, end);
+};
 const optionalEnum = (table, value) =>
   value === 0xff ? null : table[value];
 const optionalNode = index => index === NULL ? null : node(index);
@@ -1438,21 +1588,52 @@ const formalParameters = (index, thisParamIndex) => {
   }
   const result = new Array(total);
   let out = 0;
-  if (hasThis !== 0) result[out++] = nodeAll(thisParamIndex);
+  if (hasThis !== 0) result[out++] = nodeCold(thisParamIndex);
   const base = extraI32 + start;
   for (let i = 0; i < len; i++) {
     const itemIndex = _i32[base + i];
     result[out++] = bytes[kinds + itemIndex] === __FP_KIND__
       ? formalParameter(itemIndex)
-      : nodeAll(itemIndex);
+      : nodeCold(itemIndex);
   }
-  if (restIndex !== NULL) result[out] = nodeAll(restIndex);
+  if (restIndex !== NULL) result[out] = nodeCold(restIndex);
   if (parameterSpans !== undefined) recordParameterSpan(result, index);
   return result;
 };
 "#;
 
-const DECODE_PREAMBLE: &str = r#"  const srcBytes = options?.sourceBytes;
+const HOT_NODE_PREAMBLE: &str = r#"  const spanI32 = 10 + (index << 1);
+  const start = _i32[spanI32];
+  const end = _i32[spanI32 + 1];
+  const payloadI32 = payloadsI32 + (index << 1);
+  let result, extraId, s, e;
+  switch (HOT_KIND_MAP[bytes[kinds + index]]) {
+"#;
+
+const HOT_NODE_POSTAMBLE: &str = r#"    default:
+      return nodeCold(index);
+  }
+  return result;
+"#;
+
+const COLD_NODE_PREAMBLE: &str = r#"  const spanI32 = 10 + (index << 1);
+  const start = _i32[spanI32];
+  const end = _i32[spanI32 + 1];
+  const payloadI32 = payloadsI32 + (index << 1);
+  let result, extraId, s, e;
+  switch (bytes[kinds + index]) {
+"#;
+
+const COLD_NODE_POSTAMBLE: &str = r#"    default: {
+      const kind = bytes[kinds + index];
+      if (HOT_KIND_MAP[kind] !== 0) return nodeHot(index);
+      throw (unknownAstError = new RangeError(`Unknown AST node kind ${kind}`));
+    }
+  }
+  return result;
+"#;
+
+const DECODE_ENTRY_BODY: &str = r#"  const srcBytes = options?.sourceBytes;
   const paramSpans = options?.metadata?.parameterSpans;
   const pureCallSet = options?.metadata?.pureCalls;
   const arrayBuffer = buffer instanceof ArrayBuffer ? buffer : buffer.buffer;
@@ -1487,9 +1668,7 @@ const DECODE_PREAMBLE: &str = r#"  const srcBytes = options?.sourceBytes;
   const cOff = sOff + ((stringPoolLength + 3) & ~3);
   const dOff = cOff + commentCount * 16;
   const st = ENUM_LOOKUP("SourceType",flags & 3];
-"#;
 
-const JS_DECODE_PROGRAM: &str = r#"
   const decodeProgram = () => {
     bytes = b;
     _i32 = i32;
@@ -1505,42 +1684,20 @@ const JS_DECODE_PROGRAM: &str = r#"
     strings = sOff;
     sourceType = st;
     try {
-      return node(programIndex);
-    } finally {
-      bytes = EMPTY_U8;
-      _i32 = EMPTY_I32;
-      source = "";
-      sourceBytes = undefined;
-      parameterSpans = undefined;
-      pureCalls = undefined;
-    }
-  };
-"#;
-
-const TS_DECODE_PROGRAM: &str = r#"
-  const decodeProgram = () => {
-    bytes = b;
-    _i32 = i32;
-    source = src;
-    sourceBytes = srcBytes;
-    parameterSpans = paramSpans;
-    pureCalls = pureCallSet;
-    sourceLength = srcLen;
-    kinds = kOff;
-    nodeFlags = nfOff;
-    payloadsI32 = pI32;
-    extraI32 = eI32;
-    strings = sOff;
-    sourceType = st;
-    try {
-      return nodeAll(programIndex);
+      return nodeCold(programIndex);
     } catch (error) {
-      if (error !== DEEP_AST) throw error;
-      node = nodeAll;
-      return nodeAll(programIndex);
+      const isUnknownAst = error === unknownAstError;
+      unknownAstError = null;
+      if (!(error instanceof RangeError) || isUnknownAst) {
+        throw error;
+      }
+      node = nodeCold;
+      try {
+        return nodeCold(programIndex);
+      } finally {
+        node = nodeHot;
+      }
     } finally {
-      node = nodeHot;
-      coldDepth = 0;
       bytes = EMPTY_U8;
       _i32 = EMPTY_I32;
       source = "";
@@ -1549,9 +1706,7 @@ const TS_DECODE_PROGRAM: &str = r#"
       pureCalls = undefined;
     }
   };
-"#;
 
-const DECODE_TAIL: &str = r#"
   const decodeComments = commentCount === 0 ? emptyRecords : () => {
     const result = new Array(commentCount);
     for (let index = 0; index < commentCount; index++) {
@@ -1614,32 +1769,4 @@ const DECODE_TAIL: &str = r#"
   };
 
   return createDecodeResult(decodeProgram, decodeComments, decodeDiagnostics);
-"#;
-
-const NODE_PREAMBLE: &str = r#"  function node(index) {
-  const spanI32 = 10 + (index << 1);
-  const start = _i32[spanI32];
-  const end = _i32[spanI32 + 1];
-  const payloadI32 = payloadsI32 + (index << 1);
-  let result, extraId, s, e;
-  switch (bytes[kinds + index]) {
-"#;
-
-const HOT_POSTAMBLE: &str = r#"      default:
-        // Retry deep trees without the extra hot-dispatch frames.
-        if (coldDepth === 64) throw DEEP_AST;
-        coldDepth++;
-        try {
-          return /*#__NOINLINE__*/ nodeAll(index, typeOverride);
-        } finally {
-          coldDepth--;
-        }
-  }
-  return result;
-"#;
-
-const NODE_POSTAMBLE: &str = r#"      default:
-        throw new RangeError(`Unknown AST node kind ${bytes[kinds + index]}`);
-  }
-  return result;
 "#;
