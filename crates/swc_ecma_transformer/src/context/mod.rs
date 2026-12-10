@@ -62,10 +62,6 @@ impl<'c, 'a> TransformCtx<'c, 'a> {
         self.ast
     }
 
-    pub(crate) fn ast_and_interner(&mut self) -> (&mut Ast<'a>, &mut StringInterner<'a>) {
-        (self.ast, &mut self.state.interner)
-    }
-
     pub(crate) fn current_scope(&self) -> ScopeId {
         self.state
             .scope_stack

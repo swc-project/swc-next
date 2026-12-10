@@ -3,16 +3,17 @@
 //! Fold blocks into static field initializers or defer them through a closure to
 //! avoid adding synthetic fields after static initialization makes the class
 //! non-extensible.
+use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
     Accessibility, ArrowFunctionBody, ArrowFunctionExpression, AssignmentOperator,
-    AssignmentTarget, Ast, AstWtf8, Class, ClassBody, ClassElement, ClassType, DUMMY_SP, Expr,
-    FormalParameterKind, GetSpan, NodeId, NodeKindData, PropertyDefinition, PropertyKey, ScopeId,
-    Span, StaticBlock, Stmt, SubRange, TraverseAction, UnaryOperator,
+    AssignmentTarget, Ast, AstUtf8, AstWtf8, Class, ClassBody, ClassElement, ClassType, DUMMY_SP,
+    Expr, FormalParameterKind, GetSpan, NodeId, NodeKindData, PropertyDefinition, PropertyKey,
+    ScopeId, Span, StaticBlock, Stmt, SubRange, TraverseAction, UnaryOperator,
 };
 
 use crate::{
     context::{BoundIdentifier, ContainerOwnerChild, TransformCtx},
-    uid::UidGenerator,
+    uid::write_u64_decimal,
 };
 use swc_next_ecma_semantic::scope::{ScopeFlags, ScopeKind};
 
@@ -113,7 +114,7 @@ fn transform_supporting_non_extensible_class(
     class: Class,
     name: Option<InferredName>,
     layout: &ClassLayout,
-    names: &mut UidGenerator,
+    names: &mut PrivateNameGenerator,
     ctx: &mut TransformCtx<'_, '_>,
 ) -> Option<Expr> {
     let body = class.body(ctx.ast());
@@ -648,7 +649,7 @@ fn static_property(element: ClassElement, ast: &Ast<'_>) -> Option<PropertyDefin
 /// ```
 fn transform_class_as_private_fields(
     body: ClassBody,
-    names: &mut UidGenerator,
+    names: &mut PrivateNameGenerator,
     ctx: &mut TransformCtx<'_, '_>,
 ) {
     let mut index = 0;
@@ -809,11 +810,75 @@ impl ClassLayout {
     }
 }
 
-fn private_names(body: ClassBody, ctx: &mut TransformCtx<'_, '_>) -> UidGenerator {
-    let mut names = UidGenerator::new();
-    let members: Vec<_> = ctx.container_class_body(body).collect();
-    let (ast, interner) = ctx.ast_and_interner();
-    for member in members {
+/// Class-local private name generator for synthetic `_`, `_2`, `_3`, ... fields.
+///
+/// Tracks only collisions with the `_` prefix so scanning a class body with no
+/// colliding private fields performs zero allocations and does not touch the
+/// transformer-wide string interner.
+struct PrivateNameGenerator {
+    base_used: bool,
+    next_suffix: u64,
+    used_suffixes: FxHashSet<u64>,
+}
+
+impl PrivateNameGenerator {
+    fn new() -> Self {
+        Self {
+            base_used: false,
+            next_suffix: 2,
+            used_suffixes: FxHashSet::default(),
+        }
+    }
+
+    fn observe(&mut self, name: &str) {
+        let Some(rest) = name.strip_prefix('_') else {
+            return;
+        };
+        if rest.is_empty() {
+            self.base_used = true;
+            return;
+        }
+        // Only canonical decimal suffixes >= 2 (no leading zeros) can collide
+        // with generated `_2`, `_3`, ... names.
+        let bytes = rest.as_bytes();
+        if bytes[0] == b'0' || !bytes.iter().all(u8::is_ascii_digit) {
+            return;
+        }
+        if let Ok(suffix) = rest.parse::<u64>()
+            && suffix >= 2
+        {
+            self.used_suffixes.insert(suffix);
+        }
+    }
+
+    fn next_name(&mut self, ast: &mut Ast<'_>) -> AstUtf8 {
+        if !self.base_used {
+            self.base_used = true;
+            return ast.add_utf8("_");
+        }
+        while self.used_suffixes.contains(&self.next_suffix) {
+            self.next_suffix = self
+                .next_suffix
+                .checked_add(1)
+                .expect("generated name suffix overflow");
+        }
+        let suffix = self.next_suffix;
+        self.next_suffix = suffix
+            .checked_add(1)
+            .expect("generated name suffix overflow");
+        let mut buf = [0u8; 24];
+        buf[0] = b'_';
+        let len = 1 + write_u64_decimal(suffix, &mut buf[1..]);
+        // SAFETY: `_` and decimal digits are valid ASCII UTF-8.
+        let name = unsafe { std::str::from_utf8_unchecked(&buf[..len]) };
+        ast.add_utf8(name)
+    }
+}
+
+fn private_names(body: ClassBody, ctx: &TransformCtx<'_, '_>) -> PrivateNameGenerator {
+    let mut names = PrivateNameGenerator::new();
+    let ast = ctx.ast();
+    for member in ctx.container_class_body(body) {
         let key = match ast.class_element_data(member) {
             swc_next_ecma_ast::ClassElementData::PropertyDefinition(property) => property.key(ast),
             swc_next_ecma_ast::ClassElementData::MethodDefinition(method) => method.key(ast),
@@ -824,17 +889,14 @@ fn private_names(body: ClassBody, ctx: &mut TransformCtx<'_, '_>) -> UidGenerato
             .as_expr(ast)
             .and_then(|expr| expr.as_private_identifier(ast))
         {
-            names.observe_utf8(ast, interner, id.name(ast));
+            names.observe(ast.get_utf8(id.name(ast)));
         }
     }
     names
 }
 
-fn private_name(names: &mut UidGenerator, ctx: &mut TransformCtx<'_, '_>) -> PropertyKey {
-    let name = {
-        let (ast, interner) = ctx.ast_and_interner();
-        names.next_name(ast, interner, "_", 2)
-    };
+fn private_name(names: &mut PrivateNameGenerator, ctx: &mut TransformCtx<'_, '_>) -> PropertyKey {
+    let name = names.next_name(ctx.ast);
     PropertyKey::Expr(Expr::PrivateIdentifier(
         ctx.add_node(|ast| ast.private_identifier(DUMMY_SP, name)),
     ))

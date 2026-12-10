@@ -141,7 +141,7 @@ impl UidGenerator {
 }
 
 #[inline]
-fn write_u64_decimal(mut value: u64, dst: &mut [u8]) -> usize {
+pub(crate) fn write_u64_decimal(mut value: u64, dst: &mut [u8]) -> usize {
     let mut tmp = [0u8; 20];
     let mut pos = tmp.len();
     loop {
