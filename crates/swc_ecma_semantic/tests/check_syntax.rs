@@ -4,7 +4,7 @@ mod support {
 
 use support::options::TestOptions;
 use swc_next_allocator::Allocator;
-use swc_next_ecma_ast::{Diagnostic, Lang, Severity, SourceType};
+use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Lang, Severity, SourceType, Span, SubRange};
 use swc_next_ecma_parser::{NoTokenParserConfig, Parser};
 use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks};
 
@@ -815,4 +815,77 @@ fn ts_labeled_declarations() {
         let actual = error_spans("x: var b = 10;", options);
         assert_eq!(actual, []);
     }
+}
+
+fn synthetic_numeric_error_spans(source: &str, span: Span, raw: Option<&str>) -> Vec<(u32, u32)> {
+    let allocator = Allocator::new();
+    let mut parsed = Parser::init(
+        &allocator,
+        source,
+        TestOptions::new(Lang::Js, SourceType::Module).parser,
+        NoTokenParserConfig,
+    )
+    .parse();
+    assert!(parsed.diagnostics.is_empty());
+    parsed.ast.with_mut(|ast| {
+        let raw = raw.map(|raw| ast.add_utf8(raw));
+        let expr = ast.expr_numeric_literal(span, 8.0, raw);
+        let stmt = ast.stmt_expression_statement(DUMMY_SP, expr);
+        let body = ast.add_sub_range([stmt]);
+        let program = ast.program(DUMMY_SP, SubRange::empty(), body, None);
+        ast.set_root_program(program);
+    });
+    swc_next_ecma_semantic::check_syntax(&parsed.ast, SyntaxChecks::all())
+        .into_iter()
+        .map(|diagnostic| (diagnostic.span.start, diagnostic.span.end))
+        .collect()
+}
+
+fn synthetic_string_error_spans(
+    source: &str,
+    span: Span,
+    value: &str,
+    raw: &str,
+) -> Vec<(u32, u32)> {
+    let allocator = Allocator::new();
+    let mut parsed = Parser::init(
+        &allocator,
+        source,
+        TestOptions::new(Lang::Js, SourceType::Module).parser,
+        NoTokenParserConfig,
+    )
+    .parse();
+    assert!(parsed.diagnostics.is_empty());
+    parsed.ast.with_mut(|ast| {
+        let value = ast.add_wtf8(value.into());
+        let raw = ast.add_utf8(raw);
+        let expr = ast.expr_string_literal(span, value, raw);
+        let stmt = ast.stmt_expression_statement(DUMMY_SP, expr);
+        let body = ast.add_sub_range([stmt]);
+        let program = ast.program(DUMMY_SP, SubRange::empty(), body, None);
+        ast.set_root_program(program);
+    });
+    swc_next_ecma_semantic::check_syntax(&parsed.ast, SyntaxChecks::all())
+        .into_iter()
+        .map(|diagnostic| (diagnostic.span.start, diagnostic.span.end))
+        .collect()
+}
+
+#[test]
+#[rustfmt::skip]
+fn strict_literals_use_raw_field() {
+    let actual = synthetic_numeric_error_spans("1;", Span::new(10, 13), Some("010"));
+    assert_eq!(actual, [(10, 13)]);
+
+    let actual = synthetic_numeric_error_spans("1;", DUMMY_SP, None);
+    assert_eq!(actual, []);
+
+    let actual = synthetic_numeric_error_spans("010;", Span::new(0, 3), Some("8"));
+    assert_eq!(actual, []);
+
+    let actual = synthetic_string_error_spans("1;", Span::new(10, 15), "\x01", "\"\\01\"");
+    assert_eq!(actual, [(10, 15)]);
+
+    let actual = synthetic_string_error_spans("\"\\01\";", Span::new(0, 5), "a", "\"a\"");
+    assert_eq!(actual, []);
 }
