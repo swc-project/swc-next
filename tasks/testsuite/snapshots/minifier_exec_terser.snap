@@ -1,0 +1,7 @@
+minifier_exec * terser
+========================
+Positive Passed: 1079/1288 (83.77%)
+Negative Passed: 0/0 (0.00%)
+Panicked: 0/1288 (0.00%)
+Skipped: 208/1288 (16.15%)
+Failed: fixtures/terser/test/compress/screwy-scopes.js#screwy_scope_ensemble - stdout differs: expected "undefined\\n1\\n1\\n1\\n2\\n2\\n2\\nundefined\\n2\\nundefined\\n1\\nundefined\\nundefined\\nkey\\nkey\\n1\\nundefined\\nundefined\\n", got "undefined\\n1\\n1\\n1\\n2\\n2\\n2\\n2\\n2\\nundefined\\n1\\nundefined\\nundefined\\nkey\\nkey\\n1\\nundefined\\nundefined\\n"

@@ -1,7 +1,7 @@
 # Test suite
 
-The suite checks SWC Next against Test262, TypeScript, Babel, SWC, Prettier, and
-terser fixtures.
+The suite checks SWC Next against Test262, TypeScript, Babel, SWC, and Prettier
+fixtures.
 
 ## Rust conformance
 

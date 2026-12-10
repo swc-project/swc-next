@@ -61,12 +61,48 @@ pub trait TransformCase: Case {
     }
 }
 
-/// Fixture adapters for the minifier runner.
-pub trait MinifierCase: Case {
+/// Fixture adapters for the minifier snapshot runner.
+pub trait MinifierSnapshotCase: Case {
     fn minifier_options(&self) -> MinifierOptions;
 
     /// Output of the reference minifier. An absent oracle skips the case.
     fn expected_output(&self) -> Option<&str>;
+}
+
+/// How a minifier execution differential test is executed and checked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExecMode {
+    /// Compare stdout between the original source and the minified output.
+    Stdout,
+    /// Compare stdout across the original source and two minification passes.
+    RepeatStdout,
+    /// Execute a Test262 case (with harness preludes) and compare the outcome
+    /// between the original source and the minified output.
+    Test262,
+}
+
+/// Fixture adapters for the minifier execution differential runner.
+pub trait MinifierExecCase: Case {
+    fn minifier_options(&self) -> MinifierOptions;
+
+    /// Returns `None` if this case is not eligible for execution testing.
+    fn exec_mode(&self) -> Option<ExecMode>;
+
+    /// Optional JavaScript prelude injected before executing the case.
+    fn exec_prelude(&self) -> Option<String> {
+        None
+    }
+
+    /// For negative runtime tests (e.g. Test262 `phase: runtime`), the
+    /// expected error constructor name such as `"TypeError"`.
+    fn expected_runtime_error(&self) -> Option<&str> {
+        None
+    }
+
+    /// Whether the case uses the Test262 `async` flag (`$DONE`).
+    fn is_async(&self) -> bool {
+        false
+    }
 }
 
 pub fn fixtures() -> PathBuf {

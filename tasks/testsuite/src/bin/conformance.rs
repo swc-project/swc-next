@@ -14,7 +14,8 @@ use testsuite::{
     runner::{
         Runner,
         codegen::CodegenRunner,
-        minifier::MinifierRunner,
+        minifier_exec::MinifierExecRunner,
+        minifier_snapshot::MinifierSnapshotRunner,
         parser::ParserRunner,
         transform::{TransformerV1Runner, TransformerV2Runner},
     },
@@ -27,11 +28,15 @@ pub fn main() -> ExitCode {
         .stack_size(32 * 1024 * 1024)
         .build_global()
         .unwrap();
+    let test262_cases = Test262Case::read();
     let babel_transform_cases = BabelTransformCase::read();
     let swc_transform_cases = SwcTransformCase::read();
     let ts_transform_cases = TypeScriptTransformCase::read();
+    let swc_minifier_cases = SwcMinifierCase::read();
+    let terser_minifier_cases = TerserMinifierCase::read();
     let panicked = [
-        update_snapshots::<Test262Case>(),
+        update_snapshot::<ParserRunner, Test262Case>(&test262_cases),
+        update_snapshot::<CodegenRunner, Test262Case>(&test262_cases),
         update_snapshots::<TypeScriptParserCase>(),
         update_snapshots::<BabelParserCase>(),
         update_snapshot::<TransformerV2Runner, BabelTransformCase>(&babel_transform_cases),
@@ -39,8 +44,10 @@ pub fn main() -> ExitCode {
         update_snapshot::<TransformerV2Runner, SwcTransformCase>(&swc_transform_cases),
         update_snapshot::<TransformerV1Runner, TypeScriptTransformCase>(&ts_transform_cases),
         update_snapshot::<TransformerV2Runner, TypeScriptTransformCase>(&ts_transform_cases),
-        update_snapshot::<MinifierRunner, TerserMinifierCase>(&TerserMinifierCase::read()),
-        update_snapshot::<MinifierRunner, SwcMinifierCase>(&SwcMinifierCase::read()),
+        update_snapshot::<MinifierSnapshotRunner, SwcMinifierCase>(&swc_minifier_cases),
+        update_snapshot::<MinifierExecRunner, SwcMinifierCase>(&swc_minifier_cases),
+        update_snapshot::<MinifierExecRunner, TerserMinifierCase>(&terser_minifier_cases),
+        update_snapshot::<MinifierExecRunner, Test262Case>(&test262_cases),
     ]
     .contains(&true);
 

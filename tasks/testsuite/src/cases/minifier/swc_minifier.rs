@@ -1,0 +1,188 @@
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+use jwalk::WalkDir;
+use serde_json::Value;
+use swc_core::ecma::minifier::option::terser::TerserCompressorOptions;
+use swc_next_ecma_ast::{Lang, SourceType};
+use swc_next_ecma_minifier::{MangleOptions, MinifierOptions};
+
+use super::{has_purity_annotation, minifier_options, parse_config_value, parse_mangle_value};
+use crate::{
+    cases::{Case, ExecMode, MinifierExecCase, MinifierSnapshotCase, fixtures},
+    util::read_optional,
+};
+
+const SWC_MINIFIER_DIRS: &[&str] = &["fixture", "pass-1", "pass-default"];
+
+/// SWC minifier fixtures. The reference output is SWC's `output.js`.
+#[derive(Debug)]
+pub struct SwcMinifierCase {
+    path: PathBuf,
+    name: String,
+    input: String,
+    expected: Option<String>,
+    options: MinifierOptions,
+    exec_options: MinifierOptions,
+    exec_mode: Option<ExecMode>,
+    source_type: SourceType,
+}
+
+impl SwcMinifierCase {
+    fn try_read() -> io::Result<Vec<Self>> {
+        let root = fixtures().join("swc/crates/swc_ecma_minifier/tests");
+        let mut cases = Vec::new();
+        for directory in SWC_MINIFIER_DIRS {
+            let suite_root = root.join(directory);
+            // The walk skips dot-prefixed directories, which SWC uses to
+            // disable fixtures.
+            for entry in WalkDir::new(&suite_root) {
+                let entry = entry.map_err(io::Error::other)?;
+                if !entry.file_type().is_file() || entry.file_name() != "input.js" {
+                    continue;
+                }
+
+                let path = entry.path();
+                let case_dir = path.parent().unwrap();
+                let config = read_config(&suite_root, case_dir)?;
+                let mangle_path = case_dir.join("mangle.json");
+                let has_mangle_file = mangle_path.try_exists()?;
+                // Mangled names are specific to each minifier, so outputs of
+                // mangled fixtures cannot be compared textually.
+                let expected = if has_mangle_file {
+                    None
+                } else {
+                    read_optional(&case_dir.join("output.js"))?
+                };
+                let source_type = if config.module {
+                    SourceType::Module
+                } else {
+                    // SWC parses these fixtures as a module only when they
+                    // contain module syntax.
+                    SourceType::Unambiguous
+                };
+                let input = fs::read_to_string(&path)?;
+                let skip_exec = config.ie8 || config.drop_console || has_purity_annotation(&input);
+                let mangle = if has_mangle_file {
+                    read_mangle(&mangle_path)?
+                } else {
+                    None
+                };
+                let options = minifier_options(config);
+                let exec_options = MinifierOptions {
+                    mangle,
+                    ..options.clone()
+                };
+                let exec_mode = if skip_exec {
+                    None
+                } else if case_dir.join("expected.repeat-stdout").try_exists()? {
+                    Some(ExecMode::RepeatStdout)
+                } else if case_dir.join("expected.stdout").try_exists()? {
+                    Some(ExecMode::Stdout)
+                } else {
+                    None
+                };
+                let relative_path = case_dir.strip_prefix(&root).unwrap();
+                cases.push(Self {
+                    name: relative_path.to_string_lossy().replace('\\', "/"),
+                    input,
+                    expected,
+                    options,
+                    exec_options,
+                    exec_mode,
+                    source_type,
+                    path,
+                });
+            }
+        }
+
+        cases.sort_unstable_by(|left, right| left.path.cmp(&right.path));
+        Ok(cases)
+    }
+}
+
+fn read_mangle(path: &Path) -> io::Result<Option<MangleOptions>> {
+    let Some(source) = read_optional(path)? else {
+        return Ok(None);
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&source) else {
+        return Ok(Some(MangleOptions::default()));
+    };
+    Ok(parse_mangle_value(value))
+}
+
+/// Reads the nearest `config.json` within the suite, as SWC does.
+fn read_config(suite_root: &Path, case_dir: &Path) -> io::Result<TerserCompressorOptions> {
+    for dir in case_dir.ancestors() {
+        if let Some(source) = read_optional(&dir.join("config.json"))? {
+            let Ok(value) = serde_json::from_str::<Value>(&source) else {
+                return Ok(TerserCompressorOptions {
+                    defaults: false,
+                    ..TerserCompressorOptions::default()
+                });
+            };
+            return Ok(parse_config_value(value));
+        }
+        if dir == suite_root {
+            break;
+        }
+    }
+    Ok(TerserCompressorOptions {
+        defaults: false,
+        ..TerserCompressorOptions::default()
+    })
+}
+
+impl Case for SwcMinifierCase {
+    const NAME: &'static str = "swc";
+
+    fn read() -> Vec<Self> {
+        Self::try_read().unwrap()
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn code(&self) -> &str {
+        &self.input
+    }
+
+    fn source_type(&self) -> SourceType {
+        self.source_type
+    }
+
+    fn lang(&self) -> Lang {
+        Lang::Js
+    }
+
+    fn expects_error(&self) -> bool {
+        false
+    }
+}
+
+impl MinifierSnapshotCase for SwcMinifierCase {
+    fn minifier_options(&self) -> MinifierOptions {
+        self.options.clone()
+    }
+
+    fn expected_output(&self) -> Option<&str> {
+        self.expected.as_deref()
+    }
+}
+
+impl MinifierExecCase for SwcMinifierCase {
+    fn minifier_options(&self) -> MinifierOptions {
+        self.exec_options.clone()
+    }
+
+    fn exec_mode(&self) -> Option<ExecMode> {
+        self.exec_mode
+    }
+}

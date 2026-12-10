@@ -1,4 +1,4 @@
-minifier * swc
+minifier_snapshot * swc
 ========================
 Positive Passed: 168/864 (19.44%)
 Negative Passed: 102/104 (98.08%)
@@ -71,6 +71,7 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/11684/identif
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/11684/identifier-side-effects/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/11684/identifier-unused-only/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/11684/input.js - output differs from reference output
+Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/11684/nested-eval/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/11684/preserved/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/11684/reduce-vars-only/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/11684/scopes-and-mutations/input.js - output differs from reference output
@@ -118,6 +119,7 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12200/2/input
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12201/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12204/empty-controls/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12204/nullish-arguments/input.js - output differs from reference output
+Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12204/observable-iterables/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12206/do-not-evaluate-later-test/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12206/hoist-var-from-retained-test/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12206/keep-trailing-test-after-default/input.js - output differs from reference output
@@ -143,6 +145,7 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12222/input.j
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12223/catch-return-no-finalizer-control/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12223/nested-function-control/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12224/input.js - output differs from reference output
+Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12226/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12227/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12229/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12296/input.js - output differs from reference output
@@ -418,7 +421,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/react-autosug
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/react-autowhatever/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/react-countup/1/input.js - minification is not stable
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/react-countup/2/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/react-instancesearch/001/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/react-instancesearch/002/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/react-instancesearch/003/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/react-instancesearch/004/input.js - output differs from reference output
@@ -437,7 +439,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/stylis/1/inpu
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/stylis/2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/typescript/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/vercel/001/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/vercel/003/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/vercel/004/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/vercel/005/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/vercel/006/input.js - output differs from reference output
@@ -462,7 +463,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/next/36127/2/2/input
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/next/39538/static/chunks/pages/index-1bd068cedc2b5af3/input.js - minification is not stable
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/next/41527/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/next/41992/1/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/next/43208/static/chunks/pages/index-e1d69965f0f167c9/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/next/46887-2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/next/46887/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/next/54192/1/input.js - minification is not stable
@@ -591,7 +591,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/wmr/archive
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/wmr/archive-1/chunks/index.5a544c41/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/wmr/archive-1/chunks/index.bf24abaa/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/wmr/archive-1/chunks/index.ddc4110d/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/wmr/archive-1/chunks/json.5609c5fa/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/wmr/archive-1/chunks/prerender.93c6f601/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/yui/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/projects/yui/11/input.js - output differs from reference output
@@ -613,6 +612,7 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/simple/inline/3/inpu
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/simple/inline/4/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/simple/inline/5/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/simple/inline/6/input.js - output differs from reference output
+Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/simple/order/fn/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/simple/switch/const/call/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/simple/switch/const/default/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/simple/switch/const/order/input.js - output differs from reference output
