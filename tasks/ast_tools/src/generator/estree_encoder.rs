@@ -212,7 +212,7 @@ fn encoder_source(schema: &Schema, is_ts: bool, name: &str, jsx_entities: &str) 
     for line in helpers.lines() {
         writeln!(output, "{}", line.strip_prefix("  ").unwrap_or(line)).unwrap();
     }
-    output.push_str(&ENCODE_START.replace("encode(program)", &format!("{name}(program)")));
+    output.push_str(&ENCODE_START.replace("function encode(", &format!("function {name}(")));
     output.push_str(&POSTAMBLE.replace("export { encode };", &format!("export {{ {name} }};")));
     // Assign indices from the same table used to emit the enum arrays.
     for (index, (name, _)) in encoder_enums.iter().enumerate() {
@@ -307,6 +307,8 @@ fn write_struct_encoder(
         let source = if !dispatch.is_ts && name == "PropertyDefinition" && field.name == "accessor"
         {
             "n.type === \"AccessorProperty\"".into()
+        } else if name == "CallExpression" && field.name == "pure" {
+            "pureCallSet !== undefined && pureCallSet.has(n)".into()
         } else if field.attrs.estree_skip {
             "0".into()
         } else {
@@ -961,12 +963,12 @@ fn write_rest_array_prelude(
     if spans {
         writeln!(
             output,
-            "    const _start = _length > {from} ? _values[{from}].start : 0;"
+            "    const _savedSpan = paramSpans?.get(n);\n    const _start = _savedSpan !== undefined ? _savedSpan[0] : (paramSpans !== undefined ? 0 : (_length > {from} ? _values[{from}].start : 0));"
         )
         .unwrap();
         writeln!(
             output,
-            "    const _end = _length > {from} ? _values[_length - 1].end : 0;"
+            "    const _end = _savedSpan !== undefined ? _savedSpan[1] : (paramSpans !== undefined ? 0 : (_length > {from} ? _values[_length - 1].end : 0));"
         )
         .unwrap();
     }
@@ -1353,6 +1355,7 @@ let nodeCapacity, spans, kinds, nodeFlags, payloadBuffer, payload;
 let extraCapacity, extraBuffer, extra, poolCapacity, pool;
 let nodeCount = 0, extraCount = 0, poolLength = 0;
 let hasWtf8 = false, firstNonAsciiPos = NULL, isTs = 0;
+let baseOffset = 0, hasExternalSource = false, paramSpans, pureCallSet;
 
 function createBuffers(sizeHint) {
   const nodeCapacity = Math.max(512, (sizeHint / 7) | 0);
@@ -1378,6 +1381,9 @@ function createBuffers(sizeHint) {
 const HELPERS: &str = r#"  function clearState() {
     // Uncached buffers must not remain reachable through the module state.
     spans = kinds = nodeFlags = payloadBuffer = payload = extraBuffer = extra = pool = undefined;
+    paramSpans = pureCallSet = undefined;
+    baseOffset = 0;
+    hasExternalSource = false;
   }
 
   function enumValue(enumIndex, value) {
@@ -1486,7 +1492,7 @@ const HELPERS: &str = r#"  function clearState() {
       const start = poolLength;
       const end = start + length;
       // Keep the short ASCII path small enough to inline into field encoders.
-      if (length > 0 && length <= 64 && end <= pool.length && end <= 0x7fffffff) {
+      if (length > 0 && length <= 64 && end <= pool.length && baseOffset + end <= 0x7fffffff) {
         let index = 0;
         for (; index < length; index++) {
           const code = value.charCodeAt(index);
@@ -1495,8 +1501,8 @@ const HELPERS: &str = r#"  function clearState() {
         }
         if (index === length) {
           poolLength = end;
-          view.setUint32(offset, start, true);
-          view.setUint32(offset + 4, end, true);
+          view.setUint32(offset, baseOffset + start, true);
+          view.setUint32(offset + 4, baseOffset + end, true);
           return;
         }
       }
@@ -1525,8 +1531,8 @@ const HELPERS: &str = r#"  function clearState() {
       while (value.charCodeAt(index) < 0x80) index++;
       firstNonAsciiPos = start + index;
     }
-    view.setUint32(offset, start, true);
-    view.setUint32(offset + 4, poolLength, true);
+    view.setUint32(offset, baseOffset + start, true);
+    view.setUint32(offset + 4, baseOffset + poolLength, true);
   }
 
   function writeWtf8(value, start) {
@@ -1561,7 +1567,7 @@ const HELPERS: &str = r#"  function clearState() {
 
   function ensurePool(additionalBytes) {
     const required = poolLength + additionalBytes;
-    if (required > 0x7fffffff) throw new RangeError("AST string source exceeds signed 32-bit range");
+    if (baseOffset + required > 0x7fffffff) throw new RangeError("AST string source exceeds signed 32-bit range");
     if (required <= poolCapacity) return;
     do poolCapacity *= 2; while (required > poolCapacity);
     const next = new Uint8Array(poolCapacity);
@@ -1758,15 +1764,15 @@ const HELPERS: &str = r#"  function clearState() {
 "#;
 
 const ENCODE_START: &str = r#"
-function encode(program) {
+function encode(program, options) {
   try {
-    return _encode(program);
+    return _encode(program, options);
   } finally {
     clearState();
   }
 }
 
-function _encode(program) {
+function _encode(program, options) {
   const sizeHint = program.end || 0;
   const buffers = reusableBuffers ?? createBuffers(sizeHint);
   reusableBuffers = undefined;
@@ -1778,6 +1784,12 @@ function _encode(program) {
   hasWtf8 = false;
   isTs = 0;
   firstNonAsciiPos = NULL;
+  const sourceByteLength = options?.sourceByteLength;
+  baseOffset = sourceByteLength ?? 0;
+  hasExternalSource = sourceByteLength !== undefined;
+  const metadata = options?.metadata;
+  paramSpans = metadata?.parameterSpans;
+  pureCallSet = metadata?.pureCalls;
 
   // Fields and padding not explicitly written by a node must remain zero.
   new Uint8Array(payloadBuffer).fill(0, 0, buffers.nodeCount * 8);
@@ -1790,17 +1802,22 @@ const POSTAMBLE: &str = r#"  const root = encProgram(program);
 
   view.setUint32(0, nodeCount, true);
   view.setUint32(4, extraCount, true);
-  // A source section must be valid UTF-8. Move strings containing lone
-  // surrogates into the extra WTF-8 pool without changing any string offset.
-  view.setUint32(8, hasWtf8 ? poolLength : 0, true);
-  view.setUint32(12, hasWtf8 ? 0 : poolLength, true);
+  if (hasExternalSource) {
+    view.setUint32(8, poolLength, true);
+    view.setUint32(12, baseOffset, true);
+  } else {
+    // A source section must be valid UTF-8. Move strings containing lone
+    // surrogates into the extra WTF-8 pool without changing any string offset.
+    view.setUint32(8, hasWtf8 ? poolLength : 0, true);
+    view.setUint32(12, hasWtf8 ? 0 : poolLength, true);
+  }
   view.setUint32(16, 0, true);
   view.setUint32(20, 0, true);
   view.setUint32(24, 0, true);
   view.setUint32(28, root, true);
   const sourceType = enumValue("SourceType", program.sourceType);
   view.setUint32(32, sourceType | ((isTs !== 0) << 2), true);
-  view.setUint32(36, hasWtf8 ? 0 : firstNonAsciiPos === NULL ? poolLength : firstNonAsciiPos, true);
+  view.setUint32(36, hasExternalSource || hasWtf8 ? 0 : firstNonAsciiPos === NULL ? poolLength : firstNonAsciiPos, true);
 
   let spanBytes = new Uint8Array(spans.buffer, 0, nodeCount * 8);
   if (!NATIVE_LITTLE_ENDIAN) {

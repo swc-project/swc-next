@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { decode } from "@swc-next/protocol/ast/decode";
 import { encode } from "@swc-next/protocol/ast/encode";
+import { createRoundtripMetadata } from "../../../packages/protocol/ast/roundtrip.js";
 import { encodeGeneratorConfig } from "@swc-next/protocol/generator";
 import { generateSync as generateStandalone } from "@swc-next/generator";
 import * as binding from "../dist/binding.js";
@@ -66,4 +68,46 @@ test("section transfers borrow overlapping read-only views", () => {
   inputs[1] = shared.subarray(0, spans.length);
   inputs[5] = shared;
   assert.equal(binding.generateSync(...inputs, encodeGeneratorConfig()), "");
+});
+
+test("codec round-trip preserves external source offsets, parameter spans, and pure calls", () => {
+  const source = "function f(a) { return /*#__PURE__*/ g(a); }";
+  const sourceBytes = new TextEncoder().encode(source);
+  const { program } = parseSync(source);
+  const fn = program.body[0];
+  const call = fn.body.body[0].argument;
+
+  const metadata = createRoundtripMetadata({ parameterSpans: true, pureCalls: true });
+  metadata.parameterSpans.set(fn.params, [10, 13]);
+  metadata.pureCalls.add(call);
+  const parts = encode(program, { sourceByteLength: sourceBytes.byteLength, metadata });
+  const [header, spans, kinds, flags, payloads, extra, strings] = parts;
+  const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+  assert.equal(view.getUint32(8, true), strings.byteLength);
+  assert.equal(view.getUint32(12, true), sourceBytes.byteLength);
+
+  const payloadStart =
+    (header.length + spans.length + kinds.length + flags.length + 7) & ~7;
+  const buffer = new Uint8Array(
+    (payloadStart + payloads.length + extra.length + strings.length + 3) & ~3,
+  );
+  let offset = 0;
+  for (const part of [header, spans, kinds, flags]) {
+    buffer.set(part, offset);
+    offset += part.length;
+  }
+  offset = payloadStart;
+  for (const part of [payloads, extra, strings]) {
+    buffer.set(part, offset);
+    offset += part.length;
+  }
+
+  const decodedMetadata = createRoundtripMetadata({ parameterSpans: true, pureCalls: true });
+  const decoded = decode(buffer, source, { sourceBytes, metadata: decodedMetadata });
+  const decodedFn = decoded.program.body[0];
+  const decodedCall = decodedFn.body.body[0].argument;
+  assert.deepEqual(decodedMetadata.parameterSpans.get(decodedFn.params), [10, 13]);
+  assert.equal(decodedMetadata.pureCalls.has(decodedCall), true);
+  assert.equal(decodedFn.id.name, "f");
+  assert.equal(decodedCall.callee.name, "g");
 });
