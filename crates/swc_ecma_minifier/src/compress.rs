@@ -1678,17 +1678,33 @@ fn binding_name(ast: &Ast<'_>, pattern: BindingPattern) -> Option<AstUtf8> {
     }
 }
 
-/// Expands a shorthand property, as `{ a }`, whose value is no longer a
-/// read of its key's name.
-fn expand_shorthand(ast: &mut Ast<'_>, node: ObjectProperty) {
+/// Updates a property's `shorthand` flag after its key or value may have
+/// changed: expands `{ a }` when its value no longer matches its key, and
+/// emits `{ a }` for `{ a: a }` when `allow_shorthand` is true (excluding
+/// `{ __proto__: __proto__ }`, which sets the prototype).
+fn update_shorthand(ast: &mut Ast<'_>, node: ObjectProperty, allow_shorthand: bool) {
+    let matching_key = if !node.computed(ast)
+        && !node.method(ast)
+        && node.kind(ast) == PropertyKind::Init
+        && let (PropertyKeyData::IdentifierName(key), ExprData::IdentifierReference(value)) = (
+            ast.property_key_data(node.key(ast)),
+            ast.expr_data(node.value(ast)),
+        )
+        && ast.get_utf8(key.name(ast)) == ast.get_utf8(value.name(ast))
+    {
+        Some(key.name(ast))
+    } else {
+        None
+    };
     if node.shorthand(ast) {
-        let name = match ast.expr_data(node.value(ast)) {
-            ExprData::IdentifierReference(reference) => Some(reference.name(ast)),
-            _ => None,
-        };
-        if !key_is(ast, node.key(ast), name) {
+        if matching_key.is_none() {
             node.set_shorthand(ast, false);
         }
+    } else if allow_shorthand
+        && let Some(key_name) = matching_key
+        && ast.get_utf8(key_name) != "__proto__"
+    {
+        node.set_shorthand(ast, true);
     }
 }
 
@@ -3649,15 +3665,16 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         // The value may have been replaced or renamed.
         let ast = &mut *ctx.ast;
         self.rename_property(ast, node.key(ast));
-        expand_shorthand(ast, node);
-        if self.options.properties {
-            properties::object_property(ast, node);
-        }
         // Without `keep_fargs`, the unused parameters of an arrow function
-        // are removed, but not those of a method.
+        // are removed, but not those of a method. Run before uncomputing so
+        // `{ ["__proto__"]() { return 1 } }` still becomes `["__proto__"]:()=>1`.
         if self.options.arrows && self.options.keep_fargs && self.options.target >= 2015 {
             method_to_arrow(ast, node, self.options.target);
         }
+        if self.options.properties {
+            properties::object_property(ast, node);
+        }
+        update_shorthand(ast, node, self.options.target >= 2015);
         TraverseAction::Continue
     }
 
@@ -3682,7 +3699,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: MethodDefinition,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<MethodDefinition> {
-        self.rename_property(ctx.ast, node.key(ctx.ast));
+        let ast = &mut *ctx.ast;
+        self.rename_property(ast, node.key(ast));
+        if self.options.properties {
+            properties::method_definition(ast, node);
+        }
         TraverseAction::Continue
     }
 
@@ -3691,7 +3712,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: PropertyDefinition,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<PropertyDefinition> {
-        self.rename_property(ctx.ast, node.key(ctx.ast));
+        let ast = &mut *ctx.ast;
+        self.rename_property(ast, node.key(ast));
+        if self.options.properties {
+            properties::property_definition(ast, node);
+        }
         TraverseAction::Continue
     }
 
@@ -3716,6 +3741,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         let renames = &self.candidates.property_renames;
         if !renames.is_empty() && !renames.is_external_read(node.node_id()) {
             renames.rename_key(ast, node.key(ast));
+        }
+        if self.options.properties {
+            properties::binding_property(ast, node);
         }
         if node.shorthand(ast) && !key_is(ast, node.key(ast), binding_name(ast, node.value(ast))) {
             node.set_shorthand(ast, false);
@@ -4822,5 +4850,194 @@ mod tests {
                 statement.set_span(ast, DUMMY_SP);
             }
         }
+    }
+
+    fn minify_once(source: &str, options: &MinifierOptions) -> String {
+        let allocator = Allocator::new();
+        let parse_options = Options {
+            preserve_parens: false,
+            ..Options::default()
+        };
+        let result = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();
+        assert!(result.diagnostics.is_empty());
+        let mut ast = result.ast;
+        Minifier::minify(&mut ast, options.clone());
+        let generator_options = GeneratorOptions {
+            minify: true,
+            comments: false,
+            ..GeneratorOptions::default()
+        };
+        generate(&ast, generator_options).code
+    }
+
+    fn minify_stable(source: &str, options: &MinifierOptions) -> String {
+        let output = minify_once(source, options);
+        let repeat = MinifierOptions {
+            mangle: None,
+            ..options.clone()
+        };
+        assert_eq!(minify_once(&output, &repeat), output);
+        output
+    }
+
+    #[test]
+    fn canonical_integer_property_keys() {
+        let no_mangle = MinifierOptions {
+            mangle: None,
+            ..MinifierOptions::default()
+        };
+        let no_properties = MinifierOptions {
+            compress: Some(CompressOptions {
+                properties: false,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+
+        let input = "function getStatus(handlers){return [{ \"404\": handlers[\"404\"] }, handlers[\"01\"]]}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "function getStatus(handlers){return[{404:handlers[404]},handlers[\"01\"]]}"
+        );
+
+        let input = "x = { \"0\": a[\"0\"], \"9007199254740991\": a[\"9007199254740991\"] };";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "x={0:a[0],9007199254740991:a[9007199254740991]};");
+
+        let output = minify_stable("x = { \"01\": a[\"-0\"], \"+1\": a[\"1.0\"] };", &no_mangle);
+        assert_eq!(output, "x={\"01\":a[\"-0\"],\"+1\":a[\"1.0\"]};");
+
+        let output = minify_stable("x = { \"1e3\": a[\"9007199254740992\"] };", &no_mangle);
+        assert_eq!(output, "x={\"1e3\":a[\"9007199254740992\"]};");
+
+        let output = minify_stable("x = 1[\"0\"];", &no_mangle);
+        assert_eq!(output, "x=1[0];");
+
+        let output = minify_stable("class C { \"404\"() {} static \"0\" = 1; }", &no_mangle);
+        assert_eq!(output, "class C{404(){}static 0=1}");
+
+        let output = minify_stable("const { \"404\": v } = o;", &no_mangle);
+        assert_eq!(output, "let{404:v}=o;");
+
+        let output = minify_stable("x = { \"404\": a[\"404\"] };", &no_properties);
+        assert_eq!(output, "x={\"404\":a[\"404\"]};");
+    }
+
+    #[test]
+    fn computed_property_keys() {
+        let no_mangle = MinifierOptions {
+            mangle: None,
+            ..MinifierOptions::default()
+        };
+        let no_properties = MinifierOptions {
+            compress: Some(CompressOptions {
+                properties: false,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+
+        let input = r#"function makeRecord(value){return{["name"]:value,["__proto__"]:value}}"#;
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "function makeRecord(value){return{name:value,[\"__proto__\"]:value}}"
+        );
+
+        let input = "x = { [\"na\" + \"me\"]: 1, [\"404\"]: 2, [\"a-b\"]: 3, [404]: 4 };";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "x={name:1,404:2,\"a-b\":3,404:4};");
+
+        let input = "x = { [\"__pro\" + \"to__\"]: a, get [\"__proto__\"]() { return 1; } };";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "x={[\"__proto__\"]:a,get __proto__(){return 1}};");
+
+        let input = "x = { [-1]: 1, [-0]: 2, [NaN]: 3, [Infinity]: 4 };";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "x={[-1]:1,[-0]:2,[0/0]:3,[1/0]:4};");
+
+        let input = "class C { [\"constructor\"]() {} static [\"prototype\"]() {} [\"#constructor\"]() {} static [\"#constructor\"]() {} [\"name\"]() {} static [\"404\"]() {} }";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "class C{[\"constructor\"](){}static[\"prototype\"](){}[\"#constructor\"](){}static[\"#constructor\"](){}name(){}static 404(){}}"
+        );
+
+        let input = "class C { [\"constructor\"] = 1; static [\"constructor\"] = 2; [\"#constructor\"] = 3; static [\"#constructor\"] = 4; static [\"prototype\"] = 5; [\"name\"] = 6; static [\"404\"] = 7; }";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "class C{[\"constructor\"]=1;static [\"constructor\"]=2;[\"#constructor\"]=3;static [\"#constructor\"]=4;static [\"prototype\"]=5;name=6;static 404=7}"
+        );
+
+        let input = "const { [\"name\"]: a, [\"404\"]: b, [\"__proto__\"]: c } = o;";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "let{name:a,404:b,__proto__:c}=o;");
+
+        let output = minify_stable("x = { [\"name\"]: 1 };", &no_properties);
+        assert_eq!(output, "x={[\"name\"]:1};");
+    }
+
+    #[test]
+    fn object_shorthand() {
+        let default = MinifierOptions::default();
+        let no_mangle = MinifierOptions {
+            mangle: None,
+            ..MinifierOptions::default()
+        };
+        let es5 = MinifierOptions {
+            compress: Some(CompressOptions {
+                target: 5,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        let mangle_only = MinifierOptions {
+            compress: None,
+            ..MinifierOptions::default()
+        };
+
+        let input = "function f(x){function id(x){return x}return {x:x,y:id(x)}}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return{x,y:x}}");
+
+        let input = "function f(x){return { [\"x\"]: x, \"y\": y };}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return{x,y}}");
+
+        let output = minify_stable("function f(x){let a = x; return { x: a };}", &no_mangle);
+        assert_eq!(output, "function f(x){return{x}}");
+
+        let input = "function f(x){let k = (0, \"x\"); return { [k]: x };}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return{x}}");
+
+        let input = "function f(x){function make(k, v){return { [k]: v };}return make(\"x\", x);}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return{x}}");
+
+        let output = minify_stable("x = { __proto__: __proto__ };", &no_mangle);
+        assert_eq!(output, "x={__proto__:__proto__};");
+
+        let output = minify_stable("x = { __proto__ };", &no_mangle);
+        assert_eq!(output, "x={__proto__};");
+
+        let input = "function f(x){function id(x){return x}return {x:x,y:id(x)}}";
+        let output = minify_stable(input, &es5);
+        assert_eq!(output, "function f(x){return{x:x,y:x}}");
+
+        let output = minify_stable("x = { a };", &es5);
+        assert_eq!(output, "x={a};");
+
+        let output = minify_stable("function f(x){return { x: x };}", &default);
+        assert_eq!(output, "function f(n){return{x:n}}");
+
+        let output = minify_stable("function f(value){return { n: value };}", &default);
+        assert_eq!(output, "function f(n){return{n}}");
+
+        let input = "function f(value){return { n: value, value };}";
+        let output = minify_stable(input, &mangle_only);
+        assert_eq!(output, "function f(n){return{n:n,value:n}}");
     }
 }
