@@ -20,9 +20,11 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, BindingIdentifier, BlockStatement, DeclData, Expr, ExprData, ForInStatement, ForStatement,
-    ForStatementInit, ForStatementInitData, ForStatementLeftData, GetSpan, IfStatement, SetSpan,
-    Span, Stmt, StmtData, SubRange, VariableDeclaration, VariableDeclarator, VariableKind,
+    AssignmentOperator, AssignmentTargetData, Ast, BindingIdentifier, BindingPatternData,
+    BlockStatement, DeclData, Expr, ExprData, ForInStatement, ForStatement, ForStatementInit,
+    ForStatementInitData, ForStatementLeftData, GetSpan, IfStatement, SetSpan,
+    SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, VariableDeclaration,
+    VariableDeclarator, VariableKind,
 };
 
 use super::{
@@ -31,6 +33,7 @@ use super::{
     dead_code::is_lexical,
     loops,
     side_effects::iife_forms,
+    value::{Value, skip_parentheses},
     vars,
 };
 use crate::CompressOptions;
@@ -188,12 +191,16 @@ impl StatementList {
             }
             StmtData::ExpressionStatement(expression) if options.sequences => {
                 self.resolve_declarations(ast, options);
+                let expr = expression.expression(ast);
+                if options.join_vars && self.merge_assign_into_declaration(ast, options, expr) {
+                    return;
+                }
                 self.flush_declarations(ast);
                 if self.expression_run.is_none() {
                     self.expression_run = Some(statement);
                 }
                 self.expression_count += 1;
-                push_expressions(ast, expression.expression(ast), &mut self.expressions);
+                push_expressions(ast, expr, &mut self.expressions);
             }
             StmtData::Declaration(declaration) if options.join_vars => {
                 if let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
@@ -257,6 +264,12 @@ impl StatementList {
             }
             _ => {
                 self.resolve_declarations(ast, options);
+                if options.join_vars
+                    && let StmtData::ExpressionStatement(expression) = ast.stmt_data(statement)
+                    && self.merge_assign_into_declaration(ast, options, expression.expression(ast))
+                {
+                    return;
+                }
                 if self.declaration_run.is_none() {
                     self.hoist_for_declaration(ast, options, statement);
                 }
@@ -488,6 +501,69 @@ impl StatementList {
             }
             _ => unreachable!(),
         }
+    }
+
+    /// Merges an immediately following `x = expr;` assignment into the last
+    /// uninitialized declarator of the open `var`/`let` declaration run.
+    fn merge_assign_into_declaration(
+        &mut self,
+        ast: &mut Ast<'_>,
+        options: &CompressOptions,
+        expr: Expr,
+    ) -> bool {
+        let Some((_, declaration)) = self.declaration_run else {
+            return false;
+        };
+        let kind = declaration.kind(ast);
+        if !matches!(kind, VariableKind::Var | VariableKind::Let) {
+            return false;
+        }
+        let Some(&last_decl) = self.declarators.last() else {
+            return false;
+        };
+        if last_decl.init(ast).is_some() {
+            return false;
+        }
+        let BindingPatternData::BindingIdentifier(binding) =
+            ast.binding_pattern_data(last_decl.id(ast))
+        else {
+            return false;
+        };
+        let ExprData::AssignmentExpression(assign) = ast.expr_data(skip_parentheses(ast, expr))
+        else {
+            return false;
+        };
+        if assign.operator(ast) != AssignmentOperator::Assign {
+            return false;
+        }
+        let AssignmentTargetData::SimpleAssignmentTarget(target) =
+            ast.assignment_target_data(assign.left(ast))
+        else {
+            return false;
+        };
+        let SimpleAssignmentTargetData::IdentifierReference(lhs) =
+            ast.simple_assignment_target_data(target)
+        else {
+            return false;
+        };
+        let name = ast.get_utf8(binding.name(ast));
+        if ast.get_utf8(lhs.name(ast)) != name {
+            return false;
+        }
+        let rhs = assign.right(ast);
+        if kind == VariableKind::Let && loops::mentions(ast, &[rhs], &[name]) {
+            return false;
+        }
+        if options.unused && Value::of(ast, rhs) == Some(Value::Undefined) {
+            if kind == VariableKind::Let {
+                self.changed = true;
+                return true;
+            }
+            return false;
+        }
+        last_decl.set_init(ast, Some(rhs));
+        self.changed = true;
+        true
     }
 
     /// Closes the open declaration run as one declaration.

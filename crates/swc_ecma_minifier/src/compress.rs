@@ -204,6 +204,11 @@ struct Candidates {
     /// methods may not be the built-in ones.
     string_prototype_used: bool,
     unused: IdSet<NodeId>,
+    /// Binding `NodeId`s of `var` declarations that are guaranteed `undefined`
+    /// on scope entry (not shadowed by parameters, function declarations, or
+    /// `arguments`, not dynamic, and not top-level script bindings).
+    safe_var_undef_decls: IdSet<NodeId>,
+    has_safe_var_undef_decls: bool,
     /// Names of function declarations that are removed.
     removed_functions: IdSet<NodeId>,
     /// Unused names of function and class expressions that are removed.
@@ -500,6 +505,15 @@ impl Candidates {
                 }
             }
             let top_level = scope_info.top_level(declaration.scope);
+            if options.unused
+                && declaration.flags == SymbolFlags::FUNCTION_SCOPED_VAR
+                && (!top_level || is_module)
+                && let NodeKindData::BindingIdentifier(binding) = ast.kind_data(declaration.node)
+                && ast.get_utf8(binding.name(ast)) != "arguments"
+            {
+                candidates.safe_var_undef_decls.insert(declaration.node);
+                candidates.has_safe_var_undef_decls = true;
+            }
             if track_stable && (!top_level || is_module) && !uses.is_empty() {
                 stable_symbols.insert(entry.id);
                 stable_ref_count += uses.len();
@@ -3280,7 +3294,50 @@ impl Compressor {
         ast: &mut Ast<'_>,
         list: SubRange<Stmt>,
     ) -> Option<SubRange<Stmt>> {
-        self.collapse_and_compress(ast, list, true)
+        if self.options.unused && self.candidates.has_safe_var_undef_decls {
+            self.strip_leading_var_undefined(ast, list);
+        }
+        let compressed = self.collapse_and_compress(ast, list, true);
+        if self.options.unused && self.candidates.has_safe_var_undef_decls {
+            self.strip_leading_var_undefined(ast, compressed.unwrap_or(list));
+        }
+        compressed
+    }
+
+    /// Drops `= void 0` initializers on leading `var` declarations of a
+    /// function body, static block, or module program when the binding is
+    /// guaranteed to still be `undefined`.
+    fn strip_leading_var_undefined(&self, ast: &mut Ast<'_>, list: SubRange<Stmt>) {
+        for id in list.iter() {
+            let statement = ast.get_node_in_sub_range(id);
+            match ast.stmt_data(statement) {
+                StmtData::EmptyStatement(_) => continue,
+                StmtData::Declaration(decl) => match ast.decl_data(decl) {
+                    DeclData::Function(_) => continue,
+                    DeclData::VariableDeclaration(var_decl)
+                        if var_decl.kind(ast) == VariableKind::Var =>
+                    {
+                        for decl_id in var_decl.declarators(ast).iter() {
+                            let declarator = ast.get_node_in_sub_range(decl_id);
+                            let Some(init) = declarator.init(ast) else {
+                                continue;
+                            };
+                            if let BindingPatternData::BindingIdentifier(bi) =
+                                ast.binding_pattern_data(declarator.id(ast))
+                                && self.candidates.safe_var_undef_decls.contains(bi.node_id())
+                                && Value::of(ast, init) == Some(Value::Undefined)
+                            {
+                                declarator.set_init(ast, None);
+                            } else if may_have_side_effects(ast, init) {
+                                return;
+                            }
+                        }
+                    }
+                    _ => return,
+                },
+                _ => return,
+            }
+        }
     }
 
     /// Whether the innermost open function is an async generator. An async
@@ -4461,6 +4518,9 @@ impl Compressor {
                 node.set_directives(ast, directives);
             }
         }
+        if self.options.unused && self.candidates.has_safe_var_undef_decls {
+            self.strip_leading_var_undefined(ast, node.body(ast));
+        }
         // Values move first: the tail rewrite depends on the statements that
         // remain.
         if let Some(body) = self.collapse(ast, node.body(ast), true) {
@@ -4478,6 +4538,9 @@ impl Compressor {
             node.set_body(ast, body);
             removed = self.removed_reads.borrow().len();
             self.compress_function_statements(ast, node);
+        }
+        if self.options.unused && self.candidates.has_safe_var_undef_decls {
+            self.strip_leading_var_undefined(ast, node.body(ast));
         }
         if let Some(Some(scope)) = self.var_scopes.last_mut() {
             vars::declare(ast, node, scope);
@@ -4611,6 +4674,13 @@ impl Compressor {
                     if self.options.properties {
                         properties::property_definition(ast, prop);
                     }
+                    if self.options.unused
+                        && prop
+                            .value(ast)
+                            .is_some_and(|value| Value::of(ast, value) == Some(Value::Undefined))
+                    {
+                        prop.set_value(ast, None);
+                    }
                 }
                 ClassElementData::StaticBlock(block) => {
                     let hoisted_start = self.enter_function_scope(false);
@@ -4658,17 +4728,28 @@ impl Compressor {
             }
             _ => {}
         }
+        let drop_let_undef = self.options.unused && node.kind(ast) == VariableKind::Let;
         for slot in node.declarators(ast).iter() {
             let decl = ast.get_node_in_sub_range(slot);
-            let init = decl.init(ast);
-            if let Some(init) = init {
-                self.mark_naming_position(ast, init);
+            let mut init = decl.init(ast);
+            if let Some(val) = init {
+                self.mark_naming_position(ast, val);
             }
             self.walk_binding_pattern(ast, decl.id(ast));
-            if let Some(init) = init
-                && let Some(replacement) = self.traverse_expr(ast, init)
-            {
-                decl.set_init(ast, Some(replacement));
+            if let Some(val) = init {
+                if let Some(replacement) = self.traverse_expr(ast, val) {
+                    decl.set_init(ast, Some(replacement));
+                    init = Some(replacement);
+                }
+                if drop_let_undef
+                    && matches!(
+                        ast.binding_pattern_data(decl.id(ast)),
+                        BindingPatternData::BindingIdentifier(_)
+                    )
+                    && init.is_some_and(|v| Value::of(ast, v) == Some(Value::Undefined))
+                {
+                    decl.set_init(ast, None);
+                }
             }
         }
     }
@@ -4766,10 +4847,36 @@ impl Compressor {
 
     #[inline(never)]
     fn walk_array_pattern(&mut self, ast: &mut Ast<'_>, array: ArrayPattern) {
-        for slot in array.elements(ast).iter() {
+        let elements = array.elements(ast);
+        let mut has_undef_default = false;
+        for slot in elements.iter() {
             if let Some(elem) = ast.get_node_in_sub_range(slot) {
                 self.walk_binding_pattern(ast, elem);
+                if self.options.unused
+                    && let BindingPatternData::AssignmentPattern(pattern) =
+                        ast.binding_pattern_data(elem)
+                    && Value::of(ast, pattern.right(ast)) == Some(Value::Undefined)
+                {
+                    has_undef_default = true;
+                }
             }
+        }
+        if has_undef_default {
+            let updated: Vec<_> = elements
+                .iter()
+                .map(|id| {
+                    let elem = ast.get_node_in_sub_range(id)?;
+                    if let BindingPatternData::AssignmentPattern(pattern) =
+                        ast.binding_pattern_data(elem)
+                        && Value::of(ast, pattern.right(ast)) == Some(Value::Undefined)
+                    {
+                        return Some(pattern.left(ast));
+                    }
+                    Some(elem)
+                })
+                .collect();
+            let range = ast.add_sub_range(updated);
+            array.set_elements(ast, range);
         }
         if let Some(rest) = array.rest(ast) {
             self.walk_binding_pattern(ast, rest.argument(ast));
@@ -4796,10 +4903,23 @@ impl Compressor {
             if self.options.properties {
                 properties::binding_property(ast, prop);
             }
-            if prop.shorthand(ast)
-                && !key_is(ast, prop.key(ast), binding_name(ast, prop.value(ast)))
+            if self.options.unused
+                && let BindingPatternData::AssignmentPattern(pattern) =
+                    ast.binding_pattern_data(prop.value(ast))
+                && Value::of(ast, pattern.right(ast)) == Some(Value::Undefined)
             {
-                prop.set_shorthand(ast, false);
+                prop.set_value(ast, pattern.left(ast));
+            }
+            if prop.shorthand(ast) {
+                if !key_is(ast, prop.key(ast), binding_name(ast, prop.value(ast))) {
+                    prop.set_shorthand(ast, false);
+                }
+            } else if !prop.computed(ast)
+                && self.options.properties
+                && self.options.target >= 2015
+                && key_is(ast, prop.key(ast), binding_name(ast, prop.value(ast)))
+            {
+                prop.set_shorthand(ast, true);
             }
         }
         if let Some(rest) = object.rest(ast) {
@@ -7447,16 +7567,13 @@ mod tests {
             "function f(x,a,b){var y;if(x)y=a();else y=b();use(y);return y}",
             &no_mangle,
         );
-        assert_eq!(
-            output,
-            "function f(x,a,b){var y;return y=x?a():b(),use(y),y}"
-        );
+        assert_eq!(output, "function f(x,a,b){var y=x?a():b();return use(y),y}");
 
         let output = minify_stable(
             "function f(x,a,b){var y;if(x)y=a();else y=b();return()=>y}",
             &no_mangle,
         );
-        assert_eq!(output, "function f(x,a,b){var y;return y=x?a():b(),()=>y}");
+        assert_eq!(output, "function f(x,a,b){var y=x?a():b();return()=>y}");
 
         let output = minify_stable(
             "function f(x,a,b){var y;if(x)y+=a();else y+=b();return y}",
@@ -8348,5 +8465,55 @@ mod tests {
         let input = "function f(value){return { n: value, value };}";
         let output = minify_stable(input, &mangle_only);
         assert_eq!(output, "function f(n){return{n:n,value:n}}");
+    }
+
+    #[test]
+    fn redundant_undefined_and_decl_assign_merge() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(c){let x=void 0;if(c)x=1;return x}", &no_mangle);
+        assert_eq!(output, "function f(c){let x;return c&&(x=1),x}");
+
+        let output = minify_stable(
+            "function f(c){var a=void 0,b=void 0;if(c){a=1;b=2}return[a,b]}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c){var a,b;return c&&(a=1,b=2),[a,b]}");
+
+        let output = minify_stable("function f(a){var a=void 0;return a}", &no_mangle);
+        assert_eq!(output, "function f(a){var a=void 0;return a}");
+
+        let output = minify_stable(
+            "function f(){for(let i=0;i<2;i++){var x=void 0;if(i)use(x);x=1}}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function f(){for(let i=0;i<2;i++){var x=void 0;i&&use(x),x=1}}"
+        );
+
+        let output = minify_stable("class C{a=void 0;static b=void 0}", &no_mangle);
+        assert_eq!(output, "class C{a;static b}");
+
+        let output = minify_stable(
+            "function f(o,arr){const{a:a=void 0,b=void 0}=o,[c=void 0]=arr;return[a,b,c]}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function f(o,arr){let{a,b}=o,[c]=arr;return[a,b,c]}"
+        );
+
+        let output = minify_stable("function f(a=void 0){return a}", &no_mangle);
+        assert_eq!(output, "function f(a=void 0){return a}");
+
+        let output = minify_stable("function f(){var x;x=get();side();return[x,x]}", &no_mangle);
+        assert_eq!(output, "function f(){var x=get();return side(),[x,x]}");
+
+        let output = minify_stable("function f(){let x;x=get();side();return[x,x]}", &no_mangle);
+        assert_eq!(output, "function f(){let x=get();return side(),[x,x]}");
+
+        let output = minify_stable("function f(){let x;x=g(x);side();return[x,x]}", &no_mangle);
+        assert_eq!(output, "function f(){let x;return x=g(x),side(),[x,x]}");
     }
 }
