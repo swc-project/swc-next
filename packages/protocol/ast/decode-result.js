@@ -1,13 +1,15 @@
-const programKey = Symbol("program");
-const commentsKey = Symbol("comments");
-const diagnosticsKey = Symbol("diagnostics");
+const stateKey = Symbol("decode result state");
 
-function readSlot(result, key) {
-  if (result === null || typeof result !== "object" || !(key in result)) {
+function readSlot(result, index) {
+  if (result === null || typeof result !== "object") {
     throw new TypeError("Incompatible DecodeResult receiver");
   }
-  const value = result[key];
-  return typeof value === "function" ? (result[key] = value()) : value;
+  const state = result[stateKey];
+  if (state === undefined) {
+    throw new TypeError("Incompatible DecodeResult receiver");
+  }
+  const value = state[index];
+  return typeof value === "function" ? (state[index] = value()) : value;
 }
 
 // Keep the accessors shared across parses so V8's old-generation accessor
@@ -17,25 +19,21 @@ function readSlot(result, key) {
 const descriptors = {
   ...Object.getOwnPropertyDescriptors({
     get program() {
-      return readSlot(this, programKey);
+      return readSlot(this, 0);
     },
     get comments() {
-      return readSlot(this, commentsKey);
+      return readSlot(this, 1);
     },
     get diagnostics() {
-      return readSlot(this, diagnosticsKey);
+      return readSlot(this, 2);
     },
   }),
-  [programKey]: { writable: true },
-  [commentsKey]: { writable: true },
-  [diagnosticsKey]: { writable: true },
+  [stateKey]: { writable: true },
 };
 
 export function createDecodeResult(program, comments, diagnostics) {
   const result = Object.create(Object.prototype, descriptors);
-  result[programKey] = program;
-  result[commentsKey] = comments;
-  result[diagnosticsKey] = diagnostics;
+  result[stateKey] = [program, comments, diagnostics];
   return result;
 }
 
