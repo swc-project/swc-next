@@ -4542,6 +4542,12 @@ impl Compressor {
                 &self.candidates.local_references,
                 &mut self.removed_reads.borrow_mut(),
             );
+            tails::trim_trailing_empty_cases(
+                ast,
+                statement,
+                &self.candidates.local_references,
+                &mut self.removed_reads.borrow_mut(),
+            );
         }
         self.simplify_switch(ast, node, statement)
     }
@@ -8828,6 +8834,10 @@ mod tests {
             output,
             "function f(x){switch(0){case g=()=>x,0:let x=1;use(x)}}"
         );
+
+        let input = "function f(x){switch(x){case 1:return-1;default:return-1}}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return-1}");
 
         let output = minify_stable("function f(){try{a()}finally{}}", &no_mangle);
         assert_eq!(output, "function f(){a()}");
