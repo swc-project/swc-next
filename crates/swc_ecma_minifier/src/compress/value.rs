@@ -94,8 +94,14 @@ impl<'a> Value<'a> {
             if quasi.is_cooked_undefined(ast) {
                 return None;
             }
-            text.push_wtf8(ast.get_wtf8(quasi.cooked(ast)));
-            length += ast.get_utf8(quasi.raw(ast)).len();
+            let cooked = ast.get_wtf8(quasi.cooked(ast));
+            text.push_wtf8(cooked);
+            let raw = ast.get_utf8(quasi.raw(ast));
+            length += if raw.is_empty() && !cooked.is_empty() {
+                super::template_quasi_length(cooked)
+            } else {
+                raw.len()
+            };
             if let Some(id) = expressions.next() {
                 let value = value(ast.get_node_in_sub_range(id))?;
                 value.push_string(&mut text)?;
@@ -391,7 +397,7 @@ fn is_unsigned_decimal(text: &str) -> bool {
 }
 
 /// `StrWhiteSpaceChar`: `WhiteSpace` and `LineTerminator`.
-fn is_white_space(character: char) -> bool {
+pub(super) fn is_white_space(character: char) -> bool {
     matches!(
         character,
         '\t' | '\n' | '\u{B}' | '\u{C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'
@@ -405,20 +411,20 @@ fn is_white_space(character: char) -> bool {
     )
 }
 
-fn to_uint32(value: f64) -> u32 {
+pub(super) fn to_uint32(value: f64) -> u32 {
     if !value.is_finite() {
         return 0;
     }
     value.trunc().rem_euclid(4_294_967_296.0) as u32
 }
 
-fn to_int32(value: f64) -> i32 {
+pub(super) fn to_int32(value: f64) -> i32 {
     to_uint32(value) as i32
 }
 
 /// `Number::exponentiate`, which differs from `powf` for NaN exponents and
 /// for a base of ±1 with an infinite exponent.
-fn exponentiate(base: f64, exponent: f64) -> f64 {
+pub(super) fn exponentiate(base: f64, exponent: f64) -> f64 {
     if exponent.is_nan() || (base.abs() == 1.0 && exponent.is_infinite()) {
         f64::NAN
     } else {

@@ -511,6 +511,9 @@ struct Scan<'a, 'b> {
     /// entering the enclosing expression statement or sequence so each sits on
     /// top when its assignment exits.
     unused_assignments: Vec<NodeId>,
+    /// The member expression that the member being visited takes as its
+    /// object, which is `globalThis.Math` in `globalThis.Math.floor`.
+    math_object: Option<NodeId>,
     declarations: Declarations,
 }
 
@@ -596,6 +599,36 @@ impl Scan<'_, '_> {
             }
             self.declarations.is_function_var(symbol)
         })
+    }
+
+    /// Records `String.prototype`, whose methods the program may replace.
+    #[inline]
+    fn track_string_prototype(&mut self, member: MemberExpression) {
+        let ast = self.ast;
+        if super::calls::property_name(ast, member) == Some("prototype")
+            && let ExprData::IdentifierReference(object) =
+                ast.expr_data(unwrap_parens(ast, member.object(ast)))
+            && ast.get_utf8(object.name(ast)) == "String"
+        {
+            self.declarations.patched_globals |= 1 << super::collapse::STRING_INDEX;
+        }
+    }
+
+    /// Treats `globalThis.Math` as a write to `Math` unless it only names the
+    /// object of another member, as the `Math` namespace is otherwise stored
+    /// or passed on and can be modified through that alias.
+    #[inline]
+    fn track_math_namespace(&mut self, member: MemberExpression) {
+        let ast = self.ast;
+        if self.math_object != Some(member.node_id())
+            && super::calls::property_name(ast, member) == Some("Math")
+        {
+            self.declarations.patched_globals |= 1 << super::collapse::MATH_INDEX;
+        }
+        self.math_object = match ast.expr_data(unwrap_parens(ast, member.object(ast))) {
+            ExprData::MemberExpression(object) => Some(object.node_id()),
+            _ => None,
+        };
     }
 
     #[inline]
@@ -729,23 +762,7 @@ impl Scan<'_, '_> {
         // `globalThis.Object.assign = a` changes one of its properties,
         // and `Object.keys = a` writes a property of the global directly.
         if track_globals {
-            if let PropertyKeyData::IdentifierName(name) =
-                ast.property_key_data(member.property(ast))
-                && let Some(index) =
-                    super::collapse::stable_global_index(ast.get_utf8(name.name(ast)).as_bytes())
-            {
-                self.declarations.patched_globals |= 1 << index;
-            }
-            if object_kind == NodeKind::IdentifierReference {
-                self.declarations.safe_global_reads.remove(object_id);
-            } else if let ExprData::MemberExpression(object) = ast.expr_data(object)
-                && let PropertyKeyData::IdentifierName(name) =
-                    ast.property_key_data(object.property(ast))
-                && let Some(index) =
-                    super::collapse::stable_global_index(ast.get_utf8(name.name(ast)).as_bytes())
-            {
-                self.declarations.patched_globals |= 1 << index;
-            }
+            self.declarations.unmark_member_global(ast, member);
         }
     }
 
@@ -1377,6 +1394,10 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
 
     fn visit_member_expression(&mut self, member: MemberExpression) {
         let ast = self.ast;
+        if self.flag(SCAN_TRACK_GLOBALS) {
+            self.track_math_namespace(member);
+            self.track_string_prototype(member);
+        }
         self.visit_safe_global_expr(member.object(ast));
         let property = member.property(ast);
         if ast.node_kind(property.node_id()) != NodeKind::IdentifierName {
@@ -1642,6 +1663,7 @@ impl Declarations {
             top_level_state: TopLevelState::None,
             async_generator: false,
             unused_assignments: Vec::new(),
+            math_object: None,
             declarations,
         };
         ast.root_program().visit_with(&mut scan);
@@ -1884,16 +1906,21 @@ impl Declarations {
 
     #[inline]
     fn unmark_member_global(&mut self, ast: &Ast<'_>, member: MemberExpression) {
-        let object = member.object(ast);
-        let id = object.node_id();
-        match ast.node_kind(id) {
-            NodeKind::IdentifierReference => {
-                self.safe_global_reads.remove(id);
+        if let Some(name) = super::calls::property_name(ast, member)
+            && let Some(index) = super::collapse::stable_global_index(name.as_bytes())
+        {
+            self.patched_globals |= 1 << index;
+        }
+        let object = unwrap_parens(ast, member.object(ast));
+        match ast.expr_data(object) {
+            ExprData::IdentifierReference(_) => {
+                self.safe_global_reads.remove(object.node_id());
             }
-            NodeKind::ParenthesizedExpression => {
-                let id = skip_parentheses(ast, object).node_id();
-                if ast.node_kind(id) == NodeKind::IdentifierReference {
-                    self.safe_global_reads.remove(id);
+            ExprData::MemberExpression(object) => {
+                if let Some(name) = super::calls::property_name(ast, object)
+                    && let Some(index) = super::collapse::stable_global_index(name.as_bytes())
+                {
+                    self.patched_globals |= 1 << index;
                 }
             }
             _ => {}
