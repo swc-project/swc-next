@@ -6334,7 +6334,7 @@ pub(super) fn sorted_references(
     order: &TreeOrder,
     semantic: &Semantic<'_>,
 ) -> Vec<(u32, ReferenceId)> {
-    let mut references = Vec::new();
+    let mut references = Vec::with_capacity(semantic.iter_references().size_hint().0);
     let mut sorted = true;
     let mut prev = 0;
     for entry in semantic.iter_references() {

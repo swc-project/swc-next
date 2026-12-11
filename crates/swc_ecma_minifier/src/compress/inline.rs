@@ -1646,10 +1646,10 @@ impl<'a> ScopeCache<'a> {
         let mut single: Option<(&'a [u8], ScopeBindings)> = None;
         let mut map: Option<FxHashMap<&'a [u8], ScopeBindings>> = None;
         for symbol in semantic.bindings(scope).chain(own_name) {
-            let symbol_data = semantic.symbol(symbol);
-            let original = ast.get_wtf8(symbol_data.name).as_bytes();
-            let declaration = semantic.declaration(symbol_data.declaration);
-            let name = printed(renames, declaration.node, original);
+            let name = match renames.symbol_slot(symbol) {
+                Some(slot) => renames.names[slot].as_bytes(),
+                None => ast.get_wtf8(semantic.symbol(symbol).name).as_bytes(),
+            };
             len_mask |= 1u64 << name.len().min(63);
             if let Some(map) = &mut map {
                 map.entry(name)
@@ -1687,7 +1687,7 @@ impl<'a> ScopeCache<'a> {
 /// Reusable state for `MovedFunctions::decide`'s shadow analysis across rounds.
 struct ShadowContext<'a> {
     /// `(use_extent.start, candidate_index)` sorted by `use_extent.start`.
-    by_use: Vec<(u32, usize)>,
+    by_use: Vec<(u32, u32)>,
     /// The `visit_stamp` that last visited each candidate.
     visited: Vec<u32>,
     visit_stamp: u32,
@@ -1710,36 +1710,32 @@ impl<'a> ShadowContext<'a> {
         semantic: &Semantic<'_>,
         candidates: &[Candidate],
     ) -> Self {
-        let mut by_use: Vec<(u32, usize)> = candidates
+        let mut by_use: Vec<(u32, u32)> = candidates
             .iter()
             .enumerate()
-            .map(|(index, candidate)| (candidate.use_extent.start, index))
+            .map(|(index, candidate)| (candidate.use_extent.start, index as u32))
             .collect();
         by_use.sort_unstable_by_key(|&(start, _)| start);
         let unset = Extent {
             start: 0,
             end: UNSET_DECL_END,
         };
-        let mut decl_bounds: Vec<Extent> = Vec::new();
+        let mut decl_bounds = vec![unset; semantic.iter_symbols().size_hint().0];
         let mut multi_decl = IdSet::default();
         for entry in semantic.iter_declarations() {
             let symbol = entry.declaration.symbol;
             let idx = symbol.index();
             let extent = order.extent(entry.declaration.node);
-            if idx == decl_bounds.len() {
-                decl_bounds.push(extent);
-            } else if idx > decl_bounds.len() {
-                decl_bounds.resize(idx, unset);
-                decl_bounds.push(extent);
+            if idx >= decl_bounds.len() {
+                decl_bounds.resize(idx + 1, unset);
+            }
+            let bound = &mut decl_bounds[idx];
+            if bound.end == UNSET_DECL_END {
+                *bound = extent;
             } else {
-                let bound = &mut decl_bounds[idx];
-                if bound.end == UNSET_DECL_END {
-                    *bound = extent;
-                } else {
-                    multi_decl.insert(symbol);
-                    bound.start = bound.start.min(extent.start);
-                    bound.end = bound.end.max(extent.end);
-                }
+                multi_decl.insert(symbol);
+                bound.start = bound.start.min(extent.start);
+                bound.end = bound.end.max(extent.end);
             }
         }
         Self {
@@ -1844,6 +1840,7 @@ impl<'a> ShadowContext<'a> {
                     if start >= extent.end {
                         break;
                     }
+                    let nested = nested as usize;
                     if self.visited[nested] != stamp {
                         let nested_extent = candidates[nested].extent;
                         if !extent.contains(nested_extent) {
@@ -1940,14 +1937,20 @@ impl<'a> ShadowContext<'a> {
                                 }
                                 // Only a resolved reference of a renamed symbol is
                                 // renamed, so its symbol has its slot.
-                                let name = match reference.resolution() {
+                                let slot = match reference.resolution() {
                                     NameResolution::Resolved(symbol) => renames.symbol_slot(symbol),
                                     _ => None,
-                                }
-                                .map_or_else(
-                                    || ast.get_utf8(reference.name).as_bytes(),
-                                    |slot| renames.names[slot].as_bytes(),
-                                );
+                                };
+                                let name = match slot {
+                                    Some(slot) => renames.names[slot].as_bytes(),
+                                    None => {
+                                        let len_bit = 1u64 << reference.name.len().min(63);
+                                        if any_len_mask & len_bit == 0 {
+                                            return None;
+                                        }
+                                        ast.get_utf8(reference.name).as_bytes()
+                                    }
+                                };
                                 let blocker = binding(name)?;
                                 let is_shadowed = if single_extent
                                     && (reference.symbol.is_none()
@@ -1984,12 +1987,4 @@ struct Shadow {
     extent: usize,
     /// The index of the reference in the sorted references.
     reference: usize,
-}
-
-/// The name of a binding or reference node as it is printed.
-fn printed<'a>(renames: &'a Renames, node: NodeId, original: &'a [u8]) -> &'a [u8] {
-    match renames.slot(node) {
-        Some(slot) => renames.names[slot].as_bytes(),
-        None => original,
-    }
 }
