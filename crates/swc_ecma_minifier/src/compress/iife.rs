@@ -14,11 +14,13 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, Ast, CallExpression, Expr,
-    ExprData, FormalParameterItem, FormalParameterItemData, FormalParameterKind,
-    FormalParameterPatternData, FormalParameters, Function, FunctionBody, FunctionType, NodeId,
-    NodeKindData, ObjectProperty, ScopeId, Stmt, StmtData, SubRange, TraverseAction, TraverseMut,
-    TraverseMutCtx, TraverseMutWith, UnaryOperator, Visit, VisitWith,
+    Argument, ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, AssignmentTarget, Ast,
+    BindingIdentifier, BindingPattern, CallExpression, Class, ClassElement, Decl, Expr, ExprData,
+    FormalParameterItem, FormalParameterItemData, FormalParameterKind, FormalParameterPatternData,
+    FormalParameters, Function, FunctionBody, FunctionType, IdentifierReference, NodeId,
+    NodeKindData, ObjectProperty, ObjectPropertyKind, PropertyKey, ScopeId, Stmt, StmtData,
+    SubRange, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryOperator, Visit,
+    VisitWith,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
 
@@ -365,7 +367,7 @@ fn contains_return_value(ast: &Ast<'_>, statement: Stmt) -> bool {
 
 /// The value that a function body only returns: `a` for `return a;`. A body
 /// with a directive or another statement, or `return;`, returns `None`.
-fn returned_value(ast: &Ast<'_>, body: FunctionBody) -> Option<Expr> {
+pub(super) fn returned_value(ast: &Ast<'_>, body: FunctionBody) -> Option<Expr> {
     let statements = body.body(ast);
     if !body.directives(ast).is_empty() || statements.len() != 1 {
         return None;
@@ -393,21 +395,20 @@ fn arrow_value(ast: &Ast<'_>, arrow: ArrowFunctionExpression) -> Option<Expr> {
 /// `await` or `yield`, which are keywords in an async function or a
 /// generator.
 pub(super) fn inlinable(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters, Expr)> {
-    let inlinable = match ast.expr_data(callee) {
-        ExprData::Function(function) if function.id(ast).is_none() => {
-            function_value(ast, function)?
-        }
+    match ast.expr_data(callee) {
+        // `FunctionContext` already rejects direct `eval`, `await`, and `yield`.
+        ExprData::Function(function) if function.id(ast).is_none() => function_value(ast, function),
         ExprData::ArrowFunctionExpression(arrow) if !arrow.r#async(ast) => {
-            (arrow.params(ast), arrow_value(ast, arrow)?)
+            let inlinable = (arrow.params(ast), arrow_value(ast, arrow)?);
+            // A direct `eval` runs in the scope of the function, and `await` and
+            // `yield` are keywords in a returned value in an async function or a
+            // generator.
+            let mut finder = Names { ast, found: false };
+            callee.visit_with(&mut finder);
+            (!finder.found).then_some(inlinable)
         }
-        _ => return None,
-    };
-    // A direct `eval` runs in the scope of the function, and `await` and
-    // `yield` are keywords in a returned value in an async function or a
-    // generator.
-    let mut finder = Names { ast, found: false };
-    callee.visit_with(&mut finder);
-    (!finder.found).then_some(inlinable)
+        _ => None,
+    }
 }
 
 /// The parameters and the returned value of a function that is not async
@@ -427,7 +428,7 @@ pub(super) fn function_value(
     Some((function.params(ast), value))
 }
 
-fn uses_function_context(ast: &Ast<'_>, function: Function) -> bool {
+pub(super) fn uses_function_context(ast: &Ast<'_>, function: Function) -> bool {
     let mut finder = FunctionContext { ast, found: false };
     function.visit_with(&mut finder);
     finder.found
@@ -594,7 +595,6 @@ fn runs_later_in(ast: &Ast<'_>, value: Expr, read: Read) -> bool {
     let mut finder = Nested {
         ast,
         read: read.node,
-        depth: 0,
         nested: true,
     };
     value.visit_with(&mut finder);
@@ -605,35 +605,36 @@ fn runs_later_in(ast: &Ast<'_>, value: Expr, read: Read) -> bool {
 struct Nested<'a, 'b> {
     ast: &'b Ast<'a>,
     read: NodeId,
-    depth: usize,
     nested: bool,
 }
 
 impl<'a> Visit<'a> for Nested<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
     fn ast(&self) -> &Ast<'a> {
         self.ast
     }
 
-    fn enter_node(&mut self, node: NodeKindData) {
-        match node {
-            NodeKindData::Function(_)
-            | NodeKindData::ArrowFunctionExpression(_)
-            | NodeKindData::Class(_) => self.depth += 1,
-            NodeKindData::IdentifierReference(reference) if reference.node_id() == self.read => {
-                self.nested = self.depth > 0;
-            }
-            _ => {}
+    #[inline]
+    fn visit_expr(&mut self, node: Expr) {
+        if self.nested {
+            node.visit_children_with(self);
         }
     }
 
-    fn leave_node(&mut self, node: NodeKindData) {
-        if matches!(
-            node,
-            NodeKindData::Function(_)
-                | NodeKindData::ArrowFunctionExpression(_)
-                | NodeKindData::Class(_)
-        ) {
-            self.depth -= 1;
+    #[inline]
+    fn visit_function(&mut self, _node: Function) {}
+
+    #[inline]
+    fn visit_arrow_function_expression(&mut self, _node: ArrowFunctionExpression) {}
+
+    #[inline]
+    fn visit_class(&mut self, _node: Class) {}
+
+    #[inline]
+    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
+        if node.node_id() == self.read {
+            self.nested = false;
         }
     }
 }
@@ -645,24 +646,106 @@ struct Names<'a, 'b> {
 }
 
 impl<'a> Visit<'a> for Names<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
     fn ast(&self) -> &Ast<'a> {
         self.ast
     }
 
-    fn enter_node(&mut self, node: NodeKindData) {
-        self.found |= match node {
-            NodeKindData::CallExpression(call) => {
-                crate::dynamic::direct_eval(self.ast, call).is_some()
-            }
-            NodeKindData::IdentifierReference(reference) => matches!(
-                self.ast.get_utf8(reference.name(self.ast)),
-                "await" | "yield"
-            ),
-            NodeKindData::BindingIdentifier(binding) => {
-                matches!(self.ast.get_utf8(binding.name(self.ast)), "await" | "yield")
-            }
-            _ => false,
-        };
+    #[inline]
+    fn visit_stmt(&mut self, node: Stmt) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_decl(&mut self, node: Decl) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_expr(&mut self, node: Expr) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_binding_pattern(&mut self, node: BindingPattern) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_assignment_target(&mut self, node: AssignmentTarget) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_property_key(&mut self, node: PropertyKey) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_argument(&mut self, node: Argument) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_object_property_kind(&mut self, node: ObjectPropertyKind) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_formal_parameter_item(&mut self, node: FormalParameterItem) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_class_element(&mut self, node: ClassElement) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_call_expression(&mut self, node: CallExpression) {
+        if self.found {
+            return;
+        }
+        if crate::dynamic::direct_eval(self.ast, node).is_some() {
+            self.found = true;
+            return;
+        }
+        node.visit_children_with(self);
+    }
+
+    #[inline]
+    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
+        if !self.found && matches!(self.ast.get_utf8(node.name(self.ast)), "await" | "yield") {
+            self.found = true;
+        }
+    }
+
+    #[inline]
+    fn visit_binding_identifier(&mut self, node: BindingIdentifier) {
+        if !self.found && matches!(self.ast.get_utf8(node.name(self.ast)), "await" | "yield") {
+            self.found = true;
+        }
     }
 }
 
@@ -674,13 +757,30 @@ struct Blocked<'a, 'b> {
 }
 
 impl<'a> Visit<'a> for Blocked<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
     fn ast(&self) -> &Ast<'a> {
         self.ast
     }
 
-    fn enter_node(&mut self, node: NodeKindData) {
-        if let NodeKindData::IdentifierReference(reference) = node {
-            self.found |= self.blocked.contains(reference.node_id());
+    #[inline]
+    fn visit_stmt(&mut self, node: Stmt) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_expr(&mut self, node: Expr) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
+        if !self.found && self.blocked.contains(node.node_id()) {
+            self.found = true;
         }
     }
 }
