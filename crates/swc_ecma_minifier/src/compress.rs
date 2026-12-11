@@ -3696,6 +3696,202 @@ impl Compressor {
         }
         replacement
     }
+
+    /// Simplifies empty and single-clause `switch` statements after trailing
+    /// empty cases and trailing breaks have been trimmed.
+    fn simplify_switch(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Stmt,
+        statement: swc_next_ecma_ast::SwitchStatement,
+    ) -> Option<Stmt> {
+        let cases = statement.cases(ast);
+        let span = node.span(ast);
+        match cases.len() {
+            0 if self.options.dead_code => {
+                let disc = statement.discriminant(ast);
+                let stmt = ast.stmt_expression_statement(span, disc);
+                if self.options.side_effects || self.options.negate_iife {
+                    Some(self.drop_statement_values(ast, stmt).unwrap_or(stmt))
+                } else {
+                    Some(stmt)
+                }
+            }
+            1 if self.options.dead_code || self.options.conditionals => {
+                let case = ast.get_node_in_sub_range(cases.iter().next()?);
+                let consequent = case.consequent(ast);
+                if tails::has_unlabeled_switch_break(ast, consequent) {
+                    return None;
+                }
+                let disc = statement.discriminant(ast);
+                let has_lexical = consequent
+                    .iter()
+                    .any(|id| dead_code::is_lexical(ast, ast.get_node_in_sub_range(id)));
+                match case.test(ast) {
+                    None if self.options.dead_code => {
+                        let disc_stmt = ast.stmt_expression_statement(disc.span(ast), disc);
+                        let disc_stmt = if self.options.side_effects || self.options.negate_iife {
+                            let stripped = self
+                                .drop_statement_values(ast, disc_stmt)
+                                .unwrap_or(disc_stmt);
+                            if matches!(ast.stmt_data(stripped), StmtData::EmptyStatement(_)) {
+                                equiv::record_removed_expr_reads(
+                                    ast,
+                                    disc,
+                                    &self.candidates.local_references,
+                                    &mut self.removed_reads.borrow_mut(),
+                                );
+                                None
+                            } else {
+                                Some(stripped)
+                            }
+                        } else {
+                            Some(disc_stmt)
+                        };
+                        if let Some(disc_stmt) = disc_stmt
+                            && has_lexical
+                        {
+                            let inner = ast.block_statement(span, consequent);
+                            if self.options.blocks {
+                                self.compress_held_block(ast, inner);
+                            }
+                            let body = ast.add_sub_range([disc_stmt, Stmt::BlockStatement(inner)]);
+                            let block = ast.block_statement(span, body);
+                            return Some(Stmt::BlockStatement(block));
+                        }
+                        let mut stmts = Vec::with_capacity(consequent.len() + 1);
+                        if let Some(disc_stmt) = disc_stmt {
+                            stmts.push(disc_stmt);
+                        }
+                        stmts.extend(consequent.iter().map(|id| ast.get_node_in_sub_range(id)));
+                        let body = ast.add_sub_range(stmts);
+                        let block = ast.block_statement(span, body);
+                        if self.options.blocks {
+                            self.compress_held_block(ast, block);
+                        }
+                        Some(Stmt::BlockStatement(block))
+                    }
+                    Some(test) if self.options.conditionals => {
+                        if has_lexical {
+                            return None;
+                        }
+                        if consequent.is_empty() {
+                            // `switch (x) { case sideEffect(): }` only evaluates `x` then `sideEffect()`.
+                            let exprs = ast.add_sub_range([disc, test]);
+                            let seq = ast.expr_sequence_expression(span, exprs);
+                            let stmt = ast.stmt_expression_statement(span, seq);
+                            return Some(
+                                if self.options.side_effects || self.options.negate_iife {
+                                    self.drop_statement_values(ast, stmt).unwrap_or(stmt)
+                                } else {
+                                    stmt
+                                },
+                            );
+                        }
+                        let cmp_bin =
+                            ast.binary_expression(span, disc, test, BinaryOperator::StrictEqual);
+                        self.compress_binary(ast, cmp_bin);
+                        let mut cmp_expr = Expr::BinaryExpression(cmp_bin);
+                        if self.options.evaluate
+                            && let Some(folded) = self.fold_binary(ast, cmp_expr, cmp_bin)
+                        {
+                            cmp_expr = folded;
+                        }
+                        if self.options.dead_code
+                            && let Some(known) =
+                                Value::of(ast, cmp_expr).and_then(Value::to_boolean)
+                        {
+                            if known {
+                                let block = ast.block_statement(span, consequent);
+                                if self.options.blocks {
+                                    self.compress_held_block(ast, block);
+                                }
+                                return Some(Stmt::BlockStatement(block));
+                            } else if !tails::has_hoisted_decls(ast, consequent) {
+                                let body_stmts: Vec<_> = consequent
+                                    .iter()
+                                    .map(|id| ast.get_node_in_sub_range(id))
+                                    .collect();
+                                equiv::record_removed_stmt_reads(
+                                    ast,
+                                    &body_stmts,
+                                    &self.candidates.local_references,
+                                    &mut self.removed_reads.borrow_mut(),
+                                );
+                                return Some(ast.stmt_empty_statement(span));
+                            }
+                        }
+                        let block = ast.block_statement(span, consequent);
+                        if self.options.blocks {
+                            self.compress_held_block(ast, block);
+                        }
+                        let if_stmt =
+                            ast.if_statement(span, cmp_expr, Stmt::BlockStatement(block), None);
+                        if self.options.blocks {
+                            statements::unwrap_if(ast, if_stmt);
+                        }
+                        let if_node = Stmt::IfStatement(if_stmt);
+                        if let Some(replacement) = self.compress_if(ast, if_node) {
+                            let replacement =
+                                if self.options.side_effects || self.options.negate_iife {
+                                    self.drop_statement_values(ast, replacement)
+                                        .unwrap_or(replacement)
+                                } else {
+                                    replacement
+                                };
+                            return Some(replacement);
+                        }
+                        Some(if_node)
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Simplifies `try` statements with an empty `finally` block or an empty
+    /// `try` block (when the unreachable `catch` has no hoisted declarations).
+    fn simplify_try(
+        &mut self,
+        ast: &mut Ast<'_>,
+        span: Span,
+        statement: swc_next_ecma_ast::TryStatement,
+    ) -> Option<Stmt> {
+        if (self.options.blocks || self.options.dead_code)
+            && let Some(finalizer) = statement.finalizer(ast)
+            && finalizer.body(ast).is_empty()
+        {
+            if statement.handler(ast).is_some() {
+                statement.set_finalizer(ast, None);
+            } else {
+                return Some(Stmt::BlockStatement(statement.block(ast)));
+            }
+        }
+        if self.options.dead_code && statement.block(ast).body(ast).is_empty() {
+            if let Some(handler) = statement.handler(ast) {
+                let handler_body = handler.body(ast).body(ast);
+                if tails::has_hoisted_decls(ast, handler_body) {
+                    return None;
+                }
+                let stmts: Vec<_> = handler_body
+                    .iter()
+                    .map(|id| ast.get_node_in_sub_range(id))
+                    .collect();
+                equiv::record_removed_stmt_reads(
+                    ast,
+                    &stmts,
+                    &self.candidates.local_references,
+                    &mut self.removed_reads.borrow_mut(),
+                );
+            }
+            return Some(match statement.finalizer(ast) {
+                Some(finalizer) => Stmt::BlockStatement(finalizer),
+                None => ast.stmt_empty_statement(span),
+            });
+        }
+        None
+    }
 }
 
 fn unary_operator_cost(operator: UnaryOperator) -> usize {
@@ -3921,10 +4117,7 @@ impl Compressor {
             StmtData::ForInStatement(statement) => self.walk_for_in_stmt(ast, node, statement),
             StmtData::ForOfStatement(statement) => self.walk_for_of_stmt(ast, node, statement),
             StmtData::SwitchStatement(statement) => self.walk_switch_stmt(ast, node, statement),
-            StmtData::TryStatement(statement) => {
-                self.walk_try_stmt(ast, statement);
-                None
-            }
+            StmtData::TryStatement(statement) => self.walk_try_stmt(ast, node, statement),
             StmtData::ThrowStatement(statement) => {
                 let arg = statement.argument(ast);
                 if let Some(replacement) = self.traverse_expr(ast, arg) {
@@ -4325,20 +4518,47 @@ impl Compressor {
             }
         }
         self.exit_lexical(node.node_id());
+        loop {
+            let mut changed = false;
+            if self.options.if_return {
+                changed |= tails::trim_switch_break(ast, node);
+            }
+            if self.options.dead_code || self.options.if_return {
+                changed |= tails::trim_trailing_empty_cases(
+                    ast,
+                    statement,
+                    &self.candidates.local_references,
+                    &mut self.removed_reads.borrow_mut(),
+                );
+            }
+            if !changed {
+                break;
+            }
+        }
         if self.options.if_return {
-            tails::trim_switch_break(ast, node);
             tails::merge_switch_cases(
                 ast,
                 node,
                 &self.candidates.local_references,
                 &mut self.removed_reads.borrow_mut(),
             );
+            tails::trim_trailing_empty_cases(
+                ast,
+                statement,
+                &self.candidates.local_references,
+                &mut self.removed_reads.borrow_mut(),
+            );
         }
-        None
+        self.simplify_switch(ast, node, statement)
     }
 
     #[inline(never)]
-    fn walk_try_stmt(&mut self, ast: &mut Ast<'_>, statement: TryStatement) {
+    fn walk_try_stmt(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Stmt,
+        statement: TryStatement,
+    ) -> Option<Stmt> {
         let block = statement.block(ast);
         self.walk_block_statement(ast, block);
         if let Some(handler) = statement.handler(ast) {
@@ -4379,6 +4599,7 @@ impl Compressor {
                 self.compress_held_block(ast, finalizer);
             }
         }
+        self.simplify_try(ast, node.span(ast), statement)
     }
 
     #[inline(never)]
@@ -8575,5 +8796,86 @@ mod tests {
 
         let output = minify_stable("a: { export const x = 1; }", &no_mangle);
         assert_eq!(output, "a:{export const x=1}");
+    }
+
+    #[test]
+    fn switch_and_try_simplification() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable(
+            "function f(x){switch(x){case 1:a();break;default:}}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x){x===1&&a()}");
+
+        let output = minify_stable(
+            "function f(x){switch(x){case 1:a();break;case 2:}}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x){x===1&&a()}");
+
+        let output = minify_stable(
+            "function f(x){switch(x){case 1:case 2:default:a()}}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x){a()}");
+
+        let output = minify_stable("function f(x){switch(x){}}", &no_mangle);
+        assert_eq!(output, "function f(x){}");
+
+        let output = minify_stable("function f(){switch(g()){}}", &no_mangle);
+        assert_eq!(output, "function f(){g()}");
+
+        let output = minify_stable("function f(){switch(g()){default:a()}}", &no_mangle);
+        assert_eq!(output, "function f(){g(),a()}");
+
+        let output = minify_stable(
+            "function f(x){switch(x){case 1:if(y)break;a()}}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x){switch(x){case 1:if(y)break;a()}}");
+
+        let output = minify_stable(
+            "function f(x){switch(x){case 1:default:a();break;case 1:b()}}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function f(x){switch(x){case 1:default:a();break;case 1:b()}}"
+        );
+
+        let input = "function f(x){switch(x){default:return 2;case 1:}}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){switch(x){default:return 2;case 1:}}");
+
+        let input = "function f(x){switch(log(x)){default:let x=next();use(x);use(x)}}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){log(x);{let x=next();use(x),use(x)}}");
+
+        let input = "function f(x){switch(0){case(g=()=>x),0:let x=1;use(x)}}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "function f(x){switch(0){case g=()=>x,0:let x=1;use(x)}}"
+        );
+
+        let input = "function f(x){switch(x){case 1:return-1;default:return-1}}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return-1}");
+
+        let output = minify_stable("function f(){try{a()}finally{}}", &no_mangle);
+        assert_eq!(output, "function f(){a()}");
+
+        let output = minify_stable("function f(){try{a()}catch(e){b(e)}finally{}}", &no_mangle);
+        assert_eq!(output, "function f(){try{a()}catch(e){b(e)}}");
+
+        let output = minify_stable("function f(){try{}catch(e){b(e)}finally{c()}}", &no_mangle);
+        assert_eq!(output, "function f(){c()}");
+
+        let output = minify_stable("function f(){try{}catch(e){b(e)}}", &no_mangle);
+        assert_eq!(output, "function f(){}");
+
+        let output = minify_stable("function f(){try{}catch(e){var x=1}return x}", &no_mangle);
+        assert_eq!(output, "function f(){try{}catch{var x=1}return x}");
     }
 }

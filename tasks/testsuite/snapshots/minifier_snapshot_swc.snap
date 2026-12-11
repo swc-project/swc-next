@@ -1,6 +1,6 @@
 minifier_snapshot * swc
 ========================
-Positive Passed: 159/864 (18.40%)
+Positive Passed: 161/864 (18.63%)
 Negative Passed: 97/104 (93.27%)
 Panicked: 0/968 (0.00%)
 Skipped: 57/968 (5.89%)
@@ -152,7 +152,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12229/input.j
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12296/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12298/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12299/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12300/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12301/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12303/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/12304/input.js - output differs from reference output
@@ -626,7 +625,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/simple/inline/4/inpu
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/simple/inline/5/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/simple/inline/6/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/simple/order/fn/1/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/simple/switch/const/call/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/simple/switch/const/default/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/simple/switch/const/order/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/simple/switch/merge/simple/input.js - output differs from reference output
