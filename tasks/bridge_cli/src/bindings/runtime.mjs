@@ -1,10 +1,58 @@
 // Runtime support for generated SWC Next WebAssembly bindings.
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
+const jsPluginStack = [];
 let wasm;
 let initialization;
 
-export function initializeSync(input) {
+export function invoke_js_plugin(stage, astPtr, astLen) {
+  const frame = jsPluginStack[jsPluginStack.length - 1];
+  if (frame === undefined) return 0;
+  const api = initialized();
+  const astBytes = new Uint8Array(api.memory.buffer, astPtr >>> 0, astLen >>> 0).slice();
+  let edited;
+  try {
+    edited = frame.callback(stage >>> 0, astBytes);
+  } catch (error) {
+    frame.thrown = true;
+    frame.error = error;
+    return 0;
+  }
+  if (!(edited instanceof Uint8Array)) {
+    frame.thrown = true;
+    frame.error = new TypeError("pluginCallback must return a Uint8Array");
+    return 0;
+  }
+  const pointer = api.__swc_alloc(edited.byteLength) >>> 0;
+  if (pointer === 0) {
+    frame.thrown = true;
+    frame.error = new RangeError("WebAssembly allocation failed");
+    return 0;
+  }
+  new Uint8Array(api.memory.buffer, pointer + 4, edited.byteLength).set(edited);
+  return pointer;
+}
+
+export function withJsPluginCallback(callback, run) {
+  if (callback === undefined) return run();
+  if (typeof callback !== "function") {
+    throw new TypeError("pluginCallback must be a function");
+  }
+  const frame = { callback, thrown: false, error: undefined };
+  jsPluginStack.push(frame);
+  try {
+    const result = run();
+    if (frame.thrown) throw frame.error;
+    return result;
+  } catch (error) {
+    if (frame.thrown) throw frame.error;
+    throw error;
+  } finally {
+    jsPluginStack.pop();
+  }
+}
+
+export function initializeSync(input, imports = {}) {
   if (wasm !== undefined) return wasm;
   if (initialization !== undefined) {
     throw new Error("WebAssembly bridge initialization is already in progress");
@@ -13,7 +61,7 @@ export function initializeSync(input) {
     return finalize(input);
   }
   const module = input instanceof WebAssembly.Module ? input : new WebAssembly.Module(input);
-  return finalize(new WebAssembly.Instance(module, {}));
+  return finalize(new WebAssembly.Instance(module, imports));
 }
 
 export function initializeAsync(initialize) {

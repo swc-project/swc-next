@@ -22,6 +22,7 @@ const transformApiKeys = new Set([
   "transformer",
   "generator",
 ]);
+const transformApiKeysWithPlugins = new Set([...transformApiKeys, "plugins"]);
 const parserKeys = new Set([
   "sourceType",
   "lang",
@@ -468,10 +469,14 @@ function writeTransformerConfig(transformer) {
  * The returned buffer is valid until the next call. Option getters and Proxy traps
  * must not reenter this encoder, including via any transformSync entry point.
  */
-export function encodeTransformApiOptions(options) {
+export function encodeTransformApiOptions(options, withPlugins = false) {
   if (options == null) return empty;
   assertObject(options, "options");
-  assertKnownKeys(options, transformApiKeys, "transform");
+  assertKnownKeys(
+    options,
+    withPlugins ? transformApiKeysWithPlugins : transformApiKeys,
+    "transform",
+  );
   const parser = options.parser;
   if (parser != null) {
     assertObject(parser, "parser");
@@ -502,4 +507,11 @@ export function encodeTransformApiOptions(options) {
   if (filename != null) writeString(filename);
   if (transformer != null) writeTransformerConfig(transformer);
   return buffer.subarray(0, offset);
+}
+
+/** Return true if packed transform options enable `sourceMap: true`. */
+export function hasSourceMap(packed) {
+  if (packed.byteLength < 16) return false;
+  const headerView = new DataView(packed.buffer, packed.byteOffset, 16);
+  return (headerView.getUint32(12, true) & 3) === 2;
 }

@@ -18,13 +18,17 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, Expr, GetSpan, LogicalOperator, Span, Stmt, StmtData, SubRange, UnaryOperator,
+    Ast, Expr, GetSpan, LogicalOperator, NodeId, Span, Stmt, StmtData, SubRange, UnaryOperator,
 };
 
 use super::{
-    Compressor, booleans::negate, conditionals::chain, conditionals::conditional,
-    dead_code::is_lexical, statements, undefined,
+    Compressor,
+    booleans::{RemovedReads, negate},
+    conditionals::{chain, conditional},
+    dead_code::is_lexical,
+    equiv, statements, undefined,
 };
+use crate::id_set::IdSet;
 
 /// The jump that a body ends with.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -476,4 +480,92 @@ pub(super) fn trim_switch_break(ast: &mut Ast<'_>, node: Stmt) {
         .collect();
     let kept = ast.add_sub_range(kept);
     case.set_consequent(ast, kept);
+}
+
+/// Shares identical terminating bodies across adjacent `switch` cases by
+/// clearing the earlier case's consequent so it falls through into the next.
+///
+/// Falling through an intervening `case expr:` does not evaluate `expr` in
+/// ECMAScript, and `equiv::stmts_eq` rejects declarations and inner scopes so
+/// hoisted bindings are never dropped.
+pub(super) fn merge_switch_cases(
+    ast: &mut Ast<'_>,
+    node: Stmt,
+    local_references: &IdSet<NodeId>,
+    removed_reads: &mut RemovedReads,
+) {
+    let StmtData::SwitchStatement(statement) = ast.stmt_data(node) else {
+        return;
+    };
+    let cases = statement.cases(ast);
+    let len = cases.len();
+    if len < 2 {
+        return;
+    }
+    let cases: Vec<_> = cases
+        .iter()
+        .map(|id| ast.get_node_in_sub_range(id))
+        .collect();
+    let mut curr_stmts = Vec::new();
+    let mut next_stmts = Vec::new();
+    for i in 0..len - 1 {
+        let curr = cases[i].consequent(ast);
+        if curr.is_empty() {
+            continue;
+        }
+        let Some(last_stmt) = curr.get_node(ast, curr.len() - 1) else {
+            continue;
+        };
+        if !statements::always_jumps(ast, last_stmt) {
+            continue;
+        }
+        // Skip empty fallthrough cases to find the body `cases[i]` would execute
+        // if cleared.
+        let mut next_idx = i + 1;
+        while next_idx + 1 < len && cases[next_idx].consequent(ast).is_empty() {
+            next_idx += 1;
+        }
+        let next = cases[next_idx].consequent(ast);
+        let next_is_last = next_idx == len - 1;
+        let curr_ends_unlabeled_break = is_unlabeled_break(ast, last_stmt);
+        // When `next` is the last case, `trim_switch_break` has already removed
+        // its trailing unlabeled `break;`, so compare ignoring a trailing
+        // unlabeled `break;` on `curr`.
+        let curr_len = if next_is_last
+            && curr_ends_unlabeled_break
+            && !next
+                .len()
+                .checked_sub(1)
+                .and_then(|last| next.get_node(ast, last))
+                .is_some_and(|stmt| is_unlabeled_break(ast, stmt))
+        {
+            curr.len() - 1
+        } else {
+            curr.len()
+        };
+        if curr_len != next.len() {
+            continue;
+        }
+        curr_stmts.clear();
+        curr_stmts.extend(
+            curr.iter()
+                .take(curr_len)
+                .map(|id| ast.get_node_in_sub_range(id)),
+        );
+        next_stmts.clear();
+        next_stmts.extend(next.iter().map(|id| ast.get_node_in_sub_range(id)));
+        if !equiv::stmts_eq(ast, &curr_stmts, &next_stmts) {
+            continue;
+        }
+        equiv::record_removed_stmt_reads(ast, &curr_stmts, local_references, removed_reads);
+        let empty = ast.add_sub_range(std::iter::empty::<Stmt>());
+        cases[i].set_consequent(ast, empty);
+    }
+}
+
+fn is_unlabeled_break(ast: &Ast<'_>, statement: Stmt) -> bool {
+    matches!(
+        ast.stmt_data(statement),
+        StmtData::BreakStatement(statement) if statement.label(ast).is_none()
+    )
 }

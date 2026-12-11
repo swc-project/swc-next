@@ -1,16 +1,25 @@
 use anyhow::{Result, bail, ensure};
-use wasmparser::{Encoding, Parser, Payload};
+use wasmparser::{BinaryReader, Encoding, Imports, Parser, Payload};
 
 use super::descriptor::BridgeDescriptor;
 
 const METADATA_SECTION: &str = "__wasm_bindgen_unstable";
+const JS_PLUGIN_IMPORT_MODULE: &str = "swc_js_plugin";
+const JS_PLUGIN_IMPORT_NAME: &str = "invoke_js_plugin";
 
-pub(super) fn extract_metadata(bytes: &[u8]) -> Result<(Vec<BridgeDescriptor>, Vec<u8>)> {
+pub(super) struct WasmMetadata {
+    pub descriptors: Vec<BridgeDescriptor>,
+    pub stripped: Vec<u8>,
+    pub has_js_plugin_import: bool,
+}
+
+pub(super) fn extract_metadata(bytes: &[u8], runtime_specifier: &str) -> Result<WasmMetadata> {
     let mut descriptors = Vec::new();
     let mut stripped = Vec::with_capacity(bytes.len());
     let mut retained_start = 0;
     let mut section_start = 8;
     let mut found_metadata = false;
+    let mut has_js_plugin_import = false;
 
     for payload in Parser::new(0).parse_all(bytes) {
         let payload = payload?;
@@ -19,7 +28,7 @@ pub(super) fn extract_metadata(bytes: &[u8]) -> Result<(Vec<BridgeDescriptor>, V
         {
             bail!("expected a core WebAssembly module");
         }
-        let Some((_, range)) = payload.as_section() else {
+        let Some((id, range)) = payload.as_section() else {
             continue;
         };
         let section_end = usize::try_from(range.end)?;
@@ -36,11 +45,83 @@ pub(super) fn extract_metadata(bytes: &[u8]) -> Result<(Vec<BridgeDescriptor>, V
             // Preserve all other sections byte-for-byte, including their headers.
             stripped.extend_from_slice(&bytes[retained_start..section_start]);
             retained_start = section_end;
+        } else if let Payload::ImportSection(reader) = &payload {
+            let content_start = usize::try_from(range.start)?;
+            if let Some(rewritten) = rewrite_plugin_import_section(
+                bytes,
+                content_start,
+                section_end,
+                reader.clone(),
+                runtime_specifier,
+            )? {
+                has_js_plugin_import = true;
+                stripped.extend_from_slice(&bytes[retained_start..section_start]);
+                stripped.push(id);
+                write_u32_leb128(&mut stripped, u32::try_from(rewritten.len())?);
+                stripped.extend_from_slice(&rewritten);
+                retained_start = section_end;
+            }
         }
         section_start = section_end;
     }
 
     ensure!(found_metadata, "missing bridge metadata");
     stripped.extend_from_slice(&bytes[retained_start..]);
-    Ok((descriptors, stripped))
+    Ok(WasmMetadata {
+        descriptors,
+        stripped,
+        has_js_plugin_import,
+    })
+}
+
+fn rewrite_plugin_import_section(
+    bytes: &[u8],
+    content_start: usize,
+    section_end: usize,
+    reader: wasmparser::ImportSectionReader<'_>,
+    runtime_specifier: &str,
+) -> Result<Option<Vec<u8>>> {
+    let mut replacements = Vec::new();
+    for entry in reader {
+        let Imports::Single(offset, import) = entry? else {
+            continue;
+        };
+        if import.module != JS_PLUGIN_IMPORT_MODULE || import.name != JS_PLUGIN_IMPORT_NAME {
+            continue;
+        }
+        let offset = usize::try_from(offset)?;
+        let mut binary = BinaryReader::new(&bytes[offset..section_end], offset as u64);
+        binary.read_string()?;
+        let module_end = usize::try_from(binary.original_position())?;
+        replacements.push((offset, module_end));
+    }
+    if replacements.is_empty() {
+        return Ok(None);
+    }
+    let mut output = Vec::with_capacity(
+        section_end - content_start + runtime_specifier.len() * replacements.len(),
+    );
+    let mut cursor = content_start;
+    for (module_start, module_end) in replacements {
+        output.extend_from_slice(&bytes[cursor..module_start]);
+        write_u32_leb128(&mut output, u32::try_from(runtime_specifier.len())?);
+        output.extend_from_slice(runtime_specifier.as_bytes());
+        cursor = module_end;
+    }
+    output.extend_from_slice(&bytes[cursor..section_end]);
+    Ok(Some(output))
+}
+
+fn write_u32_leb128(output: &mut Vec<u8>, mut value: u32) {
+    loop {
+        let mut byte = (value & 0x7f) as u8;
+        value >>= 7;
+        if value != 0 {
+            byte |= 0x80;
+        }
+        output.push(byte);
+        if value == 0 {
+            break;
+        }
+    }
 }

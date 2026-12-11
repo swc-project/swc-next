@@ -1,1 +1,1 @@
-export function f(e){return e("production","production".length),e("production"?.startsWith("prod")),process.env.OTHER}
+export function f(e){return e("production",10),e("production"?.startsWith("prod")),process.env.OTHER}

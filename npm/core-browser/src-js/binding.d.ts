@@ -396,5 +396,7 @@ export declare function sourceTypeFromPath(path: string): SourceType
  *
  * # Safety
  * `source` must be valid UTF-8 and `source_utf16_len` must match its UTF-16 length.
+ * When `plugin_stages` is non-zero, `plugin_callback` must return a matching AST transfer
+ * encoded with that same original source.
  */
-export declare function transformSync(source: Uint8Array, sourceUtf16Len: number, options: Uint8Array): string | [string, string, Array<string>] | Uint8Array
+export declare function transformSync(source: Uint8Array, sourceUtf16Len: number, options: Uint8Array, pluginStages?: number, pluginCallback?: (stage: number, ast: Uint8Array) => Uint8Array): string | [string, string, Array<string>] | Uint8Array
