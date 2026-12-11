@@ -132,17 +132,37 @@ impl Alphabet {
     /// Estimates how often each name character occurs in the output from the
     /// source text without the names of mangled symbols (`renamed_chars`), and
     /// builds the alphabet ordered by frequency.
-    fn from_source(ast: &Ast<'_>, renamed_chars: &[i64; 256]) -> Self {
+    fn from_source(ast: &Ast<'_>, renamed_chars: &[u32; 256]) -> Self {
         let source = ast.source().as_bytes();
         let mut scores = [0i64; 64];
         if source.len() < SAMPLE_BLOCK {
-            let mut table = [0u32; 256];
-            for &byte in source {
-                table[usize::from(byte)] += 1;
-            }
-            for (score, &byte) in scores.iter_mut().zip(REST) {
-                let index = usize::from(byte);
-                *score = i64::from(table[index]) - renamed_chars[index];
+            if source.len() < 256 {
+                let mut table = [0u16; 256];
+                for &byte in source {
+                    table[usize::from(byte)] += 1;
+                }
+                for (score, &byte) in scores.iter_mut().zip(REST) {
+                    let index = usize::from(byte);
+                    *score = i64::from(table[index]) - i64::from(renamed_chars[index]);
+                }
+            } else {
+                let mut t0 = [0u16; 256];
+                let mut t1 = [0u16; 256];
+                let (chunks, remainder) = source.as_chunks::<4>();
+                for &[b0, b1, b2, b3] in chunks {
+                    t0[usize::from(b0)] += 1;
+                    t1[usize::from(b1)] += 1;
+                    t0[usize::from(b2)] += 1;
+                    t1[usize::from(b3)] += 1;
+                }
+                for &byte in remainder {
+                    t0[usize::from(byte)] += 1;
+                }
+                for (score, &byte) in scores.iter_mut().zip(REST) {
+                    let index = usize::from(byte);
+                    let count = i64::from(t0[index]) + i64::from(t1[index]);
+                    *score = count - i64::from(renamed_chars[index]);
+                }
             }
         } else {
             // Only the order matters, so a large source is sampled: one block
@@ -150,26 +170,34 @@ impl Alphabet {
             let blocks = source.len().div_ceil(SAMPLE_BLOCK);
             let stride = blocks.div_ceil(SAMPLE_BLOCKS).max(1);
             // Separate tables avoid a dependency between repeated bytes.
-            let mut tables = [[0u32; 256]; 4];
+            let mut t0 = [0u32; 256];
+            let mut t1 = [0u32; 256];
+            let mut t2 = [0u32; 256];
+            let mut t3 = [0u32; 256];
             for block in source.chunks(SAMPLE_BLOCK).step_by(stride) {
-                let (chunks, remainder) = block.as_chunks::<4>();
-                for chunk in chunks {
-                    for (table, &byte) in tables.iter_mut().zip(chunk) {
-                        table[usize::from(byte)] += 1;
-                    }
+                let (chunks, remainder) = block.as_chunks::<8>();
+                for &[b0, b1, b2, b3, b4, b5, b6, b7] in chunks {
+                    t0[usize::from(b0)] += 1;
+                    t1[usize::from(b1)] += 1;
+                    t2[usize::from(b2)] += 1;
+                    t3[usize::from(b3)] += 1;
+                    t0[usize::from(b4)] += 1;
+                    t1[usize::from(b5)] += 1;
+                    t2[usize::from(b6)] += 1;
+                    t3[usize::from(b7)] += 1;
                 }
                 for &byte in remainder {
-                    tables[0][usize::from(byte)] += 1;
+                    t0[usize::from(byte)] += 1;
                 }
             }
             let stride = stride as i64;
             for (score, &byte) in scores.iter_mut().zip(REST) {
                 let index = usize::from(byte);
-                let count = i64::from(tables[0][index])
-                    + i64::from(tables[1][index])
-                    + i64::from(tables[2][index])
-                    + i64::from(tables[3][index]);
-                *score = count * stride - renamed_chars[index];
+                let count = i64::from(t0[index])
+                    + i64::from(t1[index])
+                    + i64::from(t2[index])
+                    + i64::from(t3[index]);
+                *score = count * stride - i64::from(renamed_chars[index]);
             }
         }
         Self::from_rest_scores(&scores)
@@ -372,7 +400,9 @@ impl Renames {
             reserved.insert_short(name.as_bytes());
         }
 
-        let mut scopes = Vec::new();
+        let scope_cap = semantic.iter_scopes().size_hint().1.unwrap_or(0);
+        let symbol_count = semantic.iter_symbols().size_hint().0;
+        let mut scopes = Vec::with_capacity(scope_cap);
         let mut program_scope_0 = None;
         let mut program_scope_1 = None;
         let mut extra_program_scopes = false;
@@ -404,21 +434,32 @@ impl Renames {
             values: Vec::new(),
         };
         let mut own_symbols: Vec<OwnSymbol> = Vec::new();
-        let mut slots: Vec<u32> = Vec::new();
+        let mut slots: Vec<u32> = Vec::with_capacity(symbol_count);
         // The characters of the mangled names in the source text.
-        let mut renamed_chars = [0i64; 256];
+        let mut renamed_chars = [0u32; 256];
+        let has_reserved = !options.reserved.is_empty();
         for entry in semantic.iter_symbols() {
             let id = entry.id;
             debug_assert_eq!(slots.len(), id.index());
             let first_decl = semantic.declaration(entry.symbol.declaration);
             let home = first_decl.scope;
             let flags = entry.symbol.flags;
-            let name = ast.get_wtf8(entry.symbol.name).as_bytes();
+            let name_len = entry.symbol.name.len();
             let is_program = Some(home) == program_scope_0
                 || Some(home) == program_scope_1
                 || (extra_program_scopes && semantic.scope(home).node == program);
             let is_kept = keeps_name(
-                semantic, dynamic, options, &named, id, home, flags, name, is_program,
+                ast,
+                semantic,
+                dynamic,
+                options,
+                &named,
+                id,
+                home,
+                flags,
+                entry.symbol.name,
+                has_reserved,
+                is_program,
             );
             let count = if is_kept {
                 None
@@ -426,13 +467,15 @@ impl Renames {
                 mark_occurrences(ast, semantic, dynamic, &mut enclosing, id, home, first_decl)
             };
             let Some(count) = count else {
-                reserved.insert_short(name);
+                if name_len <= 3 {
+                    reserved.insert_short(ast.get_wtf8(entry.symbol.name).as_bytes());
+                }
                 slots.push(KEPT);
                 continue;
             };
             slots.push(PENDING);
-            for &byte in name {
-                renamed_chars[usize::from(byte)] += i64::from(count);
+            for &byte in ast.get_wtf8(entry.symbol.name).as_bytes() {
+                renamed_chars[usize::from(byte)] += count;
             }
             // The name of a function expression is declared first but takes a
             // slot last, so that it does not shift the parameters.
@@ -743,7 +786,9 @@ fn fill_node_slots<T: Copy>(
                 }
             }
             None => {
-                reserved.insert_short(ast.get_utf8(entry.reference.name).as_bytes());
+                if entry.reference.name.len() <= 3 {
+                    reserved.insert_short(ast.get_utf8(entry.reference.name).as_bytes());
+                }
             }
         }
     }
@@ -837,6 +882,7 @@ impl Enclosing {
 /// occurrences.
 #[expect(clippy::too_many_arguments)]
 fn keeps_name(
+    ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
     options: &MangleOptions,
@@ -844,7 +890,8 @@ fn keeps_name(
     id: SymbolId,
     home: ScopeId,
     flags: SymbolFlags,
-    name: &[u8],
+    name: swc_next_ecma_ast::AstWtf8,
+    has_reserved: bool,
     is_program: bool,
 ) -> bool {
     // Top-level names are visible to other scripts and modules.
@@ -858,12 +905,15 @@ fn keeps_name(
         || dynamic.is_visible(home)
         // `var arguments` keeps the arguments object, and the shorthand `{ __proto__ }`
         // defines an own property where `{ __proto__: a }` sets the prototype.
-        || matches!(name, b"arguments" | b"__proto__")
-        || (!options.reserved.is_empty()
-            && options
+        || (name.len() == 9
+            && matches!(ast.get_wtf8(name).as_bytes(), b"arguments" | b"__proto__"))
+        || (has_reserved && {
+            let bytes = ast.get_wtf8(name).as_bytes();
+            options
                 .reserved
                 .iter()
-                .any(|reserved| reserved.as_bytes() == name))
+                .any(|reserved| reserved.as_bytes() == bytes)
+        })
         || (!named.is_empty() && named.contains(&id))
         // Linked symbols share one name across scopes.
         || semantic.linked_symbols(id).nth(1).is_some()
