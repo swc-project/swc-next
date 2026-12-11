@@ -601,6 +601,19 @@ impl Scan<'_, '_> {
         })
     }
 
+    /// Records `String.prototype`, whose methods the program may replace.
+    #[inline]
+    fn track_string_prototype(&mut self, member: MemberExpression) {
+        let ast = self.ast;
+        if super::calls::property_name(ast, member) == Some("prototype")
+            && let ExprData::IdentifierReference(object) =
+                ast.expr_data(unwrap_parens(ast, member.object(ast)))
+            && ast.get_utf8(object.name(ast)) == "String"
+        {
+            self.declarations.patched_globals |= 1 << super::collapse::STRING_INDEX;
+        }
+    }
+
     /// Treats `globalThis.Math` as a write to `Math` unless it only names the
     /// object of another member, as the `Math` namespace is otherwise stored
     /// or passed on and can be modified through that alias.
@@ -1383,6 +1396,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         let ast = self.ast;
         if self.flag(SCAN_TRACK_GLOBALS) {
             self.track_math_namespace(member);
+            self.track_string_prototype(member);
         }
         self.visit_safe_global_expr(member.object(ast));
         let property = member.property(ast);

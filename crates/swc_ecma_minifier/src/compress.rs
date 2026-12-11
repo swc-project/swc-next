@@ -190,6 +190,9 @@ struct Candidates {
     /// mutation, `eval`, or `with` statement can change.
     math_reads: IdSet<NodeId>,
     has_math_reads: bool,
+    /// Whether the program mentions `String.prototype`, so that the string
+    /// methods may not be the built-in ones.
+    string_prototype_used: bool,
     unused: IdSet<NodeId>,
     /// Names of function declarations that are removed.
     removed_functions: IdSet<NodeId>,
@@ -715,6 +718,8 @@ impl Candidates {
                 candidates.immutable_bindings.remove(symbol);
             }
         }
+        candidates.string_prototype_used =
+            declarations.patched_globals & (1 << collapse::STRING_INDEX) != 0;
         if !math_candidates.is_empty()
             && !math_written
             && declarations.patched_globals & (1 << collapse::MATH_INDEX) == 0

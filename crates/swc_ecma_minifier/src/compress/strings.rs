@@ -557,7 +557,11 @@ impl Compressor {
         node: Expr,
         call: CallExpression,
     ) -> Option<Expr> {
-        if !self.options.evaluate || !self.options.pristine_globals || call.optional(ast) {
+        if !self.options.evaluate
+            || !self.options.pristine_globals
+            || self.candidates.string_prototype_used
+            || call.optional(ast)
+        {
             return None;
         }
         let ExprData::MemberExpression(member) =
@@ -1029,6 +1033,19 @@ mod tests {
         assert_eq!(
             minify("function f(x){return(1+1)+'b'}"),
             "function f(x){return\"2b\"}"
+        );
+    }
+
+    #[test]
+    fn string_prototype_patching() {
+        assert_eq!(
+            minify("String.prototype.charAt=g;function f(){return'abc'.charAt(0)}"),
+            "function f(){return\"abc\".charAt(0)}String.prototype.charAt=g;"
+        );
+
+        assert_eq!(
+            minify("function f(){return'abc'.charAt(0)}"),
+            "function f(){return\"a\"}"
         );
     }
 
