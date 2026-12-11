@@ -647,56 +647,53 @@ impl Compressor {
         };
 
         let raw_elements = array.elements(ast);
-        let mut has_spread = false;
+        let mut skip_fold = false;
         let mut has_dynamic = false;
         enum JoinItem {
             Const {
                 text: Wtf8Buf,
                 cost: usize,
-                elision: bool,
-                orig: Option<Argument>,
+                orig: Argument,
             },
-            Dynamic(Option<Argument>),
+            Dynamic(Argument),
         }
         let mut items = Vec::with_capacity(raw_elements.len());
         for id in raw_elements.iter() {
             let elem = ast.get_node_in_sub_range(id);
-            match elem {
-                None => items.push(JoinItem::Const {
-                    text: Wtf8Buf::new(),
-                    cost: 0,
-                    elision: true,
-                    orig: None,
-                }),
-                Some(arg) => match ast.argument_data(arg) {
-                    ArgumentData::SpreadElement(_) => {
-                        has_spread = true;
-                        break;
-                    }
-                    ArgumentData::Expr(expr) => {
-                        if let Some(value) = Value::of(ast, expr)
-                            && value != Value::BigInt
-                        {
-                            let mut text = Wtf8Buf::new();
-                            if !matches!(value, Value::Undefined | Value::Null) {
-                                value.push_string(&mut text)?;
-                            }
-                            items.push(JoinItem::Const {
-                                text,
-                                cost: constant_length(value, self.options.booleans),
-                                elision: false,
-                                orig: Some(arg),
-                            });
-                        } else {
-                            has_dynamic = true;
-                            items.push(JoinItem::Dynamic(Some(arg)));
+            let Some(arg) = elem else {
+                // Sparse holes look up inherited indexed properties on
+                // `Array.prototype` / `Object.prototype`, and merging earlier
+                // elements would also shift which inherited index a hole reads.
+                skip_fold = true;
+                break;
+            };
+            match ast.argument_data(arg) {
+                ArgumentData::SpreadElement(_) => {
+                    skip_fold = true;
+                    break;
+                }
+                ArgumentData::Expr(expr) => {
+                    if let Some(value) = Value::of(ast, expr)
+                        && value != Value::BigInt
+                    {
+                        let mut text = Wtf8Buf::new();
+                        if !matches!(value, Value::Undefined | Value::Null) {
+                            value.push_string(&mut text)?;
                         }
+                        items.push(JoinItem::Const {
+                            text,
+                            cost: constant_length(value, self.options.booleans),
+                            orig: arg,
+                        });
+                    } else {
+                        has_dynamic = true;
+                        items.push(JoinItem::Dynamic(arg));
                     }
-                },
+                }
             }
         }
 
-        if has_spread {
+        if skip_fold {
             if drop_default_arg {
                 call.set_arguments(ast, SubRange::empty());
             }
@@ -708,9 +705,6 @@ impl Compressor {
             let mut orig_cost = 9 + sep_cost;
             if items.len() > 1 {
                 orig_cost += items.len() - 1;
-            }
-            if matches!(items.last(), Some(JoinItem::Const { elision: true, .. })) {
-                orig_cost += 1;
             }
             let mut joined = Wtf8Buf::new();
             for (i, item) in items.iter().enumerate() {
@@ -739,7 +733,7 @@ impl Compressor {
         while i < items.len() {
             if !matches!(items[i], JoinItem::Const { .. }) {
                 if let JoinItem::Dynamic(arg) = items[i] {
-                    new_elements.push(arg);
+                    new_elements.push(Some(arg));
                 }
                 i += 1;
                 continue;
@@ -751,10 +745,6 @@ impl Compressor {
             let run_len = i - start;
             if run_len >= 2 {
                 let mut run_cost = run_len - 1;
-                if i == items.len() && matches!(items[i - 1], JoinItem::Const { elision: true, .. })
-                {
-                    run_cost += 1;
-                }
                 let mut merged = Wtf8Buf::new();
                 for (offset, item) in items[start..i].iter().enumerate() {
                     if offset > 0 {
@@ -776,7 +766,7 @@ impl Compressor {
             }
             for item in &items[start..i] {
                 if let JoinItem::Const { orig, .. } = item {
-                    new_elements.push(*orig);
+                    new_elements.push(Some(*orig));
                 }
             }
         }
@@ -1501,8 +1491,8 @@ mod tests {
         );
 
         assert_eq!(
-            minify("function f(){return[1,null,void 0,,!0,'x'].join('|')}"),
-            "function f(){return\"1||||true|x\"}"
+            minify("function f(){return[1,null,void 0,!0,'x'].join('|')}"),
+            "function f(){return\"1|||true|x\"}"
         );
 
         assert_eq!(
@@ -1531,8 +1521,25 @@ mod tests {
         );
 
         assert_eq!(
-            minify("function f(){return[,,,].join('very-long-separator')}"),
-            "function f(){return[,,,].join(\"very-long-separator\")}"
+            minify("function f(){return[1,1,1,1].join('very-long-separator')}"),
+            "function f(){return[1,1,1,1].join(\"very-long-separator\")}"
+        );
+
+        let input = "Object.prototype[0]='inherited';console.log([,].join())";
+        let output = minify(input);
+        assert_eq!(
+            output,
+            "Object.prototype[0]=\"inherited\",console.log([,].join());"
+        );
+
+        assert_eq!(
+            minify("function f(){return['a',,'b'].join('-')}"),
+            "function f(){return[\"a\",,\"b\"].join(\"-\")}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return['a','b',,x].join('-')}"),
+            "function f(x){return[\"a\",\"b\",,x].join(\"-\")}"
         );
 
         assert_eq!(
