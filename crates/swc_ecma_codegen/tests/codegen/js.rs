@@ -715,6 +715,87 @@ fn test_string_property_keys() {
 }
 
 #[test]
+fn test_minify_string_quoting() {
+    let minified = GeneratorOptions {
+        minify: true,
+        ..GeneratorOptions::default()
+    };
+    let jsx = ParseOptions {
+        lang: Lang::Jsx,
+        preserve_parens: false,
+        ..ParseOptions::default()
+    };
+    let generate_jsx_attr = |value: &str| {
+        crate::generate_edited("<A b=\"old\" />;", jsx, &minified, |ast| {
+            let literal = jsx_attribute_literal(ast);
+            let replacement = ast.add_wtf8(Wtf8::from_str(value));
+            literal.set_value(ast, replacement);
+            literal.set_raw(ast, swc_next_ecma_ast::AstUtf8::EMPTY);
+        })
+    };
+    let generate_directive = |value: &str| {
+        crate::generate_edited("\"old\";", ParseOptions::default(), &minified, |ast| {
+            let id = ast.root_program().directives(ast).iter().next().unwrap();
+            let literal = ast.get_node_in_sub_range(id).expression(ast);
+            let replacement = ast.add_wtf8(Wtf8::from_str(value));
+            literal.set_value(ast, replacement);
+            literal.set_raw(ast, swc_next_ecma_ast::AstUtf8::EMPTY);
+        })
+    };
+
+    expect_generated_minify(
+        r#"function f(){return "first line\nsecond line\nthird line"}"#,
+        "function f(){return`first line\nsecond line\nthird line`}",
+    );
+
+    expect_generated(
+        r#"function f(){return "first line\nsecond line\nthird line"}"#,
+        "function f() {\n  return \"first line\\nsecond line\\nthird line\";\n}\n",
+    );
+
+    expect_generated_minify(r#"let x = "a\nb";"#, "let x=`a\nb`;");
+
+    expect_generated_minify(r#"let x = "a\r\nb";"#, "let x=`a\\r\nb`;");
+
+    expect_generated_minify(r#"let x = "a\rb";"#, r#"let x="a\rb";"#);
+
+    expect_generated_minify(r#"let x = "a\n`b";"#, r#"let x="a\n`b";"#);
+
+    expect_generated_minify(r#"let x = "a\nb\n`c";"#, "let x=`a\nb\n\\`c`;");
+
+    expect_generated_minify(r#"let x = "a\n${b}";"#, r#"let x="a\n${b}";"#);
+
+    expect_generated_minify(r#"let x = "a\nb\n${c}";"#, "let x=`a\nb\n\\${c}`;");
+
+    expect_generated_minify(r#"let x = "'\"\n${b}";"#, "let x=`'\"\n\\${b}`;");
+
+    expect_generated_minify(r#"let x = "$${a}\n\n";"#, "let x=`$\\${a}\n\n`;");
+
+    expect_generated_minify(r#"let x = "${{a}}\n\n";"#, "let x=`\\${{a}}\n\n`;");
+
+    expect_generated_minify(r#""a\nb";"#, r#""a\nb";"#);
+
+    let output = generate_directive("a\nb");
+    assert_eq!(output, r#""a\nb";"#);
+
+    expect_generated_minify(r#"import "a\nb";"#, r#"import"a\nb";"#);
+
+    expect_generated_minify(
+        r#"export { a as "b\nc" } from "d\ne";"#,
+        r#"export{a as"b\nc"}from"d\ne";"#,
+    );
+
+    expect_generated_minify(r#"({ "a\nb": 1 });"#, r#"({"a\nb":1});"#);
+
+    expect_generated_minify(r#"({ ["a\nb"]: 1 });"#, "({[`a\nb`]:1});");
+
+    expect_generated_jsx_minify("<A b=\"a\nb\" />;", "<A b=\"a\nb\"/>;");
+
+    let output = generate_jsx_attr("a\nb");
+    assert_eq!(output, r#"<A b={"a\nb"}/>;"#);
+}
+
+#[test]
 fn synthesized_number_property_keys() {
     assert_eq!(
         generate_synthesized_number_property_key(f64::NAN, false, false),
