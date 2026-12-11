@@ -4,10 +4,10 @@
 
 import { expect, test } from "@rstest/core";
 
-import init, { parseSync, generateSync } from "@swc-next/core-browser";
+import init, { parseSync, generateSync, transformSync } from "@swc-next/core-browser";
 import * as core from "@swc-next/core-browser";
 
-test("browser exposes parsing and generation", async () => {
+test("browser exposes parsing, generation, and transform plugins", async () => {
   await init();
   expect("Lang" in core).toBe(false);
   expect("SourceType" in core).toBe(false);
@@ -25,4 +25,17 @@ test("browser exposes parsing and generation", async () => {
   program.body[0].declarations[0].init.value = 2;
 
   expect(generateSync(program).code).toBe("const value = 2;\n");
+
+  const output = transformSync("const answer: number = 42; debugger;", {
+    filename: "input.ts",
+    plugins: [{
+      name: "remove-debugger",
+      visitor: {
+        DebuggerStatement(_node, ctx) {
+          ctx.remove();
+        },
+      },
+    }],
+  });
+  expect(output).toEqual({ code: "const answer = 42;\n", diagnostics: [] });
 });

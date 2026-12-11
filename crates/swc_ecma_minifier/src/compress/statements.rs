@@ -27,7 +27,7 @@ use swc_next_ecma_ast::{
 
 use super::{
     booleans::{Branches, negate},
-    conditionals::join_returns,
+    conditionals::{join_returns, merge_if_returns},
     dead_code::is_lexical,
     loops,
     side_effects::iife_forms,
@@ -263,6 +263,19 @@ impl StatementList {
                 self.absorb_expressions(ast, options, statement);
                 self.absorb_declarations(ast, statement);
                 let mut statement = statement;
+                // Adjacent `if (a) return X; if (b) return X;` with the same
+                // constant return value combine before joining a trailing
+                // return.
+                while options.if_return
+                    && options.conditionals
+                    && let Some(&previous) = self.statements.last()
+                    && let Some(merged) = merge_if_returns(ast, previous, statement)
+                {
+                    self.changed = true;
+                    self.statements.pop();
+                    self.joined = None;
+                    statement = merged;
+                }
                 // Each join makes a return that can join the `if` before it.
                 while options.if_return
                     && let Some(&previous) = self.statements.last()

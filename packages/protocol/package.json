@@ -49,6 +49,9 @@
     "./document": {
       "types": "./document.d.ts",
       "import": "./document.js"
+    },
+    "./js-plugins": {
+      "import": "./js-plugins/index.js"
     }
   },
   "files": [
@@ -70,6 +73,7 @@
     "source.js",
     "transform.d.ts",
     "transform.js",
+    "js-plugins",
     "README.md"
   ],
   "publishConfig": {
@@ -78,6 +82,7 @@
   },
   "license": "Apache-2.0",
   "dependencies": {
-    "@swc-next/types": "workspace:*"
+    "@swc-next/types": "workspace:*",
+    "@swc-next/walker": "workspace:*"
   }
 }

@@ -155,6 +155,12 @@ impl SingleWrites {
     }
 }
 
+/// The index of `Math` in [`stable_global_index`].
+pub(super) const MATH_INDEX: usize = 2;
+
+/// The index of `String` in [`stable_global_index`].
+pub(super) const STRING_INDEX: usize = 5;
+
 /// Returns the index of `name` if it is a standard global whose reads are
 /// stable when the program does not assign it, with `pristine_globals`.
 ///
@@ -170,7 +176,7 @@ pub(super) fn stable_global_index(name: &[u8]) -> Option<usize> {
     Some(match name {
         b"Object" => 0,
         b"Array" => 1,
-        b"Math" => 2,
+        b"Math" => MATH_INDEX,
         b"JSON" => 3,
         b"Number" => 4,
         b"String" => 5,
@@ -1169,14 +1175,17 @@ impl Compressor {
         }
         let read = match collapse.reads.get(&binding.node_id()) {
             Some(&read) => read,
-            // The second read is the repeated read of a conditional, which
-            // the rewrite removed.
+            // One of the two reads was removed by a branch, comparison, or switch rewrite.
             None => {
-                let &(read, repeated) = collapse.pairs.get(&binding.node_id())?;
-                if !self.removed_reads.borrow().contains(repeated) {
+                let &(first, second) = collapse.pairs.get(&binding.node_id())?;
+                let removed = self.removed_reads.borrow();
+                if removed.contains(second) {
+                    first
+                } else if removed.contains(first) {
+                    second
+                } else {
                     return None;
                 }
-                read
             }
         };
         let start = ast.span(declaration.node_id()).start;

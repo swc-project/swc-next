@@ -18,7 +18,8 @@ console.log(code);
 ```
 
 Call `init()` before parsing, transforming, or printing. It loads the bundled `.wasm` file;
-subsequent calls are idempotent.
+subsequent calls are idempotent. `transformSync` accepts synchronous JavaScript
+plugins through its `plugins` option.
 
 Parser options use strings, for example
 `{ lang: "ts", sourceType: "module", comments: "all" }`.
