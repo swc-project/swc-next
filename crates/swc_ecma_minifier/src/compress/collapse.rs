@@ -2169,7 +2169,8 @@ impl Compressor {
             _ => {}
         }
         let context = Context::at(ast, expr, flags);
-        self.compress_expr(ast, expr, context).unwrap_or(expr)
+        self.compress_expr(ast, expr, context, flags)
+            .unwrap_or(expr)
     }
 
     /// Compresses an expression whose child was replaced, as its exit hooks
@@ -2187,6 +2188,7 @@ impl Compressor {
             }
             _ => {}
         }
+        let stored = self.node_flags_of(expr.node_id());
         let context = if matches!(
             ast.expr_data(expr),
             ExprData::CallExpression(_) | ExprData::MemberExpression(_)
@@ -2195,8 +2197,8 @@ impl Compressor {
         } else {
             Context::at(ast, expr, flags)
         };
-        let replacement = self.compress_expr(ast, expr, context);
-        self.keep_unnamed(ast, expr, replacement)
+        let replacement = self.compress_expr(ast, expr, context, flags | stored);
+        self.keep_unnamed(ast, expr, replacement, stored)
     }
 }
 

@@ -31,7 +31,16 @@ use super::{
     value::{Value, skip_parentheses},
 };
 
-/// Bits of `Compressor::node_flags`.
+/// Context and position flags passed through `Compressor::traverse_expr`.
+///
+/// - bits `0..=3`: expression value-use context (`TRUTHY`, `UNUSED`,
+///   `AND_OPERAND`, `NEGATED`), propagated purely via `traverse_expr`'s `ctx`
+///   parameter and `collapse_vars` walks without touching `node_flags`.
+/// - bits `4..=7`: position flags (`REFERENCE_POSITION`, `KEPT_MEMBER`,
+///   `TYPEOF_MEMBER`, `NAMING_POSITION`), also passed directly via `ctx`
+///   during `traverse_expr` and persisted into `Compressor::node_flags` only
+///   for surviving nodes that `collapse_vars` or `iife::Substitute` may
+///   recompress later.
 pub(super) type Flags = u8;
 /// Only the truthiness of the value is used.
 pub(super) const TRUTHY: Flags = 1 << 0;
@@ -41,8 +50,6 @@ pub(super) const UNUSED: Flags = 1 << 1;
 pub(super) const AND_OPERAND: Flags = 1 << 2;
 /// The operand of `!`.
 pub(super) const NEGATED: Flags = 1 << 3;
-/// Mask for the lower 4 context bits.
-const CONTEXT_MASK: Flags = 0x0F;
 /// Conditional, logical, sequence, or inlined call in a callee, tag, `delete`,
 /// or `typeof` position where a reference keeps its receiver.
 pub(super) const REFERENCE_POSITION: Flags = 1 << 4;
@@ -122,8 +129,8 @@ fn reads_context(ast: &Ast<'_>, expr: Expr) -> bool {
 }
 
 /// The flags of the position of `child`, an operand of `parent` at a
-/// position with `flags`, as `mark_expression_contexts` marks them when
-/// `child` reads its context; see `Context::at`. Rewrites that compress an
+/// position with `flags`, as `traverse_expr` propagates them when `child`
+/// reads its context; see `Context::at`. Rewrites that compress an
 /// expression again after the traversal left it, or that move a value to
 /// the position, use this to find the context that the traversal would have
 /// used.
@@ -188,131 +195,6 @@ const MAX_DEPTH: u32 = 16;
 const UNBOUNDED: i32 = i32::MAX / 4;
 
 impl Compressor {
-    #[inline]
-    fn context_flags(&self, id: NodeId) -> Flags {
-        self.node_flags.get(id.index()).copied().unwrap_or(0) & CONTEXT_MASK
-    }
-
-    /// Returns and clears the context flags recorded for `id`.
-    #[inline]
-    pub(super) fn take_context_flags(&mut self, id: NodeId) -> Flags {
-        let Some(slot) = self.node_flags.get_mut(id.index()) else {
-            return 0;
-        };
-        let flags = *slot & CONTEXT_MASK;
-        if flags != 0 {
-            *slot &= !CONTEXT_MASK;
-        }
-        flags
-    }
-
-    /// Returns how the value of `id` is used, and forgets it.
-    #[inline]
-    pub(super) fn take_context(&mut self, id: NodeId) -> Context {
-        Context::from_flags(self.take_context_flags(id))
-    }
-
-    /// Marks the operands of an expression whose values are used only for
-    /// their truthiness, or not at all.
-    pub(super) fn mark_expression_contexts(&mut self, ast: &Ast<'_>, node: Expr, data: ExprData) {
-        match data {
-            ExprData::UnaryExpression(unary) => {
-                if unary.operator(ast) == UnaryOperator::LogicalNot {
-                    self.mark(ast, unary.argument(ast), TRUTHY | NEGATED);
-                }
-            }
-            ExprData::ConditionalExpression(conditional) => {
-                self.mark_truthy(ast, conditional.test(ast));
-                let flags = self.context_flags(node.node_id());
-                if flags & UNUSED != 0 {
-                    self.mark_unused(ast, conditional.consequent(ast));
-                    self.mark_unused(ast, conditional.alternate(ast));
-                } else if flags & TRUTHY != 0 {
-                    self.mark_truthy(ast, conditional.consequent(ast));
-                    self.mark_truthy(ast, conditional.alternate(ast));
-                }
-            }
-            // The left operand of `??` is used for more than its truthiness.
-            ExprData::LogicalExpression(logical) => {
-                let flags = self.context_flags(node.node_id());
-                if flags & TRUTHY == 0 {
-                    return;
-                }
-                let operator = logical.operator(ast);
-                if operator != LogicalOperator::NullishCoalescing {
-                    self.mark_truthy(ast, logical.left(ast));
-                }
-                if flags & UNUSED != 0 {
-                    self.mark_unused(ast, logical.right(ast));
-                } else {
-                    self.mark_truthy(ast, logical.right(ast));
-                }
-                if operator != LogicalOperator::Or {
-                    self.mark_and_operand(ast, logical.left(ast));
-                    self.mark_and_operand(ast, logical.right(ast));
-                }
-            }
-            ExprData::SequenceExpression(sequence) => {
-                let flags = self.context_flags(node.node_id());
-                let unused = flags & UNUSED != 0;
-                let truthy = flags & TRUTHY != 0;
-                let items = sequence.expressions(ast);
-                let count = items.len();
-                for (index, id) in items.iter().enumerate() {
-                    let item = ast.get_node_in_sub_range(id);
-                    if unused || index + 1 < count {
-                        self.mark_unused(ast, item);
-                    } else if truthy {
-                        self.mark_truthy(ast, item);
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// Adds `flags` to the context of `expr`. Only the expressions that
-    /// read their context are marked.
-    #[inline]
-    pub(super) fn mark(&mut self, ast: &Ast<'_>, mut expr: Expr, flags: Flags) {
-        let mut data = ast.expr_data(expr);
-        while let ExprData::ParenthesizedExpression(parenthesized) = data {
-            expr = parenthesized.expression(ast);
-            data = ast.expr_data(expr);
-        }
-        // A call can become the value of its function (`iife`), and a member
-        // read on a literal can fold to its selected element or property.
-        let markable = match data {
-            ExprData::UnaryExpression(unary) => unary.operator(ast) == UnaryOperator::LogicalNot,
-            ExprData::ConditionalExpression(_)
-            | ExprData::LogicalExpression(_)
-            | ExprData::SequenceExpression(_) => true,
-            ExprData::CallExpression(_) => self.options.inline || self.options.pristine_globals,
-            ExprData::MemberExpression(_) => self.options.evaluate,
-            _ => false,
-        };
-        if markable {
-            self.set_node_flag(expr.node_id(), flags);
-        }
-    }
-
-    #[inline]
-    pub(super) fn mark_truthy(&mut self, ast: &Ast<'_>, expr: Expr) {
-        self.mark(ast, expr, TRUTHY);
-    }
-
-    /// Marks a position whose value is not used.
-    #[inline]
-    pub(super) fn mark_unused(&mut self, ast: &Ast<'_>, expr: Expr) {
-        self.mark(ast, expr, TRUTHY | UNUSED);
-    }
-
-    /// Marks a truthiness position where `a || b` needs parentheses.
-    #[inline]
-    fn mark_and_operand(&mut self, ast: &Ast<'_>, expr: Expr) {
-        self.mark(ast, expr, AND_OPERAND);
-    }
-
     /// Shortens a logical negation: `!!a` becomes `a` when only the
     /// truthiness of the result is used or `a` is a boolean, and `!(a && b)`
     /// becomes `!a || !b` when that prints shorter. `!!(a && b)` becomes

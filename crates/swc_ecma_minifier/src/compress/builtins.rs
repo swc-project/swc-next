@@ -214,7 +214,7 @@ impl Compressor {
         node: Expr,
         call: CallExpression,
         ident: IdentifierReference,
-        context: Option<Context>,
+        context: Context,
     ) -> Option<Expr> {
         let span = node.span(ast);
         let arguments = call.arguments(ast);
@@ -223,10 +223,7 @@ impl Compressor {
             b"Object" if is_empty_object_arguments(ast, arguments) => {
                 Some(ast.expr_object_expression(span, SubRange::empty()))
             }
-            b"Boolean" => {
-                let context = context.unwrap_or_else(|| self.take_context(node.node_id()));
-                self.shorten_boolean_call(ast, span, arguments, context)
-            }
+            b"Boolean" => self.shorten_boolean_call(ast, span, arguments, context),
             b"Number" => self.shorten_number_call(ast, span, arguments),
             b"String" => self.shorten_string_call(ast, span, arguments),
             _ => None,
@@ -257,7 +254,7 @@ impl Compressor {
                 {
                     return None;
                 }
-                return self.compress_builtin_ident_call(ast, node, call, ident, Some(context));
+                return self.compress_builtin_ident_call(ast, node, call, ident, context);
             }
             ExprData::CallExpression(_) => {}
             _ => return None,
