@@ -351,6 +351,14 @@ struct InlineCandidate {
     init: Expr,
 }
 
+/// Metadata for a collected statement list.
+#[derive(Clone, Copy)]
+pub(super) struct StatementListInfo {
+    pub(super) list: SubRange<Stmt>,
+    pub(super) function_body: bool,
+    pub(super) async_generator: bool,
+}
+
 /// Compact tag encoding for `Declarations::symbol_decls`, indexed by `SymbolId`.
 const DECL_EMPTY: u32 = 0;
 const DECL_OVERFLOW: u32 = u32::MAX;
@@ -366,9 +374,8 @@ const DECL_TAG_CLASS: u32 = 4 << 29;
 /// in the arena, but they are not found.
 #[derive(Default)]
 pub(super) struct Declarations {
-    /// Nested statement lists with at least two statements, in tree order, for
-    /// unreachable-code analysis.
-    statement_lists: Vec<SubRange<Stmt>>,
+    /// Nested statement lists in tree order, for unreachable-code and return-guard analysis.
+    pub(super) statement_lists: Vec<StatementListInfo>,
     /// Per-symbol tagged index into `declarator_list`, `function_list`, or
     /// `class_list`, or `DECL_OVERFLOW` when a symbol has multiple declarations
     /// and falls back to the `overflow_*` maps.
@@ -485,6 +492,8 @@ const SCAN_UNUSED_ASSIGNMENTS: u16 = 1 << 7;
 const SCAN_NOINLINE: u16 = 1 << 8;
 const SCAN_PURE: u16 = 1 << 9;
 const SCAN_TRACK_GLOBALS: u16 = 1 << 10;
+const SCAN_LOOPS: u16 = 1 << 11;
+const SCAN_RETURN_GUARDS: u16 = 1 << 12;
 
 /// Walks the tree for `Declarations::scan`.
 struct Scan<'a, 'b> {
@@ -493,6 +502,7 @@ struct Scan<'a, 'b> {
     order: TreeOrder,
     flags: u16,
     top_level_state: TopLevelState,
+    async_generator: bool,
     /// Assignments whose values are unused, pushed in reverse child order on
     /// entering the enclosing expression statement or sequence so each sits on
     /// top when its assignment exits.
@@ -839,8 +849,14 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
     fn visit_function_body(&mut self, body: FunctionBody) {
         let start = self.order.tick();
         let stmts = body.body(self.ast);
-        if self.flag(SCAN_STATEMENT_LISTS) && stmts.len() >= 2 {
-            self.declarations.statement_lists.push(stmts);
+        if (self.flag(SCAN_RETURN_GUARDS) && !stmts.is_empty())
+            || (self.flag(SCAN_STATEMENT_LISTS) && stmts.len() >= 2)
+        {
+            self.declarations.statement_lists.push(StatementListInfo {
+                list: stmts,
+                function_body: true,
+                async_generator: self.async_generator,
+            });
         }
         let saved = self.top_level_state;
         self.top_level_state = TopLevelState::TopLevel;
@@ -852,8 +868,14 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
     fn visit_block_statement(&mut self, block: BlockStatement) {
         let start = self.order.tick();
         let body = block.body(self.ast);
-        if self.flag(SCAN_STATEMENT_LISTS) && body.len() >= 2 {
-            self.declarations.statement_lists.push(body);
+        if (self.flag(SCAN_RETURN_GUARDS) && !body.is_empty())
+            || (self.flag(SCAN_STATEMENT_LISTS) && body.len() >= 2)
+        {
+            self.declarations.statement_lists.push(StatementListInfo {
+                list: body,
+                function_body: false,
+                async_generator: self.async_generator,
+            });
         }
         block.visit_children_with(self);
         self.order.finish(block.node_id(), start);
@@ -863,12 +885,19 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         let start = self.order.tick();
         let body = block.body(self.ast);
         if self.flag(SCAN_STATEMENT_LISTS) && body.len() >= 2 {
-            self.declarations.statement_lists.push(body);
+            self.declarations.statement_lists.push(StatementListInfo {
+                list: body,
+                function_body: false,
+                async_generator: false,
+            });
         }
         let saved = self.top_level_state;
+        let saved_async_gen = self.async_generator;
         self.top_level_state = TopLevelState::None;
+        self.async_generator = false;
         block.visit_children_with(self);
         self.top_level_state = saved;
+        self.async_generator = saved_async_gen;
         self.order.finish(block.node_id(), start);
     }
 
@@ -883,8 +912,14 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
 
     fn visit_switch_case(&mut self, case: SwitchCase) {
         let consequent = case.consequent(self.ast);
-        if self.flag(SCAN_STATEMENT_LISTS) && consequent.len() >= 2 {
-            self.declarations.statement_lists.push(consequent);
+        if (self.flag(SCAN_RETURN_GUARDS) && !consequent.is_empty())
+            || (self.flag(SCAN_STATEMENT_LISTS) && consequent.len() >= 2)
+        {
+            self.declarations.statement_lists.push(StatementListInfo {
+                list: consequent,
+                function_body: false,
+                async_generator: self.async_generator,
+            });
         }
         case.visit_children_with(self);
     }
@@ -947,9 +982,12 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
     fn visit_function(&mut self, function: Function) {
         let start = self.order.tick();
         let saved = self.top_level_state;
+        let saved_async_gen = self.async_generator;
         self.top_level_state = TopLevelState::None;
+        self.async_generator = function.r#async(self.ast) && function.generator(self.ast);
         function.visit_children_with(self);
         self.top_level_state = saved;
+        self.async_generator = saved_async_gen;
         let ast = self.ast;
         if function.function_type(ast) == FunctionType::FunctionDeclaration
             && let Some(binding) = function.id(ast)
@@ -967,9 +1005,12 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
     fn visit_arrow_function_expression(&mut self, arrow: ArrowFunctionExpression) {
         let start = self.order.tick();
         let saved = self.top_level_state;
+        let saved_async_gen = self.async_generator;
         self.top_level_state = TopLevelState::None;
+        self.async_generator = false;
         arrow.visit_children_with(self);
         self.top_level_state = saved;
+        self.async_generator = saved_async_gen;
         if self.flag(SCAN_INLINE)
             && let ArrowFunctionBodyData::Expr(expr) =
                 self.ast.arrow_function_body_data(arrow.body(self.ast))
@@ -1149,7 +1190,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         statement.visit_children_with(self);
         self.top_level_state = saved;
         let extent = self.order.finish(node, start);
-        if self.flag(SCAN_REDUCE_FUNCS) {
+        if self.flag(SCAN_LOOPS) {
             self.declarations.loops.push(extent);
         }
         if self.flag(SCAN_BRANCHES) {
@@ -1170,7 +1211,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         statement.visit_children_with(self);
         self.top_level_state = saved;
         let extent = self.order.finish(statement.node_id(), start);
-        if self.flag(SCAN_REDUCE_FUNCS) {
+        if self.flag(SCAN_LOOPS) {
             self.declarations.loops.push(extent);
         }
         self.declarations.loop_head(
@@ -1187,7 +1228,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         statement.visit_children_with(self);
         self.top_level_state = saved;
         let extent = self.order.finish(statement.node_id(), start);
-        if self.flag(SCAN_REDUCE_FUNCS) {
+        if self.flag(SCAN_LOOPS) {
             self.declarations.loops.push(extent);
         }
         self.declarations.loop_head(
@@ -1198,7 +1239,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
     }
 
     fn visit_while_statement(&mut self, statement: WhileStatement) {
-        let need_extent = self.flag(SCAN_REDUCE_FUNCS | SCAN_BRANCHES);
+        let need_extent = self.flag(SCAN_LOOPS | SCAN_BRANCHES);
         let start = if need_extent { self.order.tick() } else { 0 };
         let saved = self.top_level_state;
         self.top_level_state = TopLevelState::None;
@@ -1214,7 +1255,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
                     end: self.order.end(),
                 }
             };
-            if self.flag(SCAN_REDUCE_FUNCS) {
+            if self.flag(SCAN_LOOPS) {
                 self.declarations.loops.push(extent);
             }
             if self.flag(SCAN_BRANCHES) {
@@ -1224,7 +1265,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
     }
 
     fn visit_do_while_statement(&mut self, statement: DoWhileStatement) {
-        let start = if self.flag(SCAN_REDUCE_FUNCS) {
+        let start = if self.flag(SCAN_LOOPS) {
             self.order.tick()
         } else {
             0
@@ -1233,7 +1274,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         self.top_level_state = TopLevelState::None;
         statement.visit_children_with(self);
         self.top_level_state = saved;
-        if self.flag(SCAN_REDUCE_FUNCS) {
+        if self.flag(SCAN_LOOPS) {
             self.declarations.loops.push(Extent {
                 start,
                 end: self.order.end(),
@@ -1556,11 +1597,15 @@ impl Declarations {
         let mut flags = 0u16;
         if options.dead_code {
             flags |= SCAN_STATEMENT_LISTS | SCAN_BRANCHES | SCAN_CONDITIONALS;
-        } else if options.conditionals && options.target >= 2020 {
-            flags |= SCAN_CONDITIONALS;
+        }
+        if options.conditionals && options.target >= 2020 {
+            flags |= SCAN_CONDITIONALS | SCAN_RETURN_GUARDS;
+            if options.target >= 2021 {
+                flags |= SCAN_LOOPS;
+            }
         }
         if options.reduce_funcs {
-            flags |= SCAN_REDUCE_FUNCS;
+            flags |= SCAN_REDUCE_FUNCS | SCAN_LOOPS;
         }
         if options.inline {
             flags |= SCAN_INLINE;
@@ -1586,11 +1631,13 @@ impl Declarations {
             order: TreeOrder::with_capacity(node_count),
             flags,
             top_level_state: TopLevelState::None,
+            async_generator: false,
             unused_assignments: Vec::new(),
             declarations,
         };
         ast.root_program().visit_with(&mut scan);
         debug_assert!(scan.unused_assignments.is_empty());
+        debug_assert!(!scan.async_generator);
         let declarations = scan.declarations;
         debug_assert!(declarations.private_names.is_sorted());
         (declarations, scan.order)
@@ -4505,7 +4552,7 @@ impl Reduction {
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
-        lists: &[SubRange<Stmt>],
+        lists: &[StatementListInfo],
         ready: &mut Vec<SymbolId>,
     ) {
         // The AST and the semantic model stay fixed during reduction. Only a
@@ -4516,7 +4563,8 @@ impl Reduction {
         let semantic = context.semantic;
         // Each unreachable statement, with the references in it.
         let mut candidates = Vec::new();
-        for &list in lists {
+        for info in lists {
+            let list = info.list;
             let len = list.len();
             if len <= 1 {
                 continue;

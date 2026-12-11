@@ -168,6 +168,9 @@ impl TypeofBindings {
 struct Candidates {
     /// Resolved references whose lookup cannot run user code or change between reads.
     stable_bindings: StableBindings,
+    /// Symbols in `stable_bindings` that cannot be mutated after initialization,
+    /// so repeated reads across arbitrary code (getters, calls) yield the same value.
+    immutable_bindings: IdSet<SymbolId>,
     nullish_rewrites: FxHashMap<NodeId, modern::NullishRewrite>,
     /// The constant that replaces each read of a global name or property
     /// chain.
@@ -324,12 +327,14 @@ impl Candidates {
         let root_program = ast.root_program().node_id();
         let is_module = ast.source_type() == SourceType::Module;
         let track_stable = options.conditionals && options.target >= 2020;
+        let track_immutable = options.conditionals && options.target >= 2021;
         let track_catch_params = options.unused && options.target >= 2019;
         let find_arguments = options.collapse_vars
             || options.reduce_funcs
             || options.iife_params
             || options.side_effects
-            || !options.keep_fargs;
+            || !options.keep_fargs
+            || track_immutable;
         let mut local_vars: Vec<Option<NodeId>> = Vec::new();
         let mut active_local_vars = 0usize;
         let mut local_var_ref_count = 0usize;
@@ -349,6 +354,10 @@ impl Candidates {
         // function in a nested block from binding its name in the enclosing
         // function.
         let mut unused_lexical = Vec::new();
+        let mut has_immutable_candidates = false;
+        // Parameter symbols that are candidates for `immutable_bindings` once
+        // `own_arguments` is known.
+        let mut immutable_params = Vec::new();
         let mut symbol_count = 0usize;
         for entry in semantic.iter_symbols() {
             symbol_count = entry.id.index() + 1;
@@ -461,6 +470,23 @@ impl Candidates {
             if track_stable && (!top_level || is_module) && !uses.is_empty() {
                 stable_symbols.insert(entry.id);
                 stable_ref_count += uses.len();
+                if track_immutable
+                    && !flags.intersects(SymbolFlags::IMPORT | SymbolFlags::IMPORT_EQUALS)
+                    && (!flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+                        || (!scope_info.in_generator(declaration.scope) && {
+                            let extent = order.extent(declaration.node);
+                            !declarations
+                                .loops
+                                .iter()
+                                .any(|loop_extent| loop_extent.contains(extent))
+                        }))
+                {
+                    candidates.immutable_bindings.insert(entry.id);
+                    has_immutable_candidates = true;
+                    if declaration.flags.contains(SymbolFlags::PARAMETER) {
+                        immutable_params.push((entry.id, semantic.scope(declaration.scope).node));
+                    }
+                }
             }
             // Exports and `export { a }` specifiers, which are not identifier
             // references, keep a top-level binding.
@@ -593,6 +619,9 @@ impl Candidates {
                             .entries
                             .push((reference.node, symbol));
                     }
+                    if has_immutable_candidates && reference.flags.is_write() {
+                        candidates.immutable_bindings.remove(symbol);
+                    }
                     if has_local_vars
                         && candidates
                             .typeofs
@@ -623,6 +652,11 @@ impl Candidates {
                     }
                 }
                 NameResolution::Uncertain { .. } => {
+                    if has_immutable_candidates && reference.flags.is_write() {
+                        for candidate in semantic.reference_candidates(entry.id) {
+                            candidates.immutable_bindings.remove(candidate);
+                        }
+                    }
                     if has_local_vars && reference.flags.is_write() {
                         for candidate in semantic.reference_candidates(entry.id) {
                             candidates.typeofs.invalidate(candidate);
@@ -652,6 +686,11 @@ impl Candidates {
         candidates
             .constructors
             .retain(|_, index| written_constructors & (1u32 << *index) == 0);
+        for (symbol, function) in immutable_params {
+            if own_arguments.contains(function) {
+                candidates.immutable_bindings.remove(symbol);
+            }
+        }
         if let Some(collapse) = collapse {
             collapse.finish(
                 &semantic,
@@ -690,6 +729,7 @@ impl Candidates {
             candidates.dropped_calls.insert(node);
         }
 
+        let mut removed_returns = Vec::new();
         if options.conditionals && options.target >= 2020 {
             let removable_temp = |symbol| {
                 options.unused
@@ -713,6 +753,19 @@ impl Candidates {
                 {
                     candidates.nullish_rewrites.insert(node, rewrite);
                 }
+            }
+            modern::plan_return_guards(
+                ast,
+                &mut candidates,
+                &declarations.statement_lists,
+                removable_temp,
+                &mut removed_code,
+                &mut removed_returns,
+            );
+            if !candidates.nullish_rewrites.is_empty() {
+                declarations
+                    .branches
+                    .retain(|node| !candidates.nullish_rewrites.contains_key(node));
             }
         }
         let renames = &candidates.renames;
@@ -776,6 +829,9 @@ impl Candidates {
         candidates.constant_bindings = reduction.constant_bindings;
         candidates.branches = std::mem::take(&mut reduction.branches);
         candidates.unreachable = std::mem::take(&mut reduction.unreachable);
+        for node in removed_returns {
+            candidates.unreachable.insert(node);
+        }
         candidates.parameters = std::mem::take(&mut reduction.parameters);
         candidates.trimmed_args = std::mem::take(&mut reduction.trimmed_args);
         candidates.wrapper_calls = std::mem::take(&mut reduction.wrapper_calls);
@@ -3507,6 +3563,15 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                 return self.enter_declaration_stmt(ast, node, declaration);
             }
             StmtData::IfStatement(statement) => {
+                if !self.candidates.nullish_rewrites.is_empty()
+                    && let Some(rewrite) = self.candidates.nullish_rewrites.remove(&node.node_id())
+                {
+                    let span = node.span(ast);
+                    let value = rewrite.apply(ast, span);
+                    return TraverseAction::ReplaceContinue(
+                        ast.stmt_return_statement(span, Some(value)),
+                    );
+                }
                 if self.options.dead_code {
                     self.branches.push(Branch {
                         start: self.hoisted.len(),
