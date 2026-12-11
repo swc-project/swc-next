@@ -24,7 +24,7 @@ const { program } = parseSync("const answer = 42;");
 console.log(generateSync(program).code); // const answer = 42;
 ```
 
-Use ESM imports, for example in an `.mjs` file. See the [Core API](/api/javascript/core) for its exports.
+Use ESM imports, for example in an `.mjs` file. See the [Core API](/api/javascript/core) for its exports. For environments without a matching native binary, install `@swc-next/core-wasm` (or the matching `@swc-next/<pkg>-wasm` package) alongside it to enable automatic WebAssembly fallback—it is not installed by default.
 
 ## Browser WebAssembly
 
