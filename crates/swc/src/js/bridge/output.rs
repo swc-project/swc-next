@@ -6,10 +6,15 @@
 //! packed diagnostic records.
 
 use swc_next_bridge::bridge;
-use swc_next_ecma_ast::ffi::ast::{diagnostics_buffer_size, serialize_diagnostics};
-
 #[cfg(not(target_family = "wasm"))]
-use swc_next_bridge::napi;
+use swc_next_bridge::{
+    NativeAbi, create_buffer,
+    napi::{
+        self,
+        bindgen_prelude::{Buffer, Either3},
+    },
+};
+use swc_next_ecma_ast::ffi::ast as ast_ffi;
 
 use super::Diagnostic;
 use crate::js::JsOutput;
@@ -51,7 +56,7 @@ fn output_to_buffer<T: AsMut<[u8]>, E>(
         + output.code.len()
         + mappings.len()
         + names_size
-        + diagnostics_buffer_size(&output.diagnostics);
+        + ast_ffi::diagnostics_buffer_size(&output.diagnostics);
     let mut buffer = allocate(size)?;
     let bytes = buffer.as_mut();
     let header = [
@@ -78,7 +83,7 @@ fn output_to_buffer<T: AsMut<[u8]>, E>(
         bytes[offset..offset + name.len()].copy_from_slice(name.as_bytes());
         offset += name.len();
     }
-    serialize_diagnostics(
+    ast_ffi::serialize_diagnostics(
         source,
         &output.diagnostics,
         &mut bytes[offset..],
@@ -100,14 +105,14 @@ pub fn output_to_vec(source: &str, source_utf16_len: u32, output: JsOutput) -> V
 
 /// Native Node.js return value for [`output_to_node`].
 #[cfg(not(target_family = "wasm"))]
-pub type NodeJsOutput = napi::bindgen_prelude::Either3<
-    <String as swc_next_bridge::NativeAbi>::Abi,
+pub type NodeJsOutput = Either3<
+    <String as NativeAbi>::Abi,
     (
-        <String as swc_next_bridge::NativeAbi>::Abi,
-        <String as swc_next_bridge::NativeAbi>::Abi,
-        Vec<<String as swc_next_bridge::NativeAbi>::Abi>,
+        <String as NativeAbi>::Abi,
+        <String as NativeAbi>::Abi,
+        Vec<<String as NativeAbi>::Abi>,
     ),
-    napi::bindgen_prelude::Buffer,
+    Buffer,
 >;
 
 /// Return code (and raw source map mappings/names) through the native string bridge
@@ -124,21 +129,16 @@ pub fn output_to_node(
 ) -> napi::Result<NodeJsOutput> {
     if output.diagnostics.is_empty() {
         return match output.map {
-            None => Ok(napi::bindgen_prelude::Either3::A(
-                <String as swc_next_bridge::NativeAbi>::into_native(output.code),
-            )),
-            Some(map) => Ok(napi::bindgen_prelude::Either3::B((
-                <String as swc_next_bridge::NativeAbi>::into_native(output.code),
-                <String as swc_next_bridge::NativeAbi>::into_native(map.mappings),
-                map.names
-                    .into_iter()
-                    .map(<String as swc_next_bridge::NativeAbi>::into_native)
-                    .collect(),
+            None => Ok(Either3::A(String::into_native(output.code))),
+            Some(map) => Ok(Either3::B((
+                String::into_native(output.code),
+                String::into_native(map.mappings),
+                map.names.into_iter().map(String::into_native).collect(),
             ))),
         };
     }
     output_to_buffer(source, source_utf16_len, output, |size| {
-        swc_next_bridge::create_buffer(env, size)
+        create_buffer(env, size)
     })
-    .map(napi::bindgen_prelude::Either3::C)
+    .map(Either3::C)
 }

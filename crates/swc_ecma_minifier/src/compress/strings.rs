@@ -973,6 +973,110 @@ impl Compressor {
         let exprs_range = ast.add_sub_range(exprs);
         Some(ast.expr_template_literal(span, quasis_range, exprs_range))
     }
+
+    /// Folds constant interpolations and flattens nested template literals inside
+    /// a `TemplateLiteral` when the resulting template prints no longer.
+    pub(super) fn fold_partial_template(
+        &self,
+        ast: &mut Ast<'_>,
+        span: swc_next_ecma_ast::Span,
+        template: TemplateLiteral,
+    ) -> Option<Expr> {
+        let template_exprs = template.expressions(ast);
+        let template_quasis = template.quasis(ast);
+        if template_exprs.is_empty() || template_quasis.len() != template_exprs.len() + 1 {
+            return None;
+        }
+        let has_foldable = template_exprs.iter().any(|expr_id| {
+            let inner = skip_parentheses(ast, ast.get_node_in_sub_range(expr_id));
+            matches!(ast.expr_data(inner), ExprData::TemplateLiteral(_))
+                || matches!(Value::of(ast, inner), Some(value) if value != Value::BigInt)
+        });
+        if !has_foldable {
+            return None;
+        }
+        let mut quasis: Vec<Wtf8Buf> = Vec::with_capacity(template_quasis.len());
+        let mut exprs: Vec<Expr> = Vec::with_capacity(template_exprs.len());
+        let mut orig_overhead = 2 + 3 * template_exprs.len();
+        let mut changed = false;
+
+        let mut quasi_iter = template_quasis.iter();
+        let first_quasi = ast.get_node_in_sub_range(quasi_iter.next()?);
+        if first_quasi.is_cooked_undefined(ast) {
+            return None;
+        }
+        let first_cooked = ast.get_wtf8(first_quasi.cooked(ast));
+        orig_overhead += template_quasi_length(first_cooked);
+        let mut initial = Wtf8Buf::new();
+        initial.push_wtf8(first_cooked);
+        quasis.push(initial);
+
+        for (expr_id, quasi_id) in template_exprs.iter().zip(quasi_iter) {
+            let expr = ast.get_node_in_sub_range(expr_id);
+            let inner = skip_parentheses(ast, expr);
+            if let Some(value) = Value::of(ast, inner)
+                && value != Value::BigInt
+            {
+                orig_overhead += substitution_length(value, self.options.booleans);
+                value.push_string(quasis.last_mut().unwrap())?;
+                changed = true;
+            } else if let ExprData::TemplateLiteral(nested) = ast.expr_data(inner) {
+                orig_overhead += append_template(ast, nested, &mut quasis, &mut exprs)?;
+                changed = true;
+            } else {
+                exprs.push(expr);
+                quasis.push(Wtf8Buf::new());
+            }
+
+            let quasi = ast.get_node_in_sub_range(quasi_id);
+            if quasi.is_cooked_undefined(ast) {
+                return None;
+            }
+            let cooked = ast.get_wtf8(quasi.cooked(ast));
+            orig_overhead += template_quasi_length(cooked);
+            quasis.last_mut().unwrap().push_wtf8(cooked);
+        }
+
+        if !changed {
+            return None;
+        }
+
+        if exprs.is_empty() {
+            let text = &quasis[0];
+            let string_len = quoted_length(text);
+            let template_len = 2 + template_quasi_length(text);
+            if string_len <= template_len && string_len <= orig_overhead {
+                let value = ast.add_wtf8(text);
+                let raw = ast.empty_utf8();
+                return Some(Expr::StringLiteral(ast.string_literal(span, value, raw)));
+            }
+            if template_len >= orig_overhead {
+                return None;
+            }
+        } else {
+            let mut new_overhead = 2 + 3 * exprs.len();
+            for quasi in &quasis {
+                new_overhead += template_quasi_length(quasi);
+            }
+            if new_overhead > orig_overhead {
+                return None;
+            }
+        }
+
+        let raw = ast.empty_utf8();
+        let last = quasis.len() - 1;
+        let quasi_nodes: Vec<_> = quasis
+            .iter()
+            .enumerate()
+            .map(|(i, text)| {
+                let cooked = ast.add_wtf8(text);
+                ast.template_element(span, cooked, raw, i == last, false)
+            })
+            .collect();
+        let quasis_range = ast.add_sub_range(quasi_nodes);
+        let exprs_range = ast.add_sub_range(exprs);
+        Some(ast.expr_template_literal(span, quasis_range, exprs_range))
+    }
 }
 
 /// Flattens `template` into `(quasis, exprs)` and returns its overhead length
@@ -1312,6 +1416,58 @@ mod tests {
                 unpristine
             ),
             "function f(name){return\"\".concat(name,\"-picker-\")}"
+        );
+    }
+    #[test]
+    fn template_keys_and_interpolations() {
+        assert_eq!(
+            minify("function f(a){return a[`foo`]}"),
+            "function f(a){return a.foo}"
+        );
+
+        assert_eq!(
+            minify("function f(a){return a[`404`]}"),
+            "function f(a){return a[404]}"
+        );
+
+        assert_eq!(
+            minify("function f(v){return {[`foo`]:v,[`a-b`]:1,[`__proto__`]:v}}"),
+            "function f(v){return{foo:v,\"a-b\":1,[`__proto__`]:v}}"
+        );
+
+        assert_eq!(
+            minify("function f(o){const {[`foo`]:a}=o;return a}"),
+            "function f(o){let{foo:a}=o;return a}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return `a${1}b${x}c${'d'}`}"),
+            "function f(x){return`a1b${x}cd`}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return `a${`b${x}c`}d`}"),
+            "function f(x){return`ab${x}cd`}"
+        );
+
+        assert_eq!(
+            minify("function f(){return `line1\n${'line2'}\nline3`}"),
+            "function f(){return`line1\nline2\nline3`}"
+        );
+
+        assert_eq!(
+            minify("function f(){return `a\\`b`}"),
+            "function f(){return\"a`b\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return `a\\`b\\n\\n\\n`}"),
+            "function f(){return`a\\`b\n\n\n`}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return tag`a${1}b${x}`}"),
+            "function f(x){return tag`a${1}b${x}`}"
         );
     }
 

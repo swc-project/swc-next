@@ -18,7 +18,7 @@
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
     AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast, ConditionalExpression, Expr,
-    ExprData, GetSpan, LogicalOperator, MemberExpression, NodeId, PropertyKeyData,
+    ExprData, GetSpan, LogicalOperator, MemberExpression, NodeId, PropertyKey, PropertyKeyData,
     SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, UnaryOperator,
 };
 
@@ -26,7 +26,7 @@ use super::{
     Compressor,
     booleans::{
         Branches, Context, expression_length, guard, negate, negate_in, negation_cost_in,
-        negation_shortens, parenthesized_in, test_parenthesized, to_boolean,
+        negation_shortens, parenthesized_in, same_read, test_parenthesized, to_boolean,
     },
     effects::may_have_side_effects,
     equiv, statements, undefined,
@@ -115,6 +115,13 @@ impl Compressor {
                 let expression = conditional(ast, branches, span, test, left, right, false);
                 return Some(ast.stmt_return_statement(span, Some(expression)));
             }
+            (StmtData::ThrowStatement(left), Some(StmtData::ThrowStatement(right))) => {
+                let left = left.argument(ast);
+                let right = right.argument(ast);
+                let branches = self.branches();
+                let expression = conditional(ast, branches, span, test, left, right, false);
+                return Some(ast.stmt_throw_statement(span, expression));
+            }
             _ => {}
         }
         // The consequent can end in an `if` whose empty `else` was removed,
@@ -167,6 +174,7 @@ impl Compressor {
             context.truthy,
             // `drop_value` removes a constant branch whose value is unused.
             context.unused && self.options.side_effects,
+            !self.has_node_flag(node.node_id(), super::booleans::REFERENCE_POSITION),
         )
     }
 
@@ -228,7 +236,8 @@ pub(super) fn merge_if_returns(ast: &mut Ast<'_>, previous: Stmt, statement: Stm
 }
 
 /// Joins `return b;` to a preceding `if (a) return c;` as
-/// `return a ? c : b;`. In an async generator, `return;` is not joined; see
+/// `return a ? c : b;`, and `throw b;` to a preceding `if (a) throw c;` as
+/// `throw a ? c : b;`. In an async generator, `return;` is not joined; see
 /// `Compressor::async_generator`.
 pub(super) fn join_returns(
     ast: &mut Ast<'_>,
@@ -237,31 +246,47 @@ pub(super) fn join_returns(
     previous: Stmt,
     statement: Stmt,
 ) -> Option<Stmt> {
-    let StmtData::ReturnStatement(last) = ast.stmt_data(statement) else {
-        return None;
-    };
     let StmtData::IfStatement(branch) = ast.stmt_data(previous) else {
         return None;
     };
     if branch.alternate(ast).is_some() {
         return None;
     }
-    let StmtData::ReturnStatement(first) = ast.stmt_data(branch.consequent(ast)) else {
-        return None;
-    };
-    let span = Span::new(previous.span(ast).start, statement.span(ast).end);
-    // `return;` returns `undefined`.
-    let (consequent, alternate) = match (first.argument(ast), last.argument(ast)) {
-        (None, None) => return None,
-        (None, _) | (_, None) if async_generator => return None,
-        (consequent, alternate) => (
-            consequent.unwrap_or_else(|| undefined(ast, span)),
-            alternate.unwrap_or_else(|| undefined(ast, span)),
-        ),
-    };
-    let test = branch.test(ast);
-    let expression = conditional(ast, branches, span, test, consequent, alternate, false);
-    Some(ast.stmt_return_statement(span, Some(expression)))
+    match (
+        ast.stmt_data(branch.consequent(ast)),
+        ast.stmt_data(statement),
+    ) {
+        (StmtData::ReturnStatement(first), StmtData::ReturnStatement(last)) => {
+            let span = Span::new(previous.span(ast).start, statement.span(ast).end);
+            // `return;` returns `undefined`.
+            let (consequent, alternate) = match (first.argument(ast), last.argument(ast)) {
+                (None, None) => return None,
+                (None, _) | (_, None) if async_generator => return None,
+                (consequent, alternate) => (
+                    consequent.unwrap_or_else(|| undefined(ast, span)),
+                    alternate.unwrap_or_else(|| undefined(ast, span)),
+                ),
+            };
+            let test = branch.test(ast);
+            let expression = conditional(ast, branches, span, test, consequent, alternate, false);
+            Some(ast.stmt_return_statement(span, Some(expression)))
+        }
+        (StmtData::ThrowStatement(first), StmtData::ThrowStatement(last)) => {
+            let span = Span::new(previous.span(ast).start, statement.span(ast).end);
+            let test = branch.test(ast);
+            let expression = conditional(
+                ast,
+                branches,
+                span,
+                test,
+                first.argument(ast),
+                last.argument(ast),
+                false,
+            );
+            Some(ast.stmt_throw_statement(span, expression))
+        }
+        _ => None,
+    }
 }
 
 /// Removes `undefined` from a `return`: `return void 0` becomes `return`, and
@@ -383,6 +408,7 @@ pub(super) fn conditional(
         [test, consequent, alternate],
         truthy,
         false,
+        true,
     )
     .unwrap_or_else(|| {
         Expr::ConditionalExpression(ast.conditional_expression(span, test, consequent, alternate))
@@ -392,7 +418,9 @@ pub(super) fn conditional(
 /// Shortens `test ? consequent : alternate`, whose parts are final. Returns
 /// `None` when nothing changes. With `truthy`, only the truthiness of the
 /// result is used. With `keep_constant`, a constant branch is not rewritten,
-/// because the caller removes it.
+/// because the caller removes it. With `can_make_reference`, rewriting to a
+/// `MemberExpression` is allowed because the conditional is not in a call,
+/// `delete`, or tagged-template position.
 fn simplify(
     ast: &mut Ast<'_>,
     branches: Branches<'_>,
@@ -400,6 +428,7 @@ fn simplify(
     [test, consequent, alternate]: [Expr; 3],
     truthy: bool,
     keep_constant: bool,
+    can_make_reference: bool,
 ) -> Option<Expr> {
     if let Some(choice) = boolean_choice(ast, test, consequent, alternate, truthy) {
         return Some(choice);
@@ -416,6 +445,12 @@ fn simplify(
     if let Some(expr) = hoist_assignment(ast, branches, span, [test, consequent, alternate]) {
         return Some(expr);
     }
+    if can_make_reference
+        && let Some(expr) =
+            factor_computed_member(ast, branches, span, [test, consequent, alternate])
+    {
+        return Some(expr);
+    }
     if branches.sequences
         && let Some(expr) =
             factor_trailing_effect(ast, branches, span, [test, consequent, alternate])
@@ -429,6 +464,7 @@ fn simplify(
         [test, consequent, alternate],
         truthy,
         keep_constant,
+        can_make_reference,
     ) {
         return Some(expr);
     }
@@ -448,6 +484,7 @@ fn simplify(
         [test, alternate, consequent],
         truthy,
         keep_constant,
+        can_make_reference,
     ) {
         return Some(expr);
     }
@@ -487,6 +524,7 @@ fn merge_conditional(
     [test, consequent, alternate]: [Expr; 3],
     truthy: bool,
     keep_constant: bool,
+    can_make_reference: bool,
 ) -> Option<Expr> {
     let (operator, inner_test, negate_inner, new_consequent, new_alternate, dup) =
         if let ExprData::ConditionalExpression(inner) =
@@ -578,6 +616,7 @@ fn merge_conditional(
             [new_test, new_consequent, new_alternate],
             truthy,
             keep_constant,
+            can_make_reference,
         )
         .unwrap_or_else(|| {
             Expr::ConditionalExpression(ast.conditional_expression(
@@ -588,6 +627,54 @@ fn merge_conditional(
             ))
         }),
     )
+}
+
+/// Factors a common stable base object out of computed member accesses across
+/// conditional branches: `c ? x[i] : x[j]` -> `x[c ? i : j]`.
+fn factor_computed_member(
+    ast: &mut Ast<'_>,
+    branches: Branches<'_>,
+    span: Span,
+    [test, consequent, alternate]: [Expr; 3],
+) -> Option<Expr> {
+    let (ExprData::MemberExpression(left), ExprData::MemberExpression(right)) = (
+        ast.expr_data(skip_parentheses(ast, consequent)),
+        ast.expr_data(skip_parentheses(ast, alternate)),
+    ) else {
+        return None;
+    };
+    if !left.computed(ast) || !right.computed(ast) || left.optional(ast) || right.optional(ast) {
+        return None;
+    }
+    let (PropertyKeyData::Expr(left_key), PropertyKeyData::Expr(right_key)) = (
+        ast.property_key_data(left.property(ast)),
+        ast.property_key_data(right.property(ast)),
+    ) else {
+        return None;
+    };
+    let left_obj = skip_parentheses(ast, left.object(ast));
+    let right_obj = skip_parentheses(ast, right.object(ast));
+    let removed_base = match (ast.expr_data(left_obj), ast.expr_data(right_obj)) {
+        (ExprData::ThisExpression(_), ExprData::ThisExpression(_)) if branches.this_stable => None,
+        (ExprData::IdentifierReference(_), ExprData::IdentifierReference(_))
+            if branches.stable_bases.contains(left_obj.node_id())
+                && same_read(ast, branches.local_references, left_obj, right_obj) =>
+        {
+            Some(right_obj.node_id())
+        }
+        _ => return None,
+    };
+    if let Some(removed) = removed_base {
+        branches.removed_reads.borrow_mut().push(removed);
+    }
+    let index = conditional(ast, branches, span, test, left_key, right_key, false);
+    Some(Expr::MemberExpression(ast.member_expression(
+        span,
+        left_obj,
+        PropertyKey::Expr(index),
+        true,
+        false,
+    )))
 }
 
 /// Factors common trailing sequence items out of conditional branches:

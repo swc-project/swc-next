@@ -18,7 +18,8 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, Expr, GetSpan, LogicalOperator, NodeId, Span, Stmt, StmtData, SubRange, UnaryOperator,
+    Ast, DeclData, Expr, ExprData, GetSpan, LogicalOperator, NodeId, Span, Stmt, StmtData,
+    SubRange, SwitchStatement, UnaryOperator, VariableKind,
 };
 
 use super::{
@@ -26,7 +27,9 @@ use super::{
     booleans::{RemovedReads, negate},
     conditionals::{chain, conditional},
     dead_code::is_lexical,
+    effects::may_have_side_effects,
     equiv, statements, undefined,
+    value::skip_parentheses,
 };
 use crate::id_set::IdSet;
 
@@ -205,6 +208,22 @@ impl Compressor {
         let span = statement.span(ast);
         match ast.stmt_data(statement) {
             _ if jump.is(ast, statement) => Some(ast.stmt_empty_statement(span)),
+            StmtData::ReturnStatement(ret)
+                if jump == Jump::Return
+                    && !self.async_generator()
+                    && let Some(arg) = ret.argument(ast)
+                    && let ExprData::UnaryExpression(unary) =
+                        ast.expr_data(skip_parentheses(ast, arg))
+                    && unary.operator(ast) == UnaryOperator::Void =>
+            {
+                let expr = unary.argument(ast);
+                let stmt = ast.stmt_expression_statement(span, expr);
+                Some(if self.options.side_effects || self.options.negate_iife {
+                    self.drop_statement_values(ast, stmt).unwrap_or(stmt)
+                } else {
+                    stmt
+                })
+            }
             StmtData::BlockStatement(block) => {
                 let mut statements = Vec::new();
                 self.flatten_held_blocks(ast, block.body(ast), &mut statements);
@@ -449,11 +468,186 @@ fn jump_guard(ast: &Ast<'_>, statement: Stmt, jump: Jump) -> Option<(Expr, Vec<S
     Some((branch.test(ast), body))
 }
 
+/// Removes trailing empty `default:` clauses, trailing empty pure `case expr:`
+/// clauses, and pure empty `case expr:` clauses immediately before a trailing
+/// `default:` clause.
+pub(super) fn trim_trailing_empty_cases(
+    ast: &mut Ast<'_>,
+    statement: SwitchStatement,
+    local_references: &IdSet<NodeId>,
+    removed_reads: &mut RemovedReads,
+) -> bool {
+    let cases = statement.cases(ast);
+    if cases.is_empty() {
+        return false;
+    }
+    let mut kept: Vec<_> = cases
+        .iter()
+        .map(|id| ast.get_node_in_sub_range(id))
+        .collect();
+    let orig_len = kept.len();
+    while let Some(&last) = kept.last() {
+        if !last.consequent(ast).is_empty() {
+            break;
+        }
+        match last.test(ast) {
+            None => {
+                kept.pop();
+            }
+            Some(test) if !may_have_side_effects(ast, test) => {
+                // Keep a trailing empty case when an earlier `default:` reaches
+                // statements: matching this case bypasses that `default:`.
+                let bypasses_default = kept[..kept.len() - 1]
+                    .iter()
+                    .position(|c| c.test(ast).is_none())
+                    .is_some_and(|idx| {
+                        kept[idx..kept.len() - 1]
+                            .iter()
+                            .any(|c| !c.consequent(ast).is_empty())
+                    });
+                if bypasses_default {
+                    break;
+                }
+                equiv::record_removed_expr_reads(ast, test, local_references, removed_reads);
+                kept.pop();
+            }
+            Some(_) => break,
+        }
+    }
+    // If the last remaining clause is `default:`, drop empty pure `case expr:`
+    // clauses immediately preceding it since they fall through directly to it
+    // and no later `case` can match `expr`.
+    if kept.len() >= 2 && kept.last().is_some_and(|c| c.test(ast).is_none()) {
+        let default_case = kept.pop().unwrap();
+        while let Some(&prev) = kept.last() {
+            if !prev.consequent(ast).is_empty() {
+                break;
+            }
+            let Some(test) = prev.test(ast) else {
+                break;
+            };
+            if may_have_side_effects(ast, test) {
+                break;
+            }
+            equiv::record_removed_expr_reads(ast, test, local_references, removed_reads);
+            kept.pop();
+        }
+        kept.push(default_case);
+    }
+    if kept.len() != orig_len {
+        let range = ast.add_sub_range(kept);
+        statement.set_cases(ast, range);
+        return true;
+    }
+    false
+}
+
+/// Whether any statement in `statements` contains an unlabeled `break;`
+/// targeting an enclosing `switch` (ignoring breaks inside nested loops or
+/// switches).
+pub(super) fn has_unlabeled_switch_break(ast: &Ast<'_>, statements: SubRange<Stmt>) -> bool {
+    statements
+        .iter()
+        .any(|id| stmt_has_unlabeled_switch_break(ast, ast.get_node_in_sub_range(id)))
+}
+
+fn stmt_has_unlabeled_switch_break(ast: &Ast<'_>, statement: Stmt) -> bool {
+    match ast.stmt_data(statement) {
+        StmtData::BreakStatement(stmt) => stmt.label(ast).is_none(),
+        StmtData::BlockStatement(block) => has_unlabeled_switch_break(ast, block.body(ast)),
+        StmtData::IfStatement(stmt) => {
+            stmt_has_unlabeled_switch_break(ast, stmt.consequent(ast))
+                || stmt
+                    .alternate(ast)
+                    .is_some_and(|alt| stmt_has_unlabeled_switch_break(ast, alt))
+        }
+        StmtData::LabeledStatement(stmt) => stmt_has_unlabeled_switch_break(ast, stmt.body(ast)),
+        StmtData::WithStatement(stmt) => stmt_has_unlabeled_switch_break(ast, stmt.body(ast)),
+        StmtData::TryStatement(stmt) => {
+            has_unlabeled_switch_break(ast, stmt.block(ast).body(ast))
+                || stmt
+                    .handler(ast)
+                    .is_some_and(|h| has_unlabeled_switch_break(ast, h.body(ast).body(ast)))
+                || stmt
+                    .finalizer(ast)
+                    .is_some_and(|f| has_unlabeled_switch_break(ast, f.body(ast)))
+        }
+        // Nested loops, switches, functions, and classes own their own breaks.
+        _ => false,
+    }
+}
+
+/// Whether `statements` contains any `var` or `function` declaration that
+/// could hoist into the enclosing function scope.
+pub(super) fn has_hoisted_decls(ast: &Ast<'_>, statements: SubRange<Stmt>) -> bool {
+    statements
+        .iter()
+        .any(|id| stmt_has_hoisted_decls(ast, ast.get_node_in_sub_range(id)))
+}
+
+fn stmt_has_hoisted_decls(ast: &Ast<'_>, statement: Stmt) -> bool {
+    match ast.stmt_data(statement) {
+        StmtData::Declaration(decl) => match ast.decl_data(decl) {
+            DeclData::VariableDeclaration(vd) => vd.kind(ast) == VariableKind::Var,
+            DeclData::Function(_) => true,
+            _ => false,
+        },
+        StmtData::BlockStatement(block) => has_hoisted_decls(ast, block.body(ast)),
+        StmtData::IfStatement(stmt) => {
+            stmt_has_hoisted_decls(ast, stmt.consequent(ast))
+                || stmt
+                    .alternate(ast)
+                    .is_some_and(|alt| stmt_has_hoisted_decls(ast, alt))
+        }
+        StmtData::LabeledStatement(stmt) => stmt_has_hoisted_decls(ast, stmt.body(ast)),
+        StmtData::WithStatement(stmt) => stmt_has_hoisted_decls(ast, stmt.body(ast)),
+        StmtData::WhileStatement(stmt) => stmt_has_hoisted_decls(ast, stmt.body(ast)),
+        StmtData::DoWhileStatement(stmt) => stmt_has_hoisted_decls(ast, stmt.body(ast)),
+        StmtData::ForStatement(stmt) => {
+            stmt.init(ast).is_some_and(|init| {
+                matches!(
+                    ast.for_statement_init_data(init),
+                    swc_next_ecma_ast::ForStatementInitData::VariableDeclaration(vd)
+                        if vd.kind(ast) == VariableKind::Var
+                )
+            }) || stmt_has_hoisted_decls(ast, stmt.body(ast))
+        }
+        StmtData::ForInStatement(stmt) => {
+            matches!(
+                ast.for_statement_left_data(stmt.left(ast)),
+                swc_next_ecma_ast::ForStatementLeftData::VariableDeclaration(vd)
+                    if vd.kind(ast) == VariableKind::Var
+            ) || stmt_has_hoisted_decls(ast, stmt.body(ast))
+        }
+        StmtData::ForOfStatement(stmt) => {
+            matches!(
+                ast.for_statement_left_data(stmt.left(ast)),
+                swc_next_ecma_ast::ForStatementLeftData::VariableDeclaration(vd)
+                    if vd.kind(ast) == VariableKind::Var
+            ) || stmt_has_hoisted_decls(ast, stmt.body(ast))
+        }
+        StmtData::SwitchStatement(stmt) => stmt.cases(ast).iter().any(|id| {
+            let case = ast.get_node_in_sub_range(id);
+            has_hoisted_decls(ast, case.consequent(ast))
+        }),
+        StmtData::TryStatement(stmt) => {
+            has_hoisted_decls(ast, stmt.block(ast).body(ast))
+                || stmt
+                    .handler(ast)
+                    .is_some_and(|h| has_hoisted_decls(ast, h.body(ast).body(ast)))
+                || stmt
+                    .finalizer(ast)
+                    .is_some_and(|f| has_hoisted_decls(ast, f.body(ast)))
+        }
+        _ => false,
+    }
+}
+
 /// Removes a `break;` without a label that ends the last case of a switch
 /// statement, which leaves the statement either way.
-pub(super) fn trim_switch_break(ast: &mut Ast<'_>, node: Stmt) {
+pub(super) fn trim_switch_break(ast: &mut Ast<'_>, node: Stmt) -> bool {
     let StmtData::SwitchStatement(statement) = ast.stmt_data(node) else {
-        return;
+        return false;
     };
     let cases = statement.cases(ast);
     let Some(case) = cases
@@ -461,17 +655,17 @@ pub(super) fn trim_switch_break(ast: &mut Ast<'_>, node: Stmt) {
         .checked_sub(1)
         .and_then(|last| cases.get_node(ast, last))
     else {
-        return;
+        return false;
     };
     let consequent = case.consequent(ast);
     let Some(last) = consequent.len().checked_sub(1) else {
-        return;
+        return false;
     };
     if !consequent.get_node(ast, last).is_some_and(|statement| {
         matches!(ast.stmt_data(statement), StmtData::BreakStatement(statement)
             if statement.label(ast).is_none())
     }) {
-        return;
+        return false;
     }
     let kept: Vec<_> = consequent
         .iter()
@@ -480,6 +674,7 @@ pub(super) fn trim_switch_break(ast: &mut Ast<'_>, node: Stmt) {
         .collect();
     let kept = ast.add_sub_range(kept);
     case.set_consequent(ast, kept);
+    true
 }
 
 /// Shares identical terminating bodies across adjacent `switch` cases by

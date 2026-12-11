@@ -2690,7 +2690,16 @@ impl Compressor {
             data = ast.expr_data(expr);
         }
         let marked = match data {
-            ExprData::ConditionalExpression(_) | ExprData::LogicalExpression(_) => {
+            ExprData::ConditionalExpression(_) => {
+                self.options.dead_code
+                    || self.options.conditionals
+                    || !self.candidates.nullish_rewrites.is_empty()
+                        && self
+                            .candidates
+                            .nullish_rewrites
+                            .contains_key(&expr.node_id())
+            }
+            ExprData::LogicalExpression(_) => {
                 self.options.dead_code
                     || !self.candidates.nullish_rewrites.is_empty()
                         && self
@@ -2719,7 +2728,18 @@ impl Compressor {
     ) {
         let flag = match data {
             ExprData::MemberExpression(_) if self.options.evaluate => member_flag,
-            ExprData::ConditionalExpression(_) | ExprData::LogicalExpression(_)
+            ExprData::ConditionalExpression(_)
+                if self.options.dead_code
+                    || self.options.conditionals
+                    || (!self.candidates.nullish_rewrites.is_empty()
+                        && self
+                            .candidates
+                            .nullish_rewrites
+                            .contains_key(&expr.node_id())) =>
+            {
+                REFERENCE_POSITION
+            }
+            ExprData::LogicalExpression(_)
                 if self.options.dead_code
                     || (!self.candidates.nullish_rewrites.is_empty()
                         && self
@@ -3379,39 +3399,167 @@ impl Compressor {
         unary: UnaryExpression,
         operator: UnaryOperator,
     ) -> Option<Expr> {
-        let argument = Value::of(ast, unary.argument(ast))?;
-        // A non-finite argument prints as a parenthesized division.
-        let parentheses = match argument {
-            Value::Number(value) if !value.is_finite() => 2,
-            _ => 0,
-        };
-        let value = Value::unary(operator, argument)?;
-        let cost = unary_operator_cost(operator) + self.cost(argument) + parentheses;
-        if self.cost(value) >= cost {
-            return None;
-        }
-        let span = node.span(ast);
-        self.value_expr(ast, span, value)
-    }
-
-    /// Folds a binary expression whose operands are constant, or merges
-    /// adjacent string constants across an addition chain.
-    fn fold_binary(&self, ast: &mut Ast<'_>, node: Expr, binary: BinaryExpression) -> Option<Expr> {
-        let operator = binary.operator(ast);
-        if let Some(left) = Value::of(ast, binary.left(ast))
-            && let Some(right) = Value::of(ast, binary.right(ast))
-            && let Some(value) = Value::binary(ast, operator, left, right)
-        {
-            let cost = self.cost(left) + binary_operator_cost(operator) + self.cost(right);
-            if self.cost(value) < cost {
-                let span = node.span(ast);
-                return self.value_expr(ast, span, value);
+        let arg = unary.argument(ast);
+        if let Some(argument) = Value::of(ast, arg) {
+            // A non-finite argument prints as a parenthesized division.
+            let parentheses = match argument {
+                Value::Number(value) if !value.is_finite() => 2,
+                _ => 0,
+            };
+            if let Some(value) = Value::unary(operator, argument) {
+                let cost = unary_operator_cost(operator) + self.cost(argument) + parentheses;
+                if self.cost(value) < cost {
+                    let span = node.span(ast);
+                    return self.value_expr(ast, span, value);
+                }
             }
         }
-        if operator == BinaryOperator::Add {
-            return self.fold_string_add_chain(ast, node, binary);
+        if operator == UnaryOperator::Positive
+            && types::primitive_type(ast, arg) == Some(types::PrimitiveType::Number)
+        {
+            return Some(arg);
         }
         None
+    }
+
+    /// Folds a binary expression whose operands are constant, simplifies
+    /// numeric/string identity operations, or merges adjacent string constants
+    /// across an addition chain.
+    fn fold_binary(&self, ast: &mut Ast<'_>, node: Expr, binary: BinaryExpression) -> Option<Expr> {
+        let operator = binary.operator(ast);
+        let left_expr = binary.left(ast);
+        let left_val = Value::of(ast, left_expr);
+        if let Some(left) = left_val {
+            let right_expr = binary.right(ast);
+            let right_val = Value::of(ast, right_expr);
+            if let Some(right) = right_val
+                && let Some(value) = Value::binary(ast, operator, left, right)
+            {
+                let cost = self.cost(left) + binary_operator_cost(operator) + self.cost(right);
+                if self.cost(value) < cost {
+                    let span = node.span(ast);
+                    return self.value_expr(ast, span, value);
+                }
+            }
+            if operator == BinaryOperator::Add {
+                if left == Value::String(Wtf8::from_str(""))
+                    && types::primitive_type(ast, right_expr) == Some(types::PrimitiveType::String)
+                {
+                    return Some(right_expr);
+                }
+                return self.fold_string_add_chain(ast, node, binary);
+            }
+            if matches!(
+                operator,
+                BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Subtract
+            ) {
+                return self.fold_numeric_identity(
+                    ast,
+                    node.span(ast),
+                    operator,
+                    left_expr,
+                    right_expr,
+                    left_val,
+                    right_val,
+                );
+            }
+            return None;
+        }
+        match operator {
+            BinaryOperator::Add => {
+                let right_expr = binary.right(ast);
+                if Value::of(ast, right_expr) == Some(Value::String(Wtf8::from_str("")))
+                    && types::primitive_type(ast, left_expr) == Some(types::PrimitiveType::String)
+                {
+                    return Some(left_expr);
+                }
+                self.fold_string_add_chain(ast, node, binary)
+            }
+            BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Subtract => {
+                let right_expr = binary.right(ast);
+                let right_val = Value::of(ast, right_expr)?;
+                self.fold_numeric_identity(
+                    ast,
+                    node.span(ast),
+                    operator,
+                    left_expr,
+                    right_expr,
+                    None,
+                    Some(right_val),
+                )
+            }
+            _ => None,
+        }
+    }
+
+    /// Simplifies `x * 1`, `1 * x`, `x / 1`, `x - 0` to `+x` (or `x` when
+    /// already known to be a number) and `x * -1` / `-1 * x` to `-x` for known
+    /// non-BigInt primitives, when the result prints no longer.
+    #[allow(clippy::too_many_arguments)]
+    fn fold_numeric_identity(
+        &self,
+        ast: &mut Ast<'_>,
+        span: Span,
+        operator: BinaryOperator,
+        left_expr: Expr,
+        right_expr: Expr,
+        left_val: Option<Value<'_>>,
+        right_val: Option<Value<'_>>,
+    ) -> Option<Expr> {
+        let to_plus = |ast: &mut Ast<'_>, expr: Expr, is_left: bool| -> Option<Expr> {
+            if types::primitive_type(ast, expr) == Some(types::PrimitiveType::Number) {
+                return Some(expr);
+            }
+            if unary_adds_parens_over_binary(ast, expr, operator, is_left) {
+                return None;
+            }
+            Some(Expr::UnaryExpression(ast.unary_expression(
+                span,
+                expr,
+                UnaryOperator::Positive,
+            )))
+        };
+        let to_negate = |ast: &mut Ast<'_>, expr: Expr| -> Option<Expr> {
+            let inner = skip_parentheses(ast, expr);
+            if matches!(
+                ast.expr_data(inner),
+                ExprData::UnaryExpression(u) if u.operator(ast) == UnaryOperator::Negate
+            ) {
+                return None;
+            }
+            let non_bigint = types::primitive_type(ast, inner).is_some()
+                || matches!(Value::of(ast, inner), Some(Value::Null | Value::Undefined));
+            if !non_bigint {
+                return None;
+            }
+            Some(Expr::UnaryExpression(ast.unary_expression(
+                span,
+                expr,
+                UnaryOperator::Negate,
+            )))
+        };
+        match operator {
+            BinaryOperator::Multiply => {
+                if right_val == Some(Value::Number(1.0)) {
+                    to_plus(ast, left_expr, true)
+                } else if left_val == Some(Value::Number(1.0)) {
+                    to_plus(ast, right_expr, false)
+                } else if right_val == Some(Value::Number(-1.0)) {
+                    to_negate(ast, left_expr)
+                } else if left_val == Some(Value::Number(-1.0)) {
+                    to_negate(ast, right_expr)
+                } else {
+                    None
+                }
+            }
+            BinaryOperator::Divide if right_val == Some(Value::Number(1.0)) => {
+                to_plus(ast, left_expr, true)
+            }
+            BinaryOperator::Subtract if right_val == Some(Value::Number(0.0)) => {
+                to_plus(ast, left_expr, true)
+            }
+            _ => None,
+        }
     }
 
     /// Approximate printed length of the expression `value_expr` builds.
@@ -3572,6 +3720,202 @@ impl Compressor {
             return dropped;
         }
         replacement
+    }
+
+    /// Simplifies empty and single-clause `switch` statements after trailing
+    /// empty cases and trailing breaks have been trimmed.
+    fn simplify_switch(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Stmt,
+        statement: swc_next_ecma_ast::SwitchStatement,
+    ) -> Option<Stmt> {
+        let cases = statement.cases(ast);
+        let span = node.span(ast);
+        match cases.len() {
+            0 if self.options.dead_code => {
+                let disc = statement.discriminant(ast);
+                let stmt = ast.stmt_expression_statement(span, disc);
+                if self.options.side_effects || self.options.negate_iife {
+                    Some(self.drop_statement_values(ast, stmt).unwrap_or(stmt))
+                } else {
+                    Some(stmt)
+                }
+            }
+            1 if self.options.dead_code || self.options.conditionals => {
+                let case = ast.get_node_in_sub_range(cases.iter().next()?);
+                let consequent = case.consequent(ast);
+                if tails::has_unlabeled_switch_break(ast, consequent) {
+                    return None;
+                }
+                let disc = statement.discriminant(ast);
+                let has_lexical = consequent
+                    .iter()
+                    .any(|id| dead_code::is_lexical(ast, ast.get_node_in_sub_range(id)));
+                match case.test(ast) {
+                    None if self.options.dead_code => {
+                        let disc_stmt = ast.stmt_expression_statement(disc.span(ast), disc);
+                        let disc_stmt = if self.options.side_effects || self.options.negate_iife {
+                            let stripped = self
+                                .drop_statement_values(ast, disc_stmt)
+                                .unwrap_or(disc_stmt);
+                            if matches!(ast.stmt_data(stripped), StmtData::EmptyStatement(_)) {
+                                equiv::record_removed_expr_reads(
+                                    ast,
+                                    disc,
+                                    &self.candidates.local_references,
+                                    &mut self.removed_reads.borrow_mut(),
+                                );
+                                None
+                            } else {
+                                Some(stripped)
+                            }
+                        } else {
+                            Some(disc_stmt)
+                        };
+                        if let Some(disc_stmt) = disc_stmt
+                            && has_lexical
+                        {
+                            let inner = ast.block_statement(span, consequent);
+                            if self.options.blocks {
+                                self.compress_held_block(ast, inner);
+                            }
+                            let body = ast.add_sub_range([disc_stmt, Stmt::BlockStatement(inner)]);
+                            let block = ast.block_statement(span, body);
+                            return Some(Stmt::BlockStatement(block));
+                        }
+                        let mut stmts = Vec::with_capacity(consequent.len() + 1);
+                        if let Some(disc_stmt) = disc_stmt {
+                            stmts.push(disc_stmt);
+                        }
+                        stmts.extend(consequent.iter().map(|id| ast.get_node_in_sub_range(id)));
+                        let body = ast.add_sub_range(stmts);
+                        let block = ast.block_statement(span, body);
+                        if self.options.blocks {
+                            self.compress_held_block(ast, block);
+                        }
+                        Some(Stmt::BlockStatement(block))
+                    }
+                    Some(test) if self.options.conditionals => {
+                        if has_lexical {
+                            return None;
+                        }
+                        if consequent.is_empty() {
+                            // `switch (x) { case sideEffect(): }` only evaluates `x` then `sideEffect()`.
+                            let exprs = ast.add_sub_range([disc, test]);
+                            let seq = ast.expr_sequence_expression(span, exprs);
+                            let stmt = ast.stmt_expression_statement(span, seq);
+                            return Some(
+                                if self.options.side_effects || self.options.negate_iife {
+                                    self.drop_statement_values(ast, stmt).unwrap_or(stmt)
+                                } else {
+                                    stmt
+                                },
+                            );
+                        }
+                        let cmp_bin =
+                            ast.binary_expression(span, disc, test, BinaryOperator::StrictEqual);
+                        self.compress_binary(ast, cmp_bin);
+                        let mut cmp_expr = Expr::BinaryExpression(cmp_bin);
+                        if self.options.evaluate
+                            && let Some(folded) = self.fold_binary(ast, cmp_expr, cmp_bin)
+                        {
+                            cmp_expr = folded;
+                        }
+                        if self.options.dead_code
+                            && let Some(known) =
+                                Value::of(ast, cmp_expr).and_then(Value::to_boolean)
+                        {
+                            if known {
+                                let block = ast.block_statement(span, consequent);
+                                if self.options.blocks {
+                                    self.compress_held_block(ast, block);
+                                }
+                                return Some(Stmt::BlockStatement(block));
+                            } else if !tails::has_hoisted_decls(ast, consequent) {
+                                let body_stmts: Vec<_> = consequent
+                                    .iter()
+                                    .map(|id| ast.get_node_in_sub_range(id))
+                                    .collect();
+                                equiv::record_removed_stmt_reads(
+                                    ast,
+                                    &body_stmts,
+                                    &self.candidates.local_references,
+                                    &mut self.removed_reads.borrow_mut(),
+                                );
+                                return Some(ast.stmt_empty_statement(span));
+                            }
+                        }
+                        let block = ast.block_statement(span, consequent);
+                        if self.options.blocks {
+                            self.compress_held_block(ast, block);
+                        }
+                        let if_stmt =
+                            ast.if_statement(span, cmp_expr, Stmt::BlockStatement(block), None);
+                        if self.options.blocks {
+                            statements::unwrap_if(ast, if_stmt);
+                        }
+                        let if_node = Stmt::IfStatement(if_stmt);
+                        if let Some(replacement) = self.compress_if(ast, if_node) {
+                            let replacement =
+                                if self.options.side_effects || self.options.negate_iife {
+                                    self.drop_statement_values(ast, replacement)
+                                        .unwrap_or(replacement)
+                                } else {
+                                    replacement
+                                };
+                            return Some(replacement);
+                        }
+                        Some(if_node)
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Simplifies `try` statements with an empty `finally` block or an empty
+    /// `try` block (when the unreachable `catch` has no hoisted declarations).
+    fn simplify_try(
+        &mut self,
+        ast: &mut Ast<'_>,
+        span: Span,
+        statement: swc_next_ecma_ast::TryStatement,
+    ) -> Option<Stmt> {
+        if (self.options.blocks || self.options.dead_code)
+            && let Some(finalizer) = statement.finalizer(ast)
+            && finalizer.body(ast).is_empty()
+        {
+            if statement.handler(ast).is_some() {
+                statement.set_finalizer(ast, None);
+            } else {
+                return Some(Stmt::BlockStatement(statement.block(ast)));
+            }
+        }
+        if self.options.dead_code && statement.block(ast).body(ast).is_empty() {
+            if let Some(handler) = statement.handler(ast) {
+                let handler_body = handler.body(ast).body(ast);
+                if tails::has_hoisted_decls(ast, handler_body) {
+                    return None;
+                }
+                let stmts: Vec<_> = handler_body
+                    .iter()
+                    .map(|id| ast.get_node_in_sub_range(id))
+                    .collect();
+                equiv::record_removed_stmt_reads(
+                    ast,
+                    &stmts,
+                    &self.candidates.local_references,
+                    &mut self.removed_reads.borrow_mut(),
+                );
+            }
+            return Some(match statement.finalizer(ast) {
+                Some(finalizer) => Stmt::BlockStatement(finalizer),
+                None => ast.stmt_empty_statement(span),
+            });
+        }
+        None
     }
 }
 
@@ -3798,10 +4142,7 @@ impl Compressor {
             StmtData::ForInStatement(statement) => self.walk_for_in_stmt(ast, node, statement),
             StmtData::ForOfStatement(statement) => self.walk_for_of_stmt(ast, node, statement),
             StmtData::SwitchStatement(statement) => self.walk_switch_stmt(ast, node, statement),
-            StmtData::TryStatement(statement) => {
-                self.walk_try_stmt(ast, statement);
-                None
-            }
+            StmtData::TryStatement(statement) => self.walk_try_stmt(ast, node, statement),
             StmtData::ThrowStatement(statement) => {
                 let arg = statement.argument(ast);
                 if let Some(replacement) = self.traverse_expr(ast, arg) {
@@ -4202,20 +4543,47 @@ impl Compressor {
             }
         }
         self.exit_lexical(node.node_id());
+        loop {
+            let mut changed = false;
+            if self.options.if_return {
+                changed |= tails::trim_switch_break(ast, node);
+            }
+            if self.options.dead_code || self.options.if_return {
+                changed |= tails::trim_trailing_empty_cases(
+                    ast,
+                    statement,
+                    &self.candidates.local_references,
+                    &mut self.removed_reads.borrow_mut(),
+                );
+            }
+            if !changed {
+                break;
+            }
+        }
         if self.options.if_return {
-            tails::trim_switch_break(ast, node);
             tails::merge_switch_cases(
                 ast,
                 node,
                 &self.candidates.local_references,
                 &mut self.removed_reads.borrow_mut(),
             );
+            tails::trim_trailing_empty_cases(
+                ast,
+                statement,
+                &self.candidates.local_references,
+                &mut self.removed_reads.borrow_mut(),
+            );
         }
-        None
+        self.simplify_switch(ast, node, statement)
     }
 
     #[inline(never)]
-    fn walk_try_stmt(&mut self, ast: &mut Ast<'_>, statement: TryStatement) {
+    fn walk_try_stmt(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Stmt,
+        statement: TryStatement,
+    ) -> Option<Stmt> {
         let block = statement.block(ast);
         self.walk_block_statement(ast, block);
         if let Some(handler) = statement.handler(ast) {
@@ -4256,6 +4624,7 @@ impl Compressor {
                 self.compress_held_block(ast, finalizer);
             }
         }
+        self.simplify_try(ast, node.span(ast), statement)
     }
 
     #[inline(never)]
@@ -4567,7 +4936,12 @@ impl Compressor {
         {
             class.set_super_class(ast, Some(replacement));
         }
-        for slot in class.body(ast).body(ast).iter() {
+        let drop_static = self.options.blocks || self.options.unused;
+        let drop_ctor = self.options.unused && !is_derived;
+        let class_body = class.body(ast);
+        let elements = class_body.body(ast);
+        let mut has_removable = false;
+        for slot in elements.iter() {
             match ast.class_element_data(ast.get_node_in_sub_range(slot)) {
                 ClassElementData::MethodDefinition(method) => {
                     let decorators = method.decorators(ast);
@@ -4588,6 +4962,9 @@ impl Compressor {
                     self.rename_property(ast, method.key(ast));
                     if self.options.properties {
                         properties::method_definition(ast, method);
+                    }
+                    if drop_ctor && is_empty_class_constructor(ast, method) {
+                        has_removable = true;
                     }
                 }
                 ClassElementData::PropertyDefinition(prop) => {
@@ -4627,6 +5004,9 @@ impl Compressor {
                     }
                     self.exit_function_scope(hoisted_start);
                     self.function_flags = prev_function_flags;
+                    if drop_static && block.body(ast).is_empty() {
+                        has_removable = true;
+                    }
                 }
                 ClassElementData::TsMethodDefinition(method) => {
                     let decorators = method.decorators(ast);
@@ -4645,6 +5025,21 @@ impl Compressor {
                 }
                 ClassElementData::TsIndexSignature(_) => {}
             }
+        }
+        if has_removable {
+            let kept: Vec<_> = elements
+                .iter()
+                .map(|id| ast.get_node_in_sub_range(id))
+                .filter(|&elem| match ast.class_element_data(elem) {
+                    ClassElementData::StaticBlock(sb) if drop_static => !sb.body(ast).is_empty(),
+                    ClassElementData::MethodDefinition(method) if drop_ctor => {
+                        !is_empty_class_constructor(ast, method)
+                    }
+                    _ => true,
+                })
+                .collect();
+            let range = ast.add_sub_range(kept);
+            class_body.set_body(ast, range);
         }
     }
 
@@ -5047,11 +5442,9 @@ impl Compressor {
                                 .candidates
                                 .constructors
                                 .contains(callee_inner.node_id())
-                            && ident.name(ast).len() == 5
-                            && ast.get_utf8(ident.name(ast)) == "Array"
                             && call.type_arguments(ast).is_none()
                         {
-                            builtins::array_literal(ast, node.span(ast), call.arguments(ast))
+                            self.compress_builtin_ident_call(ast, node, call, ident, None)
                         } else if self.options.inline
                             && !self.candidates.wrapper_calls.is_empty()
                             && let Some(&body) = self.candidates.wrapper_calls.get(&id)
@@ -5601,16 +5994,16 @@ impl Compressor {
         let expressions = template.expressions(ast);
         if !expressions.is_empty() {
             self.walk_expr_list(ast, expressions);
-            if self.options.evaluate
-                && let Some(replacement) = self.compress_template(ast, node, template)
-            {
-                return self.keep_unnamed_data(
-                    ast,
-                    node,
-                    ExprData::TemplateLiteral(template),
-                    Some(replacement),
-                );
-            }
+        }
+        if self.options.evaluate
+            && let Some(replacement) = self.compress_template(ast, node, template)
+        {
+            return self.keep_unnamed_data(
+                ast,
+                node,
+                ExprData::TemplateLiteral(template),
+                Some(replacement),
+            );
         }
         None
     }
@@ -6074,8 +6467,13 @@ impl Compressor {
         } else {
             None
         };
-        removed
-            .or_else(|| self.logical_assignment(ast, logical))
+        if let Some(removed) = removed {
+            return Some(removed);
+        }
+        if self.options.booleans || self.options.conditionals {
+            flatten_logical_right(ast, logical);
+        }
+        self.logical_assignment(ast, logical)
             .or_else(|| {
                 self.options
                     .comparisons
@@ -6098,23 +6496,36 @@ impl Compressor {
         node: Expr,
         template: TemplateLiteral,
     ) -> Option<Expr> {
-        // A template without expressions prints as itself.
+        let span = node.span(ast);
         if template.expressions(ast).is_empty() {
+            let quasi = ast.get_node_in_sub_range(template.quasis(ast).iter().next()?);
+            if quasi.is_cooked_undefined(ast) {
+                return None;
+            }
+            let cooked = ast.get_wtf8(quasi.cooked(ast));
+            let raw = ast.get_utf8(quasi.raw(ast));
+            if !raw.is_empty() && raw.len() <= cooked.len() {
+                return None;
+            }
+            if quoted_length(cooked) < 2 + template_quasi_length(cooked) {
+                let owned = cooked.to_owned();
+                let value = ast.add_wtf8(&owned);
+                let raw = ast.empty_utf8();
+                return Some(Expr::StringLiteral(ast.string_literal(span, value, raw)));
+            }
             return None;
         }
-        let (value, length) = Value::template(
+        if let Some((value, length)) = Value::template(
             ast,
             template,
             |expr| Value::of(ast, expr),
             |value| substitution_length(value, self.options.booleans),
-        )?;
-        if let Value::String(text) = value
-            && quoted_length(text) > length
+        ) && let Value::String(text) = value
+            && quoted_length(text) <= length
         {
-            return None;
+            return self.value_expr(ast, span, value);
         }
-        let span = node.span(ast);
-        self.value_expr(ast, span, value)
+        self.fold_partial_template(ast, span, template)
     }
 
     /// Folds reads of known array literal elements (`[a(), b()][1]` ->
@@ -6317,7 +6728,7 @@ impl Compressor {
         match ast.expr_data(node) {
             ExprData::CallExpression(call) => {
                 let replacement = if self.options.pristine_globals
-                    && let Some(replacement) = self.compress_builtin_call(ast, node, call)
+                    && let Some(replacement) = self.compress_builtin_call(ast, node, call, context)
                 {
                     Some(replacement)
                 } else if self.options.inline {
@@ -6466,6 +6877,75 @@ fn object_property_key<'a>(ast: &Ast<'a>, property: ObjectProperty) -> Option<St
         PropertyKeyData::Expr(expr) => value_to_property_key(Value::of(ast, expr)?),
         _ => None,
     }
+}
+
+/// Whether wrapping `expr` in unary `+` would require parentheses that `expr`
+/// did not need as an operand of `outer` (for example `a + b - 0` vs `+(a + b)`).
+fn unary_adds_parens_over_binary(
+    ast: &Ast<'_>,
+    expr: Expr,
+    outer: BinaryOperator,
+    is_left: bool,
+) -> bool {
+    let ExprData::BinaryExpression(inner) = ast.expr_data(skip_parentheses(ast, expr)) else {
+        return false;
+    };
+    let inner_op = inner.operator(ast);
+    match outer {
+        BinaryOperator::Subtract if is_left => matches!(
+            inner_op,
+            BinaryOperator::Add
+                | BinaryOperator::Subtract
+                | BinaryOperator::Multiply
+                | BinaryOperator::Divide
+                | BinaryOperator::Modulo
+                | BinaryOperator::Exponent
+        ),
+        BinaryOperator::Multiply | BinaryOperator::Divide if is_left => matches!(
+            inner_op,
+            BinaryOperator::Multiply
+                | BinaryOperator::Divide
+                | BinaryOperator::Modulo
+                | BinaryOperator::Exponent
+        ),
+        BinaryOperator::Multiply if !is_left => inner_op == BinaryOperator::Exponent,
+        _ => false,
+    }
+}
+
+/// Rotates right-associated logical chains `a && (b && c)` into left-associated
+/// `(a && b) && c` (and similarly for `||` and `??`), dropping redundant
+/// parentheses while preserving evaluation order and results.
+fn flatten_logical_right(ast: &mut Ast<'_>, logical: LogicalExpression) {
+    let operator = logical.operator(ast);
+    while let ExprData::LogicalExpression(right) =
+        ast.expr_data(skip_parentheses(ast, logical.right(ast)))
+        && right.operator(ast) == operator
+    {
+        let a = logical.left(ast);
+        let b = right.left(ast);
+        let c = right.right(ast);
+        right.set_left(ast, a);
+        right.set_right(ast, b);
+        right.set_span(ast, logical.span(ast));
+        flatten_logical_right(ast, right);
+        logical.set_left(ast, Expr::LogicalExpression(right));
+        logical.set_right(ast, c);
+    }
+}
+
+fn is_empty_class_constructor(ast: &Ast<'_>, method: swc_next_ecma_ast::MethodDefinition) -> bool {
+    method.kind(ast) == MethodDefinitionKind::Constructor
+        && !method.computed(ast)
+        && !method.r#static(ast)
+        && method.decorators(ast).is_empty()
+        && {
+            let func = method.value(ast);
+            let params = func.params(ast);
+            params.items(ast).is_empty()
+                && params.rest(ast).is_none()
+                && func.body(ast).body(ast).is_empty()
+        }
 }
 
 #[cfg(test)]
@@ -8368,5 +8848,229 @@ mod tests {
         let input = "function f(value){return { n: value, value };}";
         let output = minify_stable(input, &mangle_only);
         assert_eq!(output, "function f(n){return{n:n,value:n}}");
+    }
+    #[test]
+    fn numeric_and_string_identities() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(x){return x*1}", &no_mangle);
+        assert_eq!(output, "function f(x){return+x}");
+
+        let output = minify_stable("function f(x){return 1*x}", &no_mangle);
+        assert_eq!(output, "function f(x){return+x}");
+
+        let output = minify_stable("function f(x){return x/1}", &no_mangle);
+        assert_eq!(output, "function f(x){return+x}");
+
+        let output = minify_stable("function f(x){return x-0}", &no_mangle);
+        assert_eq!(output, "function f(x){return+x}");
+
+        let output = minify_stable("function f(x){return (x|0)*1}", &no_mangle);
+        assert_eq!(output, "function f(x){return x|0}");
+
+        let output = minify_stable("function f(x){return +(x|0)}", &no_mangle);
+        assert_eq!(output, "function f(x){return x|0}");
+
+        let output = minify_stable("function f(x){return +(+x)}", &no_mangle);
+        assert_eq!(output, "function f(x){return+x}");
+
+        let output = minify_stable("function f(a,b){return a+b-0}", &no_mangle);
+        assert_eq!(output, "function f(a,b){return a+b-0}");
+
+        let output = minify_stable("function f(x){return (x|0)*-1}", &no_mangle);
+        assert_eq!(output, "function f(x){return-(x|0)}");
+
+        let output = minify_stable("function f(x){return x*-1}", &no_mangle);
+        assert_eq!(output, "function f(x){return x*-1}");
+
+        let output = minify_stable("function f(x){return ''+typeof x}", &no_mangle);
+        assert_eq!(output, "function f(x){return typeof x}");
+
+        let output = minify_stable("function f(x){return `${x}`+''}", &no_mangle);
+        assert_eq!(output, "function f(x){return`${x}`}");
+
+        let output = minify_stable("function f(x){return ''+x}", &no_mangle);
+        assert_eq!(output, "function f(x){return\"\"+x}");
+    }
+
+    #[test]
+    fn block_unwrap_module_declarations() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("a: { export default class C {} }", &no_mangle);
+        assert_eq!(output, "a:{export default class C{}}");
+
+        let output = minify_stable("a: { export const x = 1; }", &no_mangle);
+        assert_eq!(output, "a:{export const x=1}");
+    }
+
+    #[test]
+    fn switch_and_try_simplification() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable(
+            "function f(x){switch(x){case 1:a();break;default:}}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x){x===1&&a()}");
+
+        let output = minify_stable(
+            "function f(x){switch(x){case 1:a();break;case 2:}}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x){x===1&&a()}");
+
+        let output = minify_stable(
+            "function f(x){switch(x){case 1:case 2:default:a()}}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x){a()}");
+
+        let output = minify_stable("function f(x){switch(x){}}", &no_mangle);
+        assert_eq!(output, "function f(x){}");
+
+        let output = minify_stable("function f(){switch(g()){}}", &no_mangle);
+        assert_eq!(output, "function f(){g()}");
+
+        let output = minify_stable("function f(){switch(g()){default:a()}}", &no_mangle);
+        assert_eq!(output, "function f(){g(),a()}");
+
+        let output = minify_stable(
+            "function f(x){switch(x){case 1:if(y)break;a()}}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x){switch(x){case 1:if(y)break;a()}}");
+
+        let output = minify_stable(
+            "function f(x){switch(x){case 1:default:a();break;case 1:b()}}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function f(x){switch(x){case 1:default:a();break;case 1:b()}}"
+        );
+
+        let input = "function f(x){switch(x){default:return 2;case 1:}}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){switch(x){default:return 2;case 1:}}");
+
+        let input = "function f(x){switch(log(x)){default:let x=next();use(x);use(x)}}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){log(x);{let x=next();use(x),use(x)}}");
+
+        let input = "function f(x){switch(0){case(g=()=>x),0:let x=1;use(x)}}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "function f(x){switch(0){case g=()=>x,0:let x=1;use(x)}}"
+        );
+
+        let input = "function f(x){switch(x){case 1:return-1;default:return-1}}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return-1}");
+
+        let output = minify_stable("function f(){try{a()}finally{}}", &no_mangle);
+        assert_eq!(output, "function f(){a()}");
+
+        let output = minify_stable("function f(){try{a()}catch(e){b(e)}finally{}}", &no_mangle);
+        assert_eq!(output, "function f(){try{a()}catch(e){b(e)}}");
+
+        let output = minify_stable("function f(){try{}catch(e){b(e)}finally{c()}}", &no_mangle);
+        assert_eq!(output, "function f(){c()}");
+
+        let output = minify_stable("function f(){try{}catch(e){b(e)}}", &no_mangle);
+        assert_eq!(output, "function f(){}");
+
+        let output = minify_stable("function f(){try{}catch(e){var x=1}return x}", &no_mangle);
+        assert_eq!(output, "function f(){try{}catch{var x=1}return x}");
+    }
+
+    #[test]
+    fn empty_class_elements() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("class A{constructor(){}m(){}}", &no_mangle);
+        assert_eq!(output, "class A{m(){}}");
+
+        let output = minify_stable("class A{constructor(x){}m(){}}", &no_mangle);
+        assert_eq!(output, "class A{constructor(x){}m(){}}");
+
+        let output = minify_stable("class A extends B{constructor(){}}", &no_mangle);
+        assert_eq!(output, "class A extends B{constructor(){}}");
+
+        let output = minify_stable("class A{static{}m(){}}", &no_mangle);
+        assert_eq!(output, "class A{m(){}}");
+
+        let output = minify_stable("class A{static{side()}m(){}}", &no_mangle);
+        assert_eq!(output, "class A{static{side()}m(){}}");
+    }
+
+    #[test]
+    fn throw_conditionals_tail_void_and_computed_member_ternary() {
+        let no_mangle = no_mangle();
+
+        let input = "function f(a){if(a)throw Error('a');else throw Error('b')}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(a){throw a?Error(\"a\"):Error(\"b\")}");
+
+        let output = minify_stable("function f(a){if(a)throw x;throw y}", &no_mangle);
+        assert_eq!(output, "function f(a){throw a?x:y}");
+
+        let output = minify_stable("function f(){return void side()}", &no_mangle);
+        assert_eq!(output, "function f(){side()}");
+
+        let output = minify_stable("async function* f(){return void side()}", &no_mangle);
+        assert_eq!(output, "async function*f(){return void side()}");
+
+        let input = "function f(c,i,j){const x=get();return c?x[i]:x[j]}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(c,i,j){return get()[c?i:j]}");
+
+        let output = minify_stable("function f(c,i,j){return c?this[i]:this[j]}", &no_mangle);
+        assert_eq!(output, "function f(c,i,j){return this[c?i:j]}");
+
+        let input = "function f(c,i,j){const x=get();return (c?x[i]:x[j])()}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "function f(c,i,j){let x=get();return(c?x[i]:x[j])()}"
+        );
+
+        let input = "function f(c,i,j){const x=get();return delete (c?x[i]:x[j])}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "function f(c,i,j){let x=get();return delete(c?x[i]:x[j])}"
+        );
+    }
+
+    #[test]
+    fn logical_flattening_and_typeof_nullish() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(a,b,c,d){return a&&(b&&(c&&d))}", &no_mangle);
+        assert_eq!(output, "function f(a,b,c,d){return a&&b&&c&&d}");
+
+        let output = minify_stable("function f(a,b,c){return a||(b||c)}", &no_mangle);
+        assert_eq!(output, "function f(a,b,c){return a||b||c}");
+
+        let output = minify_stable("function f(a,b,c){return a??(b??c)}", &no_mangle);
+        assert_eq!(output, "function f(a,b,c){return a??b??c}");
+
+        let input = "function f(x){return typeof x==='undefined'||x===null}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return x==null}");
+
+        let input = "function f(x){return x!==null&&typeof x!=='undefined'}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return x!=null}");
+
+        let input = "function f(a,x){return a||typeof x==='undefined'||x===null}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(a,x){return a||x==null}");
+
+        let input = "function f(){return typeof g==='undefined'||g===null}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(){return\"u\"<typeof g||g===null}");
     }
 }

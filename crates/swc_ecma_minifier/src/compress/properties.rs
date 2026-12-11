@@ -13,12 +13,14 @@
 //! const x = { bar: 1, 404: 2, baz: 3 };
 //! ```
 
+use swc_next_allocator::{CloneIn, wtf8::Wtf8};
 use swc_next_ecma_ast::{
-    Ast, BindingProperty, Expr, ExprData, MemberExpression, MethodDefinition, ObjectProperty,
-    PropertyDefinition, PropertyKey, PropertyKeyData, PropertyKind,
+    Ast, BindingProperty, Expr, ExprData, GetSpan, MemberExpression, MethodDefinition,
+    ObjectProperty, PropertyDefinition, PropertyKey, PropertyKeyData, PropertyKind,
+    TemplateLiteral,
 };
 
-use super::value::skip_parentheses;
+use super::{quoted_length, template_quasi_length, value::skip_parentheses};
 
 /// Largest integer represented exactly as an IEEE-754 double (`2^53 - 1`).
 const MAX_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
@@ -61,16 +63,37 @@ enum ShortKey {
     Integer(u64),
 }
 
-/// Returns a shorter key representation when `key` is a string literal
-/// spelling an ASCII identifier name or a canonical safe integer.
+/// Extracts the cooked string and printed template length (including backticks)
+/// of a no-expression template literal.
+fn template_literal_string<'a>(
+    ast: &'a Ast<'a>,
+    template: TemplateLiteral,
+) -> Option<(&'a Wtf8, usize)> {
+    if !template.expressions(ast).is_empty() {
+        return None;
+    }
+    let quasi = ast.get_node_in_sub_range(template.quasis(ast).iter().next()?);
+    if quasi.is_cooked_undefined(ast) {
+        return None;
+    }
+    let cooked = ast.get_wtf8(quasi.cooked(ast));
+    Some((cooked, 2 + template_quasi_length(cooked)))
+}
+
+/// Returns a shorter key representation when `key` is a string literal or
+/// no-expression template literal spelling an ASCII identifier name or a
+/// canonical safe integer.
 fn shorten_string_key(ast: &Ast<'_>, key: PropertyKey) -> Option<ShortKey> {
     let PropertyKeyData::Expr(expr) = ast.property_key_data(key) else {
         return None;
     };
-    let ExprData::StringLiteral(literal) = ast.expr_data(skip_parentheses(ast, expr)) else {
-        return None;
+    let name = match ast.expr_data(skip_parentheses(ast, expr)) {
+        ExprData::StringLiteral(literal) => ast.get_wtf8(literal.value(ast)).as_str()?,
+        ExprData::TemplateLiteral(template) => {
+            template_literal_string(ast, template)?.0.as_str()?
+        }
+        _ => return None,
     };
-    let name = ast.get_wtf8(literal.value(ast)).as_str()?;
     if is_ascii_identifier_name(name) {
         return Some(ShortKey::Identifier(name.to_owned()));
     }
@@ -78,9 +101,10 @@ fn shorten_string_key(ast: &Ast<'_>, key: PropertyKey) -> Option<ShortKey> {
 }
 
 /// Returns the unwrapped expression when a computed `key` is a constant string
-/// literal accepted by `allow_string` or a non-negative finite numeric literal.
+/// literal (or no-expression template literal) accepted by `allow_string`, or a
+/// non-negative finite numeric literal.
 fn uncomputable_key(
-    ast: &Ast<'_>,
+    ast: &mut Ast<'_>,
     key: PropertyKey,
     allow_string: impl FnOnce(&[u8]) -> bool,
 ) -> Option<Expr> {
@@ -91,6 +115,25 @@ fn uncomputable_key(
     match ast.expr_data(inner) {
         ExprData::StringLiteral(literal) => {
             allow_string(ast.get_wtf8(literal.value(ast)).as_bytes()).then_some(inner)
+        }
+        ExprData::TemplateLiteral(template) => {
+            let (cooked, template_len) = template_literal_string(ast, template)?;
+            if !allow_string(cooked.as_bytes()) {
+                return None;
+            }
+            // Removing `[` and `]` saves 2 bytes; only uncompute when the
+            // resulting non-computed key is no longer than `[`...`]`.
+            let short = cooked.as_str().is_some_and(|s| {
+                is_ascii_identifier_name(s) || parse_canonical_integer(s.as_bytes()).is_some()
+            });
+            if !short && quoted_length(cooked) > template_len + 2 {
+                return None;
+            }
+            let span = inner.span(ast);
+            let value = cooked.clone_in(ast.allocator());
+            let value = ast.add_wtf8(value);
+            let raw = ast.empty_utf8();
+            Some(Expr::StringLiteral(ast.string_literal(span, value, raw)))
         }
         ExprData::NumericLiteral(literal) => {
             let value = literal.value(ast);

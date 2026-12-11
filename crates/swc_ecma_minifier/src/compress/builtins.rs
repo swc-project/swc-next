@@ -3,30 +3,37 @@
 //!
 //! Drops redundant `new` on `Object`, `Array`, `Function`, `Error` subclasses,
 //! and `RegExp` (with string arguments); replaces empty or safe `Array(...)`
-//! calls with array literals; omits zero-length arguments on standard typed
-//! array constructors; and unwraps `Object(expr)(...)` indirect calls.
+//! calls with array literals and empty `Object()` calls with `{}`; shortens
+//! `Boolean(...)`, `Number(...)`, and `String(...)` conversions when safe;
+//! omits zero-length arguments on standard typed array constructors; and
+//! unwraps `Object(expr)(...)` indirect calls.
 //!
 //! ```js
 //! // Before
 //! throw new Error("fail");
 //! const list = new Array(0);
+//! const flag = Boolean(x);
 //! const buf = new Uint32Array(0);
 //! Object(mod.run)(x);
 //!
 //! // After
 //! throw Error("fail");
 //! const list = [];
+//! const flag = !!x;
 //! const buf = new Uint32Array;
 //! (0, mod.run)(x);
 //! ```
 
+use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, Ast, CallExpression, Expr, ExprData, GetSpan, NewExpression, Span,
-    SubRange,
+    Argument, ArgumentData, Ast, BinaryOperator, CallExpression, Expr, ExprData, GetSpan,
+    IdentifierReference, NewExpression, Span, SubRange, UnaryOperator,
 };
 
 use super::{
-    Compressor, dead_code,
+    Compressor,
+    booleans::Context,
+    dead_code,
     types::{PrimitiveType, primitive_type},
     unbound_value,
     value::{Value, skip_parentheses},
@@ -44,16 +51,26 @@ const REGEXP: usize = 11;
 /// The first index of standard typed array constructors in [`constructor_index`].
 ///
 /// Indices below `TYPED_ARRAY_START` create the same object whether called
-/// with or without `new` (with `RegExp`'s argument check). Indices from
-/// `TYPED_ARRAY_START` onward are typed array constructors, which always
-/// require `new`.
+/// with or without `new` (with `RegExp`'s argument check). Indices in
+/// `TYPED_ARRAY_START..TYPED_ARRAY_END` are typed array constructors, which
+/// always require `new`.
 const TYPED_ARRAY_START: usize = 12;
+
+/// One past the last standard typed array constructor index.
+const TYPED_ARRAY_END: usize = 24;
+
+/// Primitive wrapper constructors where `new` cannot be dropped, only direct
+/// calls can be shortened.
+const BOOLEAN: usize = 24;
+const NUMBER: usize = 25;
+const STRING: usize = 26;
 
 /// Returns the index of `name` if it is a tracked global constructor.
 ///
 /// Indices `0..12` are constructors where `new` can be dropped (`Object`,
 /// `Array`, `Function`, `Error` subclasses, and `RegExp`); indices `12..24` are
-/// standard typed array constructors.
+/// standard typed array constructors; indices `24..27` are primitive wrapper
+/// constructors (`Boolean`, `Number`, `String`).
 #[inline]
 pub(super) fn constructor_index(name: &[u8]) -> Option<usize> {
     if !(5..=17).contains(&name.len()) {
@@ -66,6 +83,7 @@ pub(super) fn constructor_index(name: &[u8]) -> Option<usize> {
             _ => return None,
         },
         b'B' => match name {
+            b"Boolean" => BOOLEAN,
             b"BigInt64Array" => 22,
             b"BigUint64Array" => 23,
             _ => return None,
@@ -88,6 +106,7 @@ pub(super) fn constructor_index(name: &[u8]) -> Option<usize> {
             b"Int32Array" => 17,
             _ => return None,
         },
+        b'N' if name == b"Number" => NUMBER,
         b'O' if name == b"Object" => OBJECT,
         b'R' => match name {
             b"RangeError" => 6,
@@ -95,7 +114,11 @@ pub(super) fn constructor_index(name: &[u8]) -> Option<usize> {
             b"RegExp" => REGEXP,
             _ => return None,
         },
-        b'S' if name == b"SyntaxError" => 8,
+        b'S' => match name {
+            b"String" => STRING,
+            b"SyntaxError" => 8,
+            _ => return None,
+        },
         b'T' if name == b"TypeError" => 9,
         b'U' => match name {
             b"URIError" => 10,
@@ -111,7 +134,7 @@ pub(super) fn constructor_index(name: &[u8]) -> Option<usize> {
 
 #[inline]
 fn is_typed_array(index: usize) -> bool {
-    index >= TYPED_ARRAY_START
+    (TYPED_ARRAY_START..TYPED_ARRAY_END).contains(&index)
 }
 
 impl Compressor {
@@ -148,14 +171,20 @@ impl Compressor {
     ) -> Option<Expr> {
         let callee = new.callee(ast);
         let index = self.constructor(ast, callee)?;
+        if index == OBJECT
+            && new.type_arguments(ast).is_none()
+            && is_empty_object_arguments(ast, new.arguments(ast))
+        {
+            return Some(ast.expr_object_expression(node.span(ast), SubRange::empty()));
+        }
         if index == ARRAY
             && new.type_arguments(ast).is_none()
             && let Some(array) = array_literal(ast, node.span(ast), new.arguments(ast))
         {
             return Some(array);
         }
-        if is_typed_array(index) {
-            if is_zero_typed_array_length(ast, new.arguments(ast)) {
+        if index >= TYPED_ARRAY_START {
+            if is_typed_array(index) && is_zero_typed_array_length(ast, new.arguments(ast)) {
                 new.set_arguments(ast, SubRange::empty());
             }
             return None;
@@ -176,14 +205,45 @@ impl Compressor {
         )))
     }
 
-    /// Simplifies a call expression involving unshadowed global constructors:
-    /// - replaces `Array()` / `Array(0)` / safe `Array(...)` with an array literal,
-    /// - unwraps `Object(expr)(...)` into `(0, expr)(...)` (or `expr(...)`).
-    pub(super) fn compress_builtin_call(
-        &self,
+    /// Simplifies a non-optional, untyped call whose callee is a tracked global
+    /// constructor identifier.
+    #[inline(never)]
+    pub(super) fn compress_builtin_ident_call(
+        &mut self,
         ast: &mut Ast<'_>,
         node: Expr,
         call: CallExpression,
+        ident: IdentifierReference,
+        context: Option<Context>,
+    ) -> Option<Expr> {
+        let span = node.span(ast);
+        let arguments = call.arguments(ast);
+        match ast.get_utf8(ident.name(ast)).as_bytes() {
+            b"Array" => array_literal(ast, span, arguments),
+            b"Object" if is_empty_object_arguments(ast, arguments) => {
+                Some(ast.expr_object_expression(span, SubRange::empty()))
+            }
+            b"Boolean" => {
+                let context = context.unwrap_or_else(|| self.take_context(node.node_id()));
+                self.shorten_boolean_call(ast, span, arguments, context)
+            }
+            b"Number" => self.shorten_number_call(ast, span, arguments),
+            b"String" => self.shorten_string_call(ast, span, arguments),
+            _ => None,
+        }
+    }
+
+    /// Simplifies a call expression involving unshadowed global constructors:
+    /// - replaces `Array()` / `Array(0)` / safe `Array(...)` with an array literal,
+    /// - replaces `Object()` / `Object(null)` / `Object(void 0)` with `{}`,
+    /// - shortens `Boolean(...)`, `Number(...)`, and `String(...)` calls,
+    /// - unwraps `Object(expr)(...)` into `(0, expr)(...)` (or `expr(...)`).
+    pub(super) fn compress_builtin_call(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        call: CallExpression,
+        context: Context,
     ) -> Option<Expr> {
         if call.optional(ast) {
             return None;
@@ -192,14 +252,12 @@ impl Compressor {
         let inner = skip_parentheses(ast, callee);
         match ast.expr_data(inner) {
             ExprData::IdentifierReference(ident) => {
-                if self.candidates.constructors.contains(inner.node_id())
-                    && ident.name(ast).len() == 5
-                    && ast.get_utf8(ident.name(ast)) == "Array"
-                    && call.type_arguments(ast).is_none()
+                if !self.candidates.constructors.contains(inner.node_id())
+                    || call.type_arguments(ast).is_some()
                 {
-                    return array_literal(ast, node.span(ast), call.arguments(ast));
+                    return None;
                 }
-                return None;
+                return self.compress_builtin_ident_call(ast, node, call, ident, Some(context));
             }
             ExprData::CallExpression(_) => {}
             _ => return None,
@@ -242,6 +300,126 @@ impl Compressor {
             call.set_callee(ast, replacement);
         }
     }
+
+    fn shorten_boolean_call(
+        &mut self,
+        ast: &mut Ast<'_>,
+        span: Span,
+        arguments: SubRange<Argument>,
+        context: Context,
+    ) -> Option<Expr> {
+        match arguments.len() {
+            0 => self.value_expr(ast, span, Value::Boolean(false)),
+            1 => {
+                let arg = single_expr_argument(ast, arguments)?;
+                if let Some(boolean) = Value::of(ast, arg).and_then(Value::to_boolean) {
+                    return self.value_expr(ast, span, Value::Boolean(boolean));
+                }
+                if context.unused || (context.truthy && self.options.booleans) {
+                    return Some(self.compress_moved(ast, arg, context.flags()));
+                }
+                if primitive_type(ast, arg) == Some(PrimitiveType::Boolean) {
+                    return Some(arg);
+                }
+                let inner = Expr::UnaryExpression(ast.unary_expression(
+                    span,
+                    arg,
+                    UnaryOperator::LogicalNot,
+                ));
+                let outer_unary = ast.unary_expression(span, inner, UnaryOperator::LogicalNot);
+                let outer = Expr::UnaryExpression(outer_unary);
+                if self.options.booleans
+                    && let Some(shortened) = self.compress_not(ast, outer, outer_unary, context)
+                {
+                    return Some(shortened);
+                }
+                Some(outer)
+            }
+            _ => None,
+        }
+    }
+
+    fn shorten_number_call(
+        &self,
+        ast: &mut Ast<'_>,
+        span: Span,
+        arguments: SubRange<Argument>,
+    ) -> Option<Expr> {
+        match arguments.len() {
+            0 => self.value_expr(ast, span, Value::Number(0.0)),
+            1 => {
+                let arg = single_expr_argument(ast, arguments)?;
+                if primitive_type(ast, arg) == Some(PrimitiveType::Number) {
+                    return Some(arg);
+                }
+                let safe = matches!(
+                    primitive_type(ast, arg),
+                    Some(PrimitiveType::String | PrimitiveType::Boolean)
+                ) || matches!(Value::of(ast, arg), Some(Value::Null | Value::Undefined));
+                if !safe {
+                    return None;
+                }
+                if self.options.evaluate
+                    && let Some(number) = Value::of(ast, arg).and_then(Value::to_number)
+                    && let Some(folded) = self.value_expr(ast, span, Value::Number(number))
+                {
+                    return Some(folded);
+                }
+                Some(Expr::UnaryExpression(ast.unary_expression(
+                    span,
+                    arg,
+                    UnaryOperator::Positive,
+                )))
+            }
+            _ => None,
+        }
+    }
+
+    fn shorten_string_call(
+        &self,
+        ast: &mut Ast<'_>,
+        span: Span,
+        arguments: SubRange<Argument>,
+    ) -> Option<Expr> {
+        match arguments.len() {
+            0 => self.value_expr(ast, span, Value::String(Wtf8::from_str(""))),
+            1 => {
+                let arg = single_expr_argument(ast, arguments)?;
+                if primitive_type(ast, arg) == Some(PrimitiveType::String) {
+                    return Some(arg);
+                }
+                let safe = matches!(
+                    primitive_type(ast, arg),
+                    Some(PrimitiveType::Number | PrimitiveType::Boolean)
+                ) || matches!(Value::of(ast, arg), Some(Value::Null | Value::Undefined));
+                if !safe {
+                    return None;
+                }
+                let empty = self.value_expr(ast, span, Value::String(Wtf8::from_str("")))?;
+                let binary = ast.binary_expression(span, empty, arg, BinaryOperator::Add);
+                let expr = Expr::BinaryExpression(binary);
+                if self.options.evaluate
+                    && let Some(folded) = self.fold_binary(ast, expr, binary)
+                {
+                    return Some(folded);
+                }
+                Some(expr)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Whether `arguments` produces a fresh empty object when passed to `Object(...)`
+/// or `new Object(...)`: zero arguments, or a single constant `null`/`undefined`.
+fn is_empty_object_arguments(ast: &Ast<'_>, arguments: SubRange<Argument>) -> bool {
+    if arguments.is_empty() {
+        return true;
+    }
+    let Some(arg) = single_expr_argument(ast, arguments) else {
+        return false;
+    };
+    matches!(Value::of(ast, arg), Some(Value::Null | Value::Undefined))
 }
 
 /// Returns the single argument expression when `arguments` has length 1 and is
@@ -439,7 +617,7 @@ mod tests {
 
         assert_eq!(
             minify("function f(){return Object(undefined)?.()}"),
-            "function f(){return Object(void 0)?.()}"
+            "function f(){return{}?.()}"
         );
 
         assert_eq!(
@@ -723,6 +901,190 @@ mod tests {
                 no_pristine(),
             ),
             "function f(){return new Array(0)}"
+        );
+    }
+
+    #[test]
+    fn empty_object_literals() {
+        assert_eq!(
+            minify("function f(){return Object()}"),
+            "function f(){return{}}"
+        );
+
+        assert_eq!(
+            minify("function f(){return new Object()}"),
+            "function f(){return{}}"
+        );
+
+        assert_eq!(
+            minify("function f(){return Object(null)}"),
+            "function f(){return{}}"
+        );
+
+        assert_eq!(
+            minify("function f(){return new Object(void 0)}"),
+            "function f(){return{}}"
+        );
+
+        assert_eq!(
+            minify("const f=()=>Object();use(f)"),
+            "let f=()=>({});use(f);"
+        );
+
+        assert_eq!(
+            minify("function f(x){return Object(x)}"),
+            "function f(x){return Object(x)}"
+        );
+
+        assert_eq!(
+            minify("function f(){return Object(1)}"),
+            "function f(){return Object(1)}"
+        );
+
+        assert_eq!(
+            minify("function f(Object){return Object()}"),
+            "function f(Object){return Object()}"
+        );
+
+        assert_eq!(
+            minify_with(
+                "function f(){return new Object()}",
+                SourceType::Module,
+                no_pristine(),
+            ),
+            "function f(){return new Object}"
+        );
+    }
+
+    #[test]
+    fn primitive_wrapper_calls() {
+        assert_eq!(
+            minify("function f(){return Boolean()}"),
+            "function f(){return!1}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return Boolean(x)}"),
+            "function f(x){return!!x}"
+        );
+
+        assert_eq!(
+            minify("function f(x){if(Boolean(x))g()}"),
+            "function f(x){x&&g()}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return !Boolean(x)}"),
+            "function f(x){return!x}"
+        );
+
+        assert_eq!(
+            minify("function f(a,b){return Boolean(a==b)}"),
+            "function f(a,b){return a==b}"
+        );
+
+        assert_eq!(
+            minify("function f(a,b){return Boolean(a&&!b)}"),
+            "function f(a,b){return!!a&&!b}"
+        );
+
+        assert_eq!(
+            minify("function f(x){Boolean(x);return 1}"),
+            "function f(x){return 1}"
+        );
+
+        assert_eq!(
+            minify("function f(x){const a=Boolean(x);return 1}"),
+            "function f(x){return 1}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return new Boolean(x)}"),
+            "function f(x){return new Boolean(x)}"
+        );
+
+        assert_eq!(
+            minify("function f(x,y){return Boolean(x,y)}"),
+            "function f(x,y){return Boolean(x,y)}"
+        );
+
+        assert_eq!(
+            minify("function f(Boolean,x){return Boolean(x)}"),
+            "function f(Boolean,x){return Boolean(x)}"
+        );
+
+        assert_eq!(
+            minify("function f(){return Number()}"),
+            "function f(){return 0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return Number(\"42\")}"),
+            "function f(){return 42}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return Number(x|0)}"),
+            "function f(x){return x|0}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return Number(x+\"\")}"),
+            "function f(x){return+(x+\"\")}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return Number(x)}"),
+            "function f(x){return Number(x)}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return new Number(x)}"),
+            "function f(x){return new Number(x)}"
+        );
+
+        assert_eq!(
+            minify("function f(){return String()}"),
+            "function f(){return\"\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return String(42)}"),
+            "function f(){return\"42\"}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return String(typeof x)}"),
+            "function f(x){return typeof x}"
+        );
+
+        assert_eq!(
+            minify("function f(a){return String(a-1)}"),
+            "function f(a){return\"\"+(a-1)}"
+        );
+
+        assert_eq!(
+            minify("function f(a,b){return String(a-b)}"),
+            "function f(a,b){return String(a-b)}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return String(x)}"),
+            "function f(x){return String(x)}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return new String(x)}"),
+            "function f(x){return new String(x)}"
+        );
+
+        assert_eq!(
+            minify_with(
+                "function f(x){return Boolean(x)}",
+                SourceType::Module,
+                no_pristine(),
+            ),
+            "function f(x){return Boolean(x)}"
         );
     }
 }
