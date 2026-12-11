@@ -3,7 +3,6 @@ import test from "node:test";
 import vm from "node:vm";
 
 import { SourceMapConsumer } from "source-map";
-import { encodeTransformApiOptions } from "@swc-next/protocol/transform";
 import { transformSync as transformCore } from "@swc-next/core";
 import { transformSync as transformStandalone } from "@swc-next/transformer";
 
@@ -434,7 +433,7 @@ test("JSX text entities, literals in beforeCodegen, nested calls, and error prop
   }
 });
 
-test("plugin validation, cross-realm objects, inherited options, and browser rejection", () => {
+test("plugin validation, cross-realm objects, and inherited options", () => {
   for (const [, transformSync] of transforms) {
     // Inherited options preserved with empty plugins array.
     const inherited = Object.assign(Object.create({ filename: "input.ts" }), { plugins: [] });
@@ -459,10 +458,4 @@ test("plugin validation, cross-realm objects, inherited options, and browser rej
     assert.throws(() => transformSync("const x = 1;", { plugins: [{ name: "a", stage: "bad", visitor: {} }] }), TypeError);
     assert.throws(() => transformSync("const x = 1;", { plugins: [{ name: "a", extra: 1, visitor: {} }] }), TypeError);
   }
-
-  // core-browser calls encodeTransformApiOptions(options) without withPlugins=true, rejecting plugins.
-  assert.throws(
-    () => encodeTransformApiOptions({ plugins: [{ name: "a", visitor: {} }] }),
-    TypeError,
-  );
 });

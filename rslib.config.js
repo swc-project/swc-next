@@ -47,7 +47,7 @@ const baseConfig = defineConfig({
         externals: [
           "./binding.js",
           "./swc-next-core.browser.mjs",
-          "@swc-next/walker",
+          ...(component === "core-browser" ? [] : ["@swc-next/walker"]),
         ],
         minify: {
           jsOptions: {

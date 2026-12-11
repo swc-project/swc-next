@@ -58,10 +58,10 @@ const result = parseSync("const answer: number = 42;", options);
 
 ### JavaScript plugins
 
-`transformSync` in `@swc-next/core` and `@swc-next/transformer` supports `plugins`.
-`@swc-next/core-browser` does not support this option. Synchronous visitors edit
-the ESTree / TS-ESTree Program. Same-stage visitors share one traversal;
-callbacks run in plugin array order, so later plugins see earlier edits.
+`transformSync` accepts `plugins` in `@swc-next/core`, `@swc-next/transformer`,
+and `@swc-next/core-browser`. In the browser, call `await init()` first.
+Synchronous visitors edit the ESTree / TS-ESTree Program. Same-stage visitors
+share one traversal and run in plugin array order, so later plugins see earlier edits.
 
 ```js
 transformSync('import value from "pkg"; debugger;', {

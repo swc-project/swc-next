@@ -32,7 +32,7 @@ Options encoding is not reentrant. Option getters and `Proxy` traps must not cal
 | [`parser`](#parser) | [`ParserConfig`](/api/javascript/parser#parseapioptions) | `{}` | Override parser language, source type, comments, parentheses, or semantic checks. |
 | [`transformer`](#transformer) | [`TransformerConfig`](#transformerconfig) | `{}` | Configure syntax lowering, TypeScript, JSX, decorators, modules, features, assumptions, and polyfills. |
 | [`generator`](#generator) | [`GeneratorConfig`](/api/javascript/generator#generateapioptions) | `{}` | Configure code generation formatting (`asciiOnly`, `inlineScript`, `minify`). |
-| [`plugins`](#plugins) | `readonly JsPlugin[]` | `undefined` | Run synchronous JavaScript AST plugins in `@swc-next/core` and `@swc-next/transformer` (unsupported in `@swc-next/core-browser`). |
+| [`plugins`](#plugins) | `readonly JsPlugin[]` | `undefined` | Run synchronous JavaScript AST plugins. |
 
 ### filename
 
@@ -103,7 +103,7 @@ Accepts `asciiOnly`, `inlineScript`, and `minify`.
 
 Type: `readonly JsPlugin[]`
 
-Supported by `@swc-next/core` and `@swc-next/transformer` (not `@swc-next/core-browser`). Runs synchronous ESTree / TS-ESTree visitors at `"afterParse"` (default) or `"beforeCodegen"`. See [JavaScript plugins](/api/javascript/core#javascript-plugins) for lifecycle, traversal controls, source map, and diagnostic details.
+Runs synchronous ESTree / TS-ESTree visitors at `"afterParse"` (default) or `"beforeCodegen"`. See [JavaScript plugins](/api/javascript/core#javascript-plugins) for lifecycle, traversal controls, source map, and diagnostic details.
 
 ## TransformerConfig
 

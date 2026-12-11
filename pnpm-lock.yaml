@@ -336,6 +336,9 @@ importers:
       '@swc-next/types':
         specifier: workspace:*
         version: link:../../packages/types
+      '@swc-next/walker':
+        specifier: workspace:*
+        version: link:../../packages/walker
     devDependencies:
       '@swc-next/protocol':
         specifier: workspace:*
