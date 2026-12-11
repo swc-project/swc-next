@@ -1925,8 +1925,10 @@ impl Compressor {
     ) -> Walk {
         self.mark_reference_position(ast, expr);
         let walk = self.walk(ast, search, expr, flags);
-        self.reference_positions
-            .remove(skip_parentheses(ast, expr).node_id());
+        self.take_node_flag(
+            skip_parentheses(ast, expr).node_id(),
+            booleans::REFERENCE_POSITION,
+        );
         walk
     }
 
