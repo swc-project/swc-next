@@ -172,17 +172,18 @@ pub(super) fn object_property(ast: &mut Ast<'_>, node: ObjectProperty) {
 }
 
 /// Shortens computed and string keys of a class method, keeping non-static
-/// `["constructor"]` and `static ["prototype"]` computed.
+/// `["constructor"]`, `["#constructor"]`, and `static ["prototype"]` computed.
 pub(super) fn method_definition(ast: &mut Ast<'_>, node: MethodDefinition) {
     let mut key = node.key(ast);
     if node.computed(ast) {
         let is_static = node.r#static(ast);
         let Some(inner) = uncomputable_key(ast, key, |bytes| {
-            if is_static {
-                bytes != b"prototype"
-            } else {
-                bytes != b"constructor"
-            }
+            bytes != b"#constructor"
+                && if is_static {
+                    bytes != b"prototype"
+                } else {
+                    bytes != b"constructor"
+                }
         }) else {
             return;
         };
@@ -199,13 +200,15 @@ pub(super) fn method_definition(ast: &mut Ast<'_>, node: MethodDefinition) {
 }
 
 /// Shortens computed and string keys of a class field, keeping
-/// `["constructor"]` and `static ["prototype"]` computed.
+/// `["constructor"]`, `["#constructor"]`, and `static ["prototype"]` computed.
 pub(super) fn property_definition(ast: &mut Ast<'_>, node: PropertyDefinition) {
     let mut key = node.key(ast);
     if node.computed(ast) {
         let is_static = node.r#static(ast);
         let Some(inner) = uncomputable_key(ast, key, |bytes| {
-            bytes != b"constructor" && (!is_static || bytes != b"prototype")
+            bytes != b"constructor"
+                && bytes != b"#constructor"
+                && (!is_static || bytes != b"prototype")
         }) else {
             return;
         };

@@ -4572,18 +4572,18 @@ mod tests {
         let output = minify_stable(input, &no_mangle);
         assert_eq!(output, "x={[-1]:1,[-0]:2,[0/0]:3,[1/0]:4};");
 
-        let input = "class C { [\"constructor\"]() {} static [\"prototype\"]() {} [\"name\"]() {} static [\"404\"]() {} }";
+        let input = "class C { [\"constructor\"]() {} static [\"prototype\"]() {} [\"#constructor\"]() {} static [\"#constructor\"]() {} [\"name\"]() {} static [\"404\"]() {} }";
         let output = minify_stable(input, &no_mangle);
         assert_eq!(
             output,
-            "class C{[\"constructor\"](){}static[\"prototype\"](){}name(){}static 404(){}}"
+            "class C{[\"constructor\"](){}static[\"prototype\"](){}[\"#constructor\"](){}static[\"#constructor\"](){}name(){}static 404(){}}"
         );
 
-        let input = "class C { [\"constructor\"] = 1; static [\"constructor\"] = 2; static [\"prototype\"] = 3; [\"name\"] = 4; static [\"404\"] = 5; }";
+        let input = "class C { [\"constructor\"] = 1; static [\"constructor\"] = 2; [\"#constructor\"] = 3; static [\"#constructor\"] = 4; static [\"prototype\"] = 5; [\"name\"] = 6; static [\"404\"] = 7; }";
         let output = minify_stable(input, &no_mangle);
         assert_eq!(
             output,
-            "class C{[\"constructor\"]=1;static [\"constructor\"]=2;static [\"prototype\"]=3;name=4;static 404=5}"
+            "class C{[\"constructor\"]=1;static [\"constructor\"]=2;[\"#constructor\"]=3;static [\"#constructor\"]=4;static [\"prototype\"]=5;name=6;static 404=7}"
         );
 
         let input = "const { [\"name\"]: a, [\"404\"]: b, [\"__proto__\"]: c } = o;";
