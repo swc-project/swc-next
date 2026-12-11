@@ -15,37 +15,132 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, BindingIdentifier, Expr, ExprData, FormalParameterItemData,
+    ArgumentData, Ast, BindingIdentifier, CallExpression, Expr, ExprData, FormalParameterItemData,
     FormalParameterKind, FormalParameterPattern, FormalParameterPatternData, FormalParameters,
     FunctionType, NodeId, NodeKind, NodeKindData, SymbolId,
 };
 use swc_next_ecma_semantic::{NameResolution, ReferenceId, Semantic};
 
-use super::{
-    order::TreeOrder,
-    reduce::{self, Constant},
-    value::skip_parentheses,
-};
+use super::{order::TreeOrder, reduce, value::skip_parentheses};
 use crate::{CompressOptions, dynamic::DynamicScopes, id_set::IdSet};
 
-/// The parameters that a function keeps: the number of items, and whether
-/// it keeps its rest parameter.
+/// The parameters that a function keeps: the number of trailing items kept,
+/// whether it keeps its rest parameter, and a bitmask of unused middle
+/// parameters (`index < 64 && index < items`) removed from an IIFE along with
+/// their pure arguments.
 #[derive(Clone, Copy)]
 pub(super) struct Kept {
     items: usize,
     rest: bool,
+    dropped_mask: u64,
+}
+
+/// The call arguments that a call keeps: trailing arguments at indices `>= len`
+/// are dropped, and arguments whose bit `i < 64` is set in `dropped_mask` are
+/// removed.
+#[derive(Clone, Copy)]
+pub(super) struct TrimmedArgs {
+    pub(super) len: usize,
+    pub(super) dropped_mask: u64,
 }
 
 /// Removes the parameters that `kept` drops from a parameter list.
 pub(super) fn trim(ast: &mut Ast<'_>, params: FormalParameters, kept: Kept) {
     let mut items = params.items(ast);
+    let mut changed = false;
     if kept.items < items.len() {
         items.split_off(kept.items);
+        changed = true;
+    }
+    if kept.dropped_mask != 0 {
+        let filtered: Vec<_> = items
+            .iter()
+            .enumerate()
+            .filter(|&(index, _)| index >= 64 || kept.dropped_mask & (1 << index) == 0)
+            .map(|(_, id)| ast.get_node_in_sub_range(id))
+            .collect();
+        items = ast.add_sub_range(filtered);
+        changed = true;
+    }
+    if changed {
         params.set_items(ast, items);
     }
     if !kept.rest {
         params.set_rest(ast, None);
     }
+}
+
+/// Removes the arguments that `trimmed` drops from a call expression.
+pub(super) fn trim_args(ast: &mut Ast<'_>, call: CallExpression, trimmed: TrimmedArgs) {
+    let mut arguments = call.arguments(ast);
+    let mut changed = false;
+    if trimmed.len < arguments.len() {
+        arguments.split_off(trimmed.len);
+        changed = true;
+    }
+    if trimmed.dropped_mask != 0 {
+        let filtered: Vec<_> = arguments
+            .iter()
+            .enumerate()
+            .filter(|&(index, _)| index >= 64 || trimmed.dropped_mask & (1 << index) == 0)
+            .map(|(_, id)| ast.get_node_in_sub_range(id))
+            .collect();
+        arguments = ast.add_sub_range(filtered);
+        changed = true;
+    }
+    if changed {
+        call.set_arguments(ast, arguments);
+    }
+}
+
+/// The fewest leading arguments a call to a function with `params` may need
+/// (excluding `arguments` usage, which the caller checks). Returns `None` when
+/// a used or non-identifier rest parameter can observe any number of arguments.
+pub(super) fn max_needed_args(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    dynamic: &DynamicScopes,
+    is_used: &dyn Fn(SymbolId) -> bool,
+    params: FormalParameters,
+) -> Option<usize> {
+    if let Some(rest) = params.rest(ast) {
+        let FormalParameterPatternData::BindingIdentifier(binding) =
+            ast.formal_parameter_pattern_data(rest.argument(ast))
+        else {
+            return None;
+        };
+        let symbol = semantic.symbol_of(binding.node_id())?;
+        if dynamic.contains(semantic, symbol) || is_used(symbol) {
+            return None;
+        }
+    }
+    let items = params.items(ast);
+    let mut needed = items.len();
+    while needed > 0 {
+        let index = needed - 1;
+        let item = ast.get_node_in_sub_range(items.get(index).unwrap());
+        let FormalParameterItemData::FormalParameter(parameter) =
+            ast.formal_parameter_item_data(item)
+        else {
+            break;
+        };
+        if parameter.initializer(ast).is_some() {
+            break;
+        }
+        let FormalParameterPatternData::BindingIdentifier(binding) =
+            ast.formal_parameter_pattern_data(parameter.pattern(ast))
+        else {
+            break;
+        };
+        let Some(symbol) = semantic.symbol_of(binding.node_id()) else {
+            break;
+        };
+        if dynamic.contains(semantic, symbol) || is_used(symbol) {
+            break;
+        }
+        needed = index;
+    }
+    Some(needed)
 }
 
 /// Decides the parameters that each function keeps, by function node, and
@@ -60,13 +155,17 @@ pub(super) fn trim(ast: &mut Ast<'_>, params: FormalParameters, kept: Kept) {
 /// all functions and calls. A call whose callee is a reference in `moved`
 /// calls the function that moves there; a function declaration loses its
 /// name when it moves.
+#[expect(clippy::too_many_arguments)]
 pub(super) fn trailing_parameters(
     ast: &Ast<'_>,
     iife_calls: Option<&[NodeId]>,
     moved: &FxHashMap<NodeId, Expr>,
     context: &reduce::Context<'_, '_>,
     is_used: &dyn Fn(SymbolId) -> bool,
-    inlined: &mut FxHashMap<NodeId, Constant>,
+    is_pure_expr: &dyn Fn(Expr) -> bool,
+    undefined_reads: &mut Vec<NodeId>,
+    trimmed_args: &mut FxHashMap<NodeId, TrimmedArgs>,
+    dropped_args: &mut Vec<Expr>,
 ) -> FxHashMap<NodeId, Kept> {
     let semantic = context.semantic;
     let dynamic = context.dynamic;
@@ -85,6 +184,7 @@ pub(super) fn trailing_parameters(
         own_arguments: context.own_arguments,
         order: context.order,
         is_used,
+        is_pure_expr,
         shorthand_values: None,
         undefined: Vec::new(),
     };
@@ -116,17 +216,30 @@ pub(super) fn trailing_parameters(
             let function = callee.node_id();
             // Calls are visited after functions, so this replaces a decision
             // made without the call.
-            if let Some(kept) = context.decide(function, params, Some((name, count))) {
+            if let Some((kept, arg_mask)) =
+                context.decide(function, params, Some((name, count, call)), dropped_args)
+            {
                 decisions.insert(function, kept);
+                if arg_mask != 0 {
+                    let arg_len = arguments.len();
+                    trimmed_args
+                        .entry(call.node_id())
+                        .and_modify(|existing| existing.dropped_mask |= arg_mask)
+                        .or_insert(TrimmedArgs {
+                            len: arg_len,
+                            dropped_mask: arg_mask,
+                        });
+                }
             }
         }
         NodeKindData::Function(function) if !options.keep_fargs => {
-            if let Some(kept) = context.decide(node, function.params(ast), None) {
+            if let Some((kept, _)) = context.decide(node, function.params(ast), None, dropped_args)
+            {
                 decisions.insert(node, kept);
             }
         }
         NodeKindData::ArrowFunctionExpression(arrow) if !options.keep_fargs => {
-            if let Some(kept) = context.decide(node, arrow.params(ast), None) {
+            if let Some((kept, _)) = context.decide(node, arrow.params(ast), None, dropped_args) {
                 decisions.insert(node, kept);
             }
         }
@@ -151,7 +264,7 @@ pub(super) fn trailing_parameters(
     }
     for symbol in context.undefined {
         for id in semantic.uses(symbol) {
-            inlined.insert(semantic.reference(*id).node, Constant::Undefined);
+            undefined_reads.push(semantic.reference(*id).node);
         }
     }
     decisions
@@ -169,6 +282,8 @@ struct Context<'s, 'a> {
     order: &'s TreeOrder,
     /// Whether a symbol has uses outside removed code.
     is_used: &'s dyn Fn(SymbolId) -> bool,
+    /// Whether an expression is side-effect-free and safe to drop.
+    is_pure_expr: &'s dyn Fn(Expr) -> bool,
     /// The values of shorthand properties, collected when first needed.
     shorthand_values: Option<IdSet<NodeId>>,
     /// Removed parameters whose reads are `undefined`.
@@ -176,23 +291,25 @@ struct Context<'s, 'a> {
 }
 
 impl Context<'_, '_> {
-    /// Decides the parameters that a function keeps. `call` holds the name
-    /// of an invoked function expression and the number of arguments, if it
-    /// is known. Returns `None` when every parameter is kept.
+    /// Decides the parameters that a function keeps, along with a bitmask of
+    /// removed IIFE call arguments. `call` holds the name of an invoked
+    /// function expression, the number of arguments if known, and the call
+    /// expression itself. Returns `None` when every parameter is kept.
     fn decide(
         &mut self,
         function: NodeId,
         params: FormalParameters,
-        call: Option<(Option<BindingIdentifier>, Option<usize>)>,
-    ) -> Option<Kept> {
+        call: Option<(Option<BindingIdentifier>, Option<usize>, CallExpression)>,
+        dropped_args: &mut Vec<Expr>,
+    ) -> Option<(Kept, u64)> {
         let ast = self.ast;
         let semantic = self.semantic;
         // A setter needs its parameter, and a method can be exposed.
         if call.is_none() && params.kind(ast) == FormalParameterKind::UniqueFormalParameters {
             return None;
         }
-        let (remove_unused, count) = match call {
-            Some((name, count)) => {
+        let (remove_unused, count, iife_call) = match call {
+            Some((name, count, call_expr)) => {
                 // The name can expose the function.
                 if name.is_some_and(|name| {
                     semantic
@@ -205,81 +322,129 @@ impl Context<'_, '_> {
                 (
                     iife_params || !self.options.keep_fargs,
                     count.filter(|_| iife_params),
+                    iife_params.then_some(call_expr),
                 )
             }
-            None => (true, None),
+            None => (true, None, None),
         };
+        // `arguments.callee.length` and `arguments[i]` observe parameters.
+        if ast.node_kind(function) == NodeKind::Function && self.own_arguments.contains(function) {
+            return None;
+        }
         let undefined_start = self.undefined.len();
         let mut kept = Kept {
             items: params.items(ast).len(),
             rest: params.rest(ast).is_some(),
+            dropped_mask: 0,
         };
-        if let Some(rest) = params.rest(ast) {
-            match self.symbol(rest.argument(ast)) {
-                Some((_, symbol)) if remove_unused && !(self.is_used)(symbol) => {
-                    kept.rest = false;
-                }
-                _ => return None,
-            }
+        if let Some(rest) = params.rest(ast)
+            && let Some((_, symbol)) = self.symbol(rest.argument(ast))
+            && remove_unused
+            && !(self.is_used)(symbol)
+        {
+            kept.rest = false;
         }
         let items = params.items(ast);
-        while kept.items > 0 {
-            let index = kept.items - 1;
-            let item = ast.get_node_in_sub_range(items.get(index).unwrap());
-            let FormalParameterItemData::FormalParameter(parameter) =
-                ast.formal_parameter_item_data(item)
-            else {
-                break;
-            };
-            if parameter.initializer(ast).is_some() {
+        // Trailing parameters can only be dropped without their arguments when
+        // no rest parameter remains to collect shifted arguments.
+        if !kept.rest {
+            while kept.items > 0 {
+                let index = kept.items - 1;
+                let item = ast.get_node_in_sub_range(items.get(index).unwrap());
+                let FormalParameterItemData::FormalParameter(parameter) =
+                    ast.formal_parameter_item_data(item)
+                else {
+                    break;
+                };
+                if parameter.initializer(ast).is_some() {
+                    break;
+                }
+                let Some((binding, symbol)) = self.symbol(parameter.pattern(ast)) else {
+                    break;
+                };
+                if remove_unused && !(self.is_used)(symbol) {
+                    kept.items = index;
+                    continue;
+                }
+                // Without an argument, a parameter that nothing assigns or
+                // redeclares holds `undefined`. Its reads become `void 0`, and
+                // the name and a comma are removed from the list. A read in the
+                // default of an earlier parameter throws instead.
+                let uses = semantic.uses(symbol);
+                let name = (self.name_length)(ast, binding);
+                let mut declarations = semantic.declarations(symbol);
+                if count.is_some_and(|count| index >= count)
+                    && !uses.is_empty()
+                    && uses.len() * "void 0".len() <= uses.len() * name + name + 1
+                    && declarations.next().is_some()
+                    && declarations.next().is_none()
+                    && uses.iter().all(|id| {
+                        let reference = semantic.reference(*id);
+                        reference.flags.is_read_only()
+                            && reference.resolution() == NameResolution::Resolved(symbol)
+                            && !self
+                                .order
+                                .extent(params.node_id())
+                                .contains(self.order.extent(reference.node))
+                    })
+                    && uses.len() * "void 0".len() + self.shorthand_cost(binding, name, uses)
+                        <= uses.len() * name + name + 1
+                {
+                    self.undefined.push(symbol);
+                    kept.items = index;
+                    continue;
+                }
                 break;
             }
-            let Some((binding, symbol)) = self.symbol(parameter.pattern(ast)) else {
-                break;
-            };
-            if remove_unused && !(self.is_used)(symbol) {
-                kept.items = index;
-                continue;
-            }
-            // Without an argument, a parameter that nothing assigns or
-            // redeclares holds `undefined`. Its reads become `void 0`, and
-            // the name and a comma are removed from the list. A read in the
-            // default of an earlier parameter throws instead.
-            let uses = semantic.uses(symbol);
-            let name = (self.name_length)(ast, binding);
-            let mut declarations = semantic.declarations(symbol);
-            if count.is_some_and(|count| index >= count)
-                && !uses.is_empty()
-                && uses.len() * "void 0".len() <= uses.len() * name + name + 1
-                && declarations.next().is_some()
-                && declarations.next().is_none()
-                && uses.iter().all(|id| {
-                    let reference = semantic.reference(*id);
-                    reference.flags.is_read_only()
-                        && reference.resolution() == NameResolution::Resolved(symbol)
-                        && !self
-                            .order
-                            .extent(params.node_id())
-                            .contains(self.order.extent(reference.node))
-                })
-                && uses.len() * "void 0".len() + self.shorthand_cost(binding, name, uses)
-                    <= uses.len() * name + name + 1
-            {
-                self.undefined.push(symbol);
-                kept.items = index;
-                continue;
-            }
-            break;
         }
-        // `arguments.callee.length` reads the number of parameters.
-        if kept.items == items.len() && kept.rest == params.rest(ast).is_some()
-            || ast.node_kind(function) == NodeKind::Function
-                && self.own_arguments.contains(function)
+        // Remove unused middle parameters from non-optional IIFE calls when
+        // the corresponding argument is either unpassed or side-effect-free.
+        let mut arg_mask = 0u64;
+        if let (Some(call_expr), Some(arg_len)) = (iife_call, count)
+            && !call_expr.optional(ast)
+        {
+            let arguments = call_expr.arguments(ast);
+            for index in 0..kept.items.min(64) {
+                let item = ast.get_node_in_sub_range(items.get(index).unwrap());
+                let FormalParameterItemData::FormalParameter(parameter) =
+                    ast.formal_parameter_item_data(item)
+                else {
+                    continue;
+                };
+                if parameter.initializer(ast).is_some() {
+                    continue;
+                }
+                let Some((_, symbol)) = self.symbol(parameter.pattern(ast)) else {
+                    continue;
+                };
+                if (self.is_used)(symbol) {
+                    continue;
+                }
+                if index < arg_len {
+                    let ArgumentData::Expr(arg) =
+                        ast.argument_data(arguments.get_node(ast, index).unwrap())
+                    else {
+                        continue;
+                    };
+                    if !(self.is_pure_expr)(arg) {
+                        continue;
+                    }
+                    kept.dropped_mask |= 1 << index;
+                    arg_mask |= 1 << index;
+                    dropped_args.push(arg);
+                } else {
+                    kept.dropped_mask |= 1 << index;
+                }
+            }
+        }
+        if kept.items == items.len()
+            && kept.rest == params.rest(ast).is_some()
+            && kept.dropped_mask == 0
         {
             self.undefined.truncate(undefined_start);
             return None;
         }
-        Some(kept)
+        Some((kept, arg_mask))
     }
 
     /// The binding and the symbol of a parameter that binds a single name
