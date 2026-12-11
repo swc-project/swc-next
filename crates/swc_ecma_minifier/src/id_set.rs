@@ -87,6 +87,25 @@ impl<I: Idx> IdSet<I> {
         }
     }
 
+    /// Adds every member present in both `a` and `b`.
+    pub(crate) fn extend_intersection(&mut self, a: &Self, b: &Self) {
+        let len = a.words.len().min(b.words.len());
+        if len == 0 {
+            return;
+        }
+        if self.words.len() < len {
+            self.words.resize(len, 0);
+        }
+        for ((dst, &wa), &wb) in self
+            .words
+            .iter_mut()
+            .zip(&a.words[..len])
+            .zip(&b.words[..len])
+        {
+            *dst |= wa & wb;
+        }
+    }
+
     /// Removes all members.
     pub(crate) fn clear(&mut self) {
         self.words.fill(0);
