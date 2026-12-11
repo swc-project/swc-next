@@ -380,6 +380,9 @@ pub(super) struct Declarations {
     /// The calls whose callee is a reference, optional or not, with their
     /// callees.
     callee_calls: Vec<(NodeId, NodeId)>,
+    /// Non-optional calls whose callee is a sequence ending in a reference,
+    /// with that trailing reference.
+    sequence_callee_calls: Vec<(NodeId, NodeId)>,
     /// References that are the callee of a call, optional or not, annotated
     /// with `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/`.
     pub(super) noinline: IdSet<NodeId>,
@@ -724,9 +727,28 @@ impl Scan<'_, '_> {
             NodeKind::Function | NodeKind::ArrowFunctionExpression => {
                 self.declarations.iife_calls.push(node);
             }
+            NodeKind::SequenceExpression => {
+                if self.flag(SCAN_REDUCE_FUNCS) && !call.optional(ast) {
+                    let mut tail = callee;
+                    while let ExprData::SequenceExpression(seq) = ast.expr_data(tail) {
+                        let Some(last) = seq.expressions(ast).iter().next_back() else {
+                            break;
+                        };
+                        tail = unwrap_parens(ast, ast.get_node_in_sub_range(last));
+                    }
+                    let tail_id = tail.node_id();
+                    if ast.node_kind(tail_id) == NodeKind::IdentifierReference {
+                        self.declarations
+                            .sequence_callee_calls
+                            .push((tail_id, node));
+                    }
+                }
+                if self.flag(SCAN_INLINE) {
+                    collect_callable(ast, callee, &mut self.declarations.inline_candidates);
+                }
+            }
             NodeKind::ConditionalExpression
             | NodeKind::LogicalExpression
-            | NodeKind::SequenceExpression
             | NodeKind::AssignmentExpression
             | NodeKind::ChainExpression
                 if self.flag(SCAN_INLINE) =>
@@ -2843,10 +2865,12 @@ impl Reduction {
             }
         };
         if !max_needed.is_empty() {
-            for &(callee, call_node) in &declarations.callee_calls {
-                if !declarations.callees.contains(callee) {
-                    continue;
-                }
+            for &(callee, call_node) in declarations
+                .callee_calls
+                .iter()
+                .filter(|(callee, _)| declarations.callees.contains(*callee))
+                .chain(&declarations.sequence_callee_calls)
+            {
                 let Some(ref_id) = semantic.reference_of(callee) else {
                     continue;
                 };

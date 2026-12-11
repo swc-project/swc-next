@@ -5489,6 +5489,12 @@ mod tests {
             out,
             "function f(arr){function twice(a,b){return a+a}return twice(...arr,1)+twice(arr,...arr)}"
         );
+
+        let out = minify_stable(
+            "function f(){function g(){return something()}function h(){return 1}return(0,g)(h)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(){return something()}");
     }
 
     #[test]
