@@ -877,10 +877,10 @@ const PURE_ANNOTATIONS: [&[u8]; 4] = [
 ];
 
 /// Whether a `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/` comment comes
-/// right before `start`, the start of a call, with only whitespace and other
-/// comments between them.
-pub(super) fn noinline(ast: &Ast<'_>, start: u32) -> bool {
-    annotated_before(ast, start, &[b"@__NOINLINE__", b"#__NOINLINE__"])
+/// right before `span`, the span of a call, also before parentheses that
+/// hold only the call, as in `/* #__NOINLINE__ */ (f())`.
+pub(super) fn noinline(ast: &Ast<'_>, span: Span) -> bool {
+    annotated_expression(ast, span, &[b"@__NOINLINE__", b"#__NOINLINE__"])
 }
 
 /// Moves the `/* #__PURE__ */` annotations of calls to the call nodes, and
@@ -1012,10 +1012,13 @@ impl<'a> Visit<'a> for Calls<'a, '_> {
 /// parentheses that hold only the expression, as in `/* #__PURE__ */ (f())`,
 /// as terser and the code generator recognize it.
 pub(super) fn pure_annotation(ast: &Ast<'_>, span: Span) -> bool {
+    annotated_expression(ast, span, &[b"@__PURE__", b"#__PURE__"])
+}
+
+fn annotated_expression(ast: &Ast<'_>, span: Span, annotations: &[&[u8]]) -> bool {
     if ast.comments().is_empty() {
         return false;
     }
-    let annotations: &[&[u8]] = &[b"@__PURE__", b"#__PURE__"];
     if annotated_before(ast, span.start, annotations) {
         return true;
     }
