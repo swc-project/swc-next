@@ -368,9 +368,7 @@ impl<'tracker, 'a> TsExportAliasResolver<'tracker, 'a> {
         // Export specifiers select a name across all declaration spaces.
         debug_assert_eq!(reference.flags.space, ReferenceSpace::Any);
         let name = self.tree.get_utf8(reference.name).as_bytes();
-        let hash = self.tracker.scope_maps[ScopeId::ROOT]
-            .hasher()
-            .hash_one(name);
+        let hash = FxBuildHasher.hash_one(name);
         let mut ancestor = Some(reference.scope);
         while let Some(current) = ancestor {
             if current == ScopeId::ROOT {
@@ -1035,9 +1033,7 @@ impl<'tracker, 'a> TsImportAliasResolver<'tracker, 'a> {
         scope: ScopeId,
         name: &[u8],
     ) -> ControlFlow<SymbolId, Option<TsResolvedImportTarget<'a>>> {
-        let hash = self.tracker.scope_maps[ScopeId::ROOT]
-            .hasher()
-            .hash_one(name);
+        let hash = FxBuildHasher.hash_one(name);
         let mut ancestor = Some(scope);
         while let Some(current) = ancestor {
             let lexical = self.tracker.scope_maps[current]
