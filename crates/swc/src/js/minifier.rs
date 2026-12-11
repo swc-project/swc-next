@@ -407,6 +407,7 @@ pub fn minify_js(source: &str, options: JsMinifyApiOptions) -> JsOutput {
         };
         let parser = ParserOptions {
             comments,
+            preserve_parens: false,
             ..ParserOptions::default()
         };
         let parsed = Parser::init(&allocator, source, parser, NoTokenParserConfig).parse();
@@ -490,6 +491,64 @@ mod tests {
             .any(|diagnostic| diagnostic.severity == Severity::Error)
     }
 
+    fn minify_compact(source: &str, compress: Option<JsCompressConfig>) -> String {
+        let options = JsMinifyApiOptions {
+            minifier: Some(JsMinifierConfig {
+                compress: compress.map(BoolOr::Options),
+                mangle: Some(BoolOr::Bool(false)),
+                ..JsMinifierConfig::default()
+            }),
+            generator: Some(crate::js::generator::JsGeneratorConfig {
+                minify: Some(true),
+                ..Default::default()
+            }),
+            ..JsMinifyApiOptions::default()
+        };
+        let output = minify_js(source, options);
+        assert!(!has_error(&output));
+        output.code
+    }
+
+    #[test]
+    fn parenthesized_expressions() {
+        let keep_effects = JsCompressConfig {
+            side_effects: Some(false),
+            ..JsCompressConfig::default()
+        };
+        let no_eval = JsCompressConfig {
+            evaluate: Some(false),
+            ..JsCompressConfig::default()
+        };
+
+        let output = minify_compact("function f(x){if(x&(8|16))return x&(1<<9)}", None);
+        assert_eq!(output, "function f(x){if(x&24)return x&512}");
+        assert_eq!(minify_compact(&output, None), output);
+
+        let output = minify_compact("function f(a,b,c){return(a+b)*c}", None);
+        assert_eq!(output, "function f(a,b,c){return(a+b)*c}");
+
+        let output = minify_compact("function f(a){return(a?.b).c}", None);
+        assert_eq!(output, "function f(a){return(a?.b).c}");
+
+        let output = minify_compact("({a:1});", Some(keep_effects.clone()));
+        assert_eq!(output, "({a:1});");
+
+        let output = minify_compact("(\"use strict\");", Some(keep_effects.clone()));
+        assert_eq!(output, "(\"use strict\");");
+
+        let output = minify_compact("function f(){(\"use strict\");}", Some(keep_effects));
+        assert_eq!(output, "function f(){(\"use strict\")}");
+
+        let output = minify_compact("function f(a){return(-a)**2}", None);
+        assert_eq!(output, "function f(a){return(-a)**2}");
+
+        let output = minify_compact("function f(){return(-1)**2}", Some(no_eval));
+        assert_eq!(output, "function f(){return(-1)**2}");
+
+        let output = minify_compact("export const f=()=>({a:1});", None);
+        assert_eq!(output, "export const f=()=>({a:1});");
+    }
+
     #[test]
     fn optimizer_annotations() {
         let source = "/* ordinary */ /* @__PURE__ */ /* wrapper */ wrap(effect());";
@@ -510,6 +569,60 @@ mod tests {
 
         let output = minify_js("/* example: #__PURE__ */ keep();", Default::default());
         assert!(output.code.contains("keep()"));
+
+        let output = minify_js("/* #__PURE__ */ (foo());", Default::default());
+        assert!(!has_error(&output));
+        assert!(!output.code.contains("foo"));
+
+        let output = minify_js(
+            "function f(foo){return /* #__PURE__ */ (foo())}",
+            JsMinifyApiOptions {
+                comments: Some(CommentsOption::All),
+                minifier: Some(JsMinifierConfig {
+                    mangle: Some(BoolOr::Bool(false)),
+                    ..JsMinifierConfig::default()
+                }),
+                generator: Some(crate::js::generator::JsGeneratorConfig {
+                    minify: Some(true),
+                    ..Default::default()
+                }),
+                ..JsMinifyApiOptions::default()
+            },
+        );
+        assert!(!has_error(&output));
+        assert_eq!(output.code, "function f(foo){return/* #__PURE__ */ foo()}");
+
+        let output = minify_js(
+            "/* #__PURE__ */ (function(){effect()})();",
+            Default::default(),
+        );
+        assert!(!has_error(&output));
+        assert!(!output.code.contains("effect"));
+
+        for comments in [None, Some(CommentsOption::All)] {
+            let options = JsMinifyApiOptions {
+                comments,
+                minifier: Some(JsMinifierConfig {
+                    mangle: Some(BoolOr::Bool(false)),
+                    ..JsMinifierConfig::default()
+                }),
+                generator: Some(crate::js::generator::JsGeneratorConfig {
+                    minify: Some(true),
+                    ..Default::default()
+                }),
+                ..JsMinifyApiOptions::default()
+            };
+            let output = minify_js(
+                "function f(){function fn(){g()}/* #__NOINLINE__ */(fn())}",
+                options,
+            );
+            assert!(!has_error(&output));
+            assert!(output.code.contains("function fn()"));
+            assert_eq!(
+                output.code.contains("#__NOINLINE__"),
+                comments == Some(CommentsOption::All)
+            );
+        }
     }
 
     #[test]

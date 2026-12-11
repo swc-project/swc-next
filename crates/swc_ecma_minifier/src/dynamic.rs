@@ -13,7 +13,7 @@ use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{
     Ast, CallExpression, Expr, ExprData, IdentifierReference, ScopeId, SymbolId, Visit, VisitWith,
 };
-use swc_next_ecma_semantic::{Semantic, scope::ScopeKind};
+use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
 
 /// An identifier named `eval`, including when wrapped in parentheses.
 pub(crate) fn eval_reference(ast: &Ast<'_>, expr: Expr) -> Option<IdentifierReference> {
@@ -22,7 +22,8 @@ pub(crate) fn eval_reference(ast: &Ast<'_>, expr: Expr) -> Option<IdentifierRefe
     else {
         return None;
     };
-    (ast.get_utf8(reference.name(ast)) == "eval").then_some(reference)
+    let name = reference.name(ast);
+    (name.len() == 4 && ast.get_utf8(name) == "eval").then_some(reference)
 }
 
 /// Returns the callee of a potentially direct eval call. A local binding
@@ -41,6 +42,8 @@ struct EvalCalls<'a, 'b> {
 }
 
 impl<'a> Visit<'a> for EvalCalls<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
     fn ast(&self) -> &Ast<'a> {
         self.ast
     }
@@ -81,10 +84,20 @@ impl DynamicScopes {
                 scopes.mark(semantic, entry.id, Some(entry.id));
             }
         }
-        if semantic
-            .iter_references()
-            .any(|entry| ast.get_utf8(entry.reference.name) == "eval")
-        {
+        // A direct `eval` call reads either a local binding named `eval` or an
+        // unresolved/uncertain reference named `eval`. Checking symbols for
+        // resolved targets avoids loading source text for resolved references.
+        let has_eval = semantic.iter_symbols().any(|entry| {
+            entry.symbol.name.len() == 4
+                && ast.get_wtf8(entry.symbol.name).as_bytes() == b"eval"
+                && !semantic.uses(entry.id).is_empty()
+        }) || semantic.iter_references().any(|entry| {
+            !matches!(entry.reference.resolution(), NameResolution::Resolved(_))
+                && entry.reference.name.len() == 4
+                && entry.reference.flags.is_read()
+                && ast.get_utf8(entry.reference.name) == "eval"
+        });
+        if has_eval {
             ast.root_program().visit_with(&mut EvalCalls {
                 ast,
                 semantic,

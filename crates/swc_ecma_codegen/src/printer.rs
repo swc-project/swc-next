@@ -897,20 +897,42 @@ impl<'a> Printer<'a> {
     fn print_quoted(&mut self, value: &Wtf8, allow_backtick: bool) {
         let allow_backtick = allow_backtick && self.options.minify;
         let bytes = value.as_bytes();
-        let single_cost = bytes.iter().filter(|&&byte| byte == b'\'').count();
-        let double_cost = bytes.iter().filter(|&&byte| byte == b'"').count();
-        let (mut quote, quote_cost) = if double_cost > single_cost {
-            (b'\'', single_cost)
-        } else {
-            (b'"', double_cost)
-        };
-        if allow_backtick {
-            let backtick_cost = bytes.iter().filter(|&&byte| byte == b'`').count()
-                + bytes.windows(2).filter(|pair| *pair == b"${").count();
-            if backtick_cost < quote_cost {
-                quote = b'`';
+        let quote = if allow_backtick {
+            let mut single_quotes = 0usize;
+            let mut double_quotes = 0usize;
+            let mut newlines = 0usize;
+            let mut backtick_cost = 0usize;
+            let mut prev = 0u8;
+            for &byte in bytes {
+                single_quotes += usize::from(byte == b'\'');
+                double_quotes += usize::from(byte == b'"');
+                newlines += usize::from(byte == b'\n');
+                backtick_cost += usize::from(byte == b'`' || (prev == b'$' && byte == b'{'));
+                prev = byte;
             }
-        }
+            let (quote, quote_cost) = if double_quotes > single_quotes {
+                (b'\'', single_quotes + newlines)
+            } else {
+                (b'"', double_quotes + newlines)
+            };
+            if backtick_cost < quote_cost {
+                b'`'
+            } else {
+                quote
+            }
+        } else {
+            let mut single_quotes = 0usize;
+            let mut double_quotes = 0usize;
+            for &byte in bytes {
+                single_quotes += usize::from(byte == b'\'');
+                double_quotes += usize::from(byte == b'"');
+            }
+            if double_quotes > single_quotes {
+                b'\''
+            } else {
+                b'"'
+            }
+        };
         quote_into(
             &mut self.js,
             value,
