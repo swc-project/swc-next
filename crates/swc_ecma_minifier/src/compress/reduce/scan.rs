@@ -176,7 +176,7 @@ impl Scan<'_, '_> {
         let Some(id) = self.semantic.reference_of(receiver) else {
             return false;
         };
-        self.semantic.reference_candidates(id).any(|symbol| {
+        self.semantic.reference(id).symbol.is_some_and(|symbol| {
             let flags = self.semantic.symbol(symbol).flags;
             if flags.intersects(
                 SymbolFlags::PARAMETER

@@ -17,7 +17,7 @@
 //! ```
 
 use swc_next_ecma_ast::{Ast, ExprData, SymbolId, VariableKind};
-use swc_next_ecma_semantic::{NameResolution, ReferenceId, Symbol, SymbolFlags};
+use swc_next_ecma_semantic::{ReferenceId, Symbol, SymbolFlags};
 
 use super::{Context, Declarations, Reduction, collect_callable, in_nested_code};
 use crate::{
@@ -115,7 +115,7 @@ impl Reduction {
         }
         let movable = |read: ReferenceId| {
             let reference = semantic.reference(read);
-            (reference.resolution() == NameResolution::Resolved(symbol)
+            (reference.symbol == Some(symbol)
                 && reference.flags.is_read_only()
                 && context.order.start(reference.node) >= declarator.extent.end)
                 .then_some(reference.node)
@@ -191,7 +191,7 @@ impl Reduction {
             let reference = semantic.reference(id);
             if reference.flags.is_write()
                 && !reference.flags.is_read()
-                && let NameResolution::Resolved(symbol) = reference.resolution()
+                && let Some(symbol) = reference.symbol
                 && context.in_function.contains(symbol)
                 && !self.removed_symbols.contains(symbol)
                 && !self.inlined_symbols.contains(symbol)
@@ -237,7 +237,7 @@ impl Reduction {
             let mut ok = true;
             for id in self.live_uses(semantic, symbol) {
                 let reference = semantic.reference(id);
-                if reference.resolution() != NameResolution::Resolved(symbol)
+                if reference.symbol != Some(symbol)
                     || in_nested_code(semantic, reference.scope, declaration.scope)
                 {
                     ok = false;

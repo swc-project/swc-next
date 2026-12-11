@@ -29,7 +29,8 @@ use swc_next_ecma_ast::{
     VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
-    AnalyzeOptions, Declaration, NameResolution, Semantic, SymbolFlags, analyze, scope::ScopeKind,
+    AnalyzeOptions, Declaration, Semantic, SymbolFlags, analyze,
+    scope::{ScopeFlags, ScopeKind},
 };
 
 use super::{
@@ -170,7 +171,7 @@ fn collect_typeof_symbol(
     }
     for &id in uses {
         let reference = semantic.reference(id);
-        if reference.resolution() == NameResolution::Resolved(symbol_id) {
+        if reference.symbol == Some(symbol_id) {
             reads.push((reference.node, declaration.node));
         }
     }
@@ -475,7 +476,7 @@ impl Candidates {
             {
                 for &id in semantic.uses(entry.id) {
                     let reference = semantic.reference(id);
-                    if reference.resolution() == NameResolution::Resolved(entry.id) {
+                    if reference.symbol == Some(entry.id) {
                         add_own_arguments(ast, &semantic, reference.scope, &mut own_arguments);
                     }
                 }
@@ -617,7 +618,7 @@ impl Candidates {
                     let end = decl.extent.end;
                     for &id in uses {
                         let reference = semantic.reference(id);
-                        if reference.resolution() == NameResolution::Resolved(entry.id)
+                        if reference.symbol == Some(entry.id)
                             && reference.flags.is_read_only()
                             && order.start(reference.node) >= end
                             && !crosses_closure_or_class(&semantic, reference.scope, decl_scope)
@@ -663,30 +664,20 @@ impl Candidates {
         let mut not_read_only = IdSet::default();
         for entry in semantic.iter_references() {
             let reference = entry.reference;
-            if !reference.flags.is_read_only() {
-                for candidate in semantic.reference_candidates(entry.id) {
-                    not_read_only.insert(candidate);
-                }
+            if !reference.flags.is_read_only()
+                && let Some(candidate) = reference.symbol
+            {
+                not_read_only.insert(candidate);
             }
-            let resolution = reference.resolution();
-            let unresolved_name = match resolution {
-                NameResolution::Unresolved => {
-                    let name = ast.get_utf8(reference.name);
-                    if find_arguments && name == "arguments" {
-                        add_own_arguments(ast, &semantic, reference.scope, &mut own_arguments);
-                    }
-                    Some(name)
+            let resolution = reference.symbol;
+            let unresolved_name = if resolution.is_none() {
+                let name = ast.get_utf8(reference.name);
+                if find_arguments && name == "arguments" {
+                    add_own_arguments(ast, &semantic, reference.scope, &mut own_arguments);
                 }
-                NameResolution::Uncertain { .. } => {
-                    if find_arguments
-                        && reference.name.len() == 9
-                        && ast.get_utf8(reference.name) == "arguments"
-                    {
-                        add_own_arguments(ast, &semantic, reference.scope, &mut own_arguments);
-                    }
-                    None
-                }
-                NameResolution::Resolved(_) => None,
+                Some(name)
+            } else {
+                None
             };
             if let Some(collapse) = &mut collapse {
                 collapse.reference(
@@ -698,7 +689,7 @@ impl Candidates {
                 );
             }
             match resolution {
-                NameResolution::Unresolved => {
+                None => {
                     let name = unresolved_name.unwrap();
                     if options.pristine_globals
                         && let Some(index) = builtins::constructor_index(name.as_bytes())
@@ -744,7 +735,7 @@ impl Candidates {
                         candidates.replaced.insert(reference.node);
                     }
                 }
-                NameResolution::Resolved(symbol) => {
+                Some(symbol) => {
                     if has_stable_symbols && stable_symbols.contains(symbol) {
                         if reference.node < last_stable_node {
                             stable_sorted = false;
@@ -768,24 +759,6 @@ impl Candidates {
                     }
                     if track_local_refs && in_function.contains(symbol) {
                         candidates.local_references.insert(reference.node);
-                    }
-                }
-                NameResolution::Uncertain { .. } => {
-                    if has_immutable_candidates && reference.flags.is_write() {
-                        for candidate in semantic.reference_candidates(entry.id) {
-                            candidates.immutable_bindings.remove(candidate);
-                        }
-                    }
-                    if options.const_to_let
-                        && (reference.flags.is_write()
-                            || is_module
-                                && ast.node_kind(reference.node) == NodeKind::IdentifierName)
-                    {
-                        for candidate in semantic.reference_candidates(entry.id) {
-                            if check_consts.contains(candidate) {
-                                kept_const_symbols.insert(candidate);
-                            }
-                        }
                     }
                 }
             }
@@ -1045,7 +1018,7 @@ impl Candidates {
                 if start == 0 {
                     for &ref_id in uses {
                         let reference = semantic.reference(ref_id);
-                        if reference.resolution() == NameResolution::Resolved(entry.id)
+                        if reference.symbol == Some(entry.id)
                             && reference.flags.is_read_only()
                         {
                             reduction.dropped_reads.insert(reference.node);
@@ -1054,7 +1027,7 @@ impl Candidates {
                 } else {
                     for &ref_id in uses {
                         let reference = semantic.reference(ref_id);
-                        if reference.resolution() == NameResolution::Resolved(entry.id)
+                        if reference.symbol == Some(entry.id)
                             && reference.flags.is_read_only()
                             && order.start(reference.node) >= start
                         {
@@ -1155,11 +1128,9 @@ impl Candidates {
                 // `with` or direct `eval` can resolve can name another
                 // function.
                 let kept = dynamic.shadows(reference.scope)
-                    || match reference.resolution() {
-                        NameResolution::Resolved(symbol) => reduction.removable.contains(symbol),
-                        NameResolution::Uncertain { .. } => true,
-                        NameResolution::Unresolved => false,
-                    };
+                    || reference
+                        .symbol
+                        .is_some_and(|symbol| reduction.removable.contains(symbol));
                 if !kept {
                     pure_roots.insert(reference.node);
                     has_pure_roots = true;
@@ -1278,7 +1249,7 @@ fn add_own_arguments(
     while let Some(id) = scope {
         let entry = semantic.scope(id);
         if entry.kind == ScopeKind::Function
-            && entry.flags.arguments_barrier
+            && entry.flags.contains(ScopeFlags::ARGUMENTS_BARRIER)
             && ast.node_kind(entry.node) == NodeKind::Function
         {
             functions.insert(entry.node);
@@ -1478,7 +1449,7 @@ impl ScopeInfo {
                             ast.node_kinds().raw.contains(&NodeKind::Directive)
                         });
                     let check_generator = track_generators
-                        && scope.flags.arguments_barrier
+                        && scope.flags.contains(ScopeFlags::ARGUMENTS_BARRIER)
                         && scope.node != root_program;
                     if parent_strict || check_generator {
                         match ast.kind_data(scope.node) {
@@ -1522,7 +1493,7 @@ impl ScopeInfo {
                 enclosing_function,
                 top_level,
                 in_generator,
-                strict: scope.flags.strict,
+                strict: scope.flags.contains(ScopeFlags::STRICT),
             };
             if index == entries.len() {
                 entries.push(info);

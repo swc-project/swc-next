@@ -125,7 +125,7 @@ pub(crate) fn inferred_type(
             {
                 InferredType::Undefined
             } else if let Some(reference) = semantic.reference_of(identifier.node_id())
-                && let Some(symbol) = semantic.reference(reference).resolution().symbol()
+                && let Some(symbol) = semantic.reference(reference).symbol
                 && let Some(annotation) = surface.annotations.get(&symbol)
             {
                 if annotation.optional {

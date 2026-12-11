@@ -1,5 +1,4 @@
-use rustc_hash::{FxHashMap, FxHashSet};
-use std::rc::Rc;
+use rustc_hash::FxHashSet;
 
 use swc_next_ecma_ast::{
     AssignmentOperator, AssignmentTarget, Ast, AstUtf8, BindingIdentifier, BindingPattern,
@@ -16,16 +15,10 @@ use swc_next_ecma_semantic::Semantic;
 
 #[derive(Default)]
 pub(super) struct NamespaceState {
-    members: FxHashMap<SymbolId, Rc<NamespaceMembers>>,
     contexts: Vec<NamespaceContext>,
-    export_alias_depth: usize,
 }
 
 impl NamespaceState {
-    fn has_export_aliases(&self) -> bool {
-        self.export_alias_depth != 0
-    }
-
     pub(super) fn parameter_for_symbol(
         &self,
         ast: &Ast<'_>,
@@ -33,77 +26,35 @@ impl NamespaceState {
         name: &[u8],
         symbol: SymbolId,
     ) -> Option<AstUtf8> {
-        if self.has_export_aliases() {
-            return self.parameter_for_export_alias(ast, semantic, name, symbol);
-        }
         for context in self.contexts.iter().rev() {
-            if context.members.declared.contains(&symbol) {
-                return (!context.local_symbols.contains(&symbol)).then_some(context.parameter);
+            if semantic.ts_namespace_member(context.owner, name) == Some(symbol) {
+                let is_local_name = context.local_symbols.contains(&symbol)
+                    && ast.get_wtf8(semantic.symbol(symbol).name).as_bytes() == name;
+                return (!is_local_name).then_some(context.parameter);
             }
         }
         None
     }
 
-    // Inlining the export lookup increases stack/register work for every ordinary reference.
-    #[inline(never)]
-    fn parameter_for_export_alias(
-        &self,
-        ast: &Ast<'_>,
-        semantic: &Semantic<'_>,
-        name: &[u8],
-        symbol: SymbolId,
-    ) -> Option<AstUtf8> {
-        // Export specifiers can expose a declaration under a different name,
-        // including when its original name has a local runtime binding.
-        let same_name = name == ast.get_wtf8(semantic.symbol(symbol).name).as_bytes();
-        for context in self.contexts.iter().rev() {
-            let direct = same_name && context.members.declared.contains(&symbol);
-            let exported = direct
-                || context.members.export_alias_owner.is_some_and(|owner| {
-                    semantic
-                        .ts_namespace_value_targets(owner, name)
-                        .any(|target| target.candidate() == Some(symbol))
-                });
-            if exported {
-                let local = same_name && context.local_symbols.contains(&symbol);
-                return (!local).then_some(context.parameter);
-            }
-        }
-        None
-    }
-
-    fn enter(
-        &mut self,
-        parameter: AstUtf8,
-        members: Rc<NamespaceMembers>,
-        local_symbols: FxHashSet<SymbolId>,
-    ) {
-        self.export_alias_depth += usize::from(members.export_alias_owner.is_some());
+    fn enter(&mut self, owner: SymbolId, parameter: AstUtf8, local_symbols: FxHashSet<SymbolId>) {
         self.contexts.push(NamespaceContext {
+            owner,
             parameter,
-            members,
             local_symbols,
         });
     }
 
     fn exit(&mut self) {
-        let context = self
-            .contexts
+        self.contexts
             .pop()
             .expect("a namespace lowering context exists");
-        self.export_alias_depth -= usize::from(context.members.export_alias_owner.is_some());
     }
 }
 
 pub(super) struct NamespaceContext {
+    owner: SymbolId,
     pub(super) parameter: AstUtf8,
-    members: Rc<NamespaceMembers>,
     local_symbols: FxHashSet<SymbolId>,
-}
-
-pub(super) struct NamespaceMembers {
-    declared: FxHashSet<SymbolId>,
-    export_alias_owner: Option<SymbolId>,
 }
 
 #[derive(Clone, Copy)]
@@ -236,20 +187,6 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         span: Span,
     ) -> Stmt {
         let parameter = self.container_parameter(part.name, part.symbol);
-        let members = self
-            .namespaces
-            .members
-            .entry(part.symbol)
-            .or_insert_with(|| {
-                Rc::new(NamespaceMembers {
-                    declared: self.semantic.ts_namespace_members(part.symbol).collect(),
-                    export_alias_owner: self
-                        .semantic
-                        .ts_namespace_has_export_aliases(part.symbol)
-                        .then_some(part.symbol),
-                })
-            });
-        let members = Rc::clone(members);
         // Each dotted segment is an implicit exported namespace declaration
         // in its parent's IIFE, with the same local binding as an explicit one.
         let local_symbols = if let Some(next) = properties.first() {
@@ -257,8 +194,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         } else {
             self.namespace_body_local_symbols(body)
         };
-        self.namespaces
-            .enter(parameter, Rc::clone(&members), local_symbols);
+        self.namespaces.enter(part.symbol, parameter, local_symbols);
 
         self.enter_binding_scope();
         let (directives, statements) = if let Some((&next, remaining)) = properties.split_first() {
@@ -275,7 +211,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                 .add_sub_range(prefix.into_iter().chain([statement]));
             (SubRange::empty(), statements)
         } else {
-            self.lower_namespace_body(body, parameter, &members)
+            self.lower_namespace_body(body, part.symbol, parameter)
         };
         self.exit_binding_scope();
         self.namespaces.exit();
@@ -286,16 +222,16 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
     fn lower_namespace_body(
         &mut self,
         body: TsModuleBody,
+        owner: SymbolId,
         parameter: AstUtf8,
-        members: &NamespaceMembers,
     ) -> (SubRange<swc_next_ecma_ast::Directive>, SubRange<Stmt>) {
         match self.ast_ref().ts_module_body_data(body) {
             TsModuleBodyData::TsModuleBlock(block) => {
                 let directives = block.directives(self.ast_ref());
                 let statements = self.lower_namespace_statement_list(
                     block.body(self.ast_ref()),
+                    owner,
                     parameter,
-                    members,
                 );
                 (directives, statements)
             }
@@ -311,8 +247,8 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
     fn lower_namespace_statement_list(
         &mut self,
         statements: SubRange<Stmt>,
+        owner: SymbolId,
         parameter: AstUtf8,
-        members: &NamespaceMembers,
     ) -> SubRange<Stmt> {
         if self.analysis.has_merged_runtime_bindings() {
             self.register_scope_runtime_bindings(statements);
@@ -322,7 +258,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
             let statement = self.ast_ref().get_node_in_sub_range(statement_id);
             match self.ast_ref().stmt_data(statement) {
                 StmtData::ExportNamedDeclaration(export) => {
-                    self.lower_namespace_export(export, parameter, members, &mut lowered);
+                    self.lower_namespace_export(export, owner, parameter, &mut lowered);
                 }
                 StmtData::ImportDeclaration(_)
                 | StmtData::ExportDefaultDeclaration(_)
@@ -340,8 +276,8 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
     fn lower_namespace_export(
         &mut self,
         export: swc_next_ecma_ast::ExportNamedDeclaration,
+        owner: SymbolId,
         parameter: AstUtf8,
-        members: &NamespaceMembers,
         output: &mut Vec<Stmt>,
     ) {
         if export.export_kind(self.ast_ref()) == ImportOrExportKind::Type {
@@ -352,7 +288,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         };
         match self.ast_ref().decl_data(declaration) {
             DeclData::VariableDeclaration(variable) => {
-                self.lower_namespace_variable(variable, parameter, &members.declared, output);
+                self.lower_namespace_variable(variable, owner, parameter, output);
             }
             DeclData::Function(function) => {
                 let Some(binding) = function.id(self.ast_ref()) else {
@@ -386,8 +322,8 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
     fn lower_namespace_variable(
         &mut self,
         declaration: VariableDeclaration,
+        owner: SymbolId,
         parameter: AstUtf8,
-        property_symbols: &FxHashSet<SymbolId>,
         output: &mut Vec<Stmt>,
     ) {
         if declaration.declare(self.ast_ref()) {
@@ -405,7 +341,7 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
                 let mut rewriter = NamespaceBindingPatternRewriter {
                     ast: self.ast,
                     semantic: self.semantic,
-                    property_symbols,
+                    owner,
                     parameter,
                 };
                 pattern.visit_mut_with(&mut rewriter).unwrap_or(pattern)
@@ -507,10 +443,9 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         }
         let reference = self.semantic.reference_of(node)?;
         let reference = self.semantic.reference(reference);
-        // Qualification preserves the selected binding, even when an opaque
-        // alias has uncertain value meaning. It does not evaluate the target or
-        // decide whether its declaration emits code.
-        let symbol = reference.resolution().candidate()?;
+        // Qualification preserves the selected binding without evaluating the
+        // target or deciding whether its declaration emits code.
+        let symbol = reference.symbol?;
         self.namespaces.parameter_for_symbol(
             self.ast_ref(),
             self.semantic,
@@ -663,8 +598,8 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
 
 struct NamespaceBindingPatternRewriter<'visit, 'ast> {
     ast: &'visit mut Ast<'ast>,
-    semantic: &'visit swc_next_ecma_semantic::Semantic<'ast>,
-    property_symbols: &'visit FxHashSet<SymbolId>,
+    semantic: &'visit Semantic<'ast>,
+    owner: SymbolId,
     parameter: AstUtf8,
 }
 
@@ -679,12 +614,16 @@ impl<'ast> VisitMut<'ast> for NamespaceBindingPatternRewriter<'_, 'ast> {
         else {
             return pattern.visit_mut_children_with(self);
         };
-        let symbol = self.semantic.symbol_of(identifier.node_id());
-        if !symbol.is_some_and(|symbol| self.property_symbols.contains(&symbol)) {
+        let symbol = self.semantic.symbol_of(identifier.node_id())?;
+        let name = identifier.name(self.ast);
+        if self
+            .semantic
+            .ts_namespace_member(self.owner, self.ast.get_utf8(name).as_bytes())
+            != Some(symbol)
+        {
             return None;
         }
         let span = identifier.span(self.ast);
-        let name = identifier.name(self.ast);
         let object = self.ast.expr_identifier_reference(DUMMY_SP, self.parameter);
         let property = self.ast.identifier_name(span, name);
         let member = self.ast.member_expression(

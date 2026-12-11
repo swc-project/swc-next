@@ -13,7 +13,9 @@ use support::{
 };
 use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{Ast, Lang, SourceType, SymbolId};
-use swc_next_ecma_semantic::{ReferenceEntry, ScopeEntry, Semantic, SymbolEntry, SymbolFlags};
+use swc_next_ecma_semantic::{
+    ReferenceEntry, ScopeEntry, Semantic, SymbolEntry, SymbolFlags, scope::ScopeFlags,
+};
 
 #[derive(Serialize)]
 struct Symbol {
@@ -29,8 +31,6 @@ struct Symbol {
     roles: Vec<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     members: Option<BTreeMap<String, Member>>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    export_aliases: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     import: Option<Import>,
 }
@@ -50,7 +50,6 @@ struct Declaration {
 
 #[derive(Serialize)]
 struct Import {
-    target: Option<usize>,
     initializers: Vec<Option<usize>>,
 }
 
@@ -113,36 +112,26 @@ impl Snapshot<'_, '_> {
             .cloned()
             .unwrap_or_default();
         let member_name = |id| {
-            if semantic.ts_source_module_symbol() == Some(owner)
-                && semantic.ts_default_export_symbol() == Some(id)
-            {
-                "default".to_owned()
-            } else {
-                String::from_utf8_lossy(self.ast.get_wtf8(semantic.symbol(id).name).as_bytes())
-                    .into_owned()
-            }
+            String::from_utf8_lossy(self.ast.get_wtf8(semantic.symbol(id).name).as_bytes())
+                .into_owned()
         };
         for id in semantic.ts_namespace_members(owner) {
             let name = member_name(id);
-            assert_eq!(
-                semantic.ts_namespace_member(owner, name.as_bytes()),
-                Some(id)
-            );
-            names.insert(name);
+            if semantic.ts_namespace_member(owner, name.as_bytes()) == Some(id) {
+                names.insert(name);
+            }
         }
         for id in semantic.ts_enum_members(owner) {
             let name = member_name(id);
             assert_eq!(semantic.ts_enum_member(owner, name.as_bytes()), Some(id));
             names.insert(name);
         }
-        let is_container = semantic.ts_source_module_symbol() == Some(owner)
-            || semantic.symbol(owner).flags.intersects(
-                SymbolFlags::NAMESPACE_MODULE
-                    | SymbolFlags::VALUE_MODULE
-                    | SymbolFlags::REGULAR_ENUM
-                    | SymbolFlags::CONST_ENUM,
-            )
-            || semantic.ts_namespace_has_export_aliases(owner);
+        let is_container = semantic.symbol(owner).flags.intersects(
+            SymbolFlags::NAMESPACE_MODULE
+                | SymbolFlags::VALUE_MODULE
+                | SymbolFlags::REGULAR_ENUM
+                | SymbolFlags::CONST_ENUM,
+        );
         if names.is_empty() && !is_container {
             return None;
         }
@@ -181,8 +170,9 @@ impl Snapshot<'_, '_> {
             enum_flags: enum_member.map(|id| member_flags(id, true)),
             namespace_flags: namespace.map(|id| member_flags(id, false)),
             value_symbols: semantic
-                .ts_namespace_value_targets(owner, name.as_bytes())
-                .map(Into::into)
+                .ts_namespace_value_target(owner, name.as_bytes())
+                .into_iter()
+                .map(|id| TestResolution::Resolved(id.index()))
                 .collect(),
         }
     }
@@ -194,26 +184,16 @@ impl Snapshot<'_, '_> {
             semantic.scope_of_symbol(id),
             semantic.declaration(symbol.declaration).scope
         );
-        let mut roles = Vec::new();
-        if semantic.ts_source_module_symbol() == Some(id) {
-            roles.push("SourceModule");
-        }
-        if semantic.ts_default_export_symbol() == Some(id) {
-            roles.push("DefaultExport");
-        }
-        let target = semantic.ts_import_alias_target(id);
+        let roles = Vec::new();
         let initializers = self.nodes.initializers.get(&id);
-        let import = (initializers.is_some()
-            || target.is_some()
-            || symbol.flags.contains(SymbolFlags::IMPORT_EQUALS))
-        .then(|| Import {
-            target: target.map(Idx::index),
-            initializers: initializers
-                .into_iter()
-                .flatten()
-                .map(|r| r.map(Idx::index))
-                .collect(),
-        });
+        let import = (initializers.is_some() || symbol.flags.contains(SymbolFlags::IMPORT_EQUALS))
+            .then(|| Import {
+                initializers: initializers
+                    .into_iter()
+                    .flatten()
+                    .map(|r| r.map(Idx::index))
+                    .collect(),
+            });
         let mut linked_symbols: Vec<_> = semantic
             .linked_symbols(id)
             .filter(|other| *other != id)
@@ -246,11 +226,7 @@ impl Snapshot<'_, '_> {
                 .uses(id)
                 .iter()
                 .map(|&reference| {
-                    assert!(
-                        semantic
-                            .reference_candidates(reference)
-                            .any(|candidate| candidate == id)
-                    );
+                    assert_eq!(semantic.reference(reference).symbol, Some(id));
                     reference.index()
                 })
                 .collect(),
@@ -258,25 +234,27 @@ impl Snapshot<'_, '_> {
             linked_symbols,
             members: self.members(id),
             import,
-            export_aliases: semantic.ts_namespace_has_export_aliases(id),
         }
     }
 
     fn reference(&self, ReferenceEntry { id, reference }: ReferenceEntry) -> Reference {
         let semantic = self.semantic;
         let name = self.ast.get_utf8(reference.name);
-        let resolution = reference.resolution();
+        let resolution = reference.symbol;
         let flags = reference.flags;
         assert_eq!(flags.is_read_only(), flags.is_read() && !flags.is_write());
         assert_eq!(flags.is_write_only(), !flags.is_read() && flags.is_write());
         assert_eq!(flags.is_read_write(), flags.is_read() && flags.is_write());
         assert_eq!(semantic.reference_of(reference.node), Some(id));
-        assert_eq!(
-            semantic.lookup(reference.scope, name.as_bytes(), reference.flags.space),
-            resolution.candidate()
-        );
-        let candidates = semantic
-            .reference_candidates(id)
+        if !self.nodes.qualified_import_targets.contains(&id) {
+            assert_eq!(
+                semantic.lookup(reference.scope, name.as_bytes(), reference.flags.space),
+                resolution
+            );
+        }
+        let candidates = reference
+            .symbol
+            .into_iter()
             .map(|candidate| {
                 assert_eq!(
                     semantic
@@ -304,8 +282,9 @@ impl Snapshot<'_, '_> {
             resolution: resolution.into(),
             candidates,
             value_symbols: semantic
-                .reference_value_targets(self.ast, id)
-                .map(Into::into)
+                .reference_value_target(id)
+                .into_iter()
+                .map(|id| TestResolution::Resolved(id.index()))
                 .collect(),
             import_equals: self.nodes.import_references.contains(&id),
         }
@@ -313,10 +292,10 @@ impl Snapshot<'_, '_> {
 
     fn scope(&self, ScopeEntry { id, scope }: ScopeEntry) -> Scope {
         let mut flags = Vec::new();
-        if scope.flags.strict {
+        if scope.flags.contains(ScopeFlags::STRICT) {
             flags.push("Strict");
         }
-        if scope.flags.arguments_barrier {
+        if scope.flags.contains(ScopeFlags::ARGUMENTS_BARRIER) {
             flags.push("ArgumentsBarrier");
         }
         let mut bindings: Vec<_> = self.semantic.bindings(id).map(Idx::index).collect();

@@ -19,7 +19,7 @@ use swc_next_ecma_ast::{
     FormalParameterKind, FormalParameterPatternData, FormalParameters, FunctionType, NodeId,
     NodeKind, NodeKindData, ObjectProperty, SymbolId, Visit, VisitWith,
 };
-use swc_next_ecma_semantic::{NameResolution, ReferenceId, Semantic};
+use swc_next_ecma_semantic::{ReferenceId, Semantic};
 
 use super::{
     order::{Extent, TreeOrder},
@@ -611,7 +611,7 @@ impl Context<'_, '_> {
                     && uses.iter().all(|id| {
                         let reference = semantic.reference(*id);
                         reference.flags.is_read_only()
-                            && reference.resolution() == NameResolution::Resolved(symbol)
+                            && reference.symbol == Some(symbol)
                             && !self
                                 .order
                                 .extent(params.node_id())

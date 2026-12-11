@@ -11,21 +11,21 @@ export default interface I<T> {
 ---------- Output ----------
 {
   "symbols": [
-    {"id":0,"name":"","flags":"VALUE_MODULE | NAMESPACE_MODULE","declarations":[{"span":"0..105","scope":0,"node_symbol":null}],"bindings":[],"uses":[],"roles":["SourceModule"],"members":{"default":{"symbol":1,"namespace_flags":"FUNCTION | INTERFACE | EXPORTED | IS_DEFAULT | FUNCTION_IMPLEMENTATION","value_symbols":[{"Resolved":1}]}}},
-    {"id":1,"name":"f","flags":"FUNCTION | INTERFACE | EXPORTED | IS_DEFAULT | FUNCTION_IMPLEMENTATION","declarations":[{"span":"24..25","scope":1,"flags":"FUNCTION | EXPORTED | IS_DEFAULT | FUNCTION_IMPLEMENTATION"},{"span":"84..85","scope":1,"flags":"INTERFACE | EXPORTED | IS_DEFAULT"}],"bindings":[],"uses":[],"roles":["DefaultExport"]},
-    {"id":2,"name":"T","flags":"TYPE_PARAMETER","declarations":[{"span":"26..27","scope":2}],"bindings":[2],"uses":[0]},
-    {"id":3,"name":"value","flags":"FUNCTION_SCOPED_VAR | PARAMETER","declarations":[{"span":"29..34","scope":2}],"bindings":[2],"uses":[1]},
+    {"id":0,"name":"f","flags":"FUNCTION | EXPORTED | IS_DEFAULT | FUNCTION_IMPLEMENTATION","declarations":[{"span":"24..25","scope":1}],"bindings":[1],"uses":[]},
+    {"id":1,"name":"T","flags":"TYPE_PARAMETER","declarations":[{"span":"26..27","scope":2}],"bindings":[2],"uses":[0]},
+    {"id":2,"name":"value","flags":"FUNCTION_SCOPED_VAR | PARAMETER","declarations":[{"span":"29..34","scope":2}],"bindings":[2],"uses":[1]},
+    {"id":3,"name":"I","flags":"INTERFACE | EXPORTED | IS_DEFAULT","declarations":[{"span":"84..85","scope":1}],"bindings":[1],"uses":[]},
     {"id":4,"name":"T","flags":"TYPE_PARAMETER","declarations":[{"span":"86..87","scope":5}],"bindings":[5],"uses":[2]}
   ],
   "references": [
-    {"id":0,"name":"T","span":"36..37","scope":4,"space":"Type","access":"None","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[]},
-    {"id":1,"name":"value","span":"50..55","scope":2,"space":"Value","access":"Read","resolution":{"Resolved":3},"candidates":[3],"value_symbols":[{"Resolved":3}]},
+    {"id":0,"name":"T","span":"36..37","scope":4,"space":"Type","access":"None","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[]},
+    {"id":1,"name":"value","span":"50..55","scope":2,"space":"Value","access":"Read","resolution":{"Resolved":2},"candidates":[2],"value_symbols":[{"Resolved":2}]},
     {"id":2,"name":"T","span":"100..101","scope":5,"space":"Type","access":"None","resolution":{"Resolved":4},"candidates":[4],"value_symbols":[]}
   ],
   "scopes": [
     {"id":0,"span":"0..105","kind":"Global","parent":null,"hoist_target":0,"bindings":[]},
-    {"id":1,"span":"0..105","kind":"Module","parent":0,"hoist_target":1,"bindings":[],"flags":["Strict"]},
-    {"id":2,"span":"15..58","kind":"Function","parent":1,"hoist_target":2,"bindings":[2,3],"flags":["Strict","ArgumentsBarrier"]},
+    {"id":1,"span":"0..105","kind":"Module","parent":0,"hoist_target":1,"bindings":[0,3],"flags":["Strict"]},
+    {"id":2,"span":"15..58","kind":"Function","parent":1,"hoist_target":2,"bindings":[1,2],"flags":["Strict","ArgumentsBarrier"]},
     {"id":3,"span":"25..28","kind":"TsTypeParameters","parent":2,"hoist_target":2,"bindings":[],"flags":["Strict"]},
     {"id":4,"span":"28..38","kind":"TsSignatureParameter","parent":2,"hoist_target":2,"bindings":[],"flags":["Strict"]},
     {"id":5,"span":"74..104","kind":"Block","parent":1,"hoist_target":1,"bindings":[4],"flags":["Strict"]},

@@ -27,7 +27,8 @@ use swc_next_ecma_ast::{
     NodeKind, NodeKindData, ScopeId, SymbolId,
 };
 use swc_next_ecma_semantic::{
-    NameResolution, ReferenceId, ReferenceSpace, Semantic, SymbolFlags, scope::ScopeKind,
+    ReferenceSpace, Semantic, SymbolFlags,
+    scope::{ScopeFlags, ScopeKind},
 };
 
 use crate::{MangleOptions, compress::skip_parentheses, dynamic::DynamicScopes};
@@ -612,18 +613,6 @@ impl Renames {
                 }
                 continue;
             };
-            if reference.flags.is_uncertain() {
-                demote_uncertain_candidates(
-                    ast,
-                    semantic,
-                    entry.id,
-                    &mut sym_marks,
-                    &mut slots,
-                    &mut reserved,
-                    &mut renamed_chars,
-                );
-                continue;
-            }
             let mark = &mut sym_marks[symbol.index()];
             let last_scope = mark.last_scope;
             if last_scope == KEPT {
@@ -940,10 +929,6 @@ impl Renames {
             if let Some(symbol) = entry.reference.symbol {
                 let slot = self.slots[symbol.index()];
                 if slot != KEPT {
-                    debug_assert!(matches!(
-                        entry.reference.resolution(),
-                        NameResolution::Resolved(_)
-                    ));
                     match ast.kind_data(entry.reference.node) {
                         NodeKindData::IdentifierReference(ident) => {
                             ident.set_name(ast, self.names[slot as usize]);
@@ -996,7 +981,7 @@ fn annex_b_target_for(
     // The name of an `if` statement body is local to the function's own scope.
     let block = if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) {
         semantic.scope(home.parent?)
-    } else if home.kind.is_hoist_target() || home.flags.strict {
+    } else if home.kind.is_hoist_target() || home.flags.contains(ScopeFlags::STRICT) {
         return None;
     } else {
         home
@@ -1096,33 +1081,6 @@ fn demote_symbol(
         renamed_chars[usize::from(byte)] -= count;
     }
     reserved.insert_short(name);
-}
-
-#[cold]
-#[inline(never)]
-fn demote_uncertain_candidates(
-    ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
-    reference_id: ReferenceId,
-    sym_marks: &mut [SymMark],
-    slots: &mut [u32],
-    reserved: &mut Reserved<'_>,
-    renamed_chars: &mut [i64; 256],
-) {
-    for candidate in semantic.reference_candidates(reference_id) {
-        let mark = &mut sym_marks[candidate.index()];
-        if mark.last_scope != KEPT {
-            demote_symbol(
-                ast,
-                semantic,
-                candidate,
-                mark,
-                slots,
-                reserved,
-                renamed_chars,
-            );
-        }
-    }
 }
 
 /// Whether a symbol must keep its name for a reason other than its

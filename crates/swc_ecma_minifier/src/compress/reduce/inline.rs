@@ -20,7 +20,7 @@ use swc_next_ecma_ast::{
     Ast, Expr, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId, VariableDeclarator,
     VariableKind,
 };
-use swc_next_ecma_semantic::{Declaration, NameResolution, ReferenceId, Semantic, SymbolFlags};
+use swc_next_ecma_semantic::{Declaration, ReferenceId, Semantic, SymbolFlags};
 
 use super::{
     Constant, Context, Declarations, Declarator, Reduction, cost, eval::Eval, unused::Container,
@@ -209,7 +209,7 @@ impl Reduction {
                     let symbol = candidate.symbol;
                     for &use_id in semantic.uses(symbol) {
                         let reference = semantic.reference(use_id);
-                        if reference.resolution() == NameResolution::Resolved(symbol) {
+                        if reference.symbol == Some(symbol) {
                             self.inline_candidate_reads.insert(reference.node);
                         }
                     }
@@ -261,7 +261,7 @@ impl Reduction {
                 let symbol = candidate.symbol;
                 for &use_id in semantic.uses(symbol) {
                     let reference = semantic.reference(use_id);
-                    if reference.resolution() == NameResolution::Resolved(symbol) {
+                    if reference.symbol == Some(symbol) {
                         self.inline_candidate_reads.insert(reference.node);
                     }
                 }
@@ -295,7 +295,7 @@ impl Reduction {
                     continue;
                 }
                 let reference = semantic.reference(use_id);
-                if reference.resolution() == NameResolution::Resolved(symbol) {
+                if reference.symbol == Some(symbol) {
                     candidate_reads.insert(reference.node);
                     any_reads = true;
                 }
@@ -496,7 +496,7 @@ pub(in crate::compress) fn reads_follow(
     let scope_extent = order.extent(semantic.scope(declaration_scope).node);
     uses.iter().all(|id| {
         let reference = semantic.reference(*id);
-        if reference.resolution() != NameResolution::Resolved(symbol)
+        if reference.symbol != Some(symbol)
             || !reference.flags.is_read_only()
         {
             return false;

@@ -21,7 +21,8 @@ use swc_next_ecma_ast::{
     VariableKind,
 };
 use swc_next_ecma_semantic::{
-    NameResolution, ReferenceId, Semantic, Symbol, SymbolFlags, scope::ScopeKind,
+    ReferenceId, Semantic, Symbol, SymbolFlags,
+    scope::{ScopeFlags, ScopeKind},
 };
 
 pub(super) use super::annotations::{noinline, pure_annotation};
@@ -1040,7 +1041,7 @@ fn candidate(
     let semantic = context.semantic;
     let declaration = semantic.declaration(semantic.symbol(symbol).declaration);
     let reference = semantic.reference(use_id);
-    if reference.resolution() != NameResolution::Resolved(symbol)
+    if reference.symbol != Some(symbol)
         || !reference.flags.is_read_only()
         || ast.node_kind(reference.node) != NodeKind::IdentifierReference
     {
@@ -1155,8 +1156,8 @@ fn candidate(
     }
     // The function would become strict code.
     let own_scope = semantic.scope_of(function.node_id());
-    if semantic.scope(reference.scope).flags.strict
-        && !own_scope.is_some_and(|scope| semantic.scope(scope).flags.strict)
+    if semantic.scope(reference.scope).flags.contains(ScopeFlags::STRICT)
+        && !own_scope.is_some_and(|scope| semantic.scope(scope).flags.contains(ScopeFlags::STRICT))
     {
         return Found::Never;
     }
@@ -1198,7 +1199,7 @@ fn exposes_identity(
         });
     let strict = semantic
         .scope_of(function.node_id())
-        .is_some_and(|scope| semantic.scope(scope).flags.strict);
+        .is_some_and(|scope| semantic.scope(scope).flags.contains(ScopeFlags::STRICT));
     named || function.generator(ast) || !strict && own_arguments.contains(function.node_id())
 }
 
@@ -1217,20 +1218,19 @@ fn await_names(ast: &Ast<'_>, context: &Context<'_, '_>) -> Vec<u32> {
             None => {
                 reference.name.len() == 5
                     && ast.get_utf8(reference.name).as_bytes() == b"await"
-                    && match reference.resolution() {
-                        NameResolution::Resolved(symbol) => renames.symbol_slot(symbol).is_none(),
-                        _ => true,
-                    }
+                    && reference
+                        .symbol
+                        .is_none_or(|symbol| renames.symbol_slot(symbol).is_none())
             }
-            Some(slot) => match reference.resolution() {
-                NameResolution::Resolved(symbol) => match renames.symbol_slot(symbol) {
+            Some(slot) => match reference.symbol {
+                Some(symbol) => match renames.symbol_slot(symbol) {
                     Some(node_slot) => node_slot == slot,
                     None => {
                         reference.name.len() == 5
                             && ast.get_utf8(reference.name).as_bytes() == b"await"
                     }
                 },
-                _ => {
+                None => {
                     reference.name.len() == 5 && ast.get_utf8(reference.name).as_bytes() == b"await"
                 }
             },
@@ -1338,8 +1338,7 @@ fn function_of(
         // An alias of a function whose only use is this initializer.
         ExprData::IdentifierReference(_) if depth < 8 => {
             let reference = semantic.reference_of(init.node_id()).ok_or(Found::Never)?;
-            let NameResolution::Resolved(source) = semantic.reference(reference).resolution()
-            else {
+            let Some(source) = semantic.reference(reference).symbol else {
                 return Err(Found::Never);
             };
             match live(source) {
@@ -2119,10 +2118,9 @@ impl<'a> ShadowContext<'a> {
                             let reference = semantic.reference(id);
                             // Only a resolved reference of a renamed symbol is
                             // renamed, so its symbol has its slot.
-                            let slot = match reference.resolution() {
-                                NameResolution::Resolved(symbol) => renames.symbol_slot(symbol),
-                                _ => None,
-                            };
+                            let slot = reference
+                                .symbol
+                                .and_then(|symbol| renames.symbol_slot(symbol));
                             // Cheap pre-filter before inspecting declarations or
                             // scope entries.
                             let len_bit = if let Some(slot) = slot {

@@ -8,9 +8,10 @@ use swc_next_ecma_ast::{
     Ast, AstUtf8, BinaryOperator, Expr, ExprData, MemberExpression, NodeId, NodeKindData,
     NumericLiteral, PropertyKeyData, SymbolId, TsEnumMember, UnaryOperator, VariableDeclarator,
 };
-use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags};
+use swc_next_ecma_semantic::{Semantic, SymbolFlags};
 
 use super::availability::{Availability, Initialization};
+use super::modules::resolve_import_alias_target;
 
 /// A TypeScript enum member value known without evaluating runtime code.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -86,10 +87,12 @@ pub(super) fn evaluate<'a>(
     const_bindings: &ConstBindings,
     availability: &Availability,
     semantic: &Semantic<'a>,
+    alias_targets: &FxHashMap<SymbolId, Option<SymbolId>>,
 ) -> EnumMemberValues<'a> {
     let mut computer = EnumValueComputer {
         tree,
         semantic,
+        alias_targets,
         const_bindings,
         enum_member_declarations: member_declarations,
         declarations,
@@ -109,6 +112,7 @@ pub(super) fn evaluate<'a>(
 struct EnumValueComputer<'visit, 'a> {
     tree: &'visit Ast<'a>,
     semantic: &'visit Semantic<'a>,
+    alias_targets: &'visit FxHashMap<SymbolId, Option<SymbolId>>,
     const_bindings: &'visit ConstBindings,
     enum_member_declarations: &'visit FxHashMap<SymbolId, EnumMemberDeclaration>,
     declarations: &'visit [EnumDeclaration],
@@ -156,12 +160,8 @@ impl<'a> EnumValueComputer<'_, 'a> {
                 let Some(reference) = self.semantic.reference_of(identifier.node_id()) else {
                     return Unknown;
                 };
-                match self.semantic.reference(reference).resolution() {
-                    NameResolution::Resolved(symbol) => {
-                        return self.compute_symbol(symbol, location);
-                    }
-                    NameResolution::Uncertain { .. } => return Unknown,
-                    NameResolution::Unresolved => {}
+                if let Some(symbol) = self.semantic.reference(reference).symbol {
+                    return self.compute_symbol(symbol, location);
                 }
                 match self.tree.get_utf8(identifier.name(self.tree)) {
                     "Infinity" => Constant(number(f64::INFINITY)),
@@ -212,7 +212,9 @@ impl<'a> EnumValueComputer<'_, 'a> {
                 }
             }
             NodeKindData::MemberExpression(member) => {
-                let Some(symbol) = resolve_constant_member(self.tree, self.semantic, member) else {
+                let Some(symbol) =
+                    resolve_constant_member(self.tree, self.semantic, self.alias_targets, member)
+                else {
                     return Unknown;
                 };
                 self.compute_symbol(symbol, location)
@@ -231,11 +233,7 @@ impl<'a> EnumValueComputer<'_, 'a> {
         symbol: SymbolId,
         location: Initialization,
     ) -> EnumMemberValue<'a> {
-        // Semantic keeps an alias's binding identity separate from its terminal value.
-        let symbol = self
-            .semantic
-            .ts_import_alias_target(symbol)
-            .unwrap_or(symbol);
+        let symbol = resolve_import_alias_target(self.alias_targets, symbol).unwrap_or(symbol);
         if let Some(declaration) = self.enum_member_declarations.get(&symbol).copied() {
             if !self
                 .availability
@@ -385,17 +383,19 @@ enum MemberResolution {
 pub(super) fn resolve_constant_member(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
+    alias_targets: &FxHashMap<SymbolId, Option<SymbolId>>,
     member: MemberExpression,
 ) -> Option<SymbolId> {
     let (_, owner) = namespace_object(
         member.object(ast),
         ast,
         semantic,
+        alias_targets,
         MemberResolution::Constant,
     )?;
     let name = static_member_name(ast, member)?;
     match ast.property_key_data(member.property(ast)) {
-        PropertyKeyData::IdentifierName(_) => namespace_value_symbol(semantic, owner, name),
+        PropertyKeyData::IdentifierName(_) => semantic.ts_namespace_value_target(owner, name),
         PropertyKeyData::Expr(_) => semantic.ts_enum_member(owner, name),
     }
 }
@@ -403,13 +403,19 @@ pub(super) fn resolve_constant_member(
 pub(super) fn resolve_enum_member(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
+    alias_targets: &FxHashMap<SymbolId, Option<SymbolId>>,
     member: MemberExpression,
 ) -> Option<(NodeId, SymbolId, SymbolId)> {
     if member.optional(ast) {
         return None;
     }
-    let (reference, owner) =
-        namespace_object(member.object(ast), ast, semantic, MemberResolution::Inline)?;
+    let (reference, owner) = namespace_object(
+        member.object(ast),
+        ast,
+        semantic,
+        alias_targets,
+        MemberResolution::Inline,
+    )?;
     let name = static_member_name(ast, member)?;
     let symbol = semantic.ts_enum_member(owner, name)?;
     Some((reference, owner, symbol))
@@ -438,20 +444,23 @@ fn namespace_object(
     expression: Expr,
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
+    alias_targets: &FxHashMap<SymbolId, Option<SymbolId>>,
     resolution: MemberResolution,
 ) -> Option<(NodeId, SymbolId)> {
     let (reference, symbol) = match ast.expr_data(expression) {
         ExprData::IdentifierReference(identifier) => {
             let reference = semantic.reference_of(identifier.node_id())?;
-            let mut targets = semantic.reference_value_targets(ast, reference);
-            let symbol = targets.next()?.symbol()?;
-            if targets.next().is_some() {
-                return None;
-            }
+            let symbol = semantic.reference_value_target(reference)?;
             (identifier.node_id(), symbol)
         }
         ExprData::ParenthesizedExpression(parenthesized) => {
-            return namespace_object(parenthesized.expression(ast), ast, semantic, resolution);
+            return namespace_object(
+                parenthesized.expression(ast),
+                ast,
+                semantic,
+                alias_targets,
+                resolution,
+            );
         }
         ExprData::MemberExpression(member) => {
             let name = match resolution {
@@ -471,8 +480,8 @@ fn namespace_object(
                 }
             };
             let (reference, owner) =
-                namespace_object(member.object(ast), ast, semantic, resolution)?;
-            let symbol = namespace_value_symbol(semantic, owner, name)?;
+                namespace_object(member.object(ast), ast, semantic, alias_targets, resolution)?;
+            let symbol = semantic.ts_namespace_value_target(owner, name)?;
             (reference, symbol)
         }
         _ => return None,
@@ -482,24 +491,10 @@ fn namespace_object(
         .flags
         .intersects(SymbolFlags::ANY_IMPORT)
     {
-        semantic
-            .ts_import_alias_target(symbol)
-            .map(|target| (reference, target))
+        resolve_import_alias_target(alias_targets, symbol).map(|target| (reference, target))
     } else {
         Some((reference, symbol))
     }
-}
-
-fn namespace_value_symbol(
-    semantic: &Semantic<'_>,
-    owner: SymbolId,
-    name: &[u8],
-) -> Option<SymbolId> {
-    let mut targets = semantic.ts_namespace_value_targets(owner, name);
-    let symbol = targets.next()?.symbol()?;
-    targets
-        .all(|target| target.symbol() == Some(symbol))
-        .then_some(symbol)
 }
 
 fn number(value: f64) -> TsEnumConstantValue<'static> {

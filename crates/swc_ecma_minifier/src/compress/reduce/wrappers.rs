@@ -23,9 +23,7 @@ use swc_next_ecma_ast::{
     ArgumentData, Ast, Expr, ExprData, FormalParameterItemData, FormalParameterPatternData,
     FormalParameters, Function, NodeId, NodeKindData, StmtData, SymbolId, VisitWith,
 };
-use swc_next_ecma_semantic::{
-    NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
-};
+use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKind};
 
 use super::{
     Constant, Context, Declarations, Reduction, References, cost,
@@ -256,7 +254,7 @@ impl Reduction {
                 if !uses.iter().all(|&use_id| {
                     let reference = semantic.reference(use_id);
                     let use_node = reference.node;
-                    reference.resolution() == NameResolution::Resolved(candidate.symbol)
+                    reference.symbol == Some(candidate.symbol)
                         && declarations.callees.contains(use_node)
                         && !declarations.noinline.contains(use_node)
                 }) {
@@ -541,7 +539,7 @@ fn classify_wrapper_value(
 ) -> WrapperKind {
     if matches!(ast.expr_data(value), ExprData::IdentifierReference(_))
         && let Some(ref_id) = semantic.reference_of(value.node_id())
-        && let NameResolution::Resolved(symbol) = semantic.reference(ref_id).resolution()
+        && let Some(symbol) = semantic.reference(ref_id).symbol
     {
         let mut decls = semantic.declarations(symbol);
         if let (Some(decl), None) = (decls.next(), decls.next()) {
