@@ -243,7 +243,7 @@ impl Candidates {
             || options.dead_code
             || !options.keep_fargs;
         let track_globals = options.collapse_vars && options.pristine_globals && dynamic.is_empty();
-        let (declarations, order) = if positions {
+        let (mut declarations, order) = if positions {
             Declarations::scan(ast, options.dead_code, track_globals)
         } else {
             Default::default()
@@ -521,7 +521,7 @@ impl Candidates {
             own_arguments: &own_arguments,
             order: &order,
         };
-        let mut reduction = Reduction::build(ast, &context, declarations);
+        let mut reduction = Reduction::build(ast, &context, &mut declarations);
         for (name, node) in unused_lexical {
             if !reduction.blocks_function(ast, name) {
                 candidates.unused.insert(node);
@@ -556,7 +556,8 @@ impl Candidates {
             }
         }
         if options.inline {
-            candidates.inline = iife::Inline::build(ast, &semantic, &dynamic, &reduction);
+            candidates.inline =
+                iife::Inline::build(ast, &semantic, &dynamic, &declarations, &reduction);
         }
         candidates.moved = std::mem::take(&mut reduction.moved);
         candidates.removed_functions = reduction.functions;

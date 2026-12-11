@@ -32,17 +32,27 @@ impl<I: Idx> IdSet<I> {
     }
 
     /// Adds `id`, and returns whether it was absent.
+    #[inline]
     pub(crate) fn insert(&mut self, id: I) -> bool {
         let (word, bit) = position(id);
-        if word >= self.words.len() {
-            self.words.resize(word + 1, 0);
+        if let Some(slot) = self.words.get_mut(word) {
+            let absent = *slot & bit == 0;
+            *slot |= bit;
+            return absent;
         }
-        let absent = self.words[word] & bit == 0;
-        self.words[word] |= bit;
-        absent
+        self.insert_grow(word, bit)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn insert_grow(&mut self, word: usize, bit: u64) -> bool {
+        self.words.resize(word + 1, 0);
+        self.words[word] = bit;
+        true
     }
 
     /// Removes `id`, and returns whether it was present.
+    #[inline]
     pub(crate) fn remove(&mut self, id: I) -> bool {
         let (word, bit) = position(id);
         let Some(word) = self.words.get_mut(word) else {
@@ -53,6 +63,7 @@ impl<I: Idx> IdSet<I> {
         present
     }
 
+    #[inline]
     pub(crate) fn contains(&self, id: I) -> bool {
         let (word, bit) = position(id);
         self.words.get(word).is_some_and(|word| word & bit != 0)
