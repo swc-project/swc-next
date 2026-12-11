@@ -42,7 +42,7 @@ pub unsafe fn transform_sync<'env>(
     source_utf16_len: u32,
     options: swc_next_bridge::NativeBytes<'_>,
     plugin_stages: Option<u32>,
-    plugin_callback: Option<swc_next::js::transformer::bridge::NativeJsPluginCallback<'env>>,
+    plugin_callback: Option<swc_next::js::transformer::bridge::JsPluginCallback<'env>>,
 ) -> napi::Result<swc_next::js::transformer::bridge::NodeTransformOutput> {
     unsafe {
         swc_next::js::transformer::bridge::transform_to_node_output_with_plugins(

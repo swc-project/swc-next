@@ -59,7 +59,7 @@ pub trait JsPluginRunner {
 }
 
 #[cfg(not(target_family = "wasm"))]
-pub struct NativeJsPluginRunner<'env> {
+pub struct JsPluginRunnerViaNapi<'env> {
     env: &'env napi::Env,
     stages: u32,
     source_utf16_len: usize,
@@ -71,7 +71,7 @@ pub struct NativeJsPluginRunner<'env> {
 }
 
 #[cfg(not(target_family = "wasm"))]
-impl<'env> NativeJsPluginRunner<'env> {
+impl<'env> JsPluginRunnerViaNapi<'env> {
     pub fn new(
         env: &'env napi::Env,
         stages: u32,
@@ -92,7 +92,7 @@ impl<'env> NativeJsPluginRunner<'env> {
 }
 
 #[cfg(not(target_family = "wasm"))]
-impl JsPluginRunner for NativeJsPluginRunner<'_> {
+impl JsPluginRunner for JsPluginRunnerViaNapi<'_> {
     #[inline]
     fn stages(&self) -> u32 {
         self.stages
@@ -140,13 +140,13 @@ impl Drop for WasmAllocationGuard {
 }
 
 #[cfg(target_family = "wasm")]
-pub struct WasmJsPluginRunner {
+pub struct JsPluginRunnerViaWasmImport {
     stages: u32,
     source_utf16_len: usize,
 }
 
 #[cfg(target_family = "wasm")]
-impl WasmJsPluginRunner {
+impl JsPluginRunnerViaWasmImport {
     pub fn new(stages: u32, source_utf16_len: usize) -> Self {
         Self {
             stages,
@@ -156,7 +156,7 @@ impl WasmJsPluginRunner {
 }
 
 #[cfg(target_family = "wasm")]
-impl JsPluginRunner for WasmJsPluginRunner {
+impl JsPluginRunner for JsPluginRunnerViaWasmImport {
     #[inline]
     fn stages(&self) -> u32 {
         self.stages

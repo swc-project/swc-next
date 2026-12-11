@@ -12,9 +12,9 @@ use std::collections::BTreeMap;
 use swc_next_bridge::{BridgeDecode, bridge};
 
 #[cfg(target_family = "wasm")]
-use super::js_plugin_runner::WasmJsPluginRunner;
+use super::js_plugin_runner::JsPluginRunnerViaWasmImport;
 #[cfg(not(target_family = "wasm"))]
-use super::js_plugin_runner::{JsPluginError, NativeJsPluginRunner};
+use super::js_plugin_runner::{JsPluginError, JsPluginRunnerViaNapi};
 use super::{
     JsAmdModuleConfig, JsAssumptions, JsCommonJsModuleConfig, JsDecoratorConfig,
     JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule, JsModuleConfig, JsModuleInterop,
@@ -503,7 +503,7 @@ pub unsafe fn transform_to_buffer_with_plugins(
     let options =
         decode_options(options).ok_or_else(|| "invalid bridge value for `options`".to_owned())?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
-    let mut runner = WasmJsPluginRunner::new(plugin_stages, source_utf16_len as usize);
+    let mut runner = JsPluginRunnerViaWasmImport::new(plugin_stages, source_utf16_len as usize);
     let output = transform_js_with_plugins(source, options.unwrap_or_default().into(), &mut runner)
         .map_err(|error| error.message().to_owned())?;
     Ok(output_to_vec(source, source_utf16_len, output))
@@ -513,9 +513,9 @@ pub unsafe fn transform_to_buffer_with_plugins(
 #[cfg(not(target_family = "wasm"))]
 pub type NodeTransformOutput = crate::js::bridge::NodeJsOutput;
 
-/// Native Node.js callback type for synchronous JavaScript plugin stages.
+/// Node-API callback for synchronous JavaScript plugin stages.
 #[cfg(not(target_family = "wasm"))]
-pub type NativeJsPluginCallback<'env> = napi::bindgen_prelude::Function<
+pub type JsPluginCallback<'env> = napi::bindgen_prelude::Function<
     'env,
     napi::bindgen_prelude::FnArgs<(u32, napi::bindgen_prelude::Buffer)>,
     swc_next_bridge::NativeBytes<'env>,
@@ -557,7 +557,7 @@ pub unsafe fn transform_to_node_output_with_plugins<'env>(
     source_utf16_len: u32,
     options: &[u8],
     plugin_stages: Option<u32>,
-    plugin_callback: Option<NativeJsPluginCallback<'env>>,
+    plugin_callback: Option<JsPluginCallback<'env>>,
 ) -> napi::Result<NodeTransformOutput> {
     let stages = plugin_stages.unwrap_or(0);
     if stages == 0 {
@@ -578,7 +578,7 @@ pub unsafe fn transform_to_node_output_with_plugins<'env>(
         )
     })?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
-    let mut runner = NativeJsPluginRunner::new(env, stages, source_utf16_len as usize, callback);
+    let mut runner = JsPluginRunnerViaNapi::new(env, stages, source_utf16_len as usize, callback);
     let output = transform_js_with_plugins(source, options.unwrap_or_default().into(), &mut runner)
         .map_err(|error| match error {
             JsPluginError::Napi(napi_error) => napi_error,
