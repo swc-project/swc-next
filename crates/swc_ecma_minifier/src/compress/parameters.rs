@@ -103,7 +103,7 @@ pub(super) fn trim_args(ast: &mut Ast<'_>, call: CallExpression, trimmed: Trimme
 pub(super) fn max_needed_args(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
-    dynamic: &DynamicScopes,
+    dynamic: Option<&DynamicScopes>,
     is_used: &dyn Fn(SymbolId) -> bool,
     params: FormalParameters,
 ) -> Option<usize> {
@@ -114,7 +114,7 @@ pub(super) fn max_needed_args(
             return None;
         };
         let symbol = semantic.symbol_of(binding.node_id())?;
-        if dynamic.contains(semantic, symbol) || is_used(symbol) {
+        if dynamic.is_some_and(|dynamic| dynamic.contains(semantic, symbol)) || is_used(symbol) {
             return None;
         }
     }
@@ -139,7 +139,7 @@ pub(super) fn max_needed_args(
         let Some(symbol) = semantic.symbol_of(binding.node_id()) else {
             break;
         };
-        if dynamic.contains(semantic, symbol) || is_used(symbol) {
+        if dynamic.is_some_and(|dynamic| dynamic.contains(semantic, symbol)) || is_used(symbol) {
             break;
         }
         needed = index;
