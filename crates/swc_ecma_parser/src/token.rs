@@ -17,6 +17,7 @@ bitflags! {
         const IS_KEYWORD = 1 << 21;
         const CAN_HAVE_TRAILING_COMMENT = 1 << 22;
         const IS_IDENTIFIER_CANDIDATE = 1 << 23;
+        const CONTEXTUAL_INFIX_PREC = 1 << 24;
 
         const IS_BIN_OP = Self::IS_BINARY_OP.bits() | Self::IS_LOGICAL_OP.bits();
     }
@@ -81,8 +82,8 @@ pub enum TokenTag {
     ExponentAssign =
         27 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
 
-    Increment = 28 | ((Precedence::Postfix as u32) << PREC_SHIFT),
-    Decrement = 29 | ((Precedence::Postfix as u32) << PREC_SHIFT),
+    Increment = 28 | ((Precedence::Postfix as u32) << PREC_SHIFT) | flags!(CONTEXTUAL_INFIX_PREC),
+    Decrement = 29 | ((Precedence::Postfix as u32) << PREC_SHIFT) | flags!(CONTEXTUAL_INFIX_PREC),
 
     Equal = 30 | ((Precedence::Equality as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
     NotEqual = 31 | ((Precedence::Equality as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
@@ -95,7 +96,9 @@ pub enum TokenTag {
 
     LogicalAnd = 38 | ((Precedence::LogicalAnd as u32) << PREC_SHIFT) | flags!(IS_LOGICAL_OP),
     LogicalOr = 39 | ((Precedence::LogicalOr as u32) << PREC_SHIFT) | flags!(IS_LOGICAL_OP),
-    LogicalNot = 40 | ((Precedence::Prefix as u32) << PREC_SHIFT) | flags!(IS_UNARY_OP),
+    LogicalNot = 40
+        | ((Precedence::Prefix as u32) << PREC_SHIFT)
+        | flags!(IS_UNARY_OP | CONTEXTUAL_INFIX_PREC),
 
     BitwiseAnd = 41 | ((Precedence::BitwiseAnd as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
     BitwiseOr = 42 | ((Precedence::BitwiseOr as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
@@ -182,7 +185,7 @@ pub enum TokenTag {
     From = 105 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
     As = 106
         | ((Precedence::Compare as u32) << PREC_SHIFT)
-        | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
+        | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | CONTEXTUAL_INFIX_PREC),
     Namespace = 107 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
     Assert = 108 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
     Source = 109 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
@@ -200,11 +203,11 @@ pub enum TokenTag {
         | flags!(IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
     Instanceof = 118
         | ((Precedence::Compare as u32) << PREC_SHIFT)
-        | flags!(IS_BINARY_OP | IS_KEYWORD)
+        | flags!(IS_BINARY_OP | IS_KEYWORD | CONTEXTUAL_INFIX_PREC)
         | flags!(IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
     In = 119
         | ((Precedence::Compare as u32) << PREC_SHIFT)
-        | flags!(IS_BINARY_OP | IS_KEYWORD)
+        | flags!(IS_BINARY_OP | IS_KEYWORD | CONTEXTUAL_INFIX_PREC)
         | flags!(IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
     Of = 120 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
     Delete = 121
@@ -236,7 +239,7 @@ pub enum TokenTag {
     Asserts = 140 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
     Satisfies = 141
         | ((Precedence::Compare as u32) << PREC_SHIFT)
-        | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
+        | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | CONTEXTUAL_INFIX_PREC),
     Intrinsic = 142 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
     Is = 143 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
     Global = 144 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
@@ -277,6 +280,11 @@ impl TokenTag {
     #[inline]
     fn has_flag(self, flag: TokenFlags) -> bool {
         TokenFlags::from_bits_retain(self.raw()).contains(flag)
+    }
+
+    #[inline]
+    pub fn has_contextual_infix_prec(self) -> bool {
+        self.has_flag(TokenFlags::CONTEXTUAL_INFIX_PREC)
     }
 
     #[inline]
