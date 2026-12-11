@@ -17,8 +17,8 @@
 
 use swc_next_ecma_ast::{
     AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast, ConditionalExpression, Expr,
-    ExprData, GetSpan, LogicalOperator, SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange,
-    UnaryOperator,
+    ExprData, GetSpan, LogicalOperator, NodeId, SimpleAssignmentTargetData, Span, Stmt, StmtData,
+    SubRange, UnaryOperator,
 };
 
 use super::{
@@ -171,6 +171,7 @@ impl Compressor {
             booleans: self.options.booleans,
             local_references: &self.candidates.local_references,
             removed_reads: &self.removed_reads,
+            single_writes: &self.candidates.collapse.single_writes,
             keep_names: (self.options.keep_fn_names, self.options.keep_class_names),
         }
     }
@@ -422,8 +423,9 @@ fn hoist_assignment(
     {
         return None;
     }
-    let target = assigned_name(ast, branches, left.left(ast))?;
-    if target != assigned_name(ast, branches, right.left(ast))? {
+    let (target, left_ref) = assigned_target(ast, branches, left.left(ast))?;
+    let (right_target, right_ref) = assigned_target(ast, branches, right.left(ast))?;
+    if target != right_target {
         return None;
     }
     let (first, second) = (left.right(ast), right.right(ast));
@@ -433,6 +435,12 @@ fn hoist_assignment(
     {
         return None;
     }
+    if operator == AssignmentOperator::Assign {
+        branches
+            .single_writes
+            .borrow_mut()
+            .merge(left_ref, right_ref);
+    }
     let value = conditional(ast, branches, span, test, first, second, false);
     let target = left.left(ast);
     Some(Expr::AssignmentExpression(
@@ -440,12 +448,12 @@ fn hoist_assignment(
     ))
 }
 
-/// The name that an assignment to a local binding assigns.
-fn assigned_name<'a>(
+/// The name and reference node that an assignment to a local binding assigns.
+fn assigned_target<'a>(
     ast: &Ast<'a>,
     branches: Branches<'_>,
     target: AssignmentTarget,
-) -> Option<&'a str> {
+) -> Option<(&'a str, NodeId)> {
     let AssignmentTargetData::SimpleAssignmentTarget(target) = ast.assignment_target_data(target)
     else {
         return None;
@@ -455,10 +463,11 @@ fn assigned_name<'a>(
     else {
         return None;
     };
+    let node = reference.node_id();
     branches
         .local_references
-        .contains(reference.node_id())
-        .then(|| ast.get_utf8(reference.name(ast)))
+        .contains(node)
+        .then(|| (ast.get_utf8(reference.name(ast)), node))
 }
 
 /// Builds `test ? true : false` as `!!test`, or as `test` when it is a
