@@ -645,23 +645,7 @@ impl Scan<'_, '_> {
         // `globalThis.Object.assign = a` changes one of its properties,
         // and `Object.keys = a` writes a property of the global directly.
         if track_globals {
-            if let PropertyKeyData::IdentifierName(name) =
-                ast.property_key_data(member.property(ast))
-                && let Some(index) =
-                    super::collapse::stable_global_index(ast.get_utf8(name.name(ast)).as_bytes())
-            {
-                self.declarations.patched_globals |= 1 << index;
-            }
-            if object_kind == NodeKind::IdentifierReference {
-                self.declarations.safe_global_reads.remove(object_id);
-            } else if let ExprData::MemberExpression(object) = ast.expr_data(object)
-                && let PropertyKeyData::IdentifierName(name) =
-                    ast.property_key_data(object.property(ast))
-                && let Some(index) =
-                    super::collapse::stable_global_index(ast.get_utf8(name.name(ast)).as_bytes())
-            {
-                self.declarations.patched_globals |= 1 << index;
-            }
+            self.declarations.unmark_member_global(ast, member);
         }
     }
 
@@ -1712,16 +1696,21 @@ impl Declarations {
 
     #[inline]
     fn unmark_member_global(&mut self, ast: &Ast<'_>, member: MemberExpression) {
-        let object = member.object(ast);
-        let id = object.node_id();
-        match ast.node_kind(id) {
-            NodeKind::IdentifierReference => {
-                self.safe_global_reads.remove(id);
+        if let Some(name) = super::calls::property_name(ast, member)
+            && let Some(index) = super::collapse::stable_global_index(name.as_bytes())
+        {
+            self.patched_globals |= 1 << index;
+        }
+        let object = unwrap_parens(ast, member.object(ast));
+        match ast.expr_data(object) {
+            ExprData::IdentifierReference(_) => {
+                self.safe_global_reads.remove(object.node_id());
             }
-            NodeKind::ParenthesizedExpression => {
-                let id = skip_parentheses(ast, object).node_id();
-                if ast.node_kind(id) == NodeKind::IdentifierReference {
-                    self.safe_global_reads.remove(id);
+            ExprData::MemberExpression(object) => {
+                if let Some(name) = super::calls::property_name(ast, object)
+                    && let Some(index) = super::collapse::stable_global_index(name.as_bytes())
+                {
+                    self.patched_globals |= 1 << index;
                 }
             }
             _ => {}

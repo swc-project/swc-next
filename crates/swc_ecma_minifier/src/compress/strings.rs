@@ -1,0 +1,1099 @@
+//! Constant folding for string literal properties, string methods, adjacent
+//! string additions, and `.concat(...)` template restoration.
+//!
+//! ```js
+//! // Before
+//! function f(name) {
+//!     return "abc".charAt(0) + "def".length
+//!         + (("start " + name) + " suffix " + "more")
+//!         + "".concat(name, "-picker-").concat(name, "-clear");
+//! }
+//!
+//! // After
+//! function f(name) {
+//!     return "a3" + ("start " + name + " suffix more")
+//!         + `${name}-picker-${name}-clear`;
+//! }
+//! ```
+
+use swc_next_allocator::{
+    CloneIn,
+    wtf8::{Wtf8, Wtf8Buf},
+};
+use swc_next_ecma_ast::{
+    ArgumentData, Ast, BinaryExpression, BinaryOperator, CallExpression, Expr, ExprData, GetSpan,
+    MemberExpression, PropertyKeyData, TemplateLiteral,
+};
+
+use super::{
+    Compressor, calls, quoted_length, substitution_length, template_quasi_length, types,
+    value::{Value, is_white_space, skip_parentheses},
+};
+
+/// Maximum number of dynamic expressions allowed when flattening `.concat(...)`
+/// chains into a `TemplateLiteral`.
+const MAX_TEMPLATE_EXPRS: usize = 64;
+
+/// Length of `text` in UTF-16 code units, with an O(1) fast path for ASCII.
+#[inline]
+fn utf16_len(text: &Wtf8) -> usize {
+    if text.as_bytes().is_ascii() {
+        text.as_bytes().len()
+    } else {
+        text.to_ill_formed_utf16().count()
+    }
+}
+
+/// Parses a canonical non-negative integer string index (`"0"`, `"1"`, `"2"`,
+/// ...), rejecting leading zeros (`"01"`), signs (`"-0"`), and whitespace.
+fn parse_canonical_index(text: &Wtf8) -> Option<usize> {
+    let bytes = text.as_bytes();
+    if bytes == b"0" {
+        return Some(0);
+    }
+    if bytes.is_empty() || !matches!(bytes[0], b'1'..=b'9') || !bytes.iter().all(u8::is_ascii_digit)
+    {
+        return None;
+    }
+    text.as_str()?.parse().ok()
+}
+
+/// Approximate printed length of a constant expression, using exact quote
+/// accounting for strings.
+fn constant_length(value: Value<'_>, booleans: bool) -> usize {
+    match value {
+        Value::String(text) => quoted_length(text),
+        _ => substitution_length(value, booleans),
+    }
+}
+
+/// ECMAScript `ToIntegerOrInfinity` for an already-converted `f64`.
+fn to_integer_or_infinity(n: f64) -> f64 {
+    if n.is_nan() || n == 0.0 {
+        0.0
+    } else if n.is_infinite() {
+        n
+    } else {
+        n.trunc()
+    }
+}
+
+/// Clamps an integer-or-infinity value to `[0, len]`.
+fn clamp_index(n: f64, len: usize) -> usize {
+    if n.is_nan() || n <= 0.0 {
+        0
+    } else if n >= len as f64 {
+        len
+    } else {
+        n.trunc() as usize
+    }
+}
+
+/// Resolves a `String.prototype.slice` index (supports negative offsets).
+fn slice_index(n: f64, len: usize) -> usize {
+    let int = to_integer_or_infinity(n);
+    if int == f64::NEG_INFINITY {
+        0
+    } else if int == f64::INFINITY {
+        len
+    } else if int < 0.0 {
+        let shifted = len as f64 + int;
+        if shifted <= 0.0 { 0 } else { shifted as usize }
+    } else if int >= len as f64 {
+        len
+    } else {
+        int as usize
+    }
+}
+
+fn slice_index_of<T: PartialEq>(haystack: &[T], needle: &[T], start: usize) -> isize {
+    let start = start.min(haystack.len());
+    if needle.is_empty() {
+        return start as isize;
+    }
+    if needle.len() > haystack.len() - start {
+        return -1;
+    }
+    haystack[start..]
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .map_or(-1, |pos| (start + pos) as isize)
+}
+
+fn slice_last_index_of<T: PartialEq>(haystack: &[T], needle: &[T], start: usize) -> isize {
+    let len = haystack.len();
+    let start = start.min(len);
+    if needle.is_empty() {
+        return start as isize;
+    }
+    if needle.len() > len {
+        return -1;
+    }
+    let max_start = start.min(len - needle.len());
+    haystack[..max_start + needle.len()]
+        .windows(needle.len())
+        .rposition(|w| w == needle)
+        .map_or(-1, |pos| pos as isize)
+}
+
+/// Converts a constant `Value` (or omitted argument -> `"undefined"`) to `Wtf8Buf`.
+fn arg_to_string(arg: Option<Value<'_>>) -> Option<Wtf8Buf> {
+    let mut buf = Wtf8Buf::new();
+    match arg {
+        Some(value) => value.push_string(&mut buf)?,
+        None => buf.push_str("undefined"),
+    }
+    Some(buf)
+}
+
+/// Evaluates `ToIntegerOrInfinity` on an optional argument (omitted -> `0.0`).
+fn arg_to_int(arg: Option<Value<'_>>) -> Option<f64> {
+    match arg {
+        Some(value) => Some(to_integer_or_infinity(value.to_number()?)),
+        None => Some(0.0),
+    }
+}
+
+/// Result of folding a constant string method call.
+enum FoldedString {
+    String(Wtf8Buf),
+    Number(f64),
+    Boolean(bool),
+}
+
+/// Evaluates one of the supported exact `String.prototype` methods on `s`.
+fn eval_string_method(s: &Wtf8, method: &str, args: &[Value<'_>]) -> Option<FoldedString> {
+    let ascii = s.as_bytes().is_ascii();
+    match method {
+        "charAt" => {
+            let pos = arg_to_int(args.first().copied())?;
+            if ascii {
+                let bytes = s.as_bytes();
+                let mut out = Wtf8Buf::new();
+                if pos >= 0.0 && pos < bytes.len() as f64 {
+                    out.push_str(std::str::from_utf8(&bytes[pos as usize..=pos as usize]).ok()?);
+                }
+                return Some(FoldedString::String(out));
+            }
+            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
+            let out = if pos >= 0.0 && pos < units.len() as f64 {
+                Wtf8Buf::from_ill_formed_utf16(&[units[pos as usize]])
+            } else {
+                Wtf8Buf::new()
+            };
+            Some(FoldedString::String(out))
+        }
+        "charCodeAt" => {
+            let pos = arg_to_int(args.first().copied())?;
+            if ascii {
+                let bytes = s.as_bytes();
+                let code = if pos >= 0.0 && pos < bytes.len() as f64 {
+                    f64::from(bytes[pos as usize])
+                } else {
+                    f64::NAN
+                };
+                return Some(FoldedString::Number(code));
+            }
+            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
+            let code = if pos >= 0.0 && pos < units.len() as f64 {
+                f64::from(units[pos as usize])
+            } else {
+                f64::NAN
+            };
+            Some(FoldedString::Number(code))
+        }
+        "indexOf" | "includes" => {
+            let needle = arg_to_string(args.first().copied())?;
+            let pos = arg_to_int(args.get(1).copied())?;
+            let index = if ascii && needle.as_bytes().is_ascii() {
+                let start = clamp_index(pos, s.as_bytes().len());
+                slice_index_of(s.as_bytes(), needle.as_bytes(), start)
+            } else {
+                let haystack: Vec<u16> = s.to_ill_formed_utf16().collect();
+                let needle: Vec<u16> = needle.to_ill_formed_utf16().collect();
+                let start = clamp_index(pos, haystack.len());
+                slice_index_of(&haystack, &needle, start)
+            };
+            if method == "includes" {
+                Some(FoldedString::Boolean(index >= 0))
+            } else {
+                Some(FoldedString::Number(index as f64))
+            }
+        }
+        "lastIndexOf" => {
+            let needle = arg_to_string(args.first().copied())?;
+            let num_pos = match args.get(1).copied() {
+                Some(v) => v.to_number()?,
+                None => f64::NAN,
+            };
+            let pos = if num_pos.is_nan() {
+                f64::INFINITY
+            } else {
+                to_integer_or_infinity(num_pos)
+            };
+            let index = if ascii && needle.as_bytes().is_ascii() {
+                let start = clamp_index(pos, s.as_bytes().len());
+                slice_last_index_of(s.as_bytes(), needle.as_bytes(), start)
+            } else {
+                let haystack: Vec<u16> = s.to_ill_formed_utf16().collect();
+                let needle: Vec<u16> = needle.to_ill_formed_utf16().collect();
+                let start = clamp_index(pos, haystack.len());
+                slice_last_index_of(&haystack, &needle, start)
+            };
+            Some(FoldedString::Number(index as f64))
+        }
+        "slice" => {
+            let start_num = match args.first().copied() {
+                Some(v) => v.to_number()?,
+                None => 0.0,
+            };
+            let end_arg = args.get(1).copied().filter(|&v| v != Value::Undefined);
+            let end_num = match end_arg {
+                Some(v) => Some(v.to_number()?),
+                None => None,
+            };
+            if ascii {
+                let bytes = s.as_bytes();
+                let from = slice_index(start_num, bytes.len());
+                let to = end_num.map_or(bytes.len(), |n| slice_index(n, bytes.len()));
+                let mut out = Wtf8Buf::new();
+                if from < to {
+                    out.push_str(std::str::from_utf8(&bytes[from..to]).ok()?);
+                }
+                return Some(FoldedString::String(out));
+            }
+            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
+            let from = slice_index(start_num, units.len());
+            let to = end_num.map_or(units.len(), |n| slice_index(n, units.len()));
+            let out = if from < to {
+                Wtf8Buf::from_ill_formed_utf16(&units[from..to])
+            } else {
+                Wtf8Buf::new()
+            };
+            Some(FoldedString::String(out))
+        }
+        "substring" => {
+            let start_int = arg_to_int(args.first().copied())?;
+            let end_arg = args.get(1).copied().filter(|&v| v != Value::Undefined);
+            let end_int = match end_arg {
+                Some(v) => Some(to_integer_or_infinity(v.to_number()?)),
+                None => None,
+            };
+            if ascii {
+                let bytes = s.as_bytes();
+                let a = clamp_index(start_int, bytes.len());
+                let b = end_int.map_or(bytes.len(), |n| clamp_index(n, bytes.len()));
+                let (from, to) = if a <= b { (a, b) } else { (b, a) };
+                let mut out = Wtf8Buf::new();
+                out.push_str(std::str::from_utf8(&bytes[from..to]).ok()?);
+                return Some(FoldedString::String(out));
+            }
+            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
+            let a = clamp_index(start_int, units.len());
+            let b = end_int.map_or(units.len(), |n| clamp_index(n, units.len()));
+            let (from, to) = if a <= b { (a, b) } else { (b, a) };
+            Some(FoldedString::String(Wtf8Buf::from_ill_formed_utf16(
+                &units[from..to],
+            )))
+        }
+        "concat" => {
+            let mut out = Wtf8Buf::new();
+            out.push_wtf8(s);
+            for &arg in args {
+                arg.push_string(&mut out)?;
+            }
+            Some(FoldedString::String(out))
+        }
+        "startsWith" => {
+            let needle = arg_to_string(args.first().copied())?;
+            let pos = arg_to_int(args.get(1).copied())?;
+            let matched = if ascii && needle.as_bytes().is_ascii() {
+                let start = clamp_index(pos, s.as_bytes().len());
+                s.as_bytes()[start..].starts_with(needle.as_bytes())
+            } else {
+                let haystack: Vec<u16> = s.to_ill_formed_utf16().collect();
+                let needle: Vec<u16> = needle.to_ill_formed_utf16().collect();
+                let start = clamp_index(pos, haystack.len());
+                haystack[start..].starts_with(&needle)
+            };
+            Some(FoldedString::Boolean(matched))
+        }
+        "endsWith" => {
+            let needle = arg_to_string(args.first().copied())?;
+            let end_arg = args.get(1).copied().filter(|&v| v != Value::Undefined);
+            let end_int = match end_arg {
+                Some(v) => Some(to_integer_or_infinity(v.to_number()?)),
+                None => None,
+            };
+            let matched = if ascii && needle.as_bytes().is_ascii() {
+                let end =
+                    end_int.map_or(s.as_bytes().len(), |n| clamp_index(n, s.as_bytes().len()));
+                s.as_bytes()[..end].ends_with(needle.as_bytes())
+            } else {
+                let haystack: Vec<u16> = s.to_ill_formed_utf16().collect();
+                let needle: Vec<u16> = needle.to_ill_formed_utf16().collect();
+                let end = end_int.map_or(haystack.len(), |n| clamp_index(n, haystack.len()));
+                haystack[..end].ends_with(&needle)
+            };
+            Some(FoldedString::Boolean(matched))
+        }
+        "trim" => {
+            if let Some(text) = s.as_str() {
+                let trimmed = text.trim_matches(is_white_space);
+                let mut out = Wtf8Buf::new();
+                out.push_str(trimmed);
+                return Some(FoldedString::String(out));
+            }
+            // All ECMAScript `StrWhiteSpaceChar` values are BMP code points.
+            let units: Vec<u16> = s.to_ill_formed_utf16().collect();
+            let is_ws = |&u: &u16| char::from_u32(u32::from(u)).is_some_and(is_white_space);
+            let start = units.iter().position(|u| !is_ws(u)).unwrap_or(units.len());
+            let end = units
+                .iter()
+                .rposition(|u| !is_ws(u))
+                .map_or(start, |i| i + 1);
+            Some(FoldedString::String(Wtf8Buf::from_ill_formed_utf16(
+                &units[start..end],
+            )))
+        }
+        "toLowerCase" if ascii => {
+            let lowered = s.as_bytes().to_ascii_lowercase();
+            let mut out = Wtf8Buf::new();
+            out.push_str(std::str::from_utf8(&lowered).ok()?);
+            Some(FoldedString::String(out))
+        }
+        "toUpperCase" if ascii => {
+            let uppered = s.as_bytes().to_ascii_uppercase();
+            let mut out = Wtf8Buf::new();
+            out.push_str(std::str::from_utf8(&uppered).ok()?);
+            Some(FoldedString::String(out))
+        }
+        _ => None,
+    }
+}
+
+/// Whether `ToString(expr)` is guaranteed to run no user code and not throw.
+fn is_pure_to_string(ast: &Ast<'_>, expr: Expr) -> bool {
+    types::primitive_type(ast, expr).is_some() || Value::of(ast, expr).is_some()
+}
+
+/// Unwraps redundant parentheses around an `Add` expression so merged chains do
+/// not keep parentheses when `preserve_parens` is enabled.
+fn unwrap_add_parens(ast: &Ast<'_>, expr: Expr) -> Expr {
+    let unwrapped = skip_parentheses(ast, expr);
+    if matches!(
+        ast.expr_data(unwrapped),
+        ExprData::BinaryExpression(binary) if binary.operator(ast) == BinaryOperator::Add
+    ) {
+        unwrapped
+    } else {
+        expr
+    }
+}
+
+impl Compressor {
+    /// Whether `expr` can be evaluated after an earlier argument's `ToString`
+    /// without throwing, running code, or observing state mutations.
+    fn is_reorder_safe_concat_arg(&self, ast: &Ast<'_>, expr: Expr) -> bool {
+        let expr = skip_parentheses(ast, expr);
+        if Value::of(ast, expr).is_some() {
+            return true;
+        }
+        matches!(
+            ast.expr_data(expr),
+            ExprData::IdentifierReference(_) if self.candidates.collapse.is_stable(expr.node_id())
+        )
+    }
+
+    /// Folds constant properties of string literals: `.length` and in-bounds
+    /// canonical integer indices `[i]`.
+    pub(super) fn fold_string_member(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        member: MemberExpression,
+    ) -> Option<Expr> {
+        if !self.options.evaluate
+            || member.optional(ast)
+            || self.deleted_globals.contains(node.node_id())
+        {
+            return None;
+        }
+        let ExprData::StringLiteral(literal) =
+            ast.expr_data(skip_parentheses(ast, member.object(ast)))
+        else {
+            return None;
+        };
+        let s = ast.get_wtf8(literal.value(ast));
+        if calls::property_name(ast, member) == Some("length") {
+            let len = utf16_len(s) as f64;
+            let span = node.span(ast);
+            return self.value_expr(ast, span, Value::Number(len));
+        }
+        if !member.computed(ast) {
+            return None;
+        }
+        let PropertyKeyData::Expr(key) = ast.property_key_data(member.property(ast)) else {
+            return None;
+        };
+        let key_value = Value::of(ast, key)?;
+        let index = match key_value {
+            Value::Number(n) if n.is_finite() && n.fract() == 0.0 && n >= 0.0 => {
+                if n > usize::MAX as f64 {
+                    return None;
+                }
+                n as usize
+            }
+            Value::String(k) => parse_canonical_index(k)?,
+            _ => return None,
+        };
+        let out = if s.as_bytes().is_ascii() {
+            let byte = *s.as_bytes().get(index)?;
+            let mut buf = Wtf8Buf::new();
+            buf.push_str(std::str::from_utf8(&[byte]).ok()?);
+            buf
+        } else {
+            let unit = s.to_ill_formed_utf16().nth(index)?;
+            Wtf8Buf::from_ill_formed_utf16(&[unit])
+        };
+        let orig_cost = quoted_length(s) + 2 + constant_length(key_value, self.options.booleans);
+        if quoted_length(&out) > orig_cost {
+            return None;
+        }
+        let span = node.span(ast);
+        let value = ast.add_wtf8(&out);
+        let raw = ast.empty_utf8();
+        Some(Expr::StringLiteral(ast.string_literal(span, value, raw)))
+    }
+
+    /// Merges adjacent string constants across an addition chain:
+    /// - `(a + c1) + c2` -> `a + (c1 + c2)`
+    /// - `c1 + (c2 + b)` -> `(c1 + c2) + b`
+    pub(super) fn fold_string_add_chain(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        binary: BinaryExpression,
+    ) -> Option<Expr> {
+        // Left-nested: `(a + c1) + c2`
+        if let Some(c2) = Value::of(ast, binary.right(ast))
+            && c2 != Value::BigInt
+            && let ExprData::BinaryExpression(inner) =
+                ast.expr_data(skip_parentheses(ast, binary.left(ast)))
+            && inner.operator(ast) == BinaryOperator::Add
+            && let Some(c1) = Value::of(ast, inner.right(ast))
+            && c1 != Value::BigInt
+        {
+            let a = inner.left(ast);
+            let sound = matches!(c1, Value::String(_))
+                || (matches!(c2, Value::String(_))
+                    && types::primitive_type(ast, a) == Some(types::PrimitiveType::String));
+            if sound {
+                let mut merged = Wtf8Buf::new();
+                c1.push_string(&mut merged)?;
+                c2.push_string(&mut merged)?;
+                let orig_cost = 1
+                    + constant_length(c1, self.options.booleans)
+                    + constant_length(c2, self.options.booleans);
+                if quoted_length(&merged) <= orig_cost {
+                    let span = node.span(ast);
+                    let value = ast.add_wtf8(&merged);
+                    let raw = ast.empty_utf8();
+                    let right = Expr::StringLiteral(ast.string_literal(span, value, raw));
+                    let left = unwrap_add_parens(ast, a);
+                    return Some(Expr::BinaryExpression(ast.binary_expression(
+                        span,
+                        left,
+                        right,
+                        BinaryOperator::Add,
+                    )));
+                }
+            }
+        }
+
+        // Right-nested: `c1 + (c2 + b)`
+        if let Some(c1) = Value::of(ast, binary.left(ast))
+            && c1 != Value::BigInt
+            && let ExprData::BinaryExpression(inner) =
+                ast.expr_data(skip_parentheses(ast, binary.right(ast)))
+            && inner.operator(ast) == BinaryOperator::Add
+            && let Some(c2) = Value::of(ast, inner.left(ast))
+            && c2 != Value::BigInt
+        {
+            let b = inner.right(ast);
+            let sound = matches!(c2, Value::String(_))
+                || (matches!(c1, Value::String(_))
+                    && types::primitive_type(ast, b) == Some(types::PrimitiveType::String));
+            if sound {
+                let mut merged = Wtf8Buf::new();
+                c1.push_string(&mut merged)?;
+                c2.push_string(&mut merged)?;
+                let orig_cost = 1
+                    + constant_length(c1, self.options.booleans)
+                    + constant_length(c2, self.options.booleans);
+                if quoted_length(&merged) <= orig_cost {
+                    let span = node.span(ast);
+                    let value = ast.add_wtf8(&merged);
+                    let raw = ast.empty_utf8();
+                    let left = Expr::StringLiteral(ast.string_literal(span, value, raw));
+                    return Some(Expr::BinaryExpression(ast.binary_expression(
+                        span,
+                        left,
+                        b,
+                        BinaryOperator::Add,
+                    )));
+                }
+            }
+        }
+
+        None
+    }
+
+    /// Folds constant method calls on string literals and restores template
+    /// literals from `.concat(...)` chains.
+    pub(super) fn compress_string_call(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        call: CallExpression,
+    ) -> Option<Expr> {
+        if !self.options.evaluate || !self.options.pristine_globals || call.optional(ast) {
+            return None;
+        }
+        let ExprData::MemberExpression(member) =
+            ast.expr_data(skip_parentheses(ast, call.callee(ast)))
+        else {
+            return None;
+        };
+        if member.optional(ast) {
+            return None;
+        }
+        let method = calls::property_name(ast, member)?;
+        let receiver = skip_parentheses(ast, member.object(ast));
+
+        if method == "concat" {
+            if let Some(folded) =
+                self.fold_constant_string_method(ast, node, call, receiver, method)
+            {
+                return Some(folded);
+            }
+            if self.options.target >= 2015 {
+                return self.concat_to_template(ast, node, call, receiver);
+            }
+            return None;
+        }
+
+        self.fold_constant_string_method(ast, node, call, receiver, method)
+    }
+
+    /// Folds a constant method call on a `StringLiteral` when shorter.
+    fn fold_constant_string_method(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        call: CallExpression,
+        receiver: Expr,
+        method: &str,
+    ) -> Option<Expr> {
+        let ExprData::StringLiteral(literal) = ast.expr_data(receiver) else {
+            return None;
+        };
+        if !matches!(
+            method,
+            "charAt"
+                | "charCodeAt"
+                | "indexOf"
+                | "lastIndexOf"
+                | "slice"
+                | "substring"
+                | "concat"
+                | "startsWith"
+                | "endsWith"
+                | "includes"
+                | "trim"
+                | "toLowerCase"
+                | "toUpperCase"
+        ) {
+            return None;
+        }
+        let s = ast.get_wtf8(literal.value(ast));
+        let arguments = call.arguments(ast);
+        let mut values = Vec::with_capacity(arguments.len());
+        let mut orig_cost = quoted_length(s) + 1 + method.len() + 2;
+        for (i, id) in arguments.iter().enumerate() {
+            let ArgumentData::Expr(arg) = ast.argument_data(ast.get_node_in_sub_range(id)) else {
+                return None;
+            };
+            let value = Value::of(ast, arg)?;
+            if value == Value::BigInt {
+                return None;
+            }
+            if i > 0 {
+                orig_cost += 1;
+            }
+            orig_cost += constant_length(value, self.options.booleans);
+            values.push(value);
+        }
+
+        let result = eval_string_method(s, method, &values)?;
+        let span = node.span(ast);
+        match result {
+            FoldedString::String(out) => {
+                if quoted_length(&out) > orig_cost {
+                    return None;
+                }
+                let value = ast.add_wtf8(&out);
+                let raw = ast.empty_utf8();
+                Some(Expr::StringLiteral(ast.string_literal(span, value, raw)))
+            }
+            FoldedString::Number(n) => {
+                let value = Value::Number(n);
+                if self.cost(value) > orig_cost {
+                    return None;
+                }
+                self.value_expr(ast, span, value)
+            }
+            FoldedString::Boolean(b) => {
+                let value = Value::Boolean(b);
+                if self.cost(value) > orig_cost {
+                    return None;
+                }
+                self.value_expr(ast, span, value)
+            }
+        }
+    }
+
+    /// Rewrites `s.concat(a, b, ...)` on a `StringLiteral` or `TemplateLiteral`
+    /// receiver to a `TemplateLiteral` when evaluation order is preserved and
+    /// the template prints strictly shorter.
+    fn concat_to_template(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        call: CallExpression,
+        receiver: Expr,
+    ) -> Option<Expr> {
+        let arguments = call.arguments(ast);
+        if arguments.is_empty() {
+            // `template.concat()` returns the template string unchanged.
+            if matches!(ast.expr_data(receiver), ExprData::TemplateLiteral(_)) {
+                return Some(receiver);
+            }
+            return None;
+        }
+
+        let mut args = Vec::with_capacity(arguments.len());
+        for id in arguments.iter() {
+            let ArgumentData::Expr(arg) = ast.argument_data(ast.get_node_in_sub_range(id)) else {
+                return None;
+            };
+            args.push(arg);
+        }
+
+        // Verify evaluation-order soundness: `concat` evaluates all arguments
+        // before coercing any of them, while a template literal coerces each
+        // substitution before evaluating the next expression.
+        let mut suffix_pure = true;
+        for &arg in args.iter().rev() {
+            if !suffix_pure && !is_pure_to_string(ast, arg) {
+                return None;
+            }
+            suffix_pure &= self.is_reorder_safe_concat_arg(ast, arg);
+        }
+
+        let mut quasis: Vec<Wtf8Buf> = vec![Wtf8Buf::new()];
+        let mut exprs: Vec<Expr> = Vec::new();
+        let mut orig_overhead = ".concat()".len() + args.len().saturating_sub(1);
+
+        match ast.expr_data(receiver) {
+            ExprData::StringLiteral(literal) => {
+                let s = ast.get_wtf8(literal.value(ast));
+                quasis[0].push_wtf8(s);
+                orig_overhead += quoted_length(s);
+            }
+            ExprData::TemplateLiteral(template) => {
+                orig_overhead += append_template(ast, template, &mut quasis, &mut exprs)?;
+            }
+            _ => return None,
+        }
+
+        for arg in args {
+            if let Some(value) = Value::of(ast, arg)
+                && value != Value::BigInt
+            {
+                value.push_string(quasis.last_mut().unwrap())?;
+                orig_overhead += constant_length(value, self.options.booleans);
+            } else if let ExprData::TemplateLiteral(template) =
+                ast.expr_data(skip_parentheses(ast, arg))
+            {
+                orig_overhead += append_template(ast, template, &mut quasis, &mut exprs)?;
+            } else {
+                if exprs.len() >= MAX_TEMPLATE_EXPRS {
+                    return None;
+                }
+                exprs.push(arg);
+                quasis.push(Wtf8Buf::new());
+            }
+        }
+
+        let span = node.span(ast);
+        if exprs.is_empty() {
+            let text = &quasis[0];
+            if quoted_length(text) >= orig_overhead {
+                return None;
+            }
+            let text: &Wtf8 = text;
+            return self.value_expr(ast, span, Value::String(text.clone_in(ast.allocator())));
+        }
+
+        let mut new_overhead = 2 + 3 * exprs.len();
+        for quasi in &quasis {
+            new_overhead += template_quasi_length(quasi);
+        }
+        if new_overhead >= orig_overhead {
+            return None;
+        }
+
+        let raw = ast.empty_utf8();
+        let last = quasis.len() - 1;
+        let quasi_nodes: Vec<_> = quasis
+            .iter()
+            .enumerate()
+            .map(|(i, text)| {
+                let cooked = ast.add_wtf8(text);
+                ast.template_element(span, cooked, raw, i == last, false)
+            })
+            .collect();
+        let quasis_range = ast.add_sub_range(quasi_nodes);
+        let exprs_range = ast.add_sub_range(exprs);
+        Some(ast.expr_template_literal(span, quasis_range, exprs_range))
+    }
+}
+
+/// Flattens `template` into `(quasis, exprs)` and returns its overhead length
+/// (excluding the lengths of its dynamic expressions).
+fn append_template(
+    ast: &Ast<'_>,
+    template: TemplateLiteral,
+    quasis: &mut Vec<Wtf8Buf>,
+    exprs: &mut Vec<Expr>,
+) -> Option<usize> {
+    let template_exprs = template.expressions(ast);
+    if exprs.len() + template_exprs.len() > MAX_TEMPLATE_EXPRS {
+        return None;
+    }
+    let mut overhead = 2 + 3 * template_exprs.len();
+    let mut expr_iter = template_exprs.iter();
+    for (i, id) in template.quasis(ast).iter().enumerate() {
+        let quasi = ast.get_node_in_sub_range(id);
+        if quasi.is_cooked_undefined(ast) {
+            return None;
+        }
+        let cooked = ast.get_wtf8(quasi.cooked(ast));
+        overhead += template_quasi_length(cooked);
+        if i == 0 {
+            quasis.last_mut().unwrap().push_wtf8(cooked);
+        } else {
+            let mut buf = Wtf8Buf::new();
+            buf.push_wtf8(cooked);
+            quasis.push(buf);
+        }
+        if let Some(expr_id) = expr_iter.next() {
+            exprs.push(ast.get_node_in_sub_range(expr_id));
+        }
+    }
+    Some(overhead)
+}
+
+#[cfg(test)]
+mod tests {
+    use swc_next_allocator::Allocator;
+    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+    use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParseOptions, Parser};
+
+    use crate::{CompressOptions, Minifier, MinifierOptions};
+
+    fn minify_parsed(source: &str, compress: CompressOptions, preserve_parens: bool) -> String {
+        let allocator = Allocator::new();
+        let result = Parser::init(
+            &allocator,
+            source,
+            ParseOptions {
+                preserve_parens,
+                ..ParseOptions::default()
+            },
+            NoTokenParserConfig,
+        )
+        .parse();
+        assert!(result.diagnostics.is_empty());
+        let mut ast = result.ast;
+        let options = MinifierOptions {
+            compress: Some(compress),
+            mangle: None,
+        };
+        Minifier::minify(&mut ast, options);
+        generate(
+            &ast,
+            GeneratorOptions {
+                minify: true,
+                ..GeneratorOptions::default()
+            },
+        )
+        .code
+    }
+
+    fn minify_with(source: &str, compress: CompressOptions) -> String {
+        let output = minify_parsed(source, compress.clone(), false);
+        assert_eq!(minify_parsed(&output, compress, false), output);
+        output
+    }
+
+    fn minify(source: &str) -> String {
+        minify_with(source, CompressOptions::default())
+    }
+
+    #[test]
+    fn string_properties_and_methods() {
+        let unpristine = CompressOptions {
+            pristine_globals: false,
+            ..CompressOptions::default()
+        };
+
+        assert_eq!(
+            minify("function f(){return 'abc'.charAt(0)+'def'.length}"),
+            "function f(){return\"a3\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return '😀'.length}"),
+            "function f(){return 2}"
+        );
+
+        assert_eq!(
+            minify("function f(){return '😀'[0]}"),
+            "function f(){return\"\\uD83D\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return '😀'.charAt(1)}"),
+            "function f(){return\"\\uDE00\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return '😀'.charCodeAt(0)}"),
+            "function f(){return 55357}"
+        );
+
+        assert_eq!(
+            minify("function f(){return 'a😀b'.slice(1,3)}"),
+            "function f(){return\"😀\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return 'a😀b'.indexOf('b')}"),
+            "function f(){return 3}"
+        );
+
+        assert_eq!(
+            minify("function f(){return 'abc'[0]}"),
+            "function f(){return\"a\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return 'abc'['1']}"),
+            "function f(){return\"b\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return 'abc'[-0]}"),
+            "function f(){return\"a\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return 'abc'['01']}"),
+            "function f(){return\"abc\"[\"01\"]}"
+        );
+
+        assert_eq!(
+            minify("function f(){return 'a'[5]}"),
+            "function f(){return\"a\"[5]}"
+        );
+
+        assert_eq!(
+            minify("function f(){return delete 'abc'.length}"),
+            "function f(){return delete\"abc\".length}"
+        );
+
+        assert_eq!(
+            minify("function f(){return 'aba'.lastIndexOf('a')}"),
+            "function f(){return 2}"
+        );
+
+        assert_eq!(
+            minify("function f(){return 'abc'.slice(1,void 0)}"),
+            "function f(){return\"bc\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return 'abc'.substring(2,1)}"),
+            "function f(){return\"b\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return 'abc'.startsWith('ab')}"),
+            "function f(){return!0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return 'abc'.endsWith('c',void 0)}"),
+            "function f(){return!0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return 'abc'.includes('b')}"),
+            "function f(){return!0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return ' \\u00A0a\\uFEFF '.trim()}"),
+            "function f(){return\"a\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return '\\u0085a'.trim()}"),
+            "function f(){return\"\u{85}a\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return 'AbC'.toLowerCase()+'AbC'.toUpperCase()}"),
+            "function f(){return\"abcABC\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return 'İ'.toLowerCase()}"),
+            "function f(){return\"İ\".toLowerCase()}"
+        );
+
+        assert_eq!(
+            minify("function f(){return 'a'.concat(1e20)}"),
+            "function f(){return\"a\".concat(1e20)}"
+        );
+
+        assert_eq!(
+            minify_with("function f(){return 'abc'.length}", unpristine.clone()),
+            "function f(){return 3}"
+        );
+
+        assert_eq!(
+            minify_with("function f(){return 'abc'.charAt(0)}", unpristine),
+            "function f(){return\"abc\".charAt(0)}"
+        );
+    }
+
+    #[test]
+    fn string_add_chains() {
+        assert_eq!(
+            minify("function f(x){return('start '+x)+' suffix '+'more'}"),
+            "function f(x){return\"start \"+x+\" suffix more\"}"
+        );
+
+        assert_eq!(
+            minify_parsed(
+                "function f(x){return('start '+x)+' suffix '+'more'}",
+                CompressOptions::default(),
+                true
+            ),
+            "function f(x){return\"start \"+x+\" suffix more\"}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return('start '+x)+1+'px'}"),
+            "function f(x){return\"start \"+x+\"1px\"}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return 'a'+('b'+x)}"),
+            "function f(x){return\"ab\"+x}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return(x+1)+'b'}"),
+            "function f(x){return x+1+\"b\"}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return 'a'+(1+x)}"),
+            "function f(x){return\"a\"+(1+x)}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return(1+1)+'b'}"),
+            "function f(x){return\"2b\"}"
+        );
+    }
+
+    #[test]
+    fn concat_to_template_literals() {
+        let es5 = CompressOptions {
+            target: 5,
+            ..CompressOptions::default()
+        };
+        let unpristine = CompressOptions {
+            pristine_globals: false,
+            ..CompressOptions::default()
+        };
+
+        assert_eq!(
+            minify("function f(name){return''.concat(name,'-picker-').concat(name,'-clear')}"),
+            "function f(name){return`${name}-picker-${name}-clear`}"
+        );
+
+        assert_eq!(
+            minify("function f(a){return''.concat(a)}"),
+            "function f(a){return`${a}`}"
+        );
+
+        assert_eq!(
+            minify("function f(a,b){return''.concat(a,b)}"),
+            "function f(a,b){return`${a}${b}`}"
+        );
+
+        assert_eq!(
+            minify("function f(a,b){return''.concat(a(),b())}"),
+            "function f(a,b){return\"\".concat(a(),b())}"
+        );
+
+        assert_eq!(
+            minify("function f(a,b){return''.concat(a(),'-',b)}"),
+            "function f(a,b){return`${a()}-${b}`}"
+        );
+
+        assert_eq!(
+            minify("function f(o){let x=1;x=2;return''.concat(o,x)}"),
+            "function f(o){let x=1;return x=2,\"\".concat(o,x)}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return'$'.concat('{',x)}"),
+            "function f(x){return`\\${${x}`}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return'`a`b`c`d`e`f`'.concat(x)}"),
+            "function f(x){return\"`a`b`c`d`e`f`\".concat(x)}"
+        );
+
+        assert_eq!(
+            minify_with("function f(name){return''.concat(name,'-picker-')}", es5),
+            "function f(name){return\"\".concat(name,\"-picker-\")}"
+        );
+
+        assert_eq!(
+            minify_with(
+                "function f(name){return''.concat(name,'-picker-')}",
+                unpristine
+            ),
+            "function f(name){return\"\".concat(name,\"-picker-\")}"
+        );
+    }
+}

@@ -73,6 +73,11 @@ impl<I: Idx> IdSet<I> {
     }
 
     #[inline]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.words.iter().all(|&word| word == 0)
+    }
+
+    #[inline]
     pub(crate) fn contains(&self, id: I) -> bool {
         let (word, bit) = position(id);
         self.words.get(word).is_some_and(|word| word & bit != 0)

@@ -74,6 +74,9 @@ pub(super) struct Collapse {
     namespaces: IdSet<NodeId>,
 }
 
+/// The index of `Math` in [`stable_global_index`].
+pub(super) const MATH_INDEX: usize = 2;
+
 /// Returns the index of `name` if it is a standard global whose reads are
 /// stable when the program does not assign it, with `pristine_globals`.
 ///
@@ -89,7 +92,7 @@ pub(super) fn stable_global_index(name: &[u8]) -> Option<usize> {
     Some(match name {
         b"Object" => 0,
         b"Array" => 1,
-        b"Math" => 2,
+        b"Math" => MATH_INDEX,
         b"JSON" => 3,
         b"Number" => 4,
         b"String" => 5,

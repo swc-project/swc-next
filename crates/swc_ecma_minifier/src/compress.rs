@@ -59,6 +59,7 @@ mod effects;
 mod iife;
 mod inline;
 mod loops;
+mod math;
 mod modern;
 mod order;
 mod parameters;
@@ -66,6 +67,7 @@ mod properties;
 mod reduce;
 mod side_effects;
 mod statements;
+mod strings;
 mod tails;
 mod types;
 mod value;
@@ -174,6 +176,9 @@ struct Candidates {
     /// no binding, assignment, `eval`, or `with` statement can change, each
     /// with the index of its name.
     constructors: FxHashMap<NodeId, usize>,
+    /// Reads of the global `Math` object that no binding, assignment, property
+    /// mutation, `eval`, or `with` statement can change.
+    math_reads: IdSet<NodeId>,
     unused: IdSet<NodeId>,
     /// Names of function declarations that are removed.
     removed_functions: IdSet<NodeId>,
@@ -282,6 +287,9 @@ impl Candidates {
                     PropertyRenames::build(ast, &semantic, props, keep_names);
             }
         }
+        let track_math = options.pristine_globals && (options.evaluate || options.target >= 2016);
+        let track_globals =
+            (options.collapse_vars || track_math) && options.pristine_globals && dynamic.is_empty();
         // The analyses that compare positions in the tree take them from the
         // walk that scans the declarations.
         let positions = (options.conditionals && options.target >= 2020)
@@ -293,8 +301,8 @@ impl Candidates {
             || options.iife_params
             || options.inline
             || options.dead_code
-            || !options.keep_fargs;
-        let track_globals = options.collapse_vars && options.pristine_globals && dynamic.is_empty();
+            || !options.keep_fargs
+            || track_globals;
         let (mut declarations, order) = if positions {
             Declarations::scan(ast, &semantic, options, track_globals)
         } else {
@@ -496,6 +504,8 @@ impl Candidates {
         let mut kept_const_symbols = IdSet::default();
         // Constructor names that the program assigns.
         let mut written_constructors = 0u16;
+        let mut math_written = false;
+        let mut math_candidates = Vec::new();
         let defines = Defines::new(ast, &options.defines);
         let has_define_names = !defines.names.is_empty();
         let has_define_chains = !defines.chains.is_empty();
@@ -546,6 +556,15 @@ impl Candidates {
                             && ast.node_kind(reference.node) == NodeKind::IdentifierReference
                         {
                             candidates.constructors.insert(reference.node, index);
+                        }
+                    }
+                    if track_math && dynamic.is_empty() && name == "Math" {
+                        if reference.flags.is_write() {
+                            math_written = true;
+                        } else if !dynamic.shadows(reference.scope)
+                            && ast.node_kind(reference.node) == NodeKind::IdentifierReference
+                        {
+                            math_candidates.push(reference.node);
                         }
                     }
                     if reference.flags.is_read_only() && !dynamic.shadows(reference.scope) {
@@ -642,6 +661,17 @@ impl Candidates {
         candidates
             .constructors
             .retain(|_, index| written_constructors & (1 << *index) == 0);
+        if !math_candidates.is_empty()
+            && !math_written
+            && declarations.patched_globals & (1 << collapse::MATH_INDEX) == 0
+            && math_candidates
+                .iter()
+                .all(|&node| declarations.safe_global_reads.contains(node))
+        {
+            for node in math_candidates {
+                candidates.math_reads.insert(node);
+            }
+        }
         if let Some(collapse) = collapse {
             collapse.finish(
                 &semantic,
@@ -1331,12 +1361,49 @@ fn quoted_length(text: &Wtf8) -> usize {
             _ => 0,
         })
         .sum();
-    // `\u2028`, `\u2029`, and `\uFEFF` take three bytes in UTF-8.
+    // `\u2028`, `\u2029`, `\uFEFF`, and lone surrogates take three bytes in
+    // WTF-8 and print as six-byte `\uXXXX` escapes.
     let separators = bytes
         .windows(3)
-        .filter(|window| matches!(window, [0xe2, 0x80, 0xa8 | 0xa9] | [0xef, 0xbb, 0xbf]))
+        .filter(|window| {
+            matches!(
+                window,
+                [0xe2, 0x80, 0xa8 | 0xa9] | [0xef, 0xbb, 0xbf] | [0xed, 0xa0..=0xbf, 0x80..=0xbf]
+            )
+        })
         .count();
     bytes.len() + 2 + count(b'"').min(count(b'\'')) + escapes + 3 * separators
+}
+
+/// The printed length of `text` as a template literal quasi (without backticks).
+fn template_quasi_length(text: &Wtf8) -> usize {
+    let bytes = text.as_bytes();
+    let mut extra = 0usize;
+    for (i, &byte) in bytes.iter().enumerate() {
+        extra += match byte {
+            b'`' | b'\\' | b'\r' | 8 | 11 | 12 => 1,
+            0 => {
+                if bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
+                    3
+                } else {
+                    1
+                }
+            }
+            7 | 27 => 3,
+            b'$' if bytes.get(i + 1) == Some(&b'{') => 1,
+            _ => 0,
+        };
+    }
+    let escapes = bytes
+        .windows(3)
+        .filter(|window| {
+            matches!(
+                window,
+                [0xe2, 0x80, 0xa8 | 0xa9] | [0xef, 0xbb, 0xbf] | [0xed, 0xa0..=0xbf, 0x80..=0xbf]
+            )
+        })
+        .count();
+    bytes.len() + extra + 3 * escapes
 }
 
 fn number(ast: &mut Ast<'_>, span: Span, value: f64) -> Expr {
@@ -2680,18 +2747,24 @@ impl Compressor {
         self.value_expr(ast, span, value)
     }
 
-    /// Folds a binary expression whose operands are constant.
+    /// Folds a binary expression whose operands are constant, or merges
+    /// adjacent string constants across an addition chain.
     fn fold_binary(&self, ast: &mut Ast<'_>, node: Expr, binary: BinaryExpression) -> Option<Expr> {
         let operator = binary.operator(ast);
-        let left = Value::of(ast, binary.left(ast))?;
-        let right = Value::of(ast, binary.right(ast))?;
-        let value = Value::binary(ast, operator, left, right)?;
-        let cost = self.cost(left) + binary_operator_cost(operator) + self.cost(right);
-        if self.cost(value) >= cost {
-            return None;
+        if let Some(left) = Value::of(ast, binary.left(ast))
+            && let Some(right) = Value::of(ast, binary.right(ast))
+            && let Some(value) = Value::binary(ast, operator, left, right)
+        {
+            let cost = self.cost(left) + binary_operator_cost(operator) + self.cost(right);
+            if self.cost(value) < cost {
+                let span = node.span(ast);
+                return self.value_expr(ast, span, value);
+            }
         }
-        let span = node.span(ast);
-        self.value_expr(ast, span, value)
+        if operator == BinaryOperator::Add {
+            return self.fold_string_add_chain(ast, node, binary);
+        }
+        None
     }
 
     /// Approximate printed length of the expression `value_expr` builds.
@@ -3742,6 +3815,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                         self.deleted_reads.insert(id);
                     }
                 }
+                if self.options.evaluate
+                    && matches!(ctx.ast.expr_data(argument), ExprData::MemberExpression(_))
+                {
+                    self.deleted_globals.insert(id);
+                }
             }
             UnaryOperator::Typeof => self.mark_reference_position(ctx.ast, node.argument(ctx.ast)),
             _ => {}
@@ -3841,9 +3919,10 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         let ast = &mut *ctx.ast;
         let data = ast.expr_data(node);
         let replacement = match data {
-            ExprData::IdentifierReference(_) | ExprData::MemberExpression(_) => {
-                self.global(ast, node)
-            }
+            ExprData::IdentifierReference(_) => self.global(ast, node),
+            ExprData::MemberExpression(member) => self
+                .global(ast, node)
+                .or_else(|| self.fold_string_member(ast, node, member)),
             ExprData::CallExpression(call) => {
                 let context = if self.options.inline {
                     self.take_context(node.node_id())
@@ -3856,11 +3935,14 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                     let span = node.span(ast);
                     return TraverseAction::ReplaceSkip(undefined(ast, span));
                 }
-                if self.options.inline {
+                let inlined = if self.options.inline {
                     self.compress_call(ast, node, call, context)
                 } else {
                     None
-                }
+                };
+                inlined
+                    .or_else(|| self.compress_math_call(ast, node, call))
+                    .or_else(|| self.compress_string_call(ast, node, call))
             }
             ExprData::ChainExpression(_) => {
                 if self.options.drop_console
@@ -4190,12 +4272,20 @@ impl Compressor {
     /// if any.
     fn compress_expr(&mut self, ast: &mut Ast<'_>, node: Expr, context: Context) -> Option<Expr> {
         match ast.expr_data(node) {
-            ExprData::CallExpression(call) if self.options.inline => {
-                self.compress_call(ast, node, call, context)
+            ExprData::CallExpression(call) => {
+                let inlined = if self.options.inline {
+                    self.compress_call(ast, node, call, context)
+                } else {
+                    None
+                };
+                inlined
+                    .or_else(|| self.compress_math_call(ast, node, call))
+                    .or_else(|| self.compress_string_call(ast, node, call))
             }
-            ExprData::IdentifierReference(_) | ExprData::MemberExpression(_) => {
-                self.global(ast, node)
-            }
+            ExprData::IdentifierReference(_) => self.global(ast, node),
+            ExprData::MemberExpression(member) => self
+                .global(ast, node)
+                .or_else(|| self.fold_string_member(ast, node, member)),
             ExprData::UnaryExpression(unary) => {
                 let operator = unary.operator(ast);
                 self.compress_unary(ast, node, unary, operator, context)
