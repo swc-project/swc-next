@@ -81,7 +81,9 @@ impl Constant {
 #[derive(Clone, Copy)]
 pub(super) enum WrapperBody {
     /// Returns the argument at the given parameter index (`function id(a, b) { return b }`).
-    Param(usize),
+    /// When `keep_trailing` is true, trailing arguments after `index` may have side effects
+    /// and must be preserved before the returned expression (which reduction proved constant).
+    Param { index: usize, keep_trailing: bool },
     /// Returns a compile-time constant (`function c() { return 1 }`, `function noop() {}`).
     Constant(Constant),
 }
@@ -2493,7 +2495,10 @@ impl Reduction {
                     continue;
                 }
                 let body = match candidate.kind {
-                    WrapperKind::Param(index) => WrapperBody::Param(index),
+                    WrapperKind::Param(index) => WrapperBody::Param {
+                        index,
+                        keep_trailing: false,
+                    },
                     WrapperKind::Empty => WrapperBody::Constant(Constant::Undefined),
                     WrapperKind::Expr(expr) => {
                         let Some(value) = self.constant(ast, context, expr) else {
@@ -2557,7 +2562,8 @@ impl Reduction {
                         all_ok = false;
                         break;
                     }
-                    if let WrapperBody::Param(index) = body {
+                    let mut call_body = body;
+                    if let WrapperBody::Param { index, .. } = body {
                         if index >= arguments.len() {
                             missing_param_calls += 1;
                         } else if index + 1 < arguments.len() {
@@ -2585,10 +2591,15 @@ impl Reduction {
                                     all_ok = false;
                                     break;
                                 }
+                            } else {
+                                call_body = WrapperBody::Param {
+                                    index,
+                                    keep_trailing: true,
+                                };
                             }
                         }
                     }
-                    calls.push((use_id, call));
+                    calls.push((use_id, call, call_body));
                 }
                 if !all_ok {
                     remaining.push(candidate);
@@ -2614,7 +2625,7 @@ impl Reduction {
                             continue;
                         }
                     }
-                    WrapperBody::Param(_) if missing_param_calls > 0 => {
+                    WrapperBody::Param { .. } if missing_param_calls > 0 => {
                         let decl_overhead = 20 + name_len;
                         if missing_param_calls.saturating_mul("void 0".len())
                             > missing_param_calls.saturating_mul(name_len + 2) + decl_overhead
@@ -2623,7 +2634,7 @@ impl Reduction {
                             continue;
                         }
                     }
-                    WrapperBody::Param(_) => {}
+                    WrapperBody::Param { .. } => {}
                 }
                 // Accept this wrapper: inline all its direct calls and remove its declaration.
                 self.removed_symbols.insert(candidate.symbol);
@@ -2637,8 +2648,8 @@ impl Reduction {
                     Container::Function(candidate.function),
                     &mut ready,
                 );
-                for (use_id, call) in calls {
-                    self.wrapper_calls.insert(call.node_id(), body);
+                for (use_id, call, call_body) in calls {
+                    self.wrapper_calls.insert(call.node_id(), call_body);
                     self.remove_reference(context, use_id, &mut ready);
                     let arguments = call.arguments(ast);
                     let mut finder = References {
@@ -2647,8 +2658,11 @@ impl Reduction {
                         found: Vec::new(),
                     };
                     let mut reads = Vec::new();
-                    match body {
-                        WrapperBody::Param(index) => {
+                    match call_body {
+                        WrapperBody::Param {
+                            index,
+                            keep_trailing,
+                        } => {
                             if context.options.side_effects {
                                 let pure = |node| self.pure_local_read(ast, context, node);
                                 for i in 0..index.min(arguments.len()) {
@@ -2660,18 +2674,11 @@ impl Reduction {
                                 }
                             }
                             if index + 1 < arguments.len() {
-                                let ArgumentData::Expr(returned) =
-                                    ast.argument_data(arguments.get_node(ast, index).unwrap())
-                                else {
-                                    unreachable!();
-                                };
-                                let returned_const =
-                                    self.constant(ast, context, returned).is_some();
                                 for i in (index + 1)..arguments.len() {
                                     if let ArgumentData::Expr(arg) =
                                         ast.argument_data(arguments.get_node(ast, i).unwrap())
                                     {
-                                        if returned_const {
+                                        if keep_trailing {
                                             if context.options.side_effects {
                                                 let pure =
                                                     |node| self.pure_local_read(ast, context, node);

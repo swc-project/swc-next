@@ -4288,7 +4288,10 @@ impl Compressor {
         let arguments = call.arguments(ast);
         let mut kept_effects = Vec::new();
         let value = match body {
-            reduce::WrapperBody::Param(index) => {
+            reduce::WrapperBody::Param {
+                index,
+                keep_trailing,
+            } => {
                 let arg_count = arguments.len();
                 let returned = if index < arg_count {
                     match ast.argument_data(arguments.get_node(ast, index).unwrap()) {
@@ -4311,7 +4314,7 @@ impl Compressor {
                         }
                     }
                 }
-                if index + 1 < arg_count && Value::of(ast, returned).is_some() {
+                if keep_trailing && index + 1 < arg_count {
                     for i in (index + 1)..arg_count {
                         if let ArgumentData::Expr(arg) =
                             ast.argument_data(arguments.get_node(ast, i).unwrap())
@@ -5345,6 +5348,21 @@ mod tests {
             opts.clone(),
         );
         assert_eq!(out, "function f(){return use((eff(),1),2)}");
+
+        let out = minify_stable(
+            "function f(){function twice(a){return a+a}function id(a){return a}return[id(twice(1),eff()),id(twice(2))]}",
+            opts.clone(),
+        );
+        assert_eq!(
+            out,
+            "function f(){function twice(a){return a+a}return[(eff(),twice(1)),twice(2)]}"
+        );
+
+        let out = minify_stable(
+            "function f(){function id(a){return a}return[id(NaN,eff()),id(Infinity,eff())]}",
+            opts.clone(),
+        );
+        assert_eq!(out, "function f(){return[(eff(),0/0),(eff(),1/0)]}");
 
         let out = minify_stable(
             "function f(x){function id(a,b){return b}return use(id(x),id(x,1))}",
