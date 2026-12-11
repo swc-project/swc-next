@@ -11,7 +11,8 @@
 
 use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{
-    Ast, CallExpression, Expr, ExprData, IdentifierReference, ScopeId, SymbolId, Visit, VisitWith,
+    Ast, CallExpression, Expr, ExprData, IdentifierReference, NodeId, NodeKind, NodeKindData,
+    ScopeId, SymbolId,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
 
@@ -33,36 +34,6 @@ pub(crate) fn direct_eval(ast: &Ast<'_>, call: CallExpression) -> Option<Identif
         return None;
     }
     eval_reference(ast, call.callee(ast))
-}
-
-struct EvalCalls<'a, 'b> {
-    ast: &'b Ast<'a>,
-    semantic: &'b Semantic<'a>,
-    scopes: &'b mut DynamicScopes,
-}
-
-impl<'a> Visit<'a> for EvalCalls<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    fn visit_call_expression(&mut self, call: CallExpression) {
-        if let Some(callee) = direct_eval(self.ast, call)
-            && let Some(id) = self.semantic.reference_of(callee.node_id())
-        {
-            let scope_id = self.semantic.reference(id).scope;
-            let scope = self.semantic.scope(scope_id);
-            // Strict eval creates its own environment for declarations.
-            self.scopes.mark(
-                self.semantic,
-                scope_id,
-                (!scope.flags.strict).then_some(scope.hoist_target),
-            );
-        }
-        call.visit_children_with(self);
-    }
 }
 
 /// Scopes whose names dynamic lookup can observe. Both lists are empty when
@@ -98,11 +69,26 @@ impl DynamicScopes {
                 && ast.get_utf8(entry.reference.name) == "eval"
         });
         if has_eval {
-            ast.root_program().visit_with(&mut EvalCalls {
-                ast,
-                semantic,
-                scopes: &mut scopes,
-            });
+            // Scan the flat node-kind column instead of walking the full AST.
+            // Detached calls have no semantic reference, so `reference_of` filters
+            // them out identically to a tree walk.
+            for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
+                if kind == NodeKind::CallExpression
+                    && let NodeKindData::CallExpression(call) =
+                        ast.kind_data(NodeId::from_usize(index))
+                    && let Some(callee) = direct_eval(ast, call)
+                    && let Some(id) = semantic.reference_of(callee.node_id())
+                {
+                    let scope_id = semantic.reference(id).scope;
+                    let scope = semantic.scope(scope_id);
+                    // Strict eval creates its own environment for declarations.
+                    scopes.mark(
+                        semantic,
+                        scope_id,
+                        (!scope.flags.strict).then_some(scope.hoist_target),
+                    );
+                }
+            }
         }
         if scopes.shadowed.is_empty() {
             return scopes;
@@ -122,10 +108,7 @@ impl DynamicScopes {
     /// of shadowed scopes.
     fn mark(&mut self, semantic: &Semantic<'_>, scope: ScopeId, shadowed: Option<ScopeId>) {
         if self.visible.is_empty() {
-            let count = semantic
-                .iter_scopes()
-                .last()
-                .map_or(0, |entry| entry.id.index() + 1);
+            let count = semantic.iter_scopes().size_hint().1.unwrap_or(0);
             self.visible = vec![false; count];
             self.shadowed = vec![false; count];
         }
