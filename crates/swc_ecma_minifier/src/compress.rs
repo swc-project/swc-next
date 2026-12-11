@@ -8552,4 +8552,15 @@ mod tests {
         let output = minify_stable("function f(x){return ''+x}", &no_mangle);
         assert_eq!(output, "function f(x){return\"\"+x}");
     }
+
+    #[test]
+    fn block_unwrap_module_declarations() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("a: { export default class C {} }", &no_mangle);
+        assert_eq!(output, "a:{export default class C{}}");
+
+        let output = minify_stable("a: { export const x = 1; }", &no_mangle);
+        assert_eq!(output, "a:{export const x=1}");
+    }
 }
