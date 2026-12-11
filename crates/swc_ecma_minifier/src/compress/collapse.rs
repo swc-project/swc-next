@@ -120,6 +120,12 @@ impl Collapse {
         self.stable.contains(read)
     }
 
+    /// Marks a cloned identifier reference as stable when its source read was
+    /// stable.
+    pub(super) fn mark_stable(&mut self, read: NodeId) {
+        self.stable.insert(read);
+    }
+
     /// Records the read of each binding whose initializer can move into it,
     /// and the bindings with a second read that the traversal can remove.
     pub(super) fn set_reads(
