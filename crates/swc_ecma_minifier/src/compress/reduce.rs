@@ -593,6 +593,12 @@ pub(super) struct Declarations {
     /// `collapse::Builder` (an unwritten member object, a call or `new`
     /// callee, a `typeof` operand, or a binary operand).
     pub(super) safe_global_reads: IdSet<NodeId>,
+    /// First enclosing function node directly containing a `typeof` expression
+    /// (stored inline to avoid a `Vec` allocation on single-function files).
+    pub(super) typeof_fn: Option<NodeId>,
+    /// Additional enclosing function nodes directly containing a `typeof`
+    /// expression.
+    pub(super) typeof_functions: Vec<NodeId>,
 }
 
 /// An assignment whose right-hand side survives removal of its target.
@@ -631,6 +637,7 @@ const SCAN_PURE: u16 = 1 << 9;
 const SCAN_TRACK_GLOBALS: u16 = 1 << 10;
 const SCAN_LOOPS: u16 = 1 << 11;
 const SCAN_RETURN_GUARDS: u16 = 1 << 12;
+const SCAN_TYPEOFS: u16 = 1 << 13;
 
 /// Walks the tree for `Declarations::scan`.
 struct Scan<'a, 'b> {
@@ -640,6 +647,7 @@ struct Scan<'a, 'b> {
     flags: u16,
     top_level_state: TopLevelState,
     async_generator: bool,
+    enclosing_fn: Option<NodeId>,
     /// Assignments whose values are unused, pushed in reverse child order on
     /// entering the enclosing expression statement or sequence so each sits on
     /// top when its assignment exits.
@@ -734,16 +742,27 @@ impl Scan<'_, '_> {
         })
     }
 
-    /// Records `String.prototype`, whose methods the program may replace.
+    /// Records `String.prototype` and `Array.prototype` (including
+    /// namespace-qualified accesses such as `globalThis.Array.prototype`),
+    /// whose methods the program may replace.
     #[inline]
-    fn track_string_prototype(&mut self, member: MemberExpression) {
+    fn track_prototype_access(&mut self, member: MemberExpression) {
         let ast = self.ast;
-        if super::calls::property_name(ast, member) == Some("prototype")
-            && let ExprData::IdentifierReference(object) =
-                ast.expr_data(unwrap_parens(ast, member.object(ast)))
-            && ast.get_utf8(object.name(ast)) == "String"
-        {
-            self.declarations.patched_globals |= 1 << super::collapse::STRING_INDEX;
+        if super::calls::property_name(ast, member) == Some("prototype") {
+            let name = match ast.expr_data(unwrap_parens(ast, member.object(ast))) {
+                ExprData::IdentifierReference(object) => Some(ast.get_utf8(object.name(ast))),
+                ExprData::MemberExpression(object) => super::calls::property_name(ast, object),
+                _ => None,
+            };
+            match name {
+                Some("String") => {
+                    self.declarations.patched_globals |= 1 << super::collapse::STRING_INDEX;
+                }
+                Some("Array") => {
+                    self.declarations.patched_globals |= 1 << super::collapse::ARRAY_INDEX;
+                }
+                _ => {}
+            }
         }
     }
 
@@ -1137,11 +1156,14 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         let start = self.order.tick();
         let saved = self.top_level_state;
         let saved_async_gen = self.async_generator;
+        let saved_fn = self.enclosing_fn;
         self.top_level_state = TopLevelState::None;
         self.async_generator = function.r#async(self.ast) && function.generator(self.ast);
+        self.enclosing_fn = Some(function.node_id());
         function.visit_children_with(self);
         self.top_level_state = saved;
         self.async_generator = saved_async_gen;
+        self.enclosing_fn = saved_fn;
         let ast = self.ast;
         if function.function_type(ast) == FunctionType::FunctionDeclaration
             && let Some(binding) = function.id(ast)
@@ -1160,11 +1182,14 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         let start = self.order.tick();
         let saved = self.top_level_state;
         let saved_async_gen = self.async_generator;
+        let saved_fn = self.enclosing_fn;
         self.top_level_state = TopLevelState::None;
         self.async_generator = false;
+        self.enclosing_fn = Some(arrow.node_id());
         arrow.visit_children_with(self);
         self.top_level_state = saved;
         self.async_generator = saved_async_gen;
+        self.enclosing_fn = saved_fn;
         if self.flag(SCAN_INLINE)
             && let ArrowFunctionBodyData::Expr(expr) =
                 self.ast.arrow_function_body_data(arrow.body(self.ast))
@@ -1529,7 +1554,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         let ast = self.ast;
         if self.flag(SCAN_TRACK_GLOBALS) {
             self.track_math_namespace(member);
-            self.track_string_prototype(member);
+            self.track_prototype_access(member);
         }
         self.visit_safe_global_expr(member.object(ast));
         let property = member.property(ast);
@@ -1579,8 +1604,15 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
                     self.declarations.unmark_member_global(ast, member);
                 }
             }
-            UnaryOperator::Typeof if self.flag(SCAN_TRACK_GLOBALS) => {
-                self.declarations.mark_safe_global(ast, argument);
+            UnaryOperator::Typeof => {
+                if self.flag(SCAN_TRACK_GLOBALS) {
+                    self.declarations.mark_safe_global(ast, argument);
+                }
+                if self.flag(SCAN_TYPEOFS)
+                    && let Some(enclosing_fn) = self.enclosing_fn
+                {
+                    self.declarations.record_typeof_fn(enclosing_fn);
+                }
             }
             _ => {}
         }
@@ -1788,6 +1820,9 @@ impl Declarations {
         if track_globals {
             flags |= SCAN_TRACK_GLOBALS;
         }
+        if options.typeofs {
+            flags |= SCAN_TYPEOFS;
+        }
         let mut scan = Scan {
             ast,
             semantic,
@@ -1795,6 +1830,7 @@ impl Declarations {
             flags,
             top_level_state: TopLevelState::None,
             async_generator: false,
+            enclosing_fn: None,
             unused_assignments: Vec::new(),
             math_object: None,
             declarations,
@@ -1802,9 +1838,23 @@ impl Declarations {
         ast.root_program().visit_with(&mut scan);
         debug_assert!(scan.unused_assignments.is_empty());
         debug_assert!(!scan.async_generator);
+        debug_assert!(scan.enclosing_fn.is_none());
         let declarations = scan.declarations;
         debug_assert!(declarations.private_names.is_sorted());
         (declarations, scan.order)
+    }
+
+    #[inline]
+    fn record_typeof_fn(&mut self, enclosing_fn: NodeId) {
+        match self.typeof_fn {
+            None => self.typeof_fn = Some(enclosing_fn),
+            Some(first) if first == enclosing_fn => {}
+            Some(_) => {
+                if self.typeof_functions.last().copied() != Some(enclosing_fn) {
+                    self.typeof_functions.push(enclosing_fn);
+                }
+            }
+        }
     }
 
     #[cold]

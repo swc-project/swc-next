@@ -18,7 +18,7 @@ use swc_next_ecma_ast::{
     NodeKindData, PropertyKeyData,
 };
 
-use super::{Compressor, value::skip_parentheses};
+use super::value::skip_parentheses;
 use crate::id_set::IdSet;
 
 /// A chain of static property reads from an identifier, such as `a.b["c"]`.
@@ -141,23 +141,43 @@ pub(super) fn console_calls(ast: &Ast<'_>, console: &IdSet<NodeId>) -> Vec<NodeI
     calls
 }
 
-impl Compressor {
-    /// Whether `call` calls one of `pure_funcs`. Runs before the callee is
-    /// renamed. An optional call is kept, because it may skip its arguments.
-    pub(super) fn is_pure_call(&self, ast: &Ast<'_>, call: CallExpression) -> bool {
-        let Some(path) = member_path(ast, call.callee(ast)) else {
-            return false;
-        };
-        if path.optional
-            || call.optional(ast)
-            || !self.candidates.pure_roots.contains(path.root.node_id())
-        {
-            return false;
-        }
-        let root = ast.get_utf8(path.root.name(ast));
-        self.options.pure_funcs.iter().any(|callee| {
-            let mut names = callee.split('.');
-            names.next() == Some(root) && names.eq(path.names.iter().copied())
-        })
+/// Whether `call` calls one of `pure_funcs`. Runs before the callee is
+/// renamed. An optional call is kept, because it may skip its arguments.
+fn is_pure_call(
+    ast: &Ast<'_>,
+    pure_roots: &IdSet<NodeId>,
+    pure_funcs: &[String],
+    call: CallExpression,
+) -> bool {
+    let Some(path) = member_path(ast, call.callee(ast)) else {
+        return false;
+    };
+    if path.optional || call.optional(ast) || !pure_roots.contains(path.root.node_id()) {
+        return false;
     }
+    let root = ast.get_utf8(path.root.name(ast));
+    pure_funcs.iter().any(|callee| {
+        let mut names = callee.split('.');
+        names.next() == Some(root) && names.eq(path.names.iter().copied())
+    })
+}
+
+/// Finds the `pure_funcs` calls whose roots are in `pure_roots`.
+///
+/// The arena is scanned once, before mangling renames callees.
+pub(super) fn pure_calls(
+    ast: &Ast<'_>,
+    pure_roots: &IdSet<NodeId>,
+    pure_funcs: &[String],
+) -> IdSet<NodeId> {
+    let mut calls = IdSet::default();
+    for index in 0..ast.node_count() {
+        let node = NodeId::from_usize(index);
+        if let NodeKindData::CallExpression(call) = ast.kind_data(node)
+            && is_pure_call(ast, pure_roots, pure_funcs, call)
+        {
+            calls.insert(node);
+        }
+    }
+    calls
 }

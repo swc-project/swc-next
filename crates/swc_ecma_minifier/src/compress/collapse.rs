@@ -153,6 +153,9 @@ impl SingleWrites {
     }
 }
 
+/// The index of `Array` in [`stable_global_index`].
+pub(super) const ARRAY_INDEX: usize = 1;
+
 /// The index of `Math` in [`stable_global_index`].
 pub(super) const MATH_INDEX: usize = 2;
 
@@ -203,6 +206,10 @@ impl Collapse {
     /// assigns, so code that runs before or after it cannot change it.
     pub(super) fn is_stable(&self, read: NodeId) -> bool {
         self.stable.contains(read)
+    }
+
+    pub(super) fn stable(&self) -> &IdSet<NodeId> {
+        &self.stable
     }
 
     /// Marks a cloned identifier reference as stable when its source read was
@@ -2166,7 +2173,8 @@ impl Compressor {
             _ => {}
         }
         let context = Context::at(ast, expr, flags);
-        self.compress_expr(ast, expr, context).unwrap_or(expr)
+        self.compress_expr(ast, expr, context, flags)
+            .unwrap_or(expr)
     }
 
     /// Compresses an expression whose child was replaced, as its exit hooks
@@ -2184,6 +2192,7 @@ impl Compressor {
             }
             _ => {}
         }
+        let stored = self.node_flags_of(expr.node_id());
         let context = if matches!(
             ast.expr_data(expr),
             ExprData::CallExpression(_) | ExprData::MemberExpression(_)
@@ -2192,8 +2201,8 @@ impl Compressor {
         } else {
             Context::at(ast, expr, flags)
         };
-        let replacement = self.compress_expr(ast, expr, context);
-        self.keep_unnamed(ast, expr, replacement)
+        let replacement = self.compress_expr(ast, expr, context, flags | stored);
+        self.keep_unnamed(ast, expr, replacement, stored)
     }
 }
 

@@ -23,7 +23,7 @@ use std::cmp::Reverse;
 use rustc_hash::FxHashSet;
 use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{
-    AssignmentOperator, Ast, ClassType, Expr, ExprData, FunctionType, NodeId, NodeKind,
+    AssignmentOperator, Ast, AstUtf8, ClassType, Expr, ExprData, FunctionType, NodeId, NodeKind,
     NodeKindData, ScopeId, SymbolId,
 };
 use swc_next_ecma_semantic::{
@@ -43,46 +43,13 @@ const ANNEX_B_FLAG: u32 = 1 << 30;
 /// Bitmask for the raw `SymbolId` index in `OwnSymbol::tagged_id`.
 const ID_MASK: u32 = ANNEX_B_FLAG - 1;
 
-/// Compact per-node slot table sized to the number of allocated slots.
-#[derive(Default)]
-enum NodeSlots {
-    #[default]
-    Empty,
-    U8(Vec<u8>),
-    U16(Vec<u16>),
-    U32(Vec<u32>),
-}
-
-impl NodeSlots {
-    #[inline]
-    fn get(&self, index: usize) -> Option<usize> {
-        match self {
-            Self::Empty => None,
-            Self::U8(slots) => {
-                let slot = *slots.get(index)?;
-                (slot != u8::MAX).then_some(usize::from(slot))
-            }
-            Self::U16(slots) => {
-                let slot = *slots.get(index)?;
-                (slot != u16::MAX).then_some(usize::from(slot))
-            }
-            Self::U32(slots) => {
-                let slot = *slots.get(index)?;
-                (slot != KEPT).then_some(slot as usize)
-            }
-        }
-    }
-}
-
 /// New names for the binding and reference nodes of mangled symbols.
 #[derive(Default)]
 pub(crate) struct Renames {
-    /// Slot of each renamed node, indexed by node id.
-    nodes: NodeSlots,
     /// Slot of each symbol, or `KEPT`.
     slots: Vec<u32>,
-    /// Name of each slot.
-    pub(crate) names: Vec<String>,
+    /// Interned name of each slot.
+    pub(crate) names: Vec<AstUtf8>,
 }
 
 /// Words that cannot name a binding, and names whose bindings behave
@@ -308,19 +275,13 @@ impl<'a> Reserved<'a> {
                 .filter(|name| name.len() >= 4)
                 .collect();
             for entry in semantic.iter_references() {
-                if entry.reference.symbol.is_none() {
-                    let name = ast.get_utf8(entry.reference.name).as_bytes();
-                    if name.len() >= 4 {
-                        set.insert(name);
-                    }
+                if entry.reference.symbol.is_none() && entry.reference.name.len() >= 4 {
+                    set.insert(ast.get_utf8(entry.reference.name).as_bytes());
                 }
             }
             for entry in semantic.iter_symbols() {
-                if slots[entry.id.index()] == KEPT {
-                    let name = ast.get_wtf8(entry.symbol.name).as_bytes();
-                    if name.len() >= 4 {
-                        set.insert(name);
-                    }
+                if slots[entry.id.index()] == KEPT && entry.symbol.name.len() >= 4 {
+                    set.insert(ast.get_wtf8(entry.symbol.name).as_bytes());
                 }
             }
             set
@@ -361,7 +322,7 @@ impl Renames {
     ///
     /// Symbols that dynamic name lookup can see keep their names.
     pub(crate) fn build(
-        ast: &Ast<'_>,
+        ast: &mut Ast<'_>,
         semantic: &Semantic<'_>,
         dynamic: &DynamicScopes,
         options: &MangleOptions,
@@ -625,22 +586,34 @@ impl Renames {
         }
 
         let slot_count = frequencies.len();
-        let nodes = build_node_slots(ast, semantic, &slots, slot_count, &mut reserved);
+        for entry in semantic.iter_references() {
+            if entry.reference.symbol.is_none() && entry.reference.name.len() <= 3 {
+                reserved.insert_short(ast.get_utf8(entry.reference.name).as_bytes());
+            }
+        }
 
         let alphabet = Alphabet::from_source(ast, &renamed_chars);
-        let mut generated = Vec::with_capacity(slot_count);
+        let mut generated_bytes = Vec::with_capacity(slot_count * 2);
+        let mut generated_ends = Vec::with_capacity(slot_count);
         let mut buf = [0u8; 16];
         let mut index = 0;
-        while generated.len() < slot_count {
+        while generated_ends.len() < slot_count {
             let candidate = alphabet.write_name(index, &mut buf);
             index += 1;
             if !reserved.contains(candidate, ast, semantic, options, &slots) {
-                generated.push(
-                    std::str::from_utf8(candidate)
-                        .expect("generated names are ASCII")
-                        .to_owned(),
-                );
+                generated_bytes.extend_from_slice(candidate);
+                generated_ends.push(generated_bytes.len() as u32);
             }
+        }
+        drop(reserved);
+        let mut generated = Vec::with_capacity(slot_count);
+        let mut offset = 0usize;
+        for end in generated_ends {
+            let end = end as usize;
+            let name = std::str::from_utf8(&generated_bytes[offset..end])
+                .expect("generated names are ASCII");
+            generated.push(ast.add_utf8(name));
+            offset = end;
         }
         // The most frequently used slots get the shortest names. Names of the
         // same length go to slots in slot order, so that the symbols at the
@@ -651,7 +624,7 @@ impl Renames {
         } else {
             let mut order: Vec<u32> = (0..slot_count as u32).collect();
             order.sort_by_key(|&slot| Reverse(frequencies[slot as usize]));
-            let mut names = vec![String::new(); slot_count];
+            let mut names = vec![generated[0]; slot_count];
             let mut start = 0;
             while start < generated.len() {
                 let len = generated[start].len();
@@ -661,89 +634,57 @@ impl Renames {
                 }
                 let group = &mut order[start..end];
                 group.sort_unstable();
-                for (&slot, name) in group.iter().zip(&mut generated[start..end]) {
-                    names[slot as usize] = std::mem::take(name);
+                for (&slot, &name) in group.iter().zip(&generated[start..end]) {
+                    names[slot as usize] = name;
                 }
                 start = end;
             }
             names
         };
-        Self {
-            nodes,
-            slots,
-            names,
-        }
+        Self { slots, names }
     }
 
-    /// The slot of a renamed node.
-    #[inline]
-    pub(crate) fn slot(&self, node: NodeId) -> Option<usize> {
-        self.nodes.get(node.index())
-    }
-
-    /// The slot of a renamed symbol. A reference that resolves to the symbol
-    /// has the slot of the symbol, which this reads without the node table.
+    /// The slot of a renamed symbol.
     #[inline]
     pub(crate) fn symbol_slot(&self, symbol: SymbolId) -> Option<usize> {
         let slot = *self.slots.get(symbol.index())?;
         (slot != KEPT).then_some(slot as usize)
     }
-}
 
-/// Builds the compact per-node slot table and records short unresolved
-/// reference names in `reserved` in a single pass over references.
-fn build_node_slots(
-    ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
-    slots: &[u32],
-    slot_count: usize,
-    reserved: &mut Reserved<'_>,
-) -> NodeSlots {
-    let node_count = ast.node_count();
-    if slot_count <= usize::from(u8::MAX) {
-        let mut nodes = vec![u8::MAX; node_count];
-        fill_node_slots(&mut nodes, ast, semantic, slots, reserved, |slot| {
-            slot as u8
-        });
-        NodeSlots::U8(nodes)
-    } else if slot_count <= usize::from(u16::MAX) {
-        let mut nodes = vec![u16::MAX; node_count];
-        fill_node_slots(&mut nodes, ast, semantic, slots, reserved, |slot| {
-            slot as u16
-        });
-        NodeSlots::U16(nodes)
-    } else {
-        let mut nodes = vec![KEPT; node_count];
-        fill_node_slots(&mut nodes, ast, semantic, slots, reserved, |slot| slot);
-        NodeSlots::U32(nodes)
-    }
-}
-
-#[inline]
-fn fill_node_slots<T: Copy>(
-    nodes: &mut [T],
-    ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
-    slots: &[u32],
-    reserved: &mut Reserved<'_>,
-    convert: impl Fn(u32) -> T,
-) {
-    for entry in semantic.iter_declarations() {
-        let slot = slots[entry.declaration.symbol.index()];
-        if slot != KEPT {
-            nodes[entry.declaration.node.index()] = convert(slot);
+    /// Applies the planned renames directly to the AST's binding and reference
+    /// nodes.
+    pub(crate) fn apply(&self, ast: &mut Ast<'_>, semantic: &Semantic<'_>) {
+        if self.names.is_empty() {
+            return;
         }
-    }
-    for entry in semantic.iter_references() {
-        match entry.reference.symbol {
-            Some(symbol) => {
-                let slot = slots[symbol.index()];
-                if slot != KEPT {
-                    nodes[entry.reference.node.index()] = convert(slot);
+        for entry in semantic.iter_declarations() {
+            let slot = self.slots[entry.declaration.symbol.index()];
+            if slot != KEPT {
+                match ast.kind_data(entry.declaration.node) {
+                    NodeKindData::BindingIdentifier(binding) => {
+                        binding.set_name(ast, self.names[slot as usize]);
+                    }
+                    _ => debug_assert!(false, "renamed declaration must be a BindingIdentifier"),
                 }
             }
-            None => {
-                reserved.insert_short(ast.get_utf8(entry.reference.name).as_bytes());
+        }
+        for entry in semantic.iter_references() {
+            if let Some(symbol) = entry.reference.symbol {
+                let slot = self.slots[symbol.index()];
+                if slot != KEPT {
+                    debug_assert!(matches!(
+                        entry.reference.resolution(),
+                        NameResolution::Resolved(_)
+                    ));
+                    match ast.kind_data(entry.reference.node) {
+                        NodeKindData::IdentifierReference(ident) => {
+                            ident.set_name(ast, self.names[slot as usize]);
+                        }
+                        _ => {
+                            debug_assert!(false, "renamed reference must be an IdentifierReference")
+                        }
+                    }
+                }
             }
         }
     }
