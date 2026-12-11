@@ -13,16 +13,17 @@
 //! return f().c.d;
 //! ```
 
-use std::{cell::RefCell, collections::BTreeMap, ops::Bound};
+use std::cell::RefCell;
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentOperator, AssignmentTargetData, Ast,
-    AstUtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class, CommentKind, DeclData,
-    Expr, ExprData, ForStatementInit, ForStatementInitData, ForStatementLeftData, Function, NodeId,
-    NodeKind, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
-    SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, SymbolId, UnaryOperator,
-    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, YieldExpression,
+    AstUtf8, AstWtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class, CommentKind,
+    DeclData, Expr, ExprData, ForStatementInit, ForStatementInitData, ForStatementLeftData,
+    Function, IdentifierReference, LogicalOperator, NodeId, NodeKind, ObjectPropertyKindData,
+    PropertyKey, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Span, Stmt, StmtData,
+    SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind,
+    Visit, VisitWith, YieldExpression,
 };
 use swc_next_ecma_semantic::{
     Declaration, NameResolution, Reference, Semantic, SymbolFlags, scope::ScopeKind,
@@ -30,17 +31,14 @@ use swc_next_ecma_semantic::{
 
 use super::{
     Compressor, ParameterStarts, ScopeInfo,
-    booleans::{self, Context, Flags, TRUTHY, UNUSED},
+    booleans::{self, AND_OPERAND, Context, Flags, NEGATED, TRUTHY, UNUSED},
     effects::may_have_side_effects,
     is_global_var, is_initialized,
     order::TreeOrder,
     statements,
     value::{Value, skip_parentheses},
 };
-use crate::{
-    dynamic::DynamicScopes,
-    id_set::{IdMap, IdSet},
-};
+use crate::{dynamic::DynamicScopes, id_set::IdSet};
 
 /// The bindings and references that `collapse_vars` uses, decided before the
 /// traversal.
@@ -231,23 +229,34 @@ impl Collapse {
     }
 }
 
+/// Classification of a symbol that cannot be read before it is initialized.
+#[derive(Clone, Copy)]
+enum InitializedKind {
+    /// Always initialized, not a `var` (e.g. function declaration or expression name).
+    Plain,
+    /// Parameter or catch binding, initialized from `start` in `scope`.
+    Parameter { start: u32, scope: ScopeId },
+    /// Function-scoped `var` binding (not a parameter or catch binding), with
+    /// its enclosing function or class static block (`None` at module top level).
+    Var { declared_fn: Option<ScopeId> },
+}
+
+#[derive(Clone, Copy)]
+struct InitializedSymbol {
+    symbol: SymbolId,
+    kind: InitializedKind,
+}
+
 /// Collects `Collapse` within the symbol and reference scans of the analysis.
 #[derive(Default)]
 pub(super) struct Builder {
     /// Symbols that a reference writes.
     written: IdSet<SymbolId>,
-    /// Symbols that cannot be read before they are initialized, with the
-    /// tree position from which their reads are initialized, and the
-    /// function of a parameter.
-    initialized: IdMap<SymbolId, (u32, Option<ScopeId>)>,
-    /// The enclosing function or class static block of each `var` name. A
-    /// declarator writes its name without a write reference.
-    vars: IdMap<SymbolId, Option<ScopeId>>,
+    /// Used symbols that cannot be read before they are initialized, whose
+    /// reads become `stable` or `captured` if nothing writes the symbol.
+    initialized_symbols: Vec<InitializedSymbol>,
     /// Symbols whose writes `collapse_vars` can move.
     assignable: IdSet<SymbolId>,
-    /// Reads of initialized symbols, which are stable if nothing writes the
-    /// symbol.
-    reads: Vec<(NodeId, SymbolId, bool)>,
     /// Whether reads of [`stable_global_index`] globals can be stable.
     pristine_globals: bool,
     /// Reads of [`stable_global_index`] globals, with the index of the name.
@@ -264,7 +273,7 @@ impl Builder {
         }
     }
 
-    /// Classifies a symbol with a single declaration that dynamic lookup
+    /// Classifies a used symbol with a single declaration that dynamic lookup
     /// cannot see.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn symbol(
@@ -274,6 +283,7 @@ impl Builder {
         scopes: &ScopeInfo,
         starts: &mut ParameterStarts<'_>,
         symbol: SymbolId,
+        name: AstWtf8,
         flags: SymbolFlags,
         declaration: Declaration,
     ) {
@@ -297,7 +307,7 @@ impl Builder {
                 | SymbolFlags::CLASS_EXPRESSION
                 | SymbolFlags::IMPORT
                 | SymbolFlags::IMPORT_EQUALS,
-        ) && ast.get_wtf8(semantic.symbol(symbol).name).as_bytes() != b"__proto__"
+        ) && (name.len() != 9 || ast.get_wtf8(name).as_bytes() != b"__proto__")
         {
             self.assignable.insert(symbol);
         }
@@ -312,42 +322,39 @@ impl Builder {
         {
             return;
         }
-        let initialized = if declaration
+        let kind = if declaration
             .flags
             .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
         {
-            starts
-                .get(ast, semantic, flags, declaration.scope)
-                .map(|start| (start, Some(declaration.scope)))
+            let Some(start) = starts.get(ast, semantic, flags, declaration.scope) else {
+                return;
+            };
+            InitializedKind::Parameter {
+                start,
+                scope: declaration.scope,
+            }
+        } else if flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR) {
+            InitializedKind::Var {
+                declared_fn: scopes.enclosing_function(declaration.scope),
+            }
         } else {
-            Some((0, None))
+            InitializedKind::Plain
         };
-        if let Some(initialized) = initialized {
-            self.initialized.insert(symbol, initialized);
-        }
-        if flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
-            && !declaration
-                .flags
-                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-        {
-            self.vars
-                .insert(symbol, scopes.enclosing_function(declaration.scope));
-        }
+        self.initialized_symbols
+            .push(InitializedSymbol { symbol, kind });
     }
 
     /// Records a reference.
-    #[allow(clippy::too_many_arguments)]
+    #[inline]
     pub(super) fn reference(
         &mut self,
         ast: &Ast<'_>,
-        order: &TreeOrder,
-        scopes: &ScopeInfo,
         dynamic: &DynamicScopes,
         collapse: &mut Collapse,
         reference: Reference,
         name: Option<&str>,
     ) {
-        if reference.flags.is_read() && dynamic.shadows(reference.scope) {
+        if !dynamic.is_empty() && reference.flags.is_read() && dynamic.shadows(reference.scope) {
             collapse.dynamic.insert(reference.node);
         }
         match reference.resolution() {
@@ -360,7 +367,7 @@ impl Builder {
                 {
                     if reference.flags.is_write() {
                         self.written_globals |= 1 << index;
-                    } else if !dynamic.shadows(reference.scope)
+                    } else if (dynamic.is_empty() || !dynamic.shadows(reference.scope))
                         && ast.node_kind(reference.node) == NodeKind::IdentifierReference
                     {
                         self.global_reads.push((reference.node, index));
@@ -373,16 +380,6 @@ impl Builder {
                     if self.assignable.contains(symbol) {
                         collapse.assignable.insert(reference.node);
                     }
-                } else if reference.flags.is_read()
-                    && self.initialized.get(symbol).is_some_and(|(start, _)| {
-                        *start == 0 || order.extent(reference.node).start >= *start
-                    })
-                {
-                    let captured = self.vars.get(symbol).is_some_and(|&declared_fn| {
-                        let ref_fn = scopes.enclosing_function(reference.scope);
-                        ref_fn.is_some() && ref_fn != declared_fn
-                    });
-                    self.reads.push((reference.node, symbol, captured));
                 }
             }
             NameResolution::Uncertain { .. } => {}
@@ -394,17 +391,25 @@ impl Builder {
     /// `arguments` aliases the parameters of the functions in
     /// `own_arguments` outside strict code, so code that reaches it can
     /// write them.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn finish(
         self,
         semantic: &Semantic<'_>,
+        order: &TreeOrder,
+        scopes: &ScopeInfo,
         dynamic: &DynamicScopes,
         own_arguments: &IdSet<NodeId>,
+        node_count: usize,
         patched_globals: u32,
         safe_global_reads: &IdSet<NodeId>,
         collapse: &mut Collapse,
     ) {
+        let has_globals = dynamic.is_empty() && !self.global_reads.is_empty();
+        if has_globals || !self.initialized_symbols.is_empty() {
+            collapse.stable.grow_to(node_count);
+        }
         // A direct `eval` or a `with` statement can assign any global.
-        if dynamic.is_empty() && !self.global_reads.is_empty() {
+        if has_globals {
             let mut written = self.written_globals | patched_globals;
             for &(node, index) in &self.global_reads {
                 if written & (1 << index) == 0 && !safe_global_reads.contains(node) {
@@ -420,19 +425,50 @@ impl Builder {
                 }
             }
         }
-        for (node, symbol, captured) in self.reads {
-            if self.written.contains(symbol) {
+        for entry in self.initialized_symbols {
+            if self.written.contains(entry.symbol) {
                 continue;
             }
-            if let Some((_, Some(function))) = self.initialized.get(symbol)
-                && own_arguments.contains(semantic.scope(*function).node)
-            {
-                continue;
-            }
-            if captured {
-                collapse.captured.insert(node);
-            } else {
-                collapse.stable.insert(node);
+            match entry.kind {
+                InitializedKind::Plain => {
+                    for &id in semantic.uses(entry.symbol) {
+                        let reference = semantic.reference(id);
+                        if reference.resolution() == NameResolution::Resolved(entry.symbol)
+                            && reference.flags.is_read_only()
+                        {
+                            collapse.stable.insert(reference.node);
+                        }
+                    }
+                }
+                InitializedKind::Parameter { start, scope } => {
+                    if own_arguments.contains(semantic.scope(scope).node) {
+                        continue;
+                    }
+                    for &id in semantic.uses(entry.symbol) {
+                        let reference = semantic.reference(id);
+                        if reference.resolution() == NameResolution::Resolved(entry.symbol)
+                            && reference.flags.is_read_only()
+                            && (start == 0 || order.extent(reference.node).start >= start)
+                        {
+                            collapse.stable.insert(reference.node);
+                        }
+                    }
+                }
+                InitializedKind::Var { declared_fn } => {
+                    for &id in semantic.uses(entry.symbol) {
+                        let reference = semantic.reference(id);
+                        if reference.resolution() == NameResolution::Resolved(entry.symbol)
+                            && reference.flags.is_read_only()
+                        {
+                            let ref_fn = scopes.enclosing_function(reference.scope);
+                            if ref_fn.is_some() && ref_fn != declared_fn {
+                                collapse.captured.insert(reference.node);
+                            } else {
+                                collapse.stable.insert(reference.node);
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -470,8 +506,6 @@ struct Search {
     callee: bool,
     /// Whether the value can suspend its function with `await` or `yield`.
     suspends: bool,
-    /// The nesting depth of the value; see `nesting`.
-    depth: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -491,20 +525,27 @@ enum Target {
 /// always runs it, so one walk finds them all.
 #[derive(Default)]
 pub(super) struct PureReads {
-    reads: FxHashMap<NodeId, (Search, (u32, usize))>,
-    /// The keys in `Buffers::pure` of the values that moved.
-    moved: Vec<(u32, usize)>,
+    reads: FxHashMap<NodeId, (Search, usize)>,
+    /// The indices in `Buffers::pure` of the values that moved.
+    moved: Vec<usize>,
 }
 
 impl Search {
+    #[inline]
     fn matches(&self, ast: &Ast<'_>, expr: Expr) -> bool {
-        let ExprData::IdentifierReference(reference) = ast.expr_data(expr) else {
-            return false;
-        };
         match self.target {
-            Some(Target::Read(node)) => expr.node_id() == node,
-            Some(Target::Name(name)) => ast.get_utf8(reference.name(ast)) == ast.get_utf8(name),
-            Some(Target::Pure) | None => false,
+            None | Some(Target::Pure) => false,
+            Some(Target::Read(node)) => {
+                expr.node_id() == node
+                    && matches!(ast.expr_data(expr), ExprData::IdentifierReference(_))
+            }
+            Some(Target::Name(name)) => {
+                let ExprData::IdentifierReference(reference) = ast.expr_data(expr) else {
+                    return false;
+                };
+                let ref_name = reference.name(ast);
+                ref_name.len() == name.len() && ast.get_utf8(ref_name) == ast.get_utf8(name)
+            }
         }
     }
 }
@@ -524,7 +565,7 @@ enum Walk {
     Fail,
 }
 
-/// Reusable buffers of a statement list scan.
+/// Reusable buffers of a statement list or sequence scan.
 #[derive(Default)]
 pub(super) struct Buffers {
     /// The statements of the list, with merged blocks flattened. Removed
@@ -538,11 +579,16 @@ pub(super) struct Buffers {
     /// Pending values that must run before other code of their target, in
     /// order.
     strict: Vec<Pending>,
-    /// Pending values without side effects and reads, by the offset of
-    /// their read and their item. A target only searches the values whose
-    /// read is in its range, so values whose read comes much later cost
-    /// nothing in each statement before it.
-    pure: BTreeMap<(u32, usize), Pending>,
+    /// Pending values without side effects and reads, stored as
+    /// `(read_span_start, item_index, pending)` and kept sorted by
+    /// `(read_span_start, item_index)` on demand. A target only searches the
+    /// values whose read is in its range, so values whose read comes much
+    /// later cost nothing in each statement before it.
+    pure: Vec<(u32, usize, Pending)>,
+    /// Whether `pure` may not be sorted by `(read_span_start, item_index)`.
+    pure_unsorted: bool,
+    /// Scratch buffer for kept expressions in `collapse_sequence`.
+    kept: Vec<Expr>,
     /// Whether the list is the body of a function, a program, or a class
     /// static block, whose function declarations are initialized when the
     /// scope is entered.
@@ -559,9 +605,18 @@ impl Buffers {
         self.owners.clear();
         self.strict.clear();
         self.pure.clear();
+        self.pure_unsorted = false;
+        self.kept.clear();
         self.uninitialized.clear();
     }
 
+    fn clear_pending(&mut self) {
+        self.strict.clear();
+        self.pure.clear();
+        self.pure_unsorted = false;
+    }
+
+    #[inline]
     fn is_empty(&self) -> bool {
         self.strict.is_empty() && self.pure.is_empty()
     }
@@ -585,7 +640,13 @@ impl Buffers {
                 };
                 match search.target {
                     Some(Target::Read(read)) if !search.strict => {
-                        self.pure.insert((ast.span(read).start, index), pending);
+                        let start = ast.span(read).start;
+                        if let Some(&(last_start, last_index, _)) = self.pure.last()
+                            && (last_start, last_index) > (start, index)
+                        {
+                            self.pure_unsorted = true;
+                        }
+                        self.pure.push((start, index, pending));
                     }
                     _ => self.strict.push(pending),
                 }
@@ -715,11 +776,10 @@ impl Compressor {
                     match ast.expr_data(expression) {
                         ExprData::SequenceExpression(sequence) => {
                             sequence.expressions(ast).iter().any(|id| {
-                                self.pending_assignment(ast, ast.get_node_in_sub_range(id))
-                                    .is_some()
+                                self.is_pending_assignment(ast, ast.get_node_in_sub_range(id))
                             })
                         }
-                        _ => self.pending_assignment(ast, expression).is_some(),
+                        _ => self.is_pending_assignment(ast, expression),
                     }
                 }
                 StmtData::Declaration(declaration) => {
@@ -862,8 +922,7 @@ impl Compressor {
                     let expression = expression_statement.expression(ast);
                     self.push_expression_items(ast, buffers, index, expression);
                 } else {
-                    buffers.strict.clear();
-                    buffers.pure.clear();
+                    buffers.clear_pending();
                 }
             }
         }
@@ -1043,58 +1102,92 @@ impl Compressor {
         target: Expr,
         flags: Flags,
     ) -> Option<Expr> {
+        if buffers.is_empty() {
+            return None;
+        }
         let mut current = target;
         let mut collapsed = false;
         // Values without side effects and reads can only move into a read
         // in `target`: a read in a value that moved into it was searched in
         // the statement of the value. One walk moves them all.
-        let span = ast.span(target.node_id());
-        // A sequence that ends with a value that moved from earlier code has
-        // a span that ends before it starts and does not cover its reads, so
-        // all values are searched.
-        let range = if span.start <= span.end {
-            (
-                Bound::Included((span.start, 0)),
-                Bound::Excluded((span.end, 0)),
-            )
-        } else {
-            (Bound::Unbounded, Bound::Unbounded)
-        };
-        let reads: FxHashMap<_, _> = buffers
-            .pure
-            .range(range)
-            .filter_map(|(&key, pending)| match pending.search.target {
-                Some(Target::Read(read)) => Some((read, (pending.search, key))),
-                _ => None,
-            })
-            .collect();
-        if !reads.is_empty() {
-            let search = Search {
-                target: Some(Target::Pure),
-                value: target,
-                strict: false,
-                callee: true,
-                suspends: false,
-                depth: 0,
+        if !buffers.pure.is_empty() {
+            if buffers.pure_unsorted {
+                buffers
+                    .pure
+                    .sort_unstable_by_key(|&(start, index, _)| (start, index));
+                buffers.pure_unsorted = false;
+            }
+            let span = ast.span(target.node_id());
+            // A sequence that ends with a value that moved from earlier code has
+            // a span that ends before it starts and does not cover its reads, so
+            // all values are searched.
+            let (lo, hi) = if span.start <= span.end {
+                let lo = buffers
+                    .pure
+                    .partition_point(|&(start, _, _)| start < span.start);
+                let hi = lo + buffers.pure[lo..].partition_point(|&(start, _, _)| start < span.end);
+                (lo, hi)
+            } else {
+                (0, buffers.pure.len())
             };
-            // Compressing a sequence again can move values in it.
-            let outer = std::mem::replace(
-                &mut self.collapse_pure,
-                PureReads {
-                    reads,
-                    moved: Vec::new(),
-                },
-            );
-            let walk = self.walk(ast, &search, current, flags);
-            let pure = std::mem::replace(&mut self.collapse_pure, outer);
-            if let Walk::Found(replacement) = walk {
-                collapsed = true;
-                if let Some(replacement) = replacement {
-                    current = replacement;
-                }
-                for key in pure.moved {
-                    if let Some(pending) = buffers.pure.remove(&key) {
+            match hi - lo {
+                0 => {}
+                1 => {
+                    let (_, _, pending) = buffers.pure[lo];
+                    if let Walk::Found(replacement) =
+                        self.walk(ast, &pending.search, current, flags)
+                    {
+                        collapsed = true;
+                        if let Some(replacement) = replacement {
+                            current = replacement;
+                        }
+                        buffers.pure.remove(lo);
                         buffers.items[pending.item] = None;
+                    }
+                }
+                _ => {
+                    let search = Search {
+                        target: Some(Target::Pure),
+                        value: target,
+                        strict: false,
+                        callee: true,
+                        suspends: false,
+                    };
+                    // Compressing a sequence again can move values in it.
+                    let outer = if self.collapse_depth > 0 {
+                        Some(std::mem::take(&mut self.collapse_pure))
+                    } else {
+                        self.collapse_pure.reads.clear();
+                        self.collapse_pure.moved.clear();
+                        None
+                    };
+                    for (offset, &(_, _, pending)) in buffers.pure[lo..hi].iter().enumerate() {
+                        if let Some(Target::Read(read)) = pending.search.target {
+                            self.collapse_pure
+                                .reads
+                                .insert(read, (pending.search, lo + offset));
+                        }
+                    }
+                    let walk = self.walk(ast, &search, current, flags);
+                    if let Walk::Found(replacement) = walk {
+                        collapsed = true;
+                        if let Some(replacement) = replacement {
+                            current = replacement;
+                        }
+                        if !self.collapse_pure.moved.is_empty() {
+                            for &idx in &self.collapse_pure.moved {
+                                let (_, item, _) = &mut buffers.pure[idx];
+                                buffers.items[*item] = None;
+                                *item = usize::MAX;
+                            }
+                            buffers.pure.retain(|&(_, item, _)| item != usize::MAX);
+                        }
+                    }
+                    if let Some(outer) = outer {
+                        self.collapse_pure = outer;
+                    } else {
+                        self.collapse_pure.reads.clear();
+                        self.collapse_pure.moved.clear();
                     }
                 }
             }
@@ -1200,8 +1293,7 @@ impl Compressor {
                 && !collapse
                     .dynamic
                     .contains(skip_parentheses(ast, init).node_id()),
-            suspends: suspends(ast, init),
-            depth: nesting(ast, init),
+            suspends: self.expr_suspends(ast, init),
         }))
     }
 
@@ -1287,15 +1379,15 @@ impl Compressor {
                     && !collapse
                         .dynamic
                         .contains(skip_parentheses(ast, value).node_id()),
-                suspends: suspends(ast, value),
-                depth: nesting(ast, value),
+                suspends: self.expr_suspends(ast, value),
             },
             declarator_item,
         ))
     }
 
-    /// The assignment to a local variable that a later read can take.
-    fn pending_assignment(&self, ast: &Ast<'_>, item: Expr) -> Option<Search> {
+    /// Returns the assigned local identifier reference if `item` is an
+    /// assignment to an assignable local variable without blocking comments.
+    fn assignable_reference(&self, ast: &Ast<'_>, item: Expr) -> Option<IdentifierReference> {
         let ExprData::AssignmentExpression(assignment) = ast.expr_data(skip_parentheses(ast, item))
         else {
             return None;
@@ -1320,13 +1412,26 @@ impl Compressor {
         {
             return None;
         }
+        Some(reference)
+    }
+
+    /// Lightweight check for whether `item` is an assignment to a local
+    /// variable that a later read can take, without walking `item` for
+    /// suspension or nesting depth.
+    #[inline]
+    fn is_pending_assignment(&self, ast: &Ast<'_>, item: Expr) -> bool {
+        self.assignable_reference(ast, item).is_some()
+    }
+
+    /// The assignment to a local variable that a later read can take.
+    fn pending_assignment(&self, ast: &Ast<'_>, item: Expr) -> Option<Search> {
+        let reference = self.assignable_reference(ast, item)?;
         Some(Search {
             target: Some(Target::Name(reference.name(ast))),
             value: item,
             strict: true,
             callee: true,
-            suspends: suspends(ast, item),
-            depth: nesting(ast, item),
+            suspends: self.expr_suspends(ast, item),
         })
     }
 
@@ -1345,19 +1450,34 @@ impl Compressor {
         let expressions = sequence.expressions(ast);
         let count = expressions.len();
         // Most sequences have no assignment to move.
-        if !expressions.iter().take(count - 1).any(|id| {
-            self.pending_assignment(ast, ast.get_node_in_sub_range(id))
-                .is_some()
-        }) {
+        if !expressions
+            .iter()
+            .take(count - 1)
+            .any(|id| self.is_pending_assignment(ast, ast.get_node_in_sub_range(id)))
+        {
             return None;
         }
-        // Moved values can contain sequences, so the buffers are local.
-        let mut buffers = Buffers::default();
+        // Moved values can contain sequences, so taking the scratch buffer
+        // keeps re-entrant calls isolated while reusing capacity otherwise.
+        let mut buffers = std::mem::take(&mut self.collapse_seq_buffers);
+        buffers.clear();
         let mut changed = false;
         let flags = context.flags();
-        for id in expressions.iter() {
+        let unused = flags & UNUSED != 0;
+        let last_flags = if unused {
+            TRUTHY | UNUSED
+        } else if flags & TRUTHY != 0 {
+            TRUTHY
+        } else {
+            0
+        };
+        for (index, id) in expressions.iter().enumerate() {
             let mut item = ast.get_node_in_sub_range(id);
-            let item_flags = booleans::child_flags(ast, node, flags, item);
+            let item_flags = if unused || index + 1 < count {
+                TRUTHY | UNUSED
+            } else {
+                last_flags
+            };
             if let Some(collapsed) = self.collapse_into(ast, &mut buffers, item, item_flags) {
                 changed = true;
                 item = collapsed;
@@ -1365,18 +1485,19 @@ impl Compressor {
             let pending = self.pending_item(ast, &buffers, item);
             buffers.push(ast, Item::Expr(item), 0, pending);
         }
-        if !changed {
-            return None;
-        }
-        let kept: Vec<_> = buffers
-            .items
-            .iter()
-            .filter_map(|item| match item {
-                Some(Item::Expr(expr)) => Some(*expr),
-                _ => None,
-            })
-            .collect();
-        Some(statements::sequence(ast, &kept))
+        let result = if changed {
+            buffers
+                .kept
+                .extend(buffers.items.iter().filter_map(|item| match item {
+                    Some(Item::Expr(expr)) => Some(*expr),
+                    _ => None,
+                }));
+            Some(statements::sequence(ast, &buffers.kept))
+        } else {
+            None
+        };
+        self.collapse_seq_buffers = buffers;
+        result
     }
 
     /// Whether `expr` has no effects that a moved value can observe or
@@ -1389,9 +1510,13 @@ impl Compressor {
             strict: true,
             callee: true,
             suspends,
-            depth: 0,
         };
         self.walk(ast, &search, expr, 0) == Walk::Clean
+    }
+
+    #[inline]
+    fn expr_suspends(&self, ast: &Ast<'_>, expr: Expr) -> bool {
+        self.can_suspend() && suspends(ast, expr)
     }
 
     /// Evaluates `expr` in order in search of the read, and replaces the
@@ -1434,27 +1559,29 @@ impl Compressor {
         // Walks a child that always runs, and applies its replacement.
         macro_rules! visit {
             ($child:expr, $new:ident => $apply:expr) => {
-                visit!(@walk, $child, $new => $apply);
+                visit!(@walk, $child, 0, $new => $apply);
+            };
+            ($child:expr, $child_flags:expr, $new:ident => $apply:expr) => {
+                visit!(@walk, $child, $child_flags, $new => $apply);
             };
             // A `typeof` operand, where a sequence or a conditional must not
             // become a bare reference.
             (reference $child:expr, $new:ident => $apply:expr) => {
-                visit!(@walk_reference, $child, $new => $apply);
+                visit!(@walk_reference, $child, 0, $new => $apply);
             };
             // An optional call callee or template tag, where a replaced
             // member or dynamic reference becomes `(0, value)`.
             (callee $child:expr, $new:ident => $apply:expr) => {
-                visit!(@walk_callee, $child, $new => $apply);
+                visit!(@walk_callee, $child, 0, $new => $apply);
             };
             // A non-optional call callee, where bare `eval` also becomes
             // `(0, eval)` so the call stays indirect.
             (call_callee $child:expr, $new:ident => $apply:expr) => {
-                visit!(@walk_call_callee, $child, $new => $apply);
+                visit!(@walk_call_callee, $child, 0, $new => $apply);
             };
-            (@$method:ident, $child:expr, $new:ident => $apply:expr) => {
+            (@$method:ident, $child:expr, $child_flags:expr, $new:ident => $apply:expr) => {
                 let child = $child;
-                let child_flags = booleans::child_flags(ast, expr, flags, child);
-                match self.$method(ast, search, child, child_flags) {
+                match self.$method(ast, search, child, $child_flags) {
                     Walk::Found(replacement) => {
                         if let Some($new) = replacement {
                             $apply;
@@ -1526,13 +1653,29 @@ impl Compressor {
             | ExprData::Function(_)
             | ExprData::ArrowFunctionExpression(_) => return Walk::Clean,
             ExprData::ParenthesizedExpression(parenthesized) => {
-                visit!(parenthesized.expression(ast), new => parenthesized.set_expression(ast, new));
+                let inner = parenthesized.expression(ast);
+                let child_flags = booleans::child_flags(ast, expr, flags, inner);
+                visit!(inner, child_flags, new => parenthesized.set_expression(ast, new));
             }
             ExprData::SequenceExpression(sequence) => {
                 let expressions = sequence.expressions(ast);
-                for id in expressions.iter() {
+                let count = expressions.len();
+                let unused = flags & UNUSED != 0;
+                let last_flags = if unused {
+                    TRUTHY | UNUSED
+                } else if flags & TRUTHY != 0 {
+                    TRUTHY
+                } else {
+                    0
+                };
+                for (index, id) in expressions.iter().enumerate() {
                     let item = ast.get_node_in_sub_range(id);
-                    visit!(item, new => expressions.replace_slot(ast, id, new));
+                    let item_flags = if unused || index + 1 < count {
+                        TRUTHY | UNUSED
+                    } else {
+                        last_flags
+                    };
+                    visit!(item, item_flags, new => expressions.replace_slot(ast, id, new));
                 }
             }
             ExprData::UnaryExpression(unary) => match unary.operator(ast) {
@@ -1550,8 +1693,11 @@ impl Compressor {
                     }
                     visit!(reference unary.argument(ast), new => unary.set_argument(ast, new));
                 }
-                UnaryOperator::Void | UnaryOperator::LogicalNot => {
+                UnaryOperator::Void => {
                     visit!(unary.argument(ast), new => unary.set_argument(ast, new));
+                }
+                UnaryOperator::LogicalNot => {
+                    visit!(unary.argument(ast), TRUTHY | NEGATED, new => unary.set_argument(ast, new));
                 }
                 // Numeric conversion can call `valueOf`.
                 UnaryOperator::Negate | UnaryOperator::Positive | UnaryOperator::BitwiseNot => {
@@ -1574,11 +1720,20 @@ impl Compressor {
                 }
             }
             ExprData::LogicalExpression(logical) => {
-                visit!(logical.left(ast), new => logical.set_left(ast, new));
+                let left_flags = if flags & TRUTHY != 0 {
+                    match logical.operator(ast) {
+                        LogicalOperator::Or => TRUTHY,
+                        LogicalOperator::And => TRUTHY | AND_OPERAND,
+                        LogicalOperator::NullishCoalescing => AND_OPERAND,
+                    }
+                } else {
+                    0
+                };
+                visit!(logical.left(ast), left_flags, new => logical.set_left(ast, new));
                 maybe!(logical.right(ast));
             }
             ExprData::ConditionalExpression(conditional) => {
-                visit!(conditional.test(ast), new => conditional.set_test(ast, new));
+                visit!(conditional.test(ast), TRUTHY, new => conditional.set_test(ast, new));
                 maybe!(conditional.consequent(ast));
                 maybe!(conditional.alternate(ast));
             }
@@ -1825,25 +1980,47 @@ impl Compressor {
         extra: impl FnOnce(&Search) -> T,
     ) -> Option<(Expr, T)> {
         let depth = self.collapse_depth;
-        let fits = |value: &Search| depth + value.depth <= MAX_DEPTH;
-        if !matches!(search.target, Some(Target::Pure)) {
-            return (search.matches(ast, expr) && fits(search))
-                .then(|| (search.value, extra(search)));
+        match search.target {
+            None => None,
+            Some(Target::Read(node)) => {
+                if expr.node_id() != node
+                    || !matches!(ast.expr_data(expr), ExprData::IdentifierReference(_))
+                    || !fits_nesting(ast, search.value, depth)
+                {
+                    return None;
+                }
+                Some((search.value, extra(search)))
+            }
+            Some(Target::Name(name)) => {
+                let ExprData::IdentifierReference(reference) = ast.expr_data(expr) else {
+                    return None;
+                };
+                let ref_name = reference.name(ast);
+                if ref_name.len() != name.len()
+                    || ast.get_utf8(ref_name) != ast.get_utf8(name)
+                    || !fits_nesting(ast, search.value, depth)
+                {
+                    return None;
+                }
+                Some((search.value, extra(search)))
+            }
+            Some(Target::Pure) => {
+                if !matches!(ast.expr_data(expr), ExprData::IdentifierReference(_)) {
+                    return None;
+                }
+                let pure = &mut self.collapse_pure;
+                if !pure
+                    .reads
+                    .get(&expr.node_id())
+                    .is_some_and(|(value, _)| fits_nesting(ast, value.value, depth))
+                {
+                    return None;
+                }
+                let (value, idx) = pure.reads.remove(&expr.node_id())?;
+                pure.moved.push(idx);
+                Some((value.value, extra(&value)))
+            }
         }
-        if !matches!(ast.expr_data(expr), ExprData::IdentifierReference(_)) {
-            return None;
-        }
-        let pure = &mut self.collapse_pure;
-        if !pure
-            .reads
-            .get(&expr.node_id())
-            .is_some_and(|(value, _)| fits(value))
-        {
-            return None;
-        }
-        let (value, key) = pure.reads.remove(&expr.node_id())?;
-        pure.moved.push(key);
-        Some((value.value, extra(&value)))
     }
 
     /// Whether `expr`, which can be in parentheses, is a read that `search`
@@ -1856,6 +2033,9 @@ impl Compressor {
         expr: Expr,
         refuse: impl Fn(&Search) -> bool,
     ) -> bool {
+        if search.target.is_none() {
+            return false;
+        }
         let expr = skip_parentheses(ast, expr);
         if !matches!(search.target, Some(Target::Pure)) {
             return search.matches(ast, expr) && refuse(search);
@@ -2023,6 +2203,9 @@ impl Compressor {
 /// it, so these comments would print in front of the target.
 fn has_comments(ast: &Ast<'_>, span: Span, start: u32) -> bool {
     let comments = ast.comments();
+    if comments.is_empty() {
+        return false;
+    }
     let first = comments.partition_point(|comment| comment.span.start < span.start);
     if comments
         .get(first)
@@ -2058,6 +2241,9 @@ fn has_comments(ast: &Ast<'_>, span: Span, start: u32) -> bool {
 /// is in `span`, as the code generator recognizes it.
 pub(super) fn has_annotation(ast: &Ast<'_>, span: Span) -> bool {
     let comments = ast.comments();
+    if comments.is_empty() {
+        return false;
+    }
     let first = comments.partition_point(|comment| comment.span.start < span.start);
     comments[first..]
         .iter()
@@ -2125,22 +2311,45 @@ fn is_member(ast: &Ast<'_>, expr: Expr) -> bool {
 /// deeply for a parser. The chain goes on from the value that stays.
 const MAX_DEPTH: u32 = 256;
 
-/// The number of expressions in the longest path of nested expressions in
-/// `expr`, outside nested functions and classes.
-fn nesting(ast: &Ast<'_>, expr: Expr) -> u32 {
+/// Whether placing `expr` at nesting depth `depth` stays within `MAX_DEPTH`
+/// nested expressions outside nested functions and classes.
+fn fits_nesting(ast: &Ast<'_>, expr: Expr, depth: u32) -> bool {
+    if depth >= MAX_DEPTH {
+        return false;
+    }
+    if matches!(
+        ast.expr_data(expr),
+        ExprData::IdentifierReference(_)
+            | ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::RegExpLiteral(_)
+            | ExprData::ThisExpression(_)
+            | ExprData::Super(_)
+            | ExprData::MetaProperty(_)
+            | ExprData::Function(_)
+            | ExprData::ArrowFunctionExpression(_)
+            | ExprData::Class(_)
+    ) {
+        return true;
+    }
     let mut counter = Nesting {
         ast,
         depth: 0,
-        max: 0,
+        limit: MAX_DEPTH - depth,
+        exceeded: false,
     };
     counter.visit_expr(expr);
-    counter.max
+    !counter.exceeded
 }
 
 struct Nesting<'a, 'b> {
     ast: &'b Ast<'a>,
     depth: u32,
-    max: u32,
+    limit: u32,
+    exceeded: bool,
 }
 
 impl<'a> Visit<'a> for Nesting<'a, '_> {
@@ -2151,10 +2360,13 @@ impl<'a> Visit<'a> for Nesting<'a, '_> {
     }
 
     fn visit_expr(&mut self, node: Expr) {
+        if self.exceeded {
+            return;
+        }
         self.depth += 1;
-        self.max = self.max.max(self.depth);
-        // Deeper expressions cannot change whether a value fits.
-        if self.depth <= MAX_DEPTH {
+        if self.depth > self.limit {
+            self.exceeded = true;
+        } else {
             node.visit_children_with(self);
         }
         self.depth -= 1;
@@ -2184,6 +2396,12 @@ impl<'a> Visit<'a> for Suspends<'a, '_> {
 
     fn ast(&self) -> &Ast<'a> {
         self.ast
+    }
+
+    fn visit_expr(&mut self, node: Expr) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
     }
 
     fn visit_function(&mut self, _node: Function) {}
