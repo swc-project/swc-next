@@ -1175,14 +1175,17 @@ impl Compressor {
         }
         let read = match collapse.reads.get(&binding.node_id()) {
             Some(&read) => read,
-            // The second read is the repeated read of a conditional, which
-            // the rewrite removed.
+            // One of the two reads was removed by a branch, comparison, or switch rewrite.
             None => {
-                let &(read, repeated) = collapse.pairs.get(&binding.node_id())?;
-                if !self.removed_reads.borrow().contains(repeated) {
+                let &(first, second) = collapse.pairs.get(&binding.node_id())?;
+                let removed = self.removed_reads.borrow();
+                if removed.contains(second) {
+                    first
+                } else if removed.contains(first) {
+                    second
+                } else {
                     return None;
                 }
-                read
             }
         };
         let start = ast.span(declaration.node_id()).start;

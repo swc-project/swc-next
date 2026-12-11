@@ -25,7 +25,8 @@ use swc_next_ecma_ast::{
 
 use super::{
     Compressor, TypeofRewrite,
-    booleans::same_read,
+    booleans::{Context, same_read},
+    conditionals::not,
     is_undefined_string,
     types::{PrimitiveType, primitive_type},
     value::{Value, skip_parentheses},
@@ -88,6 +89,59 @@ impl Compressor {
             .borrow_mut()
             .push(skip_parentheses(ast, right.operand).node_id());
         Some(Expr::BinaryExpression(binary))
+    }
+
+    /// Rewrites `typeof x == "object" && x !== null` as
+    /// `typeof x == "object" && !!x` (or `... && x` in a truthiness context),
+    /// and `typeof x != "object" || x === null` as
+    /// `typeof x != "object" || !x`, for a local read `x` in
+    /// `local_references`.
+    ///
+    /// Every non-null value whose `typeof` is `"object"` is truthy (including
+    /// with respect to `document.all`, whose `typeof` is `"undefined"`), and
+    /// `null` is falsy. Also matches left-associated chains such as
+    /// `a && typeof x == "object" && x !== null`, where the `typeof` test
+    /// immediately precedes the null comparison.
+    pub(super) fn compress_typeof_null(
+        &self,
+        ast: &mut Ast<'_>,
+        logical: LogicalExpression,
+        context: Context,
+    ) {
+        let operator = logical.operator(ast);
+        let expect_object = match operator {
+            LogicalOperator::And => true,
+            LogicalOperator::Or => false,
+            LogicalOperator::NullishCoalescing => return,
+        };
+        let Some((rhs_operand, not_null)) = null_comparison(ast, logical.right(ast)) else {
+            return;
+        };
+        let Some(typeof_arg) =
+            trailing_typeof_object(ast, logical.left(ast), operator, expect_object)
+        else {
+            return;
+        };
+        if !same_read(
+            ast,
+            &self.candidates.local_references,
+            typeof_arg,
+            rhs_operand,
+        ) {
+            return;
+        }
+        let span = logical.right(ast).span(ast);
+        let replacement = if not_null {
+            if context.truthy {
+                rhs_operand
+            } else {
+                let negated = not(ast, span, rhs_operand);
+                not(ast, span, negated)
+            }
+        } else {
+            not(ast, span, rhs_operand)
+        };
+        logical.set_right(ast, replacement);
     }
 
     /// Rewrites `typeof a == "undefined"` as `"u" < typeof a`, and
@@ -357,4 +411,75 @@ fn nullish_comparison(
         operand,
         matches,
     })
+}
+
+/// Reads `x !== null`, `x != null`, `x === null`, or `x == null` (in either
+/// operand order) and returns `(x, is_not_null)`. Does not match `undefined`.
+fn null_comparison(ast: &Ast<'_>, expr: Expr) -> Option<(Expr, bool)> {
+    let ExprData::BinaryExpression(binary) = ast.expr_data(skip_parentheses(ast, expr)) else {
+        return None;
+    };
+    let not_null = match binary.operator(ast) {
+        BinaryOperator::StrictNotEqual | BinaryOperator::NotEqual => true,
+        BinaryOperator::StrictEqual | BinaryOperator::Equal => false,
+        _ => return None,
+    };
+    let (left, right) = (binary.left(ast), binary.right(ast));
+    if Value::of(ast, right) == Some(Value::Null) {
+        Some((left, not_null))
+    } else if Value::of(ast, left) == Some(Value::Null) {
+        Some((right, not_null))
+    } else {
+        None
+    }
+}
+
+/// Returns the operand `x` if the rightmost test of `expr` (following
+/// left-associated `operator` chains) is `typeof x == "object"` (when
+/// `expect_object` is true) or `typeof x != "object"` (when false), for strict
+/// or loose equality and either operand order.
+fn trailing_typeof_object(
+    ast: &Ast<'_>,
+    mut expr: Expr,
+    operator: LogicalOperator,
+    expect_object: bool,
+) -> Option<Expr> {
+    loop {
+        expr = skip_parentheses(ast, expr);
+        match ast.expr_data(expr) {
+            ExprData::LogicalExpression(logical) if logical.operator(ast) == operator => {
+                expr = logical.right(ast);
+            }
+            ExprData::BinaryExpression(binary) => {
+                let matches_op = match binary.operator(ast) {
+                    BinaryOperator::Equal | BinaryOperator::StrictEqual => expect_object,
+                    BinaryOperator::NotEqual | BinaryOperator::StrictNotEqual => !expect_object,
+                    _ => return None,
+                };
+                if !matches_op {
+                    return None;
+                }
+                let (left, right) = (binary.left(ast), binary.right(ast));
+                let (typeof_expr, string) = if is_typeof(ast, left) {
+                    (left, right)
+                } else if is_typeof(ast, right) {
+                    (right, left)
+                } else {
+                    return None;
+                };
+                if !matches!(ast.expr_data(skip_parentheses(ast, string)), ExprData::StringLiteral(literal)
+                    if ast.get_wtf8(literal.value(ast)).as_bytes() == b"object")
+                {
+                    return None;
+                }
+                let ExprData::UnaryExpression(unary) =
+                    ast.expr_data(skip_parentheses(ast, typeof_expr))
+                else {
+                    return None;
+                };
+                return Some(unary.argument(ast));
+            }
+            _ => return None,
+        }
+    }
 }

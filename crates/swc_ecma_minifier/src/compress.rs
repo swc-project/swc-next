@@ -36,20 +36,23 @@ use swc_next_ecma_ast::{
     FormalParameterItem, FormalParameterItemData, FormalParameterPattern,
     FormalParameterPatternData, FormalParameters, Function, FunctionBody, FunctionType, GetSpan,
     IdentifierReference, IfStatement, LogicalExpression, MemberExpression, MetaProperty,
-    MethodDefinition, NodeId, NodeKind, NodeKindData, ObjectExpression, ObjectPattern,
-    ObjectProperty, ObjectPropertyKind, ObjectPropertyKindData, Program, PropertyDefinition,
-    PropertyKey, PropertyKeyData, PropertyKind, ScopeId, SetSpan, SimpleAssignmentTargetData,
-    SourceType, Span, StaticBlock, Stmt, StmtData, SubRange, Super, SwitchCase, SymbolId,
-    TaggedTemplateExpression, TemplateLiteral, ThisExpression, TraverseAction, TraverseMut,
-    TraverseMutCtx, TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration,
-    VariableDeclarator, VariableKind, Visit, VisitWith, WhileStatement,
+    MethodDefinition, MethodDefinitionKind, NodeId, NodeKind, NodeKindData, ObjectExpression,
+    ObjectPattern, ObjectProperty, ObjectPropertyKind, ObjectPropertyKindData, Program,
+    PropertyDefinition, PropertyKey, PropertyKeyData, PropertyKind, ScopeId, SetSpan,
+    SimpleAssignmentTargetData, SourceType, Span, StaticBlock, Stmt, StmtData, SubRange, Super,
+    SwitchCase, SymbolId, TaggedTemplateExpression, TemplateLiteral, ThisExpression,
+    TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryExpression, UnaryOperator,
+    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, WhileStatement,
 };
 use swc_next_ecma_semantic::{
     AnalyzeOptions, Declaration, NameResolution, Semantic, SymbolFlags, analyze, scope::ScopeKind,
 };
 
 use crate::{
-    CompressOptions, MangleOptions, dynamic::DynamicScopes, id_set::IdSet, mangle::Renames,
+    CompressOptions, MangleOptions,
+    dynamic::DynamicScopes,
+    id_set::{IdMap, IdSet},
+    mangle::Renames,
     mangle_props::PropertyRenames,
 };
 
@@ -63,6 +66,7 @@ mod dead_code;
 mod declarations;
 mod defines;
 mod effects;
+mod equiv;
 mod iife;
 mod inline;
 mod loops;
@@ -216,6 +220,9 @@ struct Candidates {
     /// dynamic lookup. Reading such a binding again right after a read
     /// cannot throw or run code, and resolving it has no effects.
     local_references: IdSet<NodeId>,
+    /// Local identifier references whose binding is initialized and never
+    /// reassigned, safe as a hoisted member assignment base.
+    stable_bases: IdSet<NodeId>,
     /// Reads in `globals` or `inlined`, which most reads are not.
     replaced: IdSet<NodeId>,
     /// Bindings of `const` declarations that cannot become `let`.
@@ -312,7 +319,7 @@ impl Candidates {
             (options.collapse_vars || track_math) && options.pristine_globals && dynamic.is_empty();
         // The analyses that compare positions in the tree take them from the
         // walk that scans the declarations.
-        let positions = (options.conditionals && options.target >= 2020)
+        let positions = options.conditionals
             || options.unused
             || options.reduce_vars
             || options.collapse_vars
@@ -332,12 +339,11 @@ impl Candidates {
             ast,
             &semantic,
             options.directives,
-            options.collapse_vars,
+            options.collapse_vars || options.conditionals,
             &mut candidates.strict_bodies,
             &mut candidates.kept_heritage,
         );
-        let mut collapse = options
-            .collapse_vars
+        let mut collapse = (options.collapse_vars || options.conditionals)
             .then(|| collapse::Builder::new(track_globals));
         let mut starts = ParameterStarts::new(&order, scope_info.len());
         let root_program = ast.root_program().node_id();
@@ -346,6 +352,7 @@ impl Candidates {
         let track_immutable = options.conditionals && options.target >= 2021;
         let track_catch_params = options.unused && options.target >= 2019;
         let find_arguments = options.collapse_vars
+            || options.conditionals
             || options.reduce_funcs
             || options.iife_params
             || options.side_effects
@@ -354,6 +361,7 @@ impl Candidates {
         let mut local_vars: Vec<Option<NodeId>> = Vec::new();
         let mut active_local_vars = 0usize;
         let mut local_var_ref_count = 0usize;
+        let mut lexical_stable = IdMap::default();
         let mut stable_symbols = IdSet::default();
         let mut stable_ref_count = 0usize;
         let mut check_consts = IdSet::default();
@@ -515,6 +523,18 @@ impl Candidates {
             if local_binding {
                 in_function.insert(entry.id);
                 has_in_function = true;
+                if options.conditionals
+                    && flags.contains(SymbolFlags::BLOCK_SCOPED_VAR)
+                    && !uses.is_empty()
+                    && ast.node_kind(semantic.scope(declaration.scope).node)
+                        != NodeKind::SwitchStatement
+                    && let Some(decl) = declarations.statement(entry.id, declaration.node)
+                    && uses
+                        .iter()
+                        .all(|id| !semantic.reference(*id).flags.is_write())
+                {
+                    lexical_stable.insert(entry.id, (declaration.scope, decl.extent.end));
+                }
                 if options.unused && uses.is_empty() {
                     if flags.contains(SymbolFlags::BLOCK_SCOPED_VAR) {
                         unused_lexical.push((entry.symbol.name, declaration.node));
@@ -677,6 +697,14 @@ impl Candidates {
                     if track_local_refs && in_function.contains(symbol) {
                         candidates.local_references.insert(reference.node);
                     }
+                    if options.conditionals
+                        && reference.flags.is_read_only()
+                        && let Some(&(decl_scope, end)) = lexical_stable.get(symbol)
+                        && order.extent(reference.node).start >= end
+                        && !crosses_closure_or_class(&semantic, reference.scope, decl_scope)
+                    {
+                        candidates.stable_bases.insert(reference.node);
+                    }
                 }
                 NameResolution::Uncertain { .. } => {
                     if has_immutable_candidates && reference.flags.is_write() {
@@ -741,6 +769,13 @@ impl Candidates {
                 &declarations.safe_global_reads,
                 &mut candidates.collapse,
             );
+            if options.conditionals {
+                for node in candidates.local_references.iter() {
+                    if candidates.collapse.is_stable(node) {
+                        candidates.stable_bases.insert(node);
+                    }
+                }
+            }
         }
 
         if !defines.chains.is_empty() {
@@ -1039,6 +1074,9 @@ pub(super) fn compress(
         function_tail: Vec::new(),
         contexts,
         async_generators: Vec::new(),
+        derived_classes: Vec::new(),
+        pending_derived_ctor: false,
+        derived_this: Vec::new(),
         removed_reads: RefCell::default(),
         bindings: Vec::new(),
         var_scopes: vec![None],
@@ -1116,6 +1154,14 @@ struct Compressor {
     /// Whether each open function is an async generator; see
     /// `async_generator`.
     async_generators: Vec<bool>,
+    /// Whether each enclosing class has an `extends` clause.
+    derived_classes: Vec<bool>,
+    /// Set on entering a derived class constructor `MethodDefinition`, consumed
+    /// by its `Function` node.
+    pending_derived_ctor: bool,
+    /// Whether each open non-arrow function is a derived class constructor
+    /// (where `this` may be uninitialized before `super()`).
+    derived_this: Vec<bool>,
     /// Repeated reads of local bindings that the conditionals rewrite
     /// removed, for `collapse_vars`; see `Collapse::pairs`.
     removed_reads: RefCell<booleans::RemovedReads>,
@@ -1146,6 +1192,26 @@ struct TypeofRewrite {
     binary: BinaryExpression,
     argument: Expr,
     binding: NodeId,
+}
+
+/// Whether walking up from `scope` to `target` crosses a function, class, or
+/// static block boundary (so code in `scope` could execute before a lexical
+/// declarator in `target`).
+fn crosses_closure_or_class(semantic: &Semantic<'_>, mut scope: ScopeId, target: ScopeId) -> bool {
+    while scope != target {
+        let data = semantic.scope(scope);
+        if matches!(
+            data.kind,
+            ScopeKind::Function | ScopeKind::Class | ScopeKind::StaticBlock
+        ) {
+            return true;
+        }
+        let Some(parent) = data.parent else {
+            return true;
+        };
+        scope = parent;
+    }
+    false
 }
 
 /// Adds the function whose own `arguments` object a reference in `scope`
@@ -3047,9 +3113,13 @@ impl Compressor {
         let list = split.unwrap_or(list);
         let async_generator = self.async_generator();
         let hoist_vars = self.set_var_target();
+        let this_stable = self.this_stable();
         let branches = Branches {
             booleans: self.options.booleans,
+            sequences: self.options.sequences,
             local_references: &self.candidates.local_references,
+            stable_bases: &self.candidates.stable_bases,
+            this_stable,
             removed_reads: &self.removed_reads,
             single_writes: &self.candidates.collapse.single_writes,
             keep_names: (self.options.keep_fn_names, self.options.keep_class_names),
@@ -3119,6 +3189,12 @@ impl Compressor {
     /// it runs.
     fn async_generator(&self) -> bool {
         self.async_generators.last() == Some(&true)
+    }
+
+    /// Whether `this` is guaranteed to be initialized in the current function
+    /// (false inside a derived class constructor and arrows nested in it).
+    pub(super) fn this_stable(&self) -> bool {
+        self.derived_this.last() != Some(&true)
     }
 
     /// Compresses a block that `exit_block_statement` left to the node that
@@ -3544,6 +3620,12 @@ impl Compressor {
                 self.exit_lexical(node.node_id());
                 if self.options.if_return {
                     tails::trim_switch_break(ast, node);
+                    tails::merge_switch_cases(
+                        ast,
+                        node,
+                        &self.candidates.local_references,
+                        &mut self.removed_reads.borrow_mut(),
+                    );
                 }
             }
             StmtData::LabeledStatement(statement) => {
@@ -4021,6 +4103,8 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         self.enter_function_scope(true);
         self.async_generators
             .push(node.r#async(ctx.ast) && node.generator(ctx.ast));
+        let derived = std::mem::take(&mut self.pending_derived_ctor);
+        self.derived_this.push(derived);
         TraverseAction::Continue
     }
 
@@ -4031,6 +4115,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
     ) -> TraverseAction<Function> {
         self.exit_function_scope();
         self.async_generators.pop();
+        self.derived_this.pop();
         TraverseAction::Continue
     }
 
@@ -4132,6 +4217,17 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         {
             node.set_id(ctx.ast, None);
         }
+        self.derived_classes
+            .push(node.super_class(ctx.ast).is_some());
+        TraverseAction::Continue
+    }
+
+    fn exit_class(
+        &mut self,
+        _node: Class,
+        _ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<Class> {
+        self.derived_classes.pop();
         TraverseAction::Continue
     }
 
@@ -4224,11 +4320,25 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         TraverseAction::Continue
     }
 
+    fn enter_method_definition(
+        &mut self,
+        node: MethodDefinition,
+        ctx: &mut TraverseMutCtx<'_, 'ast>,
+    ) -> TraverseAction<MethodDefinition> {
+        if node.kind(ctx.ast) == MethodDefinitionKind::Constructor
+            && self.derived_classes.last() == Some(&true)
+        {
+            self.pending_derived_ctor = true;
+        }
+        TraverseAction::Continue
+    }
+
     fn exit_method_definition(
         &mut self,
         node: MethodDefinition,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<MethodDefinition> {
+        self.pending_derived_ctor = false;
         let ast = &mut *ctx.ast;
         self.rename_property(ast, node.key(ast));
         if self.options.properties {
@@ -4875,6 +4985,9 @@ impl Compressor {
                     .flatten()
             })
             .or_else(|| {
+                if self.options.comparisons {
+                    self.compress_typeof_null(ast, logical, context);
+                }
                 (self.options.booleans && context.unused)
                     .then(|| booleans::flip_unused_logical(ast, node, logical))
                     .flatten()
@@ -5838,6 +5951,36 @@ mod tests {
         }
     }
 
+    fn minify_no_mangle(source: &str) -> String {
+        minify_with_compress(source, CompressOptions::default())
+    }
+
+    fn minify_with_compress(source: &str, compress: CompressOptions) -> String {
+        let run = |input: &str| {
+            let allocator = Allocator::new();
+            let result =
+                Parser::init(&allocator, input, Options::default(), NoTokenParserConfig).parse();
+            assert!(result.diagnostics.is_empty());
+            let mut ast = result.ast;
+            let options = MinifierOptions {
+                compress: Some(compress.clone()),
+                mangle: None,
+            };
+            Minifier::minify(&mut ast, options);
+            generate(
+                &ast,
+                GeneratorOptions {
+                    minify: true,
+                    ..GeneratorOptions::default()
+                },
+            )
+            .code
+        };
+        let output = run(source);
+        assert_eq!(run(&output), output);
+        output
+    }
+
     fn minify_once(source: &str, options: &MinifierOptions) -> String {
         let allocator = Allocator::new();
         let parse_options = Options {
@@ -5875,6 +6018,267 @@ mod tests {
             mangle: None,
         };
         minify_stable(source, &options)
+    }
+
+    #[test]
+    fn conditional_guards() {
+        let output = minify_no_mangle(
+            "function choose(state,gesture){if(state)return\"waiting\";if(!gesture.swipeLength)return\"waiting\";return\"ready\"}",
+        );
+        assert_eq!(
+            output,
+            "function choose(state,gesture){return state||!gesture.swipeLength?\"waiting\":\"ready\"}"
+        );
+
+        let output = minify_no_mangle(
+            "function f(a,b){if(a)return\"waiting\";if(b)return\"waiting\";work()}",
+        );
+        assert_eq!(output, "function f(a,b){if(a||b)return\"waiting\";work()}");
+
+        let output =
+            minify_no_mangle("function f(a,b){return a?\"waiting\":b?\"waiting\":\"ready\"}");
+        assert_eq!(output, "function f(a,b){return a||b?\"waiting\":\"ready\"}");
+
+        let output =
+            minify_no_mangle("function f(a,b){return a?\"waiting\":b?\"ready\":\"waiting\"}");
+        assert_eq!(
+            output,
+            "function f(a,b){return a||!b?\"waiting\":\"ready\"}"
+        );
+
+        let output =
+            minify_no_mangle("function f(a,b){return a?b?\"ready\":\"waiting\":\"waiting\"}");
+        assert_eq!(output, "function f(a,b){return a&&b?\"ready\":\"waiting\"}");
+
+        let output =
+            minify_no_mangle("function f(a,b){return a?b?\"waiting\":\"ready\":\"waiting\"}");
+        assert_eq!(
+            output,
+            "function f(a,b){return a&&!b?\"ready\":\"waiting\"}"
+        );
+
+        let output = minify_no_mangle("function f(a,b){return a?0:b?-0:1}");
+        assert_eq!(output, "function f(a,b){return a?0:b?-0:1}");
+
+        let output = minify_no_mangle("function f(a,b){return a?1n:b?2n:3n}");
+        assert_eq!(output, "function f(a,b){return a?1n:b?2n:3n}");
+
+        let output = minify_no_mangle("function f(a,x,y){return a?0:x+y?1:0}");
+        assert_eq!(output, "function f(a,x,y){return a?0:x+y?1:0}");
+
+        let output =
+            minify_no_mangle("function f(a,b){return a()?\"waiting\":b()?\"ready\":\"waiting\"}");
+        assert_eq!(
+            output,
+            "function f(a,b){return a()||!b()?\"waiting\":\"ready\"}"
+        );
+    }
+
+    #[test]
+    fn switch_case_sharing() {
+        let output = minify_no_mangle(
+            "function f(x){switch(x){case 1:return call();case 2:return call();case 3:return 0}}",
+        );
+        assert_eq!(
+            output,
+            "function f(x){switch(x){case 1:case 2:return call();case 3:return 0}}"
+        );
+
+        let output = minify_no_mangle(
+            "function f(x){switch(x){case 1:return call();case 2:return call();case 3:return call();case 4:return 0}}",
+        );
+        assert_eq!(
+            output,
+            "function f(x){switch(x){case 1:case 2:case 3:return call();case 4:return 0}}"
+        );
+
+        let output = minify_no_mangle("function f(x){switch(x){case 1:a();case 2:a();return 1}}");
+        assert_eq!(
+            output,
+            "function f(x){switch(x){case 1:a();case 2:return a(),1}}"
+        );
+
+        let output = minify_no_mangle(
+            "function f(x){switch(x){case 1:return call();case side():return call();case 3:return 0}}",
+        );
+        assert_eq!(
+            output,
+            "function f(x){switch(x){case 1:case side():return call();case 3:return 0}}"
+        );
+
+        let output = minify_no_mangle(
+            "function f(x){switch(x){case 1:var a=1;return a;case 2:var a=1;return a}}",
+        );
+        assert_eq!(
+            output,
+            "function f(x){switch(x){case 1:var a=1;return a;case 2:var a=1;return a}}"
+        );
+
+        let output =
+            minify_no_mangle("function f(x){switch(x){case 1:a();break;case 2:a();break}}");
+        assert_eq!(output, "function f(x){switch(x){case 1:case 2:a()}}");
+
+        let output = minify_no_mangle(
+            "function f(x){L:for(;;)switch(x){case 1:a();break L;case 2:a();break}}",
+        );
+        assert_eq!(
+            output,
+            "function f(x){L:for(;;)switch(x){case 1:a();break L;case 2:a()}}"
+        );
+
+        let output = minify_no_mangle(
+            "function f(x){let a=[];switch(x){case 1:return a;case 2:return a;case 3:return 0}}",
+        );
+        assert_eq!(
+            output,
+            "function f(x){let a=[];switch(x){case 1:case 2:return a;case 3:return 0}}"
+        );
+
+        let output = minify_no_mangle(
+            "function f(x,__proto__){switch(x){case 1:return{__proto__};case 2:return{__proto__:__proto__}}}",
+        );
+        assert_eq!(
+            output,
+            "function f(x,__proto__){switch(x){case 1:return{__proto__};case 2:return{__proto__:__proto__}}}"
+        );
+    }
+
+    #[test]
+    fn conditional_property_assignments() {
+        let output = minify_no_mangle(
+            "function f(x,obj){x===1?obj.result=1:x===2?obj.result=2:obj.result=0}",
+        );
+        assert_eq!(output, "function f(x,obj){obj.result=x===1?1:x===2?2:0}");
+
+        let output = minify_no_mangle("function f(x){x===1?this.result=1:this.result=0}");
+        assert_eq!(output, "function f(x){this.result=x===1?1:0}");
+
+        let output = minify_no_mangle(
+            "class B extends A{constructor(x){super()?this.result=1:this.result=0}}",
+        );
+        assert_eq!(
+            output,
+            "class B extends A{constructor(x){super()?this.result=1:this.result=0}}"
+        );
+
+        let output = minify_no_mangle("function f(x,obj){x?obj[\"a-b\"]=1:obj[\"a-b\"]=2}");
+        assert_eq!(output, "function f(x,obj){obj[\"a-b\"]=x?1:2}");
+
+        let output = minify_no_mangle("function f(x,obj){x?obj[0]=1:obj[0]=2}");
+        assert_eq!(output, "function f(x,obj){obj[0]=x?1:2}");
+
+        let output =
+            minify_no_mangle("function f(x){const obj={};x?obj.result=1:obj.result=2;return obj}");
+        assert_eq!(
+            output,
+            "function f(x){let obj={};return obj.result=x?1:2,obj}"
+        );
+
+        let output = minify_no_mangle("function f(x,obj){x?obj.result+=1:obj.result+=2}");
+        assert_eq!(output, "function f(x,obj){x?obj.result+=1:obj.result+=2}");
+
+        let output = minify_no_mangle("function f(x,obj){(obj=other)?obj.result=1:obj.result=2}");
+        assert_eq!(
+            output,
+            "function f(x,obj){(obj=other)?obj.result=1:obj.result=2}"
+        );
+
+        let output = minify_no_mangle("function f(x,obj,k){x?obj[k()]=1:obj[k()]=2}");
+        assert_eq!(output, "function f(x,obj,k){x?obj[k()]=1:obj[k()]=2}");
+
+        let output = minify_no_mangle("function f(x){x?g.result=1:g.result=2}");
+        assert_eq!(output, "function f(x){x?g.result=1:g.result=2}");
+
+        let no_collapse = CompressOptions {
+            collapse_vars: false,
+            ..CompressOptions::default()
+        };
+        let output = minify_with_compress(
+            "function f(x,obj){x?obj.result=1:obj.result=2}",
+            no_collapse,
+        );
+        assert_eq!(output, "function f(x,obj){obj.result=x?1:2}");
+    }
+
+    #[test]
+    fn conditional_trailing_effects() {
+        let output = minify_no_mangle("function f(x){if(x){a();done()}else{b();done()}}");
+        assert_eq!(output, "function f(x){x?a():b(),done()}");
+
+        let output = minify_no_mangle("function f(x){return x?(a(),done()):(b(),done())}");
+        assert_eq!(output, "function f(x){return x?a():b(),done()}");
+
+        let output = minify_no_mangle("function f(x){if(x){a();c();done()}else{b();c();done()}}");
+        assert_eq!(output, "function f(x){x?a():b(),c(),done()}");
+
+        let output = minify_no_mangle("function f(x){if(x){a();done()}else{done()}}");
+        assert_eq!(output, "function f(x){x&&a(),done()}");
+
+        let output = minify_no_mangle("function f(x){if(x){done()}else{b();done()}}");
+        assert_eq!(output, "function f(x){x||b(),done()}");
+
+        let output = minify_no_mangle("function f(x){return x?(a(),()=>1):(b(),()=>1)}");
+        assert_eq!(output, "function f(x){return x?(a(),()=>1):(b(),()=>1)}");
+
+        let output = minify_no_mangle("function f(x){return x?(a(),class{}):(b(),class{})}");
+        assert_eq!(
+            output,
+            "function f(x){return x?(a(),class{}):(b(),class{})}"
+        );
+
+        let output = minify_no_mangle("function f(x){let t=[];if(x){a();g(t)}else{b();g(t)}}");
+        assert_eq!(output, "function f(x){x?a():b(),g([])}");
+
+        let output = minify_no_mangle("function f(x,y){let t=[y];if(x){a();g(t)}else{b();g(t)}}");
+        assert_eq!(output, "function f(x,y){let t=[y];x?a():b(),g(t)}");
+    }
+
+    #[test]
+    fn typeof_object_null_checks() {
+        let output = minify_no_mangle("function f(x){return \"object\"==typeof x&&x!==null}");
+        assert_eq!(output, "function f(x){return\"object\"==typeof x&&!!x}");
+
+        let output = minify_no_mangle("function f(x){return typeof x===\"object\"&&x!==null}");
+        assert_eq!(output, "function f(x){return\"object\"==typeof x&&!!x}");
+
+        let output = minify_no_mangle("function f(x){if(typeof x===\"object\"&&x!==null)a()}");
+        assert_eq!(output, "function f(x){\"object\"==typeof x&&x&&a()}");
+
+        let output = minify_no_mangle("function f(x){return typeof x!==\"object\"||x===null}");
+        assert_eq!(output, "function f(x){return\"object\"!=typeof x||!x}");
+
+        let output = minify_no_mangle("function f(x){return typeof x===\"object\"&&x!=null}");
+        assert_eq!(output, "function f(x){return\"object\"==typeof x&&!!x}");
+
+        let output = minify_no_mangle("function f(x){return typeof x!==\"object\"||x==null}");
+        assert_eq!(output, "function f(x){return\"object\"!=typeof x||!x}");
+
+        let output = minify_no_mangle("function f(a,x){return a&&typeof x===\"object\"&&x!==null}");
+        assert_eq!(
+            output,
+            "function f(a,x){return a&&\"object\"==typeof x&&!!x}"
+        );
+
+        let output = minify_no_mangle("function f(x){return typeof x===\"object\"&&a()&&x!==null}");
+        assert_eq!(
+            output,
+            "function f(x){return\"object\"==typeof x&&a()&&x!==null}"
+        );
+
+        let output = minify_no_mangle("function f(){return typeof g===\"object\"&&g!==null}");
+        assert_eq!(output, "function f(){return\"object\"==typeof g&&g!==null}");
+
+        let output = minify_no_mangle("function f(o){return typeof o.x===\"object\"&&o.x!==null}");
+        assert_eq!(
+            output,
+            "function f(o){return\"object\"==typeof o.x&&o.x!==null}"
+        );
+
+        let output = minify_no_mangle("function f(x){return typeof x===\"object\"&&x!==void 0}");
+        assert_eq!(
+            output,
+            "function f(x){return\"object\"==typeof x&&x!==void 0}"
+        );
     }
 
     #[test]
