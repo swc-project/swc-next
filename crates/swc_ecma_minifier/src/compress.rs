@@ -5656,6 +5656,15 @@ mod tests {
             out,
             "function f(v){return(x=>{try{return function(){return this.a}}catch{return x}})(v)}"
         );
+
+        let out = minify_stable(
+            "function f(c){return c?(function g(){return{m:function(){return this.a}}})():null}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(c){return c?{m:function(){return this.a}}:null}"
+        );
     }
 
     #[test]

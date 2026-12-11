@@ -15,15 +15,16 @@
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, Ast, BindingIdentifier,
-    CallExpression, Expr, ExprData, FormalParameterItem, FormalParameterItemData,
-    FormalParameterKind, FormalParameterPatternData, FormalParameters, Function, FunctionBody,
-    FunctionType, NodeId, NodeKindData, ObjectProperty, ScopeId, Span, Stmt, StmtData, SubRange,
-    TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryOperator, Visit, VisitWith,
+    CallExpression, Class, ClassElementData, Expr, ExprData, FormalParameterItem,
+    FormalParameterItemData, FormalParameterKind, FormalParameterPatternData, FormalParameters,
+    Function, FunctionBody, FunctionType, NodeId, NodeKindData, ObjectProperty, ScopeId, Span,
+    Stmt, StmtData, SubRange, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith,
+    UnaryOperator, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
 
 use super::{
-    Compressor, FunctionContext,
+    Compressor,
     reduce::{self, Declarations, Reduction, collect_callable},
     undefined,
     value::{Value, skip_parentheses},
@@ -506,7 +507,12 @@ pub(super) fn function_value(
 }
 
 fn uses_function_context(ast: &Ast<'_>, function: Function) -> bool {
-    let mut finder = FunctionContext { ast, found: false };
+    let mut finder = InlineContext {
+        ast,
+        root: function.node_id(),
+        own_context: true,
+        found: false,
+    };
     function.visit_with(&mut finder);
     finder.found
 }
@@ -854,6 +860,108 @@ impl<'a> Visit<'a> for Nested<'a, '_> {
         ) {
             self.depth -= 1;
         }
+    }
+}
+
+/// Finds `this`, `arguments`, `super`, and `new.target` in a function's own
+/// context (matching `ArrowContext`), as well as direct `eval` calls and the
+/// names `await` and `yield` anywhere inside the function (matching `Names`).
+struct InlineContext<'a, 'b> {
+    ast: &'b Ast<'a>,
+    root: NodeId,
+    own_context: bool,
+    found: bool,
+}
+
+impl<'a> Visit<'a> for InlineContext<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn visit_function(&mut self, node: Function) {
+        if self.found {
+            return;
+        }
+        if node.node_id() == self.root {
+            node.visit_children_with(self);
+            return;
+        }
+        let prev = self.own_context;
+        self.own_context = false;
+        node.visit_children_with(self);
+        self.own_context = prev;
+    }
+
+    fn visit_class(&mut self, node: Class) {
+        if self.found {
+            return;
+        }
+        let ast = self.ast;
+        for id in node.decorators(ast).iter() {
+            ast.get_node_in_sub_range(id).visit_with(self);
+        }
+        if let Some(super_class) = node.super_class(ast) {
+            super_class.visit_with(self);
+        }
+        for id in node.body(ast).body(ast).iter() {
+            match ast.class_element_data(ast.get_node_in_sub_range(id)) {
+                ClassElementData::MethodDefinition(method) => {
+                    for id in method.decorators(ast).iter() {
+                        ast.get_node_in_sub_range(id).visit_with(self);
+                    }
+                    if method.computed(ast) {
+                        method.key(ast).visit_with(self);
+                    }
+                    method.value(ast).visit_with(self);
+                }
+                ClassElementData::PropertyDefinition(property) => {
+                    for id in property.decorators(ast).iter() {
+                        ast.get_node_in_sub_range(id).visit_with(self);
+                    }
+                    if property.computed(ast) {
+                        property.key(ast).visit_with(self);
+                    }
+                    if let Some(value) = property.value(ast) {
+                        let prev = self.own_context;
+                        self.own_context = false;
+                        value.visit_with(self);
+                        self.own_context = prev;
+                    }
+                }
+                ClassElementData::StaticBlock(block) => {
+                    let prev = self.own_context;
+                    self.own_context = false;
+                    block.visit_with(self);
+                    self.own_context = prev;
+                }
+                ClassElementData::TsMethodDefinition(_) | ClassElementData::TsIndexSignature(_) => {
+                }
+            }
+        }
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        if self.found {
+            return;
+        }
+        self.found = match node {
+            NodeKindData::ThisExpression(_)
+            | NodeKindData::Super(_)
+            | NodeKindData::MetaProperty(_) => self.own_context,
+            NodeKindData::CallExpression(call) => {
+                crate::dynamic::direct_eval(self.ast, call).is_some()
+            }
+            NodeKindData::IdentifierReference(reference) => {
+                let name = self.ast.get_utf8(reference.name(self.ast));
+                matches!(name, "await" | "yield") || (self.own_context && name == "arguments")
+            }
+            NodeKindData::BindingIdentifier(binding) => {
+                matches!(self.ast.get_utf8(binding.name(self.ast)), "await" | "yield")
+            }
+            _ => false,
+        };
     }
 }
 
