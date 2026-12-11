@@ -20361,6 +20361,14 @@ mod tests {
         check!(comments[0], 7, 14, Leading, 21);
         check!(comments[1], 15, 19, Trailing, 7);
 
+        let comments = parse_comments("import(`x` /* a */)", Lang::Js);
+        assert_eq!(comments.len(), 1);
+        check!(comments[0], 11, 18, Trailing, 10);
+
+        let comments = parse_comments("import(`${y}x` /* a */)", Lang::Js);
+        assert_eq!(comments.len(), 1);
+        check!(comments[0], 15, 22, Trailing, 14);
+
         let comments = parse_comments("f(/* a */ // b\n x)", Lang::Js);
         assert_eq!(comments.len(), 2);
         check!(comments[0], 2, 9, Leading, 16);
