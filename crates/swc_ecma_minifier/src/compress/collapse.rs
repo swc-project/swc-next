@@ -1379,7 +1379,12 @@ impl Compressor {
                             && let PropertyKeyData::Expr(key) =
                                 ast.property_key_data(member.property(ast))
                         {
-                            visit!(key, new => member.set_property(ast, PropertyKey::Expr(new)));
+                            visit!(key, new => {
+                                member.set_property(ast, PropertyKey::Expr(new));
+                                if self.options.properties {
+                                    super::properties::member(ast, member);
+                                }
+                            });
                         }
                         if compound {
                             effect!();
@@ -1532,15 +1537,34 @@ impl Compressor {
                             if let PropertyKeyData::Expr(key) =
                                 ast.property_key_data(property.key(ast))
                             {
-                                visit!(key, new => property.set_key(ast, PropertyKey::Expr(new)));
+                                visit!(key, new => {
+                                    property.set_key(ast, PropertyKey::Expr(new));
+                                    if self.options.properties {
+                                        super::properties::object_property(ast, property);
+                                    }
+                                    super::update_shorthand(
+                                        ast,
+                                        property,
+                                        self.options.target >= 2015,
+                                    );
+                                });
                                 // `ToPropertyKey` can call user code.
-                                if Value::of(ast, key).is_none() {
+                                if property.computed(ast)
+                                    && matches!(
+                                        ast.property_key_data(property.key(ast)),
+                                        PropertyKeyData::Expr(key) if Value::of(ast, key).is_none()
+                                    )
+                                {
                                     effect!();
                                 }
                             }
                             visit!(property.value(ast), new => {
                                 property.set_value(ast, new);
-                                property.set_shorthand(ast, false);
+                                super::update_shorthand(
+                                    ast,
+                                    property,
+                                    self.options.target >= 2015,
+                                );
                             });
                         }
                         // Spread runs getters.
