@@ -21,8 +21,8 @@ use swc_next_allocator::{
     wtf8::{Wtf8, Wtf8Buf},
 };
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, BinaryExpression, BinaryOperator, CallExpression, Expr, ExprData, GetSpan,
-    MemberExpression, PropertyKeyData, TemplateLiteral,
+    Argument, ArgumentData, Ast, BinaryExpression, BinaryOperator, CallExpression, Expr, ExprData,
+    GetSpan, MemberExpression, PropertyKeyData, SubRange, TemplateLiteral,
 };
 
 use super::{
@@ -590,6 +590,207 @@ impl Compressor {
         self.fold_constant_string_method(ast, node, call, receiver, method)
     }
 
+    /// Folds `[...].join(sep)` on array literals when `Array.prototype` is
+    /// pristine:
+    /// - folds all-constant arrays into a single string literal when shorter,
+    /// - merges adjacent constant elements in mixed arrays when shorter, and
+    /// - drops redundant default `","` / `void 0` separator arguments.
+    pub(super) fn compress_array_join(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        call: CallExpression,
+    ) -> Option<Expr> {
+        if !self.options.evaluate
+            || !self.options.pristine_globals
+            || self.candidates.array_prototype_used
+            || call.optional(ast)
+        {
+            return None;
+        }
+        let ExprData::MemberExpression(member) =
+            ast.expr_data(skip_parentheses(ast, call.callee(ast)))
+        else {
+            return None;
+        };
+        if member.optional(ast) || calls::property_name(ast, member) != Some("join") {
+            return None;
+        }
+        let ExprData::ArrayExpression(array) =
+            ast.expr_data(skip_parentheses(ast, member.object(ast)))
+        else {
+            return None;
+        };
+        let arguments = call.arguments(ast);
+        let (sep, sep_cost, drop_default_arg) = match arguments.len() {
+            0 => (Wtf8Buf::from_str(","), 0usize, false),
+            1 => {
+                let arg = ast.get_node_in_sub_range(arguments.iter().next()?);
+                let ArgumentData::Expr(expr) = ast.argument_data(arg) else {
+                    return None;
+                };
+                let value = Value::of(ast, expr)?;
+                if value == Value::BigInt {
+                    return None;
+                }
+                let cost = constant_length(value, self.options.booleans);
+                if value == Value::Undefined {
+                    (Wtf8Buf::from_str(","), cost, true)
+                } else {
+                    let mut buf = Wtf8Buf::new();
+                    value.push_string(&mut buf)?;
+                    let is_default = buf.as_bytes() == b",";
+                    (buf, cost, is_default)
+                }
+            }
+            _ => return None,
+        };
+
+        let raw_elements = array.elements(ast);
+        let mut has_spread = false;
+        let mut has_dynamic = false;
+        enum JoinItem {
+            Const {
+                text: Wtf8Buf,
+                cost: usize,
+                elision: bool,
+                orig: Option<Argument>,
+            },
+            Dynamic(Option<Argument>),
+        }
+        let mut items = Vec::with_capacity(raw_elements.len());
+        for id in raw_elements.iter() {
+            let elem = ast.get_node_in_sub_range(id);
+            match elem {
+                None => items.push(JoinItem::Const {
+                    text: Wtf8Buf::new(),
+                    cost: 0,
+                    elision: true,
+                    orig: None,
+                }),
+                Some(arg) => match ast.argument_data(arg) {
+                    ArgumentData::SpreadElement(_) => {
+                        has_spread = true;
+                        break;
+                    }
+                    ArgumentData::Expr(expr) => {
+                        if let Some(value) = Value::of(ast, expr)
+                            && value != Value::BigInt
+                        {
+                            let mut text = Wtf8Buf::new();
+                            if !matches!(value, Value::Undefined | Value::Null) {
+                                value.push_string(&mut text)?;
+                            }
+                            items.push(JoinItem::Const {
+                                text,
+                                cost: constant_length(value, self.options.booleans),
+                                elision: false,
+                                orig: Some(arg),
+                            });
+                        } else {
+                            has_dynamic = true;
+                            items.push(JoinItem::Dynamic(Some(arg)));
+                        }
+                    }
+                },
+            }
+        }
+
+        if has_spread {
+            if drop_default_arg {
+                call.set_arguments(ast, SubRange::empty());
+            }
+            return None;
+        }
+
+        let span = node.span(ast);
+        if !has_dynamic {
+            let mut orig_cost = 9 + sep_cost;
+            if items.len() > 1 {
+                orig_cost += items.len() - 1;
+            }
+            if matches!(items.last(), Some(JoinItem::Const { elision: true, .. })) {
+                orig_cost += 1;
+            }
+            let mut joined = Wtf8Buf::new();
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    joined.push_wtf8(&sep);
+                }
+                if let JoinItem::Const { text, cost, .. } = item {
+                    orig_cost += *cost;
+                    joined.push_wtf8(text);
+                }
+            }
+            if quoted_length(&joined) <= orig_cost {
+                let value = ast.add_wtf8(&joined);
+                let raw = ast.empty_utf8();
+                return Some(Expr::StringLiteral(ast.string_literal(span, value, raw)));
+            }
+            if drop_default_arg {
+                call.set_arguments(ast, SubRange::empty());
+            }
+            return None;
+        }
+
+        let mut merged_any = false;
+        let mut new_elements: Vec<Option<Argument>> = Vec::with_capacity(items.len());
+        let mut i = 0;
+        while i < items.len() {
+            if !matches!(items[i], JoinItem::Const { .. }) {
+                if let JoinItem::Dynamic(arg) = items[i] {
+                    new_elements.push(arg);
+                }
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < items.len() && matches!(items[i], JoinItem::Const { .. }) {
+                i += 1;
+            }
+            let run_len = i - start;
+            if run_len >= 2 {
+                let mut run_cost = run_len - 1;
+                if i == items.len() && matches!(items[i - 1], JoinItem::Const { elision: true, .. })
+                {
+                    run_cost += 1;
+                }
+                let mut merged = Wtf8Buf::new();
+                for (offset, item) in items[start..i].iter().enumerate() {
+                    if offset > 0 {
+                        merged.push_wtf8(&sep);
+                    }
+                    if let JoinItem::Const { text, cost, .. } = item {
+                        run_cost += *cost;
+                        merged.push_wtf8(text);
+                    }
+                }
+                if quoted_length(&merged) <= run_cost {
+                    let value = ast.add_wtf8(&merged);
+                    let raw = ast.empty_utf8();
+                    let lit = Expr::StringLiteral(ast.string_literal(span, value, raw));
+                    new_elements.push(Some(Argument::Expr(lit)));
+                    merged_any = true;
+                    continue;
+                }
+            }
+            for item in &items[start..i] {
+                if let JoinItem::Const { orig, .. } = item {
+                    new_elements.push(*orig);
+                }
+            }
+        }
+
+        if merged_any {
+            let range = ast.add_sub_range(new_elements);
+            array.set_elements(ast, range);
+        }
+        if drop_default_arg {
+            call.set_arguments(ast, SubRange::empty());
+        }
+        None
+    }
+
     /// Folds a constant method call on a `StringLiteral` when shorter.
     fn fold_constant_string_method(
         &self,
@@ -1111,6 +1312,84 @@ mod tests {
                 unpristine
             ),
             "function f(name){return\"\".concat(name,\"-picker-\")}"
+        );
+    }
+
+    #[test]
+    fn array_literal_join() {
+        let unpristine = CompressOptions {
+            pristine_globals: false,
+            ..CompressOptions::default()
+        };
+
+        assert_eq!(
+            minify("function f(){return['a','b','c'].join('-')}"),
+            "function f(){return\"a-b-c\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return['a','b'].join()}"),
+            "function f(){return\"a,b\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return['a','b'].join(void 0)}"),
+            "function f(){return\"a,b\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return[1,null,void 0,,!0,'x'].join('|')}"),
+            "function f(){return\"1||||true|x\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return[].join('-')}"),
+            "function f(){return\"\"}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return[x,'a','b'].join('-')}"),
+            "function f(x){return[x,\"a-b\"].join(\"-\")}"
+        );
+
+        assert_eq!(
+            minify("function f(x,y){return[x,y].join(',')}"),
+            "function f(x,y){return[x,y].join()}"
+        );
+
+        assert_eq!(
+            minify("function f(x,y){return[x,y].join(void 0)}"),
+            "function f(x,y){return[x,y].join()}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return[...x].join(',')}"),
+            "function f(x){return[...x].join()}"
+        );
+
+        assert_eq!(
+            minify("function f(){return[,,,].join('very-long-separator')}"),
+            "function f(){return[,,,].join(\"very-long-separator\")}"
+        );
+
+        assert_eq!(
+            minify("function f(x){return['a','b'].join(x)}"),
+            "function f(x){return[\"a\",\"b\"].join(x)}"
+        );
+
+        assert_eq!(
+            minify("function f(){return[1n,2n].join(',')}"),
+            "function f(){return[1n,2n].join()}"
+        );
+
+        assert_eq!(
+            minify("Array.prototype.join=g;function f(){return['a','b'].join('-')}"),
+            "function f(){return[\"a\",\"b\"].join(\"-\")}Array.prototype.join=g;"
+        );
+
+        assert_eq!(
+            minify_with("function f(){return['a','b'].join('-')}", unpristine),
+            "function f(){return[\"a\",\"b\"].join(\"-\")}"
         );
     }
 }

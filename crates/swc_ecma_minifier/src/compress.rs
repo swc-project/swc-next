@@ -203,6 +203,9 @@ struct Candidates {
     /// Whether the program mentions `String.prototype`, so that the string
     /// methods may not be the built-in ones.
     string_prototype_used: bool,
+    /// Whether the program mentions `Array.prototype`, so that array methods
+    /// may not be the built-in ones.
+    array_prototype_used: bool,
     unused: IdSet<NodeId>,
     /// Names of function declarations that are removed.
     removed_functions: IdSet<NodeId>,
@@ -758,6 +761,8 @@ impl Candidates {
         }
         candidates.string_prototype_used =
             declarations.patched_globals & (1 << collapse::STRING_INDEX) != 0;
+        candidates.array_prototype_used =
+            declarations.patched_globals & (1 << collapse::ARRAY_INDEX) != 0;
         if !math_candidates.is_empty()
             && !math_written
             && declarations.patched_globals & (1 << collapse::MATH_INDEX) == 0
@@ -5003,7 +5008,7 @@ impl Compressor {
                     callee_data = ast.expr_data(callee_inner);
                 }
                 let replacement = match callee_data {
-                    ExprData::MemberExpression(_) => {
+                    ExprData::MemberExpression(member) => {
                         if self.options.pristine_globals && !call.optional(ast) {
                             let math = if self.candidates.has_math_reads {
                                 self.compress_math_call(ast, node, call)
@@ -5013,6 +5018,20 @@ impl Compressor {
                             math.or_else(|| {
                                 if self.options.evaluate && !self.candidates.string_prototype_used {
                                     self.compress_string_call(ast, node, call)
+                                } else {
+                                    None
+                                }
+                            })
+                            .or_else(|| {
+                                if self.options.evaluate
+                                    && !self.candidates.array_prototype_used
+                                    && matches!(
+                                        ast.expr_data(member.object(ast)),
+                                        ExprData::ArrayExpression(_)
+                                            | ExprData::ParenthesizedExpression(_)
+                                    )
+                                {
+                                    self.compress_array_join(ast, node, call)
                                 } else {
                                     None
                                 }
@@ -6312,6 +6331,7 @@ impl Compressor {
                 replacement
                     .or_else(|| self.compress_math_call(ast, node, call))
                     .or_else(|| self.compress_string_call(ast, node, call))
+                    .or_else(|| self.compress_array_join(ast, node, call))
             }
             ExprData::IdentifierReference(_) => self.global(ast, node),
             ExprData::MemberExpression(member) => {
