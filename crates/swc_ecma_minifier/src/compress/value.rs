@@ -234,7 +234,7 @@ impl<'a> Value<'a> {
     }
 
     /// Appends ECMAScript `ToString`. Returns `None` for BigInt.
-    fn push_string(self, output: &mut Wtf8Buf) -> Option<()> {
+    pub(super) fn push_string(self, output: &mut Wtf8Buf) -> Option<()> {
         match self {
             Self::Undefined => output.push_str("undefined"),
             Self::Null => output.push_str("null"),

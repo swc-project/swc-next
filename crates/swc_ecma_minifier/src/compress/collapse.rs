@@ -1724,7 +1724,14 @@ impl Compressor {
             }
             _ => {}
         }
-        let context = Context::at(ast, expr, flags);
+        let context = if matches!(
+            ast.expr_data(expr),
+            ExprData::CallExpression(_) | ExprData::MemberExpression(_)
+        ) {
+            Context::from_flags(flags)
+        } else {
+            Context::at(ast, expr, flags)
+        };
         let replacement = self.compress_expr(ast, expr, context);
         self.keep_unnamed(ast, expr, replacement)
     }
