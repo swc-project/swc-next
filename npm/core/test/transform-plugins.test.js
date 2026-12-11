@@ -1,0 +1,461 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import vm from "node:vm";
+
+import { SourceMapConsumer } from "source-map";
+import { transformSync as transformCore } from "@swc-next/core";
+import { transformSync as transformStandalone } from "@swc-next/transformer";
+
+const transforms = [
+  ["@swc-next/core", transformCore],
+  ["@swc-next/transformer", transformStandalone],
+];
+
+const removeDebuggerPlugin = {
+  name: "remove-debugger",
+  visitor: {
+    DebuggerStatement(_node, ctx) {
+      if (ctx.index !== null) ctx.remove();
+      else ctx.replace({ type: "EmptyStatement" });
+    },
+  },
+};
+
+test("transformSync plugins remove debugger and lower TypeScript", () => {
+  for (const [, transformSync] of transforms) {
+    const result = transformSync("const answer: number = 42; debugger;", {
+      filename: "input.ts",
+      plugins: [removeDebuggerPlugin],
+    });
+    assert.deepEqual(result, { code: "const answer = 42;\n", diagnostics: [] });
+
+    const singleSlot = transformSync("if (ok) debugger;", {
+      plugins: [removeDebuggerPlugin],
+    });
+    assert.deepEqual(singleSlot, { code: "if (ok) ;\n", diagnostics: [] });
+  }
+});
+
+test("transformSync runs afterParse, built-in transforms, and beforeCodegen in order", () => {
+  for (const [, transformSync] of transforms) {
+    const events = [];
+    const { code, diagnostics } = transformSync("const x: number = <div />;", {
+      filename: "App.tsx",
+      plugins: [
+        {
+          name: "inspect-after-parse",
+          stage: "afterParse",
+          visitor: {
+            TSTypeAnnotation() {
+              events.push("afterParse:TSTypeAnnotation");
+            },
+            JSXElement(node) {
+              events.push(`afterParse:JSXElement:${node.openingElement.name.name}`);
+              node.openingElement.name.name = "section";
+            },
+          },
+        },
+        {
+          name: "inspect-before-codegen",
+          stage: "beforeCodegen",
+          visitor: {
+            TSTypeAnnotation() {
+              events.push("beforeCodegen:TSTypeAnnotation");
+            },
+            JSXElement() {
+              events.push("beforeCodegen:JSXElement");
+            },
+            Literal(node) {
+              if (node.value === "section") {
+                events.push("beforeCodegen:section");
+                node.value = "main";
+                node.raw = '"main"';
+              }
+            },
+          },
+        },
+      ],
+    });
+    assert.deepEqual(diagnostics, []);
+    assert.deepEqual(events, [
+      "afterParse:TSTypeAnnotation",
+      "afterParse:JSXElement:div",
+      "beforeCodegen:section",
+    ]);
+    assert.match(code, /"main"/);
+    assert.doesNotMatch(code, /: number/);
+    assert.doesNotMatch(code, /<div/);
+  }
+});
+
+test("transformSync preserves pure annotations across beforeCodegen", () => {
+  for (const [, transformSync] of transforms) {
+    const { code } = transformSync("export const el = <div />;", {
+      filename: "App.jsx",
+      plugins: [
+        {
+          name: "noop-before-codegen",
+          stage: "beforeCodegen",
+          visitor: {},
+        },
+      ],
+    });
+    assert.match(code, /\/\* #__PURE__ \*\//);
+  }
+});
+
+test("same-stage plugins share one pass in plugin order with shared controls", () => {
+  for (const [, transformSync] of transforms) {
+    const order = [];
+    const { code } = transformSync("a; b; c;", {
+      plugins: [
+        {
+          name: "first",
+          visitor: {
+            Identifier(node, ctx) {
+              order.push(`first:${node.name}`);
+              if (node.name === "a") node.name = "a1";
+              if (node.name === "b") ctx.skip();
+              if (node.name === "c") ctx.stop();
+            },
+          },
+        },
+        {
+          name: "second",
+          visitor: {
+            Identifier(node) {
+              order.push(`second:${node.name}`);
+              if (node.name === "a1") node.name = "a2";
+            },
+          },
+        },
+        {
+          name: "after-stop-stage",
+          stage: "beforeCodegen",
+          visitor: {
+            Identifier(node) {
+              order.push(`beforeCodegen:${node.name}`);
+            },
+          },
+        },
+      ],
+    });
+    assert.equal(code, "a2;\nb;\nc;\n");
+    assert.deepEqual(order, [
+      "first:a",
+      "second:a1",
+      "first:b",
+      "first:c",
+      "beforeCodegen:a2",
+      "beforeCodegen:b",
+      "beforeCodegen:c",
+    ]);
+  }
+});
+
+test("semanticErrors checks input, rechecks afterParse edits, and accepts valid destructuring", () => {
+  for (const [, transformSync] of transforms) {
+    // Valid destructuring assignments inside functions must NOT report false redeclaration.
+    for (const validCode of [
+      "let a; function f() { [a] = []; }",
+      "let a; function f() { ({ a } = {}); }",
+      "let a; const f = () => { ({ a } = {}); };",
+      "let a; for ([a] of []);",
+      "let a; function f() { [a = (() => { let a = 1; return a; })()] = []; }",
+    ]) {
+      const result = transformSync(validCode, {
+        parser: { semanticErrors: true },
+        plugins: [{ name: "noop", visitor: {} }],
+      });
+      assert.deepEqual(result.diagnostics, []);
+    }
+
+    // TypeScript nested namespace passes semantic recheck.
+    const ns = transformSync("namespace A.B { export const x = 1; }", {
+      filename: "ns.ts",
+      parser: { semanticErrors: true },
+      plugins: [{ name: "noop", visitor: {} }],
+    });
+    assert.deepEqual(ns.diagnostics, []);
+
+    // Strict-mode assignment to eval inside destructuring is caught after roundtrip.
+    assert.throws(
+      () =>
+        transformSync('"use strict"; function f() { [eval] = []; }', {
+          parser: { semanticErrors: true },
+          plugins: [{ name: "noop", visitor: {} }],
+        }),
+      SyntaxError,
+    );
+
+    // Adding "use strict" in afterParse triggers legacy octal literal check.
+    assert.throws(
+      () =>
+        transformSync("var n = 010;", {
+          parser: { semanticErrors: true, sourceType: "script" },
+          plugins: [
+            {
+              name: "add-strict",
+              visitor: {
+                Program(node) {
+                  node.body.unshift({
+                    type: "ExpressionStatement",
+                    expression: { type: "Literal", value: "use strict", raw: '"use strict"' },
+                    directive: "use strict",
+                  });
+                },
+              },
+            },
+          ],
+        }),
+      SyntaxError,
+    );
+
+    // Mutating shared parser options inside a plugin does NOT disable semantic recheck.
+    const sharedParser = { semanticErrors: true };
+    assert.throws(
+      () =>
+        transformSync("let x = 1;", {
+          parser: sharedParser,
+          plugins: [
+            {
+              name: "dup-and-mutate",
+              visitor: {
+                Program(node) {
+                  node.body.push(structuredClone(node.body[0]));
+                  sharedParser.semanticErrors = false;
+                },
+              },
+            },
+          ],
+        }),
+      SyntaxError,
+    );
+  }
+});
+
+test("diagnostics format 1-based line:column and syntax errors throw with plugins", () => {
+  for (const [, transformSync] of transforms) {
+    assert.throws(
+      () =>
+        transformSync("a;\nb;\nlet = ;", {
+          filename: "broken.js",
+          plugins: [{ name: "noop", visitor: {} }],
+        }),
+      (error) => {
+        assert.ok(error instanceof SyntaxError);
+        assert.match(error.message, /^broken\.js:3:7:/);
+        assert.ok(Array.isArray(error.diagnostics));
+        assert.equal(error.diagnostics[0].severity, "error");
+        return true;
+      },
+    );
+
+    assert.throws(
+      () =>
+        transformSync("// comment\nconst = 1;", {
+          plugins: [{ name: "noop", visitor: {} }],
+        }),
+      SyntaxError,
+    );
+  }
+});
+
+test("transformSync preserves comments across plugin stages", () => {
+  for (const [, transformSync] of transforms) {
+    const source =
+      '/** @license demo */\n// @ts-ignore\nconst chunk = import(/* webpackChunkName: "demo" */ "./demo.js"); // trailing\n';
+    const expected = transformSync(source).code;
+    for (const stage of ["afterParse", "beforeCodegen"]) {
+      const result = transformSync(source, {
+        plugins: [{ name: `noop-${stage}`, stage, visitor: {} }],
+      });
+      assert.deepEqual(result.diagnostics, []);
+      assert.equal(result.code, expected);
+    }
+    const bothStages = transformSync(source, {
+      plugins: ["afterParse", "beforeCodegen"].map((stage) => ({
+        name: `noop-${stage}`,
+        stage,
+        visitor: {},
+      })),
+    });
+    assert.equal(bothStages.code, expected);
+
+    const edited = transformSync("/** @license demo */\nconst answer = 1; // keep\n", {
+      plugins: [
+        {
+          name: "rename-with-comments",
+          visitor: {
+            Identifier(node) {
+              if (node.name === "answer") node.name = "renamed";
+            },
+          },
+        },
+      ],
+    });
+    assert.match(edited.code, /\/\*\* @license demo \*\//);
+    assert.match(edited.code, /const renamed = 1;/);
+    assert.match(edited.code, /\/\/ keep/);
+
+    // comments: "none" still allows pragmas to remain effective across afterParse.
+    const pragma = transformSync("/** @jsx h */\nconst el = <div />;", {
+      filename: "App.jsx",
+      comments: "none",
+      transformer: { jsx: { runtime: "classic" } },
+      plugins: [{ name: "noop", visitor: {} }],
+    });
+    assert.match(pragma.code, /h\("div", null\)/);
+    assert.doesNotMatch(pragma.code, /@jsx/);
+  }
+});
+
+test("sourceMap tracks moved Unicode nodes and parameter lists across inserted code", async (t) => {
+  for (const [name, transformSync] of transforms) {
+    const source = 'const 雪 = "🌍";\nconst 星 = 2;\nfunction f(a, b) { return a + b; }';
+    const { code, map } = transformSync(source, {
+      filename: "unicode.js",
+      sourceMap: true,
+      generator: { minify: true },
+      plugins: [
+        {
+          name: "reorder-and-insert",
+          visitor: {
+            Program(node) {
+              const [first, second, fn] = node.body;
+              node.body = [
+                second,
+                {
+                  type: "ExpressionStatement",
+                  expression: { type: "Identifier", name: "injected" },
+                },
+                first,
+                fn,
+              ];
+            },
+          },
+        },
+      ],
+    });
+
+    assert.ok(map);
+    assert.equal(map.version, 3);
+    assert.deepEqual(map.sources, ["unicode.js"]);
+    assert.deepEqual(map.sourcesContent, [source]);
+
+    await SourceMapConsumer.with(map, null, async (consumer) => {
+      const positionAt = (text) => {
+        const column = code.indexOf(text);
+        assert.notEqual(column, -1);
+        return consumer.originalPositionFor({ line: 1, column });
+      };
+
+      assert.ok(code.indexOf("const 星") < code.indexOf("injected"));
+      assert.ok(code.indexOf("injected") < code.indexOf("const 雪"));
+      assert.deepEqual(positionAt("const 星"), { source: "unicode.js", line: 2, column: 0, name: null });
+      assert.deepEqual(positionAt("const 雪"), { source: "unicode.js", line: 1, column: 0, name: null });
+      assert.deepEqual(positionAt("(a,b)"), { source: "unicode.js", line: 3, column: 10, name: null });
+      await t.test(`${name} leaves inserted code unmapped`, { todo: "swc-next#1938" }, () => {
+        assert.deepEqual(positionAt("injected"), { source: null, line: null, column: null, name: null });
+      });
+    });
+  }
+});
+
+test("JSX text entities, literals in beforeCodegen, nested calls, and error propagation", () => {
+  for (const [, transformSync] of transforms) {
+    // JSX text entity edit in afterParse.
+    const jsx = transformSync("const el = <p>a &amp; b</p>;", {
+      filename: "App.jsx",
+      plugins: [
+        {
+          name: "edit-jsx-text",
+          visitor: {
+            JSXText(node) {
+              assert.equal(node.value, "a &amp; b");
+              node.value = "x & y";
+            },
+          },
+        },
+      ],
+    });
+    assert.match(jsx.code, /"x & y"/);
+
+    // Literals survive Rust transform -> beforeCodegen decode/encode roundtrip.
+    const literals = transformSync('const a = 42n; const b = /foo/gi; const c = `hi ${1}`; const d = 123;', {
+      plugins: [{ name: "noop-before-codegen", stage: "beforeCodegen", visitor: {} }],
+    });
+    assert.equal(
+      literals.code,
+      'const a = 42n;\nconst b = /foo/gi;\nconst c = `hi ${1}`;\nconst d = 123;\n',
+    );
+
+    // Nested transformSync inside a visitor does not corrupt outer source/options.
+    const nested = transformSync("const outer = 1;", {
+      plugins: [
+        {
+          name: "nested",
+          visitor: {
+            Identifier(node) {
+              if (node.name === "outer") {
+                const inner = transformSync("const inner: number = 2; debugger;", {
+                  filename: "inner.ts",
+                  plugins: [removeDebuggerPlugin],
+                });
+                assert.equal(inner.code, "const inner = 2;\n");
+                node.name = "outerRenamed";
+              }
+            },
+          },
+        },
+      ],
+    });
+    assert.equal(nested.code, "const outerRenamed = 1;\n");
+
+    // Plugin exception propagates with exact original error object.
+    const sentinel = new RangeError("custom plugin error");
+    assert.throws(
+      () =>
+        transformSync("const x = 1;", {
+          plugins: [
+            {
+              name: "thrower",
+              visitor: {
+                Program() {
+                  throw sentinel;
+                },
+              },
+            },
+          ],
+        }),
+      (error) => error === sentinel,
+    );
+  }
+});
+
+test("plugin validation, cross-realm objects, and inherited options", () => {
+  for (const [, transformSync] of transforms) {
+    // Inherited options preserved with empty plugins array.
+    const inherited = Object.assign(Object.create({ filename: "input.ts" }), { plugins: [] });
+    assert.deepEqual(transformSync("let x: number = 1;", inherited), {
+      code: "let x = 1;\n",
+      diagnostics: [],
+    });
+
+    // Cross-realm plain plugin object is accepted.
+    const realmPlugin = vm.runInNewContext('({ name: "realm", visitor: {} })');
+    assert.deepEqual(transformSync("const x = 1;", { plugins: [realmPlugin] }), {
+      code: "const x = 1;\n",
+      diagnostics: [],
+    });
+
+    // Invalid plugin definitions throw TypeError.
+    assert.throws(() => transformSync("const x = 1;", { plugins: null }), TypeError);
+    assert.throws(() => transformSync("const x = 1;", { plugins: "bad" }), TypeError);
+    assert.throws(() => transformSync("const x = 1;", { plugins: [, ] }), TypeError);
+    assert.throws(() => transformSync("const x = 1;", { plugins: [new Map()] }), TypeError);
+    assert.throws(() => transformSync("const x = 1;", { plugins: [{ name: "", visitor: {} }] }), TypeError);
+    assert.throws(() => transformSync("const x = 1;", { plugins: [{ name: "a", stage: "bad", visitor: {} }] }), TypeError);
+    assert.throws(() => transformSync("const x = 1;", { plugins: [{ name: "a", extra: 1, visitor: {} }] }), TypeError);
+  }
+});

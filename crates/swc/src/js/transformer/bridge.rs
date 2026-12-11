@@ -11,12 +11,17 @@ use std::collections::BTreeMap;
 
 use swc_next_bridge::{BridgeDecode, bridge};
 
+#[cfg(target_family = "wasm")]
+use super::js_plugin_runner::JsPluginRunnerViaWasmImport;
+#[cfg(not(target_family = "wasm"))]
+use super::js_plugin_runner::{JsPluginError, JsPluginRunnerViaNapi};
 use super::{
     JsAmdModuleConfig, JsAssumptions, JsCommonJsModuleConfig, JsDecoratorConfig,
     JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule, JsModuleConfig, JsModuleInterop,
     JsModuleType, JsPolyfillConfig, JsPolyfillMode, JsPreserveModuleConfig, JsReactRefreshConfig,
     JsSystemJsModuleConfig, JsTarget, JsTransformerConfig, JsTypeScriptConfig, JsUmdModuleConfig,
-    JsxConfig, JsxRuntime, transform_js_v1 as transform_js,
+    JsxConfig, JsxRuntime, js_plugin_runner::validate_stages, transform_js_v1 as transform_js,
+    v1::transform_js_with_plugins,
 };
 
 use crate::{
@@ -477,9 +482,44 @@ pub unsafe fn transform_to_buffer(
     Ok(output_to_vec(source, source_utf16_len, output))
 }
 
+/// Transform source to a packed buffer, optionally invoking synchronous
+/// JavaScript plugin stages through the WebAssembly host import.
+///
+/// # Safety
+/// `source` must be valid UTF-8 and `source_utf16_len` must match its UTF-16 length.
+/// When `plugin_stages` is non-zero, the host callback must return a matching AST
+/// transfer buffer encoded against `source`.
+#[cfg(target_family = "wasm")]
+pub unsafe fn transform_to_buffer_with_plugins(
+    source: &[u8],
+    source_utf16_len: u32,
+    options: &[u8],
+    plugin_stages: u32,
+) -> Result<Vec<u8>, String> {
+    if plugin_stages == 0 {
+        return unsafe { transform_to_buffer(source, source_utf16_len, options) };
+    }
+    validate_stages(plugin_stages).map_err(|error| error.message().to_owned())?;
+    let options =
+        decode_options(options).ok_or_else(|| "invalid bridge value for `options`".to_owned())?;
+    let source = unsafe { std::str::from_utf8_unchecked(source) };
+    let mut runner = JsPluginRunnerViaWasmImport::new(plugin_stages, source_utf16_len as usize);
+    let output = transform_js_with_plugins(source, options.unwrap_or_default().into(), &mut runner)
+        .map_err(|error| error.message().to_owned())?;
+    Ok(output_to_vec(source, source_utf16_len, output))
+}
+
 /// Native Node.js return value for [`transform_to_node_output`].
 #[cfg(not(target_family = "wasm"))]
 pub type NodeTransformOutput = crate::js::bridge::NodeJsOutput;
+
+/// Node-API callback for synchronous JavaScript plugin stages.
+#[cfg(not(target_family = "wasm"))]
+pub type JsPluginCallback<'env> = napi::bindgen_prelude::Function<
+    'env,
+    napi::bindgen_prelude::FnArgs<(u32, napi::bindgen_prelude::Buffer)>,
+    swc_next_bridge::NativeBytes<'env>,
+>;
 
 /// Return code (and raw source map mappings/names) through the native string bridge
 /// when no diagnostics are present. Otherwise serialize into a Node-owned buffer.
@@ -501,5 +541,48 @@ pub unsafe fn transform_to_node_output(
     })?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
     let output = transform_js(source, options.unwrap_or_default().into());
+    crate::js::bridge::output_to_node(env, source, source_utf16_len, output)
+}
+
+/// Native Node.js transform entry point with optional synchronous JavaScript plugin hooks.
+///
+/// # Safety
+/// `source` must be valid UTF-8 and `source_utf16_len` must match its UTF-16 length.
+/// When `plugin_stages` is non-zero, `plugin_callback` must return a matching AST
+/// transfer buffer encoded against `source`.
+#[cfg(not(target_family = "wasm"))]
+pub unsafe fn transform_to_node_output_with_plugins<'env>(
+    env: &'env napi::Env,
+    source: &[u8],
+    source_utf16_len: u32,
+    options: &[u8],
+    plugin_stages: Option<u32>,
+    plugin_callback: Option<JsPluginCallback<'env>>,
+) -> napi::Result<NodeTransformOutput> {
+    let stages = plugin_stages.unwrap_or(0);
+    if stages == 0 {
+        return unsafe { transform_to_node_output(env, source, source_utf16_len, options) };
+    }
+    validate_stages(stages)
+        .map_err(|error| napi::Error::new(napi::Status::InvalidArg, error.message()))?;
+    let callback = plugin_callback.ok_or_else(|| {
+        napi::Error::new(
+            napi::Status::InvalidArg,
+            "pluginCallback is required when pluginStages is non-zero",
+        )
+    })?;
+    let options = decode_options(options).ok_or_else(|| {
+        napi::Error::new(
+            napi::Status::InvalidArg,
+            "invalid bridge value for `options`",
+        )
+    })?;
+    let source = unsafe { std::str::from_utf8_unchecked(source) };
+    let mut runner = JsPluginRunnerViaNapi::new(env, stages, source_utf16_len as usize, callback);
+    let output = transform_js_with_plugins(source, options.unwrap_or_default().into(), &mut runner)
+        .map_err(|error| match error {
+            JsPluginError::Napi(napi_error) => napi_error,
+            other => napi::Error::new(napi::Status::InvalidArg, other.message()),
+        })?;
     crate::js::bridge::output_to_node(env, source, source_utf16_len, output)
 }
