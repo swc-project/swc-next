@@ -1,4 +1,4 @@
-use std::fmt::Write;
+use std::{env, fmt::Write, path::PathBuf};
 
 use sha2::{Digest, Sha256};
 
@@ -85,9 +85,23 @@ fn main() -> std::io::Result<()> {
 
 /// Builds the AST provider Wasm module that `swc_next` embeds.
 fn build_provider() -> std::io::Result<()> {
-    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let project_dir = env::current_dir()?;
+    let cargo_home = env::var_os("CARGO_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::home_dir().map(|home| home.join(".cargo")))
+        .ok_or_else(|| std::io::Error::other("could not find the Cargo home directory"))?;
+    let registry = std::path::absolute(cargo_home.join("registry"))?;
+    // Panic locations can embed source paths even in a stripped Wasm module.
+    let remap_project = format!("--remap-path-prefix={}=.", project_dir.display());
+    let remap_registry = format!("--remap-path-prefix={}=/cargo/registry", registry.display());
+    let rustflags = format!(
+        "target.wasm32-unknown-unknown.rustflags = [{remap_project:?}, {remap_registry:?}]"
+    );
     let status = std::process::Command::new(cargo)
         .args([
+            "--config",
+            &rustflags,
             "build",
             "--locked",
             "-p",
