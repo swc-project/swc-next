@@ -28,7 +28,8 @@ use swc_next_ecma_ast::{
     NodeKindData, ScopeId, Stmt, SymbolId, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
-    Declaration, NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
+    Declaration, ReferenceId, Semantic, SymbolFlags,
+    scope::{ScopeFlags, ScopeKind},
 };
 
 use super::{Context, Declarations, Declarator, Reduction, reads_follow};
@@ -165,8 +166,7 @@ impl Reduction {
             if self.is_removed(init_ref) {
                 continue;
             }
-            let NameResolution::Resolved(direct_target) = semantic.reference(init_ref).resolution()
-            else {
+            let Some(direct_target) = semantic.reference(init_ref).symbol else {
                 continue;
             };
             if direct_target == symbol {
@@ -179,7 +179,7 @@ impl Reduction {
             }
             let all_valid_reads = uses_buf.iter().all(|&id| {
                 let reference = semantic.reference(id);
-                reference.resolution() == NameResolution::Resolved(symbol)
+                reference.symbol == Some(symbol)
                     && reference.flags.is_read_only()
                     && ast.node_kind(reference.node) == NodeKind::IdentifierReference
                     && !declarations.deleted.contains(reference.node)
@@ -470,7 +470,7 @@ impl Reduction {
         // direct-call folds only on a second pass.
         if flags.contains(SymbolFlags::FUNCTION) {
             let scope = semantic.scope(decl.scope);
-            if !scope.flags.strict
+            if !scope.flags.contains(ScopeFlags::STRICT)
                 && !matches!(
                     scope.kind,
                     ScopeKind::Function

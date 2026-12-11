@@ -23,9 +23,7 @@ use swc_next_ecma_ast::{
     ArgumentData, Ast, BinaryOperator, Expr, ExprData, Function, NodeId, SymbolId, UnaryOperator,
     VisitWith,
 };
-use swc_next_ecma_semantic::{
-    NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
-};
+use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKind};
 
 use super::{
     Constant, Context, Declarations, Reduction, References, cost,
@@ -161,7 +159,7 @@ impl Reduction {
             for use_id in self.live_uses(semantic, symbol) {
                 let reference = semantic.reference(use_id);
                 let node = reference.node;
-                if reference.resolution() == NameResolution::Resolved(symbol)
+                if reference.symbol == Some(symbol)
                     && declarations.callees.contains(node)
                     && !declarations.noinline.contains(node)
                 {
@@ -230,7 +228,7 @@ impl Reduction {
                 for use_id in self.live_uses(semantic, candidate.symbol) {
                     let reference = semantic.reference(use_id);
                     let use_node = reference.node;
-                    if reference.resolution() == NameResolution::Resolved(candidate.symbol)
+                    if reference.symbol == Some(candidate.symbol)
                         && declarations.callees.contains(use_node)
                         && !declarations.noinline.contains(use_node)
                     {
@@ -541,15 +539,13 @@ impl Reduction {
                     || self.may_inline_identifier::<false, true>(context, node)
                     || (IN_CALL
                         && context.semantic.reference_of(node).is_some_and(|id| {
-                            matches!(
-                                context.semantic.reference(id).resolution(),
-                                NameResolution::Resolved(symbol)
-                                    if context
-                                        .semantic
-                                        .symbol(symbol)
-                                        .flags
-                                        .contains(SymbolFlags::PARAMETER)
-                            )
+                            context.semantic.reference(id).symbol.is_some_and(|symbol| {
+                                context
+                                    .semantic
+                                    .symbol(symbol)
+                                    .flags
+                                    .contains(SymbolFlags::PARAMETER)
+                            })
                         }))
             }
             ExprData::MemberExpression(member) => {
@@ -640,7 +636,7 @@ fn classify_wrapper_value(
 ) -> WrapperKind {
     if matches!(ast.expr_data(value), ExprData::IdentifierReference(_))
         && let Some(ref_id) = semantic.reference_of(value.node_id())
-        && let NameResolution::Resolved(symbol) = semantic.reference(ref_id).resolution()
+        && let Some(symbol) = semantic.reference(ref_id).symbol
         && let Some(index) = list.position_of(symbols, symbol)
     {
         let mut decls = semantic.declarations(symbol);

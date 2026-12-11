@@ -28,7 +28,7 @@ use swc_next_ecma_ast::{
     SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType, Super, SymbolId,
     ThisExpression, Visit, VisitWith,
 };
-use swc_next_ecma_semantic::{NameResolution, Semantic, SymbolFlags, scope::ScopeKind};
+use swc_next_ecma_semantic::{Semantic, SymbolFlags, scope::ScopeKind};
 
 use crate::{
     PropertyMangleOptions,
@@ -297,12 +297,12 @@ impl PropertyRenames {
         // imports.
         let mut external = IdSet::default();
         for entry in semantic.iter_references() {
-            match entry.reference.resolution() {
-                NameResolution::Unresolved => {
+            match entry.reference.symbol {
+                None => {
                     undeclared.insert(entry.reference.node);
                     external.insert(entry.reference.node);
                 }
-                NameResolution::Resolved(symbol)
+                Some(symbol)
                     if semantic
                         .symbol(symbol)
                         .flags
@@ -1956,13 +1956,9 @@ fn add_target_symbol(
     if let SimpleAssignmentTargetData::IdentifierReference(reference) =
         ast.simple_assignment_target_data(target)
         && let Some(id) = semantic.reference_of(reference.node_id())
+        && let Some(symbol) = semantic.reference(id).symbol
     {
-        match semantic.reference(id).resolution() {
-            NameResolution::Resolved(symbol) | NameResolution::Uncertain { candidate: symbol } => {
-                symbols.push(symbol);
-            }
-            NameResolution::Unresolved => {}
-        }
+        symbols.push(symbol);
     }
 }
 

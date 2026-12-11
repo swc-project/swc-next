@@ -28,7 +28,7 @@ use swc_next_ecma_ast::{
     FormalParameterPatternData, FormalParameters, FunctionBody, NodeId, NodeKind, NodeKindData,
     SymbolId,
 };
-use swc_next_ecma_semantic::{NameResolution, SymbolFlags, scope::ScopeKind};
+use swc_next_ecma_semantic::{SymbolFlags, scope::ScopeKind};
 
 use super::{Context, Declarations, Reduction, in_nested_code};
 use crate::{
@@ -64,7 +64,7 @@ impl Reduction {
             return false;
         };
         let reference = semantic.reference(id);
-        let NameResolution::Resolved(symbol) = reference.resolution() else {
+        let Some(symbol) = reference.symbol else {
             return false;
         };
         if !context.in_function.contains(symbol)
@@ -202,7 +202,7 @@ fn pure_value(
         let Some(id) = semantic.reference_of(node) else {
             return false;
         };
-        let NameResolution::Resolved(symbol) = semantic.reference(id).resolution() else {
+        let Some(symbol) = semantic.reference(id).symbol else {
             return false;
         };
         items.iter().any(|item_id| {

@@ -111,7 +111,14 @@ impl<'ast> Transformer<'_, 'ast> {
                     return None;
                 }
                 let ambient = context.ambient || ts_enum.declare(ast);
-                transform_enum(ts_enum, ambient, &mut self.diagnostics, self.semantic, ast);
+                transform_enum(
+                    ts_enum,
+                    ambient,
+                    &mut self.diagnostics,
+                    self.semantic,
+                    &self.surface,
+                    ast,
+                );
                 ts_enum.set_declare(ast, context.declare);
                 Some(declaration)
             }

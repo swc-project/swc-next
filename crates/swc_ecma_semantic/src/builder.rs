@@ -129,16 +129,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
     }
 
     fn finish(&mut self) {
-        let check_syntax = self.check_syntax;
         self.symbols.bind_annex_b_functions(self.ast, &self.scope);
-        if self.ast.is_ts() {
-            let (export_alias_issues, import_alias_issues) =
-                self.symbols
-                    .resolve_ts_aliases(self.ast, &self.scope, check_syntax);
-            if check_syntax.ts_aliases() {
-                ts::check_ts_alias_issues(self, export_alias_issues, import_alias_issues);
-            }
-        }
         debug_assert!(self.path.is_empty());
     }
 
@@ -231,10 +222,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
             saved,
             ScopeKind::Block,
             node,
-            ScopeFlags {
-                strict: parent.flags.strict,
-                arguments_barrier: false,
-            },
+            parent.flags & (ScopeFlags::STRICT | ScopeFlags::IN_TS_LOOKUP_VIEW),
             parent.hoist_target,
         );
         self.current_scope = id;
@@ -258,10 +246,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
         self.push_scope(
             ScopeKind::Function,
             node,
-            ScopeFlags {
-                arguments_barrier: true,
-                ..flags
-            },
+            flags | ScopeFlags::ARGUMENTS_BARRIER,
         );
     }
 
@@ -304,15 +289,12 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
     /// Whether the current scope is in strict mode.
     #[inline]
     fn is_strict(&self) -> bool {
-        self.current_scope().flags.strict
+        self.current_scope().flags.contains(ScopeFlags::STRICT)
     }
 
     #[inline]
     fn inherit_strict_flag(&self) -> ScopeFlags {
-        ScopeFlags {
-            strict: self.current_scope().flags.strict,
-            ..ScopeFlags::default()
-        }
+        self.current_scope().flags & ScopeFlags::STRICT
     }
 
     // "use strict" applies retroactively to the whole function including
@@ -399,14 +381,6 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
 
     fn report_unresolved_export(&mut self, tree: &Ast<'a>, name: &[u8], node: NodeId) {
         let message = self.unresolved_export_message(name);
-        self.report(tree.span(node), message, ReportOptions::default());
-    }
-
-    fn report_non_local_export(&mut self, tree: &Ast<'a>, name: &[u8], node: NodeId) {
-        let message = self.fmt(format_args!(
-            "Cannot export '{}'. Only local declarations can be exported from a module",
-            String::from_utf8_lossy(name)
-        ));
         self.report(tree.span(node), message, ReportOptions::default());
     }
 
@@ -725,16 +699,6 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     #[inline]
     fn visit_assignment_expression(&mut self, node: AssignmentExpression) {
         self.enter_node(node.node_id());
-        if IS_TS {
-            let builder = &mut *self.0;
-            builder.symbols.record_ts_expando_assignment(
-                builder.ast,
-                node,
-                &builder.scope,
-                builder.current_scope,
-                builder.path.iter().rev().copied(),
-            );
-        }
         let left = node.left(self.ast);
         let read = node.operator(self.ast) != AssignmentOperator::Assign;
         let flags = self.assignment_reference_flags(read);
@@ -1258,7 +1222,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn visit_directive(&mut self, node: Directive) {
         let tree = self.ast;
         if tree.get_utf8(node.value(tree)) == "use strict" {
-            self.current_scope_mut().flags.strict = true;
+            self.current_scope_mut().flags.insert(ScopeFlags::STRICT);
         }
         self.enter_node(node.node_id());
         node.visit_children_with(self);
@@ -1277,9 +1241,10 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let annex_b_if_body = self.annex_b_if_function == Some(node.node_id())
             && node.function_type(tree) == FunctionType::FunctionDeclaration;
         let body = node.body(tree);
-        let flags = ScopeFlags {
-            strict: self.is_strict() || self.has_retroactive_use_strict(body),
-            ..ScopeFlags::default()
+        let flags = if self.has_retroactive_use_strict(body) {
+            ScopeFlags::STRICT
+        } else {
+            self.inherit_strict_flag()
         };
         self.push_function_scope(node.node_id(), flags);
         self.enter_ts_container(node.node_id());
@@ -1323,12 +1288,9 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         self.enter_node(node.node_id());
         let saved_ctx = {
             let builder = &mut *self.0;
-            builder.symbols.enter_ts_function(
-                builder.ast,
-                node,
-                &builder.scope,
-                builder.current_scope,
-            )
+            builder
+                .symbols
+                .enter_ts_function(&builder.scope, builder.current_scope)
         };
         node.id(self.ast).visit_with(self);
         node.type_parameters(self.ast).visit_with(self);
@@ -1354,10 +1316,9 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
             NodeKindData::FunctionBody(body) => Some(body),
             _ => None,
         };
-        let flags = ScopeFlags {
-            strict: self.is_strict()
-                || function_body.is_some_and(|body| self.has_retroactive_use_strict(body)),
-            ..ScopeFlags::default()
+        let flags = match function_body {
+            Some(body) if self.has_retroactive_use_strict(body) => ScopeFlags::STRICT,
+            _ => self.inherit_strict_flag(),
         };
         self.push_scope(ScopeKind::Function, node.node_id(), flags);
         let export_state = self.symbols.enter_arrow_function_expression();
@@ -1427,11 +1388,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     fn visit_class(&mut self, node: Class) {
         let tree = self.ast;
         // Classes are always strict mode (section 15.7.14).
-        let flags = ScopeFlags {
-            strict: true,
-            ..ScopeFlags::default()
-        };
-        self.push_scope(ScopeKind::Class, node.node_id(), flags);
+        self.push_scope(ScopeKind::Class, node.node_id(), ScopeFlags::STRICT);
         self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         let saved_ctx = {
@@ -1507,9 +1464,8 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
     }
 
     fn visit_static_block(&mut self, node: StaticBlock) {
-        let flags = self.inherit_strict_flag();
+        let flags = self.inherit_strict_flag() | ScopeFlags::ARGUMENTS_BARRIER;
         self.push_scope(ScopeKind::StaticBlock, node.node_id(), flags);
-        self.current_scope_mut().flags.arguments_barrier = true;
         self.enter_ts_container(node.node_id());
         self.enter_node(node.node_id());
         node.visit_children_with(self);
@@ -1538,10 +1494,7 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
                 Some(_) => {
                     // Decorators precede ClassTail and do not inherit its strict
                     // mode, even though TS name lookup can see this class.
-                    let flags = ScopeFlags {
-                        strict: self.scope.get(outer).flags.strict,
-                        ..ScopeFlags::default()
-                    };
+                    let flags = self.scope.get(outer).flags & ScopeFlags::STRICT;
                     self.current_scope = class;
                     self.push_scope(ScopeKind::ClassDecorator, node.node_id(), flags);
                 }
@@ -1604,7 +1557,9 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
         let target_flags = flags.with_space(ReferenceSpace::Namespace);
         self.visit_with_reference_flags(node.module_reference(self.ast), target_flags);
         let tree = self.ast;
-        self.symbols.record_ts_import_equals_target(tree, node);
+        let current_scope = self.current_scope;
+        self.symbols
+            .record_ts_import_equals_target(tree, node, current_scope);
         self.symbols.restore_context(saved_ctx);
         self.leave_node(NodeKindData::TsImportEqualsDeclaration(node));
     }
@@ -1661,7 +1616,6 @@ impl<'a, const CHECK_SYNTAX: bool, const IS_TS: bool> Visit<'a>
                 &builder.scope,
                 builder.current_scope,
                 flags,
-                type_only,
             );
         }
         self.visit_with_reference_flags(node.local(self.ast), flags);

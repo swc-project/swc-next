@@ -21,7 +21,7 @@ use swc_next_ecma_ast::{
     Ast, Expr, ExprData, Function, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId,
     VariableDeclarator, VariableKind,
 };
-use swc_next_ecma_semantic::{Declaration, NameResolution, ReferenceId, Semantic, SymbolFlags};
+use swc_next_ecma_semantic::{Declaration, ReferenceId, Semantic, SymbolFlags};
 
 use super::{
     Constant, Context, Declarations, Declarator, Reduction, cost,
@@ -226,7 +226,7 @@ impl Reduction {
                     let symbol = candidate.symbol;
                     for &use_id in semantic.uses(symbol) {
                         let reference = semantic.reference(use_id);
-                        if reference.resolution() == NameResolution::Resolved(symbol) {
+                        if reference.symbol == Some(symbol) {
                             self.inline_candidate_reads.insert(reference.node);
                         }
                     }
@@ -287,7 +287,7 @@ impl Reduction {
                 let symbol = candidate.symbol;
                 for &use_id in semantic.uses(symbol) {
                     let reference = semantic.reference(use_id);
-                    if reference.resolution() == NameResolution::Resolved(symbol) {
+                    if reference.symbol == Some(symbol) {
                         self.inline_candidate_reads.insert(reference.node);
                     }
                 }
@@ -397,7 +397,7 @@ impl Reduction {
             if context.options.dead_code {
                 for &use_id in semantic.uses(symbol) {
                     let reference = semantic.reference(use_id);
-                    if reference.resolution() == NameResolution::Resolved(symbol) {
+                    if reference.symbol == Some(symbol) {
                         self.inline_candidate_reads.insert(reference.node);
                     }
                 }
@@ -445,7 +445,7 @@ impl Reduction {
                     continue;
                 }
                 let reference = semantic.reference(use_id);
-                if reference.resolution() == NameResolution::Resolved(symbol) {
+                if reference.symbol == Some(symbol) {
                     candidate_reads.insert(reference.node);
                     any_reads = true;
                 }
@@ -736,9 +736,7 @@ pub(in crate::compress) fn reads_follow(
     let scope_extent = order.extent(semantic.scope(declaration_scope).node);
     uses.iter().all(|id| {
         let reference = semantic.reference(*id);
-        if reference.resolution() != NameResolution::Resolved(symbol)
-            || !reference.flags.is_read_only()
-        {
+        if reference.symbol != Some(symbol) || !reference.flags.is_read_only() {
             return false;
         }
         reference_follows(
@@ -915,7 +913,7 @@ fn hoisted_function_follows(
             continue;
         }
         let use_ref = semantic.reference(use_id);
-        if use_ref.resolution() != NameResolution::Resolved(fn_symbol) {
+        if use_ref.symbol != Some(fn_symbol) {
             return false;
         }
         if fn_extent.contains(context.order.extent(use_ref.node)) {

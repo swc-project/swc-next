@@ -31,7 +31,7 @@ use swc_next_ecma_ast::{
     StaticBlock, SwitchStatement, SymbolId, UnaryExpression, UnaryOperator, VariableDeclarator,
     Visit, VisitWith, WithStatement,
 };
-use swc_next_ecma_semantic::{Declaration, NameResolution, ReferenceId, Semantic, SymbolFlags};
+use swc_next_ecma_semantic::{Declaration, ReferenceId, Semantic, SymbolFlags};
 
 use super::{
     Constant, Context, Declarations, Declarator, Reduction, References, cost,
@@ -225,7 +225,7 @@ impl Reduction {
                 let symbol = candidate.symbol;
                 for &use_id in semantic.uses(symbol) {
                     let reference = semantic.reference(use_id);
-                    if reference.resolution() == NameResolution::Resolved(symbol)
+                    if reference.symbol == Some(symbol)
                         && ast.node_kind(reference.node) == NodeKind::IdentifierReference
                     {
                         self.record_candidate_reads.insert(reference.node);
@@ -396,7 +396,7 @@ impl Reduction {
         self.record_candidate_symbols.remove(symbol);
         for &use_id in semantic.uses(symbol) {
             let reference = semantic.reference(use_id);
-            if reference.resolution() == NameResolution::Resolved(symbol) {
+            if reference.symbol == Some(symbol) {
                 self.record_candidate_reads.remove(reference.node);
             }
         }
@@ -473,7 +473,7 @@ impl Reduction {
             }
             let bad_ref = live.iter().copied().find(|&id| {
                 let reference = semantic.reference(id);
-                !(reference.resolution() == NameResolution::Resolved(symbol)
+                !(reference.symbol == Some(symbol)
                     && reference.flags.is_read_only()
                     && !declarations.deleted.contains(reference.node)
                     && ast.node_kind(reference.node) == NodeKind::IdentifierReference)

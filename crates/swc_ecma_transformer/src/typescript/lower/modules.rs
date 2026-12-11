@@ -149,12 +149,8 @@ impl<'ast> TypeScriptLowerer<'_, 'ast> {
         self.semantic.reference(id).symbol.is_some()
             && self
                 .semantic
-                .reference_value_targets(self.ast_ref(), id)
-                .all(|target| {
-                    target
-                        .symbol()
-                        .is_some_and(|symbol| self.analysis.value_is_erased(symbol, self.semantic))
-                })
+                .reference_value_target(id)
+                .is_none_or(|symbol| self.analysis.value_is_erased(symbol))
     }
 
     fn binding_has_runtime_usage(&self, binding: BindingIdentifier) -> bool {

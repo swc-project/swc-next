@@ -11,18 +11,17 @@ declare module "*.txt" with { type: Attribute } {
 ---------- Output ----------
 {
   "symbols": [
-    {"id":0,"name":"","flags":"VALUE_MODULE | NAMESPACE_MODULE","declarations":[{"span":"0..105","scope":0,"node_symbol":null}],"bindings":[],"uses":[],"roles":["SourceModule"],"members":{}},
-    {"id":1,"name":"Attribute","flags":"TYPE_ALIAS","declarations":[{"span":"5..14","scope":1}],"bindings":[1],"uses":[0]},
-    {"id":2,"name":"Attribute","flags":"TYPE_ALIAS | AMBIENT","declarations":[{"span":"82..91","scope":3}],"bindings":[3],"uses":[]}
+    {"id":0,"name":"Attribute","flags":"TYPE_ALIAS","declarations":[{"span":"5..14","scope":1}],"bindings":[1],"uses":[0]},
+    {"id":1,"name":"Attribute","flags":"TYPE_ALIAS | AMBIENT","declarations":[{"span":"82..91","scope":3}],"bindings":[3],"uses":[]}
   ],
   "references": [
-    {"id":0,"name":"Attribute","span":"61..70","scope":1,"space":"Type","access":"None","resolution":{"Resolved":1},"candidates":[1],"value_symbols":[]}
+    {"id":0,"name":"Attribute","span":"61..70","scope":1,"space":"Type","access":"None","resolution":{"Resolved":0},"candidates":[0],"value_symbols":[]}
   ],
   "scopes": [
     {"id":0,"span":"0..105","kind":"Global","parent":null,"hoist_target":0,"bindings":[]},
-    {"id":1,"span":"0..105","kind":"Module","parent":0,"hoist_target":1,"bindings":[1],"flags":["Strict"]},
+    {"id":1,"span":"0..105","kind":"Module","parent":0,"hoist_target":1,"bindings":[0],"flags":["Strict"]},
     {"id":2,"span":"0..24","kind":"Block","parent":1,"hoist_target":1,"bindings":[],"flags":["Strict"]},
-    {"id":3,"span":"73..104","kind":"TsModule","parent":1,"hoist_target":3,"bindings":[2],"flags":["Strict"]},
+    {"id":3,"span":"73..104","kind":"TsModule","parent":1,"hoist_target":3,"bindings":[1],"flags":["Strict"]},
     {"id":4,"span":"77..102","kind":"Block","parent":3,"hoist_target":3,"bindings":[],"flags":["Strict"]}
   ]
 }

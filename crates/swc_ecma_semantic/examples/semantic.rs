@@ -11,7 +11,7 @@ use swc_next_ecma_ast::{Ast, Lang, ScopeId, SourceType};
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser as EcmaParser};
 use swc_next_ecma_semantic::{
     AnalyzeOptions, Semantic, SymbolFlags, SyntaxChecks, analyze,
-    scope::{Scope, ScopeKind},
+    scope::{Scope, ScopeFlags, ScopeKind},
 };
 
 #[derive(Parser)]
@@ -90,7 +90,7 @@ impl<'a> ScopesTextWriter<'a> {
 fn format_scope_flags(scope: Scope) -> String {
     let mut names = Vec::new();
 
-    if scope.flags.strict {
+    if scope.flags.contains(ScopeFlags::STRICT) {
         names.push("StrictMode");
     }
     match scope.kind {

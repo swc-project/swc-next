@@ -27,7 +27,8 @@ use swc_next_ecma_ast::{
     ExprData, FunctionType, IdentifierReference, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId,
 };
 use swc_next_ecma_semantic::{
-    NameResolution, ReferenceId, ReferenceSpace, Semantic, SymbolFlags, scope::ScopeKind,
+    ReferenceSpace, Semantic, SymbolFlags,
+    scope::{ScopeFlags, ScopeKind},
 };
 
 use crate::{MangleOptions, compress::skip_parentheses, dynamic::DynamicScopes};
@@ -827,10 +828,6 @@ impl Renames {
             if let Some(symbol) = entry.reference.symbol {
                 let slot = slots[symbol.index()];
                 if slot != KEPT {
-                    debug_assert!(matches!(
-                        entry.reference.resolution(),
-                        NameResolution::Resolved(_)
-                    ));
                     let node = entry.reference.node;
                     debug_assert_eq!(ast.node_kind(node), NodeKind::IdentifierReference);
                     // SAFETY: `Renames::build` demotes every symbol with a non-
@@ -862,7 +859,7 @@ fn annex_b_target_for(
     // The name of an `if` statement body is local to the function's own scope.
     let block = if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) {
         semantic.scope(home.parent?)
-    } else if home.kind.is_hoist_target() || home.flags.strict {
+    } else if home.kind.is_hoist_target() || home.flags.contains(ScopeFlags::STRICT) {
         return None;
     } else {
         home
@@ -1370,12 +1367,6 @@ fn assign_single_scope_slots_u16(
             }
             continue;
         };
-        if reference.flags.is_uncertain() {
-            for candidate in semantic.reference_candidates(entry.id) {
-                demote_raw(candidate, slots, reserved, renamed_chars.as_deref_mut());
-            }
-            continue;
-        }
         let packed = slots[symbol.index()];
         if packed == KEPT {
             continue;
@@ -1571,18 +1562,6 @@ fn mark_and_assign_slots_u16(
                 }
                 continue;
             };
-            if reference.flags.is_uncertain() {
-                any_demoted = true;
-                demote_uncertain_in_slots(
-                    ast,
-                    semantic,
-                    entry.id,
-                    slots,
-                    reserved,
-                    renamed_chars.as_deref_mut(),
-                );
-                continue;
-            }
             let packed = slots[symbol.index()];
             if packed == KEPT {
                 continue;
@@ -2012,24 +1991,6 @@ fn collect_and_assign_u32(
             }
             continue;
         };
-        if reference.flags.is_uncertain() {
-            any_demoted = true;
-            for candidate in semantic.reference_candidates(entry.id) {
-                let mark = &mut sym_marks[candidate.index()];
-                if mark.last_scope != 0 {
-                    mark.last_scope = 0;
-                    demote_symbol_in_slots(
-                        ast,
-                        semantic,
-                        candidate,
-                        &mut slots,
-                        reserved,
-                        renamed_chars.as_deref_mut(),
-                    );
-                }
-            }
-            continue;
-        }
         let mark = &mut sym_marks[symbol.index()];
         let last_scope = mark.last_scope;
         if last_scope == 0 {
@@ -2467,30 +2428,6 @@ fn scan_references_chunked_u16(
             }
             continue;
         };
-        if reference.flags.is_uncertain() {
-            if buf_len > 0 {
-                flush(
-                    &buf[..buf_len],
-                    scopes,
-                    enclosing_values,
-                    slots,
-                    reserved,
-                    &mut renamed_chars,
-                    any_demoted,
-                );
-                buf_len = 0;
-            }
-            *any_demoted = true;
-            demote_uncertain_in_slots(
-                ast,
-                semantic,
-                entry.id,
-                slots,
-                reserved,
-                renamed_chars.as_deref_mut(),
-            );
-            continue;
-        }
         if reference.flags.space != ReferenceSpace::Value
             && is_non_ident_ref_cold(ast, reference.node)
         {
@@ -2661,30 +2598,6 @@ fn demote_symbol_in_slots(
         }
     }
     reserved.insert_short(name);
-}
-
-#[cold]
-#[inline(never)]
-fn demote_uncertain_in_slots(
-    ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
-    reference_id: ReferenceId,
-    slots: &mut [u32],
-    reserved: &mut Reserved<'_>,
-    mut renamed_chars: Option<&mut [i64; 256]>,
-) {
-    for candidate in semantic.reference_candidates(reference_id) {
-        if slots[candidate.index()] != KEPT {
-            demote_symbol_in_slots(
-                ast,
-                semantic,
-                candidate,
-                slots,
-                reserved,
-                renamed_chars.as_deref_mut(),
-            );
-        }
-    }
 }
 
 /// Whether a symbol must keep its name for a reason other than its

@@ -26,7 +26,7 @@ use swc_next_ecma_ast::{
     UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
     YieldExpression,
 };
-use swc_next_ecma_semantic::{Declaration, NameResolution, Reference, Semantic, SymbolFlags};
+use swc_next_ecma_semantic::{Declaration, Reference, Semantic, SymbolFlags};
 
 use super::{
     Compressor, ParameterStarts, ScopeInfo,
@@ -457,15 +457,6 @@ impl Builder {
         }
     }
 
-    /// Clears a block-scoped `stable_bases` candidate on an uncertain write.
-    #[inline]
-    pub(super) fn record_uncertain_write(&mut self, symbol: SymbolId) {
-        let slot = &mut self.rules[symbol.index()];
-        if *slot & RULE_TAG_MASK == RULE_TAG_BLOCK_SCOPED {
-            *slot = RULE_NONE;
-        }
-    }
-
     /// Records the reads of symbols that nothing writes as stable, and fills
     /// `stable_bases` for unwritten local lexical bindings in one sequential
     /// reference pass.
@@ -530,7 +521,7 @@ impl Builder {
             if !reference.flags.is_read_only() {
                 continue;
             }
-            let NameResolution::Resolved(symbol) = reference.resolution() else {
+            let Some(symbol) = reference.symbol else {
                 continue;
             };
             let rule = self.rules[symbol.index()];
