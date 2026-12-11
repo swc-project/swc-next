@@ -110,6 +110,10 @@ pub(super) struct Reduction {
     /// binding. The second read can be the repeated read in `a ? a : b`,
     /// which the conditionals rewrite removes; see `booleans::read_branch`.
     pub(super) collapse_pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    /// Uninitialized local `var`/`let` bindings with one live read and only
+    /// plain assignments, whose final assignment and declarator can drop
+    /// together once conditional hoisting merges all writes into one.
+    pub(super) single_writes: super::collapse::SingleWrites,
     /// Function expressions and arrow functions in initializers of bindings
     /// that `collapse_vars` can move into a read.
     pub(super) collapse_functions: Vec<NodeId>,
@@ -1457,6 +1461,9 @@ impl Reduction {
         }
         if options.collapse_vars {
             reduction.collect_collapse_reads(ast, context, declarations);
+            if options.unused {
+                reduction.collect_single_read_writes(ast, context, declarations);
+            }
         }
         reduction
     }
@@ -1701,6 +1708,112 @@ impl Reduction {
                     self.collapse_pairs.insert(declaration.node, pair);
                     collect_callable(ast, init, &mut self.collapse_functions);
                 }
+            }
+        }
+    }
+
+    /// Collects uninitialized local `var` and `let` bindings declared once in
+    /// a statement whose live uses are one read and one or more plain
+    /// assignments in the same function. When conditional hoisting merges all
+    /// writes into one, `collapse_vars` can drop both the assignment target
+    /// and the declarator together.
+    fn collect_single_read_writes(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
+        if self.writes.is_empty() {
+            return;
+        }
+        let semantic = context.semantic;
+        let mut candidates = IdSet::default();
+        for &node in self.writes.keys() {
+            let Some(id) = semantic.reference_of(node) else {
+                continue;
+            };
+            if self.is_removed(id) {
+                continue;
+            }
+            let reference = semantic.reference(id);
+            if reference.flags.is_write()
+                && !reference.flags.is_read()
+                && let NameResolution::Resolved(symbol) = reference.resolution()
+                && context.in_function.contains(symbol)
+                && !self.removed_symbols.contains(symbol)
+                && !self.inlined_symbols.contains(symbol)
+            {
+                candidates.insert(symbol);
+            }
+        }
+        let mut writes = Vec::new();
+        for symbol in candidates.iter() {
+            let info = semantic.symbol(symbol);
+            if !info
+                .flags
+                .intersects(SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::BLOCK_SCOPED_VAR)
+                || info.flags.contains(SymbolFlags::CONST_VAR)
+                || matches!(
+                    ast.get_wtf8(info.name).as_bytes(),
+                    b"arguments" | b"__proto__"
+                )
+            {
+                continue;
+            }
+            let mut iter = semantic.declarations(symbol);
+            let (Some(declaration), None) = (iter.next(), iter.next()) else {
+                continue;
+            };
+            let Some(declarator) = declarations.statement(declaration.node) else {
+                continue;
+            };
+            if declarator.init.is_some()
+                || self.moved.declarators.contains(declaration.node)
+                || self.moved.blockers.contains(declaration.node)
+            {
+                continue;
+            }
+            match declarator.kind {
+                VariableKind::Var => {}
+                VariableKind::Let if !declarations.blocks_function(ast, info.name) => {}
+                _ => continue,
+            }
+            writes.clear();
+            let mut sole_read = None;
+            let mut ok = true;
+            for id in self.live_uses(semantic, symbol) {
+                let reference = semantic.reference(id);
+                if reference.resolution() != NameResolution::Resolved(symbol)
+                    || in_nested_code(semantic, reference.scope, declaration.scope)
+                {
+                    ok = false;
+                    break;
+                }
+                if reference.flags.is_read_only() {
+                    if sole_read.is_some()
+                        || declarations.noinline.contains(reference.node)
+                        || context.order.extent(reference.node).start < declarator.extent.end
+                    {
+                        ok = false;
+                        break;
+                    }
+                    sole_read = Some(reference.node);
+                } else if reference.flags.is_write()
+                    && !reference.flags.is_read()
+                    && self.writes.contains_key(&reference.node)
+                {
+                    writes.push(reference.node);
+                } else {
+                    ok = false;
+                    break;
+                }
+            }
+            if ok
+                && let Some(read) = sole_read
+                && !writes.is_empty()
+            {
+                self.single_writes
+                    .insert(symbol, declarator.node.node_id(), read, &writes);
             }
         }
     }

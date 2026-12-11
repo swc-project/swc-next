@@ -585,9 +585,11 @@ impl Candidates {
         candidates.branches = std::mem::take(&mut reduction.branches);
         candidates.unreachable = std::mem::take(&mut reduction.unreachable);
         candidates.parameters = std::mem::take(&mut reduction.parameters);
-        candidates
-            .collapse
-            .set_reads(reduction.collapse_reads, reduction.collapse_pairs);
+        candidates.collapse.set_reads(
+            reduction.collapse_reads,
+            reduction.collapse_pairs,
+            reduction.single_writes,
+        );
 
         if !options.pure_funcs.is_empty() {
             for entry in semantic.iter_references() {
@@ -2241,6 +2243,7 @@ impl Compressor {
             booleans: self.options.booleans,
             local_references: &self.candidates.local_references,
             removed_reads: &self.removed_reads,
+            single_writes: &self.candidates.collapse.single_writes,
             keep_names: (self.options.keep_fn_names, self.options.keep_class_names),
         };
         let list = self.statement_list.compress(
@@ -4437,5 +4440,126 @@ mod tests {
                 statement.set_span(ast, DUMMY_SP);
             }
         }
+    }
+
+    fn minify_with_options(source: &str, compress: CompressOptions) -> String {
+        let parse_options = Options {
+            preserve_parens: false,
+            ..Options::default()
+        };
+        let minifier_options = MinifierOptions {
+            compress: Some(compress),
+            mangle: None,
+        };
+        let run = |code: &str| {
+            let allocator = Allocator::new();
+            let mut ast = Parser::init(&allocator, code, parse_options, NoTokenParserConfig)
+                .parse()
+                .ast;
+            Minifier::minify(&mut ast, minifier_options.clone());
+            generate(
+                &ast,
+                GeneratorOptions {
+                    minify: true,
+                    comments: false,
+                    ..GeneratorOptions::default()
+                },
+            )
+            .code
+        };
+        let output = run(source);
+        assert_eq!(run(&output), output);
+        output
+    }
+
+    fn minify_stable(source: &str) -> String {
+        minify_with_options(source, CompressOptions::default())
+    }
+
+    #[test]
+    fn collapse_detached_callees() {
+        let output = minify_stable("function f(x){const a=x.execute;return a()}");
+        assert_eq!(output, "function f(x){return(0,x.execute)()}");
+
+        let output = minify_stable("function f(x){const a=x.execute;return a?.()}");
+        assert_eq!(output, "function f(x){return(0,x.execute)?.()}");
+
+        let output = minify_stable("function f(x){const a=x.execute;return a`hi`}");
+        assert_eq!(output, "function f(x){return(0,x.execute)`hi`}");
+
+        let output = minify_stable("function f(){const e=eval;return e(\"1\")}");
+        assert_eq!(output, "function f(){return(0,eval)(\"1\")}");
+
+        let output = minify_stable("function f(x){const a=x?.execute;return a?.()}");
+        assert_eq!(output, "function f(x){return(0,x?.execute)?.()}");
+
+        let output = minify_stable("function f(x){const a=x?.execute;return a()}");
+        assert_eq!(output, "function f(x){return(0,x?.execute)()}");
+
+        let output = minify_stable("function f(fn){const a=fn;return a()}");
+        assert_eq!(output, "function f(fn){return fn()}");
+
+        let output = minify_stable("function f(x){const a=x.execute;g();return a()}");
+        assert_eq!(output, "function f(x){let a=x.execute;return g(),a()}");
+    }
+
+    #[test]
+    fn collapse_factored_assignments() {
+        let output = minify_stable("function f(x,a,b){var y;if(x)y=a();else y=b();return y}");
+        assert_eq!(output, "function f(x,a,b){return x?a():b()}");
+
+        let output = minify_stable("function f(x,a,b){let y;if(x)y=a();else y=b();return y}");
+        assert_eq!(output, "function f(x,a,b){return x?a():b()}");
+
+        let output = minify_stable(
+            "function f(x,z,a,b,c){var y;if(x)y=a();else if(z)y=b();else y=c();return y}",
+        );
+        assert_eq!(output, "function f(x,z,a,b,c){return x?a():z?b():c()}");
+
+        let output =
+            minify_stable("function f(x,a,b,c){var z=c(),y;if(x)y=a();else y=b();return y+z}");
+        assert_eq!(output, "function f(x,a,b,c){var z=c();return(x?a():b())+z}");
+
+        let output = minify_stable("function f(x,a){var y;if(x)y=a();return y}");
+        assert_eq!(output, "function f(x,a){var y;return x&&(y=a()),y}");
+
+        let output =
+            minify_stable("function f(x,a,b){var y;if(x)y=a();else y=b();use(y);return y}");
+        assert_eq!(
+            output,
+            "function f(x,a,b){var y;return y=x?a():b(),use(y),y}"
+        );
+
+        let output = minify_stable("function f(x,a,b){var y;if(x)y=a();else y=b();return()=>y}");
+        assert_eq!(output, "function f(x,a,b){var y;return y=x?a():b(),()=>y}");
+
+        let output = minify_stable("function f(x,a,b){var y;if(x)y+=a();else y+=b();return y}");
+        assert_eq!(output, "function f(x,a,b){var y;return y+=x?a():b()}");
+
+        let output = minify_stable("function f(x,o,p){var y;if(x)y=o.m;else y=p.m;return y()}");
+        assert_eq!(output, "function f(x,o,p){return(x?o.m:p.m)()}");
+
+        let output = minify_stable("function f(o){var y;y=o.m;return y()}");
+        assert_eq!(output, "function f(o){return(0,o.m)()}");
+
+        let output = minify_stable("function f(){var y;y=undeclared;return typeof y}");
+        assert_eq!(output, "function f(){var y;return typeof(y=undeclared)}");
+
+        let keep_unused = CompressOptions {
+            unused: false,
+            ..CompressOptions::default()
+        };
+        let output = minify_with_options(
+            "function f(x,a,b){var y;if(x)y=a();else y=b();return y}",
+            keep_unused,
+        );
+        assert_eq!(output, "function f(x,a,b){var y;return y=x?a():b()}");
+
+        let keep_fn_names = CompressOptions {
+            keep_fn_names: true,
+            ..CompressOptions::default()
+        };
+        let output = minify_with_options("function f(){var y;y=()=>{};return y}", keep_fn_names);
+        assert_eq!(output, "function f(){var y;return y=()=>{}}");
     }
 }

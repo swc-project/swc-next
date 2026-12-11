@@ -374,6 +374,9 @@ pub(super) struct Branches<'a> {
     pub(super) local_references: &'a IdSet<NodeId>,
     /// Receives the reads that `read_branch` removes.
     pub(super) removed_reads: &'a RefCell<RemovedReads>,
+    /// Tracks remaining plain writes of uninitialized single-read local
+    /// bindings as `conditionals::hoist_assignment` merges them.
+    pub(super) single_writes: &'a RefCell<super::collapse::SingleWrites>,
     /// Keep anonymous functions and classes in the assignments that name
     /// them; see `CompressOptions::keep_fn_names` and `keep_class_names`.
     pub(super) keep_names: (bool, bool),
