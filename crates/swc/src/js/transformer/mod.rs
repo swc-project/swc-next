@@ -4,8 +4,6 @@ use std::collections::BTreeMap;
 use swc_next_bridge::bridge;
 #[cfg(all(feature = "bridge", not(target_family = "wasm")))]
 use swc_next_bridge::napi;
-#[cfg(any(feature = "js_transformer_v1", feature = "js_transformer_v2"))]
-use swc_next_ecma_ast::{Diagnostic, Severity};
 
 use crate::BoolOr;
 
@@ -645,8 +643,8 @@ pub(super) fn enabled_options<T: Default, U: From<T>>(options: Option<BoolOr<T>>
 }
 
 #[cfg(any(feature = "js_transformer_v1", feature = "js_transformer_v2"))]
-pub(super) fn has_errors(diagnostics: &[Diagnostic]) -> bool {
+pub(super) fn has_errors(diagnostics: &[swc_next_ecma_ast::Diagnostic]) -> bool {
     diagnostics
         .iter()
-        .any(|diagnostic| diagnostic.severity == Severity::Error)
+        .any(|diagnostic| diagnostic.severity == swc_next_ecma_ast::Severity::Error)
 }

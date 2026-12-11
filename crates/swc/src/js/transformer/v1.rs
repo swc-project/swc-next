@@ -2,8 +2,6 @@ use std::{collections::BTreeMap, convert::Infallible};
 
 use swc_next_allocator::Allocator;
 #[cfg(feature = "bridge")]
-use swc_next_allocator::vec::ArenaVec;
-#[cfg(feature = "bridge")]
 use swc_next_ecma_ast::AstCtx;
 use swc_next_ecma_ast::{DUMMY_SP, Diagnostic, Lang, SourceType};
 use swc_next_ecma_codegen::{Options as GeneratorOptions, SourceMap, generate};
@@ -26,7 +24,7 @@ use crate::{
 };
 
 #[cfg(feature = "bridge")]
-use super::bridge::js_plugin::{JsPluginRunner, STAGE_AFTER_PARSE, STAGE_BEFORE_CODEGEN};
+use super::bridge::js_plugin::{self, JsPluginRunner};
 use super::{
     JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule,
     JsModuleConfig, JsModuleInterop, JsModuleType, JsPolyfillConfig, JsPolyfillMode,
@@ -410,7 +408,8 @@ fn run_plugin_stage<'a, R: JsPluginRunner>(
     let saved_comments = ast.comments().to_vec();
     let mut edited = runner.run_stage(stage, ast, source, allocator)?;
     if !saved_comments.is_empty() {
-        let mut comments = ArenaVec::with_capacity_in(saved_comments.len(), allocator);
+        let mut comments =
+            swc_next_allocator::vec::ArenaVec::with_capacity_in(saved_comments.len(), allocator);
         comments.extend_from_slice_copy(&saved_comments);
         // SAFETY: Comments come from the same original `source`.
         unsafe { edited.ast_mut() }.set_attached_comments(comments);
@@ -420,7 +419,8 @@ fn run_plugin_stage<'a, R: JsPluginRunner>(
 
 /// Transform a source file using the v1 transformer pipeline.
 pub fn transform_js(source: &str, options: JsTransformApiOptions) -> JsOutput {
-    transform_js_inner::<true, NoJsPlugins>(source, options, None).unwrap_or_else(|err| match err {})
+    transform_js_inner::<true, NoJsPlugins>(source, options, None)
+        .unwrap_or_else(|err| match err {})
 }
 
 #[cfg(feature = "bridge")]
@@ -515,11 +515,11 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool, R: JsPluginRunner>(
 
     #[cfg(feature = "bridge")]
     if let Some(runner) = plugin_runner.as_deref_mut()
-        && runner.has_stage(STAGE_AFTER_PARSE)
+        && runner.has_stage(js_plugin::STAGE_AFTER_PARSE)
     {
         ast = run_plugin_stage(
             runner,
-            STAGE_AFTER_PARSE,
+            js_plugin::STAGE_AFTER_PARSE,
             &ast,
             source,
             &after_parse_allocator,
@@ -550,11 +550,11 @@ fn transform_js_inner<const STOP_ON_ERRORS: bool, R: JsPluginRunner>(
 
     #[cfg(feature = "bridge")]
     if let Some(runner) = plugin_runner
-        && runner.has_stage(STAGE_BEFORE_CODEGEN)
+        && runner.has_stage(js_plugin::STAGE_BEFORE_CODEGEN)
     {
         ast = run_plugin_stage(
             runner,
-            STAGE_BEFORE_CODEGEN,
+            js_plugin::STAGE_BEFORE_CODEGEN,
             &ast,
             source,
             &before_codegen_allocator,

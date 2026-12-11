@@ -36,20 +36,19 @@ pub trait JsPluginRunner {
 #[cfg(not(target_family = "wasm"))]
 pub mod node {
     use swc_next_allocator::Allocator;
-    use swc_next_bridge::napi;
-    use swc_next_ecma_ast::{
-        AstCtx,
-        ffi::ast::{buffer_size, deserialize_owned_with_source, serialize_into},
+    use swc_next_bridge::{
+        NativeBytes, create_buffer,
+        napi::{
+            self,
+            bindgen_prelude::{Buffer, FnArgs, Function},
+        },
     };
+    use swc_next_ecma_ast::{AstCtx, ffi::ast as ast_ffi};
 
     use super::JsPluginRunner;
 
     /// Node-API callback for synchronous JavaScript plugin stages.
-    pub type JsPluginCallback<'env> = napi::bindgen_prelude::Function<
-        'env,
-        napi::bindgen_prelude::FnArgs<(u32, napi::bindgen_prelude::Buffer)>,
-        swc_next_bridge::NativeBytes<'env>,
-    >;
+    pub type JsPluginCallback<'env> = Function<'env, FnArgs<(u32, Buffer)>, NativeBytes<'env>>;
 
     pub struct JsPluginRunnerViaNapi<'env> {
         env: &'env napi::Env,
@@ -89,16 +88,19 @@ pub mod node {
             source: &'a str,
             allocator: &'a Allocator,
         ) -> Result<AstCtx<'a>, napi::Error> {
-            let size = buffer_size(ast, &[]);
-            let mut buffer = swc_next_bridge::create_buffer(self.env, size)?;
-            serialize_into(ast, &[], buffer.as_mut(), self.source_utf16_len);
-            let edited = self
-                .callback
-                .call(napi::bindgen_prelude::FnArgs::from((stage, buffer)))?;
+            let size = ast_ffi::buffer_size(ast, &[]);
+            let mut buffer = create_buffer(self.env, size)?;
+            ast_ffi::serialize_into(ast, &[], buffer.as_mut(), self.source_utf16_len);
+            let edited = self.callback.call(FnArgs::from((stage, buffer)))?;
             // SAFETY: The JS plugin runner encodes a matching AST transfer buffer
             // against the same `source` and `source_utf16_len`.
             unsafe {
-                deserialize_owned_with_source(&edited, source, self.source_utf16_len, allocator)
+                ast_ffi::deserialize_owned_with_source(
+                    &edited,
+                    source,
+                    self.source_utf16_len,
+                    allocator,
+                )
             }
             .map_err(|error| napi::Error::new(napi::Status::InvalidArg, error.to_string()))
         }
@@ -108,10 +110,7 @@ pub mod node {
 #[cfg(target_family = "wasm")]
 pub mod wasm {
     use swc_next_allocator::Allocator;
-    use swc_next_ecma_ast::{
-        AstCtx,
-        ffi::ast::{buffer_size, deserialize_owned_with_source, serialize_into},
-    };
+    use swc_next_ecma_ast::{AstCtx, ffi::ast as ast_ffi};
 
     use super::JsPluginRunner;
 
@@ -160,9 +159,9 @@ pub mod wasm {
             source: &'a str,
             allocator: &'a Allocator,
         ) -> Result<AstCtx<'a>, String> {
-            let size = buffer_size(ast, &[]);
+            let size = ast_ffi::buffer_size(ast, &[]);
             let mut buffer = vec![0u8; size];
-            serialize_into(ast, &[], &mut buffer, self.source_utf16_len);
+            ast_ffi::serialize_into(ast, &[], &mut buffer, self.source_utf16_len);
             let ptr = unsafe {
                 invoke_js_plugin(
                     stage,
@@ -182,7 +181,12 @@ pub mod wasm {
             // SAFETY: The JS plugin runner encodes a matching AST transfer buffer
             // against the same `source` and `source_utf16_len`.
             unsafe {
-                deserialize_owned_with_source(edited, source, self.source_utf16_len, allocator)
+                ast_ffi::deserialize_owned_with_source(
+                    edited,
+                    source,
+                    self.source_utf16_len,
+                    allocator,
+                )
             }
             .map_err(|error| error.to_string())
         }
