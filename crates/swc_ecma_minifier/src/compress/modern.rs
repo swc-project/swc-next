@@ -13,9 +13,10 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    AssignmentOperator, Ast, BinaryOperator, ConditionalExpression, Expr, ExprData, GetSpan,
-    LogicalExpression, LogicalOperator, MemberExpression, NodeId, PropertyKeyData, ReturnStatement,
-    SetSpan, SimpleAssignmentTargetData, Span, Stmt, StmtData, SymbolId,
+    AssignmentExpression, AssignmentOperator, Ast, BinaryOperator, ConditionalExpression, Expr,
+    ExprData, GetSpan, LogicalExpression, LogicalOperator, MemberExpression, NodeId,
+    PropertyKeyData, ReturnStatement, SetSpan, SimpleAssignmentTargetData, Span, Stmt, StmtData,
+    SymbolId,
 };
 
 use super::{
@@ -428,6 +429,139 @@ impl Compressor {
         }
         Some(Expr::AssignmentExpression(assign))
     }
+
+    /// Shortens self-assignments to compound or logical assignment operators:
+    /// - `x = x + y` -> `x += y` and `o.p = o.p + y` -> `o.p += y` (`evaluate`)
+    /// - `x = x || y` -> `x ||= y` for mutable local bindings (`conditionals`, ES2021+)
+    pub(super) fn compress_self_assignment(
+        &self,
+        ast: &mut Ast<'_>,
+        assignment: AssignmentExpression,
+    ) {
+        if assignment.operator(ast) != AssignmentOperator::Assign {
+            return;
+        }
+        let Some(target) = assignment.left(ast).as_simple_assignment_target(ast) else {
+            return;
+        };
+        let right = skip_parentheses(ast, assignment.right(ast));
+        match ast.expr_data(right) {
+            ExprData::BinaryExpression(binary) if self.options.evaluate => {
+                let Some(op) = compound_operator(binary.operator(ast), self.options.target) else {
+                    return;
+                };
+                let rhs_left = skip_parentheses(ast, binary.left(ast));
+                let removed_read = match ast.simple_assignment_target_data(target) {
+                    SimpleAssignmentTargetData::IdentifierReference(lhs) => {
+                        let bindings = &self.candidates.stable_bindings;
+                        let Some(symbol) = bindings.get(&lhs.node_id()) else {
+                            return;
+                        };
+                        if bindings.get(&rhs_left.node_id()) != Some(symbol) {
+                            return;
+                        }
+                        Some(rhs_left.node_id())
+                    }
+                    SimpleAssignmentTargetData::MemberExpression(lhs_member) => {
+                        let Some(rhs_member) = rhs_left.as_member_expression(ast) else {
+                            return;
+                        };
+                        if lhs_member.optional(ast)
+                            || rhs_member.optional(ast)
+                            || static_property_key(ast, lhs_member).is_none()
+                            || static_property_key(ast, lhs_member)
+                                != static_property_key(ast, rhs_member)
+                        {
+                            return;
+                        }
+                        let lhs_obj = skip_parentheses(ast, lhs_member.object(ast));
+                        let rhs_obj = skip_parentheses(ast, rhs_member.object(ast));
+                        match (ast.expr_data(lhs_obj), ast.expr_data(rhs_obj)) {
+                            (ExprData::ThisExpression(_), ExprData::ThisExpression(_)) => None,
+                            (
+                                ExprData::IdentifierReference(_),
+                                ExprData::IdentifierReference(_),
+                            ) => {
+                                let bindings = &self.candidates.stable_bindings;
+                                let Some(symbol) = bindings.get(&lhs_obj.node_id()) else {
+                                    return;
+                                };
+                                if bindings.get(&rhs_obj.node_id()) != Some(symbol) {
+                                    return;
+                                }
+                                Some(rhs_obj.node_id())
+                            }
+                            _ => return,
+                        }
+                    }
+                    _ => return,
+                };
+                assignment.set_operator(ast, op);
+                assignment.set_right(ast, binary.right(ast));
+                if let Some(read) = removed_read {
+                    self.removed_reads.borrow_mut().push(read);
+                }
+            }
+            ExprData::LogicalExpression(logical)
+                if self.options.conditionals && self.options.target >= 2021 =>
+            {
+                let SimpleAssignmentTargetData::IdentifierReference(lhs) =
+                    ast.simple_assignment_target_data(target)
+                else {
+                    return;
+                };
+                let bindings = &self.candidates.stable_bindings;
+                let Some(&symbol) = bindings.get(&lhs.node_id()) else {
+                    return;
+                };
+                if !self.candidates.mutable_bindings.contains(symbol) {
+                    return;
+                }
+                let rhs_left = skip_parentheses(ast, logical.left(ast));
+                if bindings.get(&rhs_left.node_id()) != Some(&symbol) {
+                    return;
+                }
+                let rhs_right = logical.right(ast);
+                if (self.options.keep_fn_names || self.options.keep_class_names)
+                    && crate::mangle::takes_name(
+                        ast,
+                        rhs_right,
+                        self.options.keep_fn_names,
+                        self.options.keep_class_names,
+                    )
+                {
+                    return;
+                }
+                let op = match logical.operator(ast) {
+                    LogicalOperator::And => AssignmentOperator::LogicalAndAssign,
+                    LogicalOperator::Or => AssignmentOperator::LogicalOrAssign,
+                    LogicalOperator::NullishCoalescing => AssignmentOperator::NullishAssign,
+                };
+                assignment.set_operator(ast, op);
+                assignment.set_right(ast, rhs_right);
+                self.removed_reads.borrow_mut().push(rhs_left.node_id());
+            }
+            _ => {}
+        }
+    }
+}
+
+fn compound_operator(op: BinaryOperator, target: u16) -> Option<AssignmentOperator> {
+    Some(match op {
+        BinaryOperator::Add => AssignmentOperator::AddAssign,
+        BinaryOperator::Subtract => AssignmentOperator::SubtractAssign,
+        BinaryOperator::Multiply => AssignmentOperator::MultiplyAssign,
+        BinaryOperator::Divide => AssignmentOperator::DivideAssign,
+        BinaryOperator::Modulo => AssignmentOperator::ModuloAssign,
+        BinaryOperator::BitwiseAnd => AssignmentOperator::BitwiseAndAssign,
+        BinaryOperator::BitwiseOr => AssignmentOperator::BitwiseOrAssign,
+        BinaryOperator::BitwiseXor => AssignmentOperator::BitwiseXorAssign,
+        BinaryOperator::LeftShift => AssignmentOperator::LeftShiftAssign,
+        BinaryOperator::RightShift => AssignmentOperator::RightShiftAssign,
+        BinaryOperator::UnsignedRightShift => AssignmentOperator::UnsignedRightShiftAssign,
+        BinaryOperator::Exponent if target >= 2016 => AssignmentOperator::ExponentAssign,
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
@@ -684,5 +818,41 @@ mod tests {
             output,
             "function f(items){for(var obj of items)use(()=>obj.ready||(obj.ready=init()))}"
         );
+    }
+
+    #[test]
+    fn self_assignments() {
+        let output = minify("function f(x,y){x=x+y;x=x-y;x=x*y;x=x|y;return x}", 2019);
+        assert_eq!(output, "function f(x,y){return x+=y,x-=y,x*=y,x|=y}");
+
+        let output = minify("function f(x,y){x=x**y;return x}", 2016);
+        assert_eq!(output, "function f(x,y){return x**=y}");
+
+        let output = minify("function f(x,y){x=x**y;return x}", 2015);
+        assert_eq!(output, "function f(x,y){return x=x**y}");
+
+        let output = minify("function f(o,y){o.count=o.count+y;this.n=this.n*2}", 2019);
+        assert_eq!(output, "function f(o,y){o.count+=y,this.n*=2}");
+
+        let output = minify("function f(y){const o=get();o.count=o.count+y}", 2019);
+        assert_eq!(output, "function f(y){get().count+=y}");
+
+        let output = minify("function f(y){g=g+y;g.count=g.count+y}", 2019);
+        assert_eq!(output, "function f(y){g=g+y,g.count=g.count+y}");
+
+        let output = minify("function f(x,y){x=x||y;x=x&&y;x=x??y;return x}", 2021);
+        assert_eq!(output, "function f(x,y){return x||=y,x&&=y,x??=y}");
+
+        let output = minify("function f(x,y){x=x||y;return x}", 2020);
+        assert_eq!(output, "function f(x,y){return x=x||y}");
+
+        let output = minify("function f(o,y){o.p=o.p||y}", 2021);
+        assert_eq!(output, "function f(o,y){o.p=o.p||y}");
+
+        let output = minify("function f(y){const x=1;x=x||y;return x}", 2021);
+        assert_eq!(output, "function f(y){const x=1;return x=x||y,x}");
+
+        let output = minify("function f(y){return function g(){g=g||y}}", 2021);
+        assert_eq!(output, "function f(y){return function g(){g=g||y}}");
     }
 }

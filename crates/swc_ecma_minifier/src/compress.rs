@@ -188,6 +188,9 @@ struct Candidates {
     /// Symbols in `stable_bindings` that cannot be mutated after initialization,
     /// so repeated reads across arbitrary code (getters, calls) yield the same value.
     immutable_bindings: IdSet<SymbolId>,
+    /// Symbols in `stable_bindings` that are mutable bindings (excluding `const`,
+    /// imports, and expression self-names), safe for `x = x || y` -> `x ||= y`.
+    mutable_bindings: IdSet<SymbolId>,
     nullish_rewrites: FxHashMap<NodeId, modern::NullishRewrite>,
     /// The constant that replaces each read of a global name or property
     /// chain.
@@ -354,7 +357,7 @@ impl Candidates {
         let mut starts = ParameterStarts::new(&order, scope_info.len());
         let root_program = ast.root_program().node_id();
         let is_module = ast.source_type() == SourceType::Module;
-        let track_stable = options.conditionals && options.target >= 2020;
+        let track_stable = options.evaluate || (options.conditionals && options.target >= 2020);
         let track_immutable = options.conditionals && options.target >= 2021;
         let track_catch_params = options.unused && options.target >= 2019;
         let find_arguments = options.collapse_vars
@@ -503,21 +506,32 @@ impl Candidates {
             if track_stable && (!top_level || is_module) && !uses.is_empty() {
                 stable_symbols.insert(entry.id);
                 stable_ref_count += uses.len();
-                if track_immutable
-                    && !flags.intersects(SymbolFlags::IMPORT | SymbolFlags::IMPORT_EQUALS)
-                    && (!flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
-                        || (!scope_info.in_generator(declaration.scope) && {
-                            let extent = order.extent(declaration.node);
-                            !declarations
-                                .loops
-                                .iter()
-                                .any(|loop_extent| loop_extent.contains(extent))
-                        }))
-                {
-                    candidates.immutable_bindings.insert(entry.id);
-                    has_immutable_candidates = true;
-                    if declaration.flags.contains(SymbolFlags::PARAMETER) {
-                        immutable_params.push((entry.id, semantic.scope(declaration.scope).node));
+                if track_immutable {
+                    if !flags.intersects(
+                        SymbolFlags::CONST_VAR
+                            | SymbolFlags::IMPORT
+                            | SymbolFlags::IMPORT_EQUALS
+                            | SymbolFlags::FUNCTION_EXPRESSION
+                            | SymbolFlags::CLASS_EXPRESSION,
+                    ) {
+                        candidates.mutable_bindings.insert(entry.id);
+                    }
+                    if !flags.intersects(SymbolFlags::IMPORT | SymbolFlags::IMPORT_EQUALS)
+                        && (!flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+                            || (!scope_info.in_generator(declaration.scope) && {
+                                let extent = order.extent(declaration.node);
+                                !declarations
+                                    .loops
+                                    .iter()
+                                    .any(|loop_extent| loop_extent.contains(extent))
+                            }))
+                    {
+                        candidates.immutable_bindings.insert(entry.id);
+                        has_immutable_candidates = true;
+                        if declaration.flags.contains(SymbolFlags::PARAMETER) {
+                            immutable_params
+                                .push((entry.id, semantic.scope(declaration.scope).node));
+                        }
                     }
                 }
             }
@@ -5126,11 +5140,25 @@ impl Compressor {
                         self.walk_object_pattern(ast, object);
                     }
                 }
+                let mut right = right;
                 if let Some(replacement) = self.traverse_expr(ast, right) {
                     assignment.set_right(ast, replacement);
+                    right = replacement;
                 }
                 if self.candidates.dropped_writes.contains(node.node_id()) {
-                    return Some(assignment.right(ast));
+                    return Some(right);
+                }
+                if assignment.operator(ast) == AssignmentOperator::Assign
+                    && (self.options.evaluate
+                        || (self.options.conditionals && self.options.target >= 2021))
+                    && matches!(
+                        ast.expr_data(right),
+                        ExprData::BinaryExpression(_)
+                            | ExprData::LogicalExpression(_)
+                            | ExprData::ParenthesizedExpression(_)
+                    )
+                {
+                    self.compress_self_assignment(ast, assignment);
                 }
                 None
             }
@@ -6343,6 +6371,10 @@ impl Compressor {
             }
             ExprData::NewExpression(new) if self.options.pristine_globals => {
                 self.compress_new(ast, node, new)
+            }
+            ExprData::AssignmentExpression(assignment) => {
+                self.compress_self_assignment(ast, assignment);
+                None
             }
             ExprData::BooleanLiteral(literal) if self.options.booleans => {
                 let span = node.span(ast);
