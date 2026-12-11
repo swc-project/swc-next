@@ -1387,6 +1387,13 @@ mod tests {
             "function f(){return[\"a\",\"b\"].join(\"-\")}Array.prototype.join=g;"
         );
 
+        let input = "function f(){eval('');return['a','b'].join('-')}Array.prototype.join=g";
+        let output = minify(input);
+        assert_eq!(
+            output,
+            "function f(){return eval(\"\"),[\"a\",\"b\"].join(\"-\")}Array.prototype.join=g;"
+        );
+
         assert_eq!(
             minify_with("function f(){return['a','b'].join('-')}", unpristine),
             "function f(){return[\"a\",\"b\"].join(\"-\")}"

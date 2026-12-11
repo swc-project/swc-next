@@ -762,7 +762,7 @@ impl Candidates {
         candidates.string_prototype_used =
             declarations.patched_globals & (1 << collapse::STRING_INDEX) != 0;
         candidates.array_prototype_used =
-            declarations.patched_globals & (1 << collapse::ARRAY_INDEX) != 0;
+            !track_globals || declarations.patched_globals & (1 << collapse::ARRAY_INDEX) != 0;
         if !math_candidates.is_empty()
             && !math_written
             && declarations.patched_globals & (1 << collapse::MATH_INDEX) == 0
