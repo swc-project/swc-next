@@ -4244,7 +4244,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             TokenTag::LeftParen => self.parse_parenthesized_expression()?,
             TokenTag::New => self.parse_new_expression()?,
             TokenTag::Import => self.parse_import_expression()?,
-            _ => self.parse_primary_expression(Precedence::Primary)?,
+            _ => self.parse_primary_expression()?,
         };
         self.parse_postfix_expression::<DECORATOR>(expression)
     }
@@ -9516,8 +9516,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             TokenTag::NullLiteral => (self.parse_null_literal()?, Precedence::Primary),
             TokenTag::This => (self.parse_this_expression()?, Precedence::Primary),
             _ => {
-                let left = self.parse_prefix(allow_type_binding_identifiers, minimum)?;
-                let prec = max_left_precedence(left, &self.ast);
+                let (left, prec) = self.parse_prefix(allow_type_binding_identifiers, minimum)?;
+                debug_assert_eq!(prec, max_left_precedence(left, &self.ast));
                 (left, prec)
             }
         })
@@ -9694,95 +9694,155 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         &mut self,
         allow_type_binding_identifiers: bool,
         minimum: Precedence,
-    ) -> Option<Expr> {
-        let tag = self.current_token.tag();
+    ) -> Option<(Expr, Precedence)> {
+        let token = self.current_token;
+        let tag = token.tag();
+        debug_assert!(!matches!(
+            tag,
+            TokenTag::Identifier
+                | TokenTag::NumericLiteral
+                | TokenTag::HexLiteral
+                | TokenTag::OctalLiteral
+                | TokenTag::BinaryLiteral
+                | TokenTag::BigIntLiteral
+                | TokenTag::StringLiteral
+                | TokenTag::True
+                | TokenTag::False
+                | TokenTag::NullLiteral
+                | TokenTag::This
+        ));
 
-        if matches!(tag, TokenTag::Increment | TokenTag::Decrement) {
-            return self.parse_update_expression(true, None);
-        }
-
-        if tag.is_unary_operator() {
-            return self.parse_unary_expression();
-        }
-
-        if tag == TokenTag::LeftParen {
-            // Select the grammar mode before parsing the cover so `minimum` does not
-            // need to remain live across the parse.
-            if minimum <= Precedence::Assignment {
-                return self.parse_parenthesized_or_arrow_function::<true>();
-            }
-            return self.parse_parenthesized_or_arrow_function::<false>();
-        }
-
-        if tag == TokenTag::Await && self.context.contains(Context::AWAIT) {
-            if allow_type_binding_identifiers && self.ts_context.in_type_binding() {
-                return self.parse_identifier();
-            }
-            let token = self.current_token;
-            let can_classify_as_module = self
-                .boundary_context
-                .contains(BoundaryContext::DETECT_MODULE_AWAIT);
-            self.advance_without_escape_check()?;
-            self.report_if_escaped_keyword(token);
-            let ambiguous_script_different_ast =
-                can_classify_as_module && self.is_ambiguous_await_prefix();
-            let diagnostics_len = self.diagnostics.len();
-            let expression = self.parse_await_expression(token.start())?;
-            if can_classify_as_module {
-                // A recovered operand cannot establish that `await` is a keyword.
-                let ambiguous = ambiguous_script_different_ast
-                    || !self.diagnostics.is_clean_since(diagnostics_len);
-                if let Some(first) = self.module_detection.record_await(ambiguous) {
-                    self.diagnostics.defer(first.diagnostic());
+        match tag {
+            TokenTag::LeftParen => {
+                // Select the grammar mode before parsing the cover so `minimum` does not
+                // need to remain live across the parse.
+                if minimum <= Precedence::Assignment {
+                    let expr = self.parse_parenthesized_or_arrow_function::<true>()?;
+                    let prec = max_left_precedence(expr, &self.ast);
+                    Some((expr, prec))
+                } else {
+                    Some((
+                        self.parse_parenthesized_or_arrow_function::<false>()?,
+                        Precedence::Primary,
+                    ))
                 }
             }
-            return Some(expression);
-        }
-
-        if tag == TokenTag::Yield
-            && self.context.contains(Context::YIELD)
-            && minimum < Precedence::Add
-        {
-            if allow_type_binding_identifiers && self.ts_context.in_type_binding() {
-                return self.parse_identifier();
+            TokenTag::LeftBracket => Some((self.parse_array_expression()?, Precedence::Primary)),
+            TokenTag::LeftBrace => Some((self.parse_object_expression()?, Precedence::Primary)),
+            TokenTag::Plus
+            | TokenTag::Minus
+            | TokenTag::LogicalNot
+            | TokenTag::BitwiseNot
+            | TokenTag::Typeof
+            | TokenTag::Delete
+            | TokenTag::Void => Some((self.parse_unary_expression()?, Precedence::Prefix)),
+            TokenTag::Increment | TokenTag::Decrement => Some((
+                self.parse_update_expression(true, None)?,
+                Precedence::Prefix,
+            )),
+            TokenTag::New => Some((self.parse_new_expression()?, Precedence::Primary)),
+            TokenTag::Function => Some((
+                Expr::Function(
+                    self.parse_function(
+                        ParseFunctionOpts {
+                            is_expression: true,
+                            ..ParseFunctionOpts::default()
+                        },
+                        None,
+                    )?
+                    .into_function_expression(),
+                ),
+                Precedence::Primary,
+            )),
+            TokenTag::NoSubstitutionTemplate => Some((
+                Expr::TemplateLiteral(self.parse_no_substitution_template(false)?),
+                Precedence::Primary,
+            )),
+            TokenTag::TemplateHead => Some((
+                Expr::TemplateLiteral(self.parse_template_literal(false)?),
+                Precedence::Primary,
+            )),
+            TokenTag::Await if self.context.contains(Context::AWAIT) => {
+                if allow_type_binding_identifiers && self.ts_context.in_type_binding() {
+                    return Some((self.parse_identifier()?, Precedence::Primary));
+                }
+                let can_classify_as_module = self
+                    .boundary_context
+                    .contains(BoundaryContext::DETECT_MODULE_AWAIT);
+                self.advance_without_escape_check()?;
+                self.report_if_escaped_keyword(token);
+                let ambiguous_script_different_ast =
+                    can_classify_as_module && self.is_ambiguous_await_prefix();
+                let diagnostics_len = self.diagnostics.len();
+                let expression = self.parse_await_expression(token.start())?;
+                if can_classify_as_module {
+                    // A recovered operand cannot establish that `await` is a keyword.
+                    let ambiguous = ambiguous_script_different_ast
+                        || !self.diagnostics.is_clean_since(diagnostics_len);
+                    if let Some(first) = self.module_detection.record_await(ambiguous) {
+                        self.diagnostics.defer(first.diagnostic());
+                    }
+                }
+                Some((expression, Precedence::Prefix))
             }
-            return self.parse_yield_expression();
-        }
-
-        if tag == TokenTag::New {
-            return self.parse_new_expression();
-        }
-
-        if tag == TokenTag::Import {
-            return self.parse_import_expression();
-        }
-
-        if tag == TokenTag::Async {
-            return self.parse_async_function_or_arrow(minimum);
-        }
-
-        if tag == TokenTag::LessThan && self.lang.is_typescript() {
-            let start = self.current_token.start();
-            if let Some(arrow) = self.try_parse_generic_arrow(false, start)? {
-                return Some(arrow);
+            TokenTag::Yield
+                if self.context.contains(Context::YIELD) && minimum < Precedence::Add =>
+            {
+                if allow_type_binding_identifiers && self.ts_context.in_type_binding() {
+                    return Some((self.parse_identifier()?, Precedence::Primary));
+                }
+                Some((self.parse_yield_expression()?, Precedence::Comma))
             }
-            if !self.lang.is_jsx() {
-                return self.parse_type_assertion();
+            TokenTag::Async => {
+                let expr = self.parse_async_function_or_arrow(minimum)?;
+                let prec = max_left_precedence(expr, &self.ast);
+                Some((expr, prec))
             }
-            return self.parse_jsx_expression();
-        }
-
-        self.parse_primary_expression(minimum)
-    }
-
-    fn parse_primary_expression(&mut self, minimum: Precedence) -> Option<Expr> {
-        let token = self.current_token;
-
-        if token.tag().is_numeric_literal() {
-            return self.parse_numeric_literal();
-        }
-
-        match token.tag() {
+            TokenTag::Class => Some((
+                Expr::Class(self.parse_class(
+                    ParseClassOpts {
+                        is_expression: true,
+                        ..ParseClassOpts::default()
+                    },
+                    None,
+                )?),
+                Precedence::Primary,
+            )),
+            TokenTag::LessThan if self.lang.is_typescript() => {
+                let start = token.start();
+                if let Some(arrow) = self.try_parse_generic_arrow(false, start)? {
+                    return Some((arrow, Precedence::Comma));
+                }
+                if !self.lang.is_jsx() {
+                    return Some((self.parse_type_assertion()?, Precedence::Prefix));
+                }
+                Some((self.parse_jsx_expression()?, Precedence::Primary))
+            }
+            TokenTag::LessThan if self.lang.is_jsx() => {
+                Some((self.parse_jsx_expression()?, Precedence::Primary))
+            }
+            TokenTag::Slash | TokenTag::SlashAssign => {
+                Some((self.parse_regexp_literal()?, Precedence::Primary))
+            }
+            TokenTag::Super => Some((self.parse_super_expression()?, Precedence::Primary)),
+            // `import.meta` is a PrimaryExpression and can therefore be the
+            // constructor target in `new import.meta()`. Import calls share
+            // this parser entry and are rejected by `parse_new_expression`.
+            TokenTag::Import => Some((self.parse_import_expression()?, Precedence::Primary)),
+            TokenTag::At => {
+                let (start, decorators) = self.parse_decorators()?;
+                Some((
+                    Expr::Class(self.parse_class_decorated(
+                        ParseClassOpts {
+                            is_expression: true,
+                            ..ParseClassOpts::default()
+                        },
+                        Some(start),
+                        decorators,
+                    )?),
+                    Precedence::Primary,
+                ))
+            }
             TokenTag::PrivateIdentifier => {
                 let private = self.parse_private_identifier()?;
                 if self.current_token.tag() != TokenTag::In || minimum > Precedence::Compare {
@@ -9792,24 +9852,44 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                         ReportOptions::default(),
                     );
                 }
-                Some(Expr::PrivateIdentifier(private))
+                Some((Expr::PrivateIdentifier(private), Precedence::Primary))
             }
-            TokenTag::This => self.parse_this_expression(),
-            TokenTag::Super => self.parse_super_expression(),
-            TokenTag::True | TokenTag::False => self.parse_boolean_literal(),
-            TokenTag::NullLiteral => self.parse_null_literal(),
+            TokenTag::Await | TokenTag::Yield => {
+                let expr = self.parse_recovered_await_or_yield(minimum)?;
+                let prec = max_left_precedence(expr, &self.ast);
+                Some((expr, prec))
+            }
+            tag if tag.is_identifier_like() => {
+                Some((self.parse_identifier()?, Precedence::Primary))
+            }
+            _ => {
+                self.report_unexpected_expression_token(token);
+                None
+            }
+        }
+    }
+
+    fn parse_primary_expression(&mut self) -> Option<Expr> {
+        let token = self.current_token;
+        match token.tag() {
+            TokenTag::Identifier => self.parse_plain_identifier(),
+            tag if tag.is_numeric_literal() => self.parse_numeric_literal(),
             TokenTag::StringLiteral => {
                 Some(Expr::StringLiteral(self.parse_string_literal_unchecked()?))
             }
-            TokenTag::NoSubstitutionTemplate => Some(Expr::TemplateLiteral(
-                self.parse_no_substitution_template(false)?,
-            )),
-            TokenTag::TemplateHead => {
-                Some(Expr::TemplateLiteral(self.parse_template_literal(false)?))
+            TokenTag::True | TokenTag::False => self.parse_boolean_literal(),
+            TokenTag::NullLiteral => self.parse_null_literal(),
+            TokenTag::This => self.parse_this_expression(),
+            TokenTag::Async => {
+                self.consume_identifier(IdentifierRole::Reference)?;
+                if self.current_token.tag() == TokenTag::Function
+                    && !self.current_token.has_line_terminator_before()
+                {
+                    return self.parse_async_function_expression(token);
+                }
+                let name = self.identifier_name(token);
+                Some(self.ast.expr_identifier_reference(token.span(), name))
             }
-            TokenTag::Slash | TokenTag::SlashAssign => self.parse_regexp_literal(),
-            TokenTag::LeftBracket => self.parse_array_expression(),
-            TokenTag::LeftBrace => self.parse_object_expression(),
             TokenTag::LessThan if self.lang.is_jsx() => {
                 let expression = self.parse_jsx_expression()?;
                 if self.lang.is_typescript() {
@@ -9821,63 +9901,41 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 }
                 Some(expression)
             }
-            TokenTag::Async => {
-                self.consume_identifier(IdentifierRole::Reference)?;
-                if self.current_token.tag() == TokenTag::Function
-                    && !self.current_token.has_line_terminator_before()
-                {
-                    return self.parse_async_function_expression(token);
-                }
-                let name = self.identifier_name(token);
-                Some(self.ast.expr_identifier_reference(token.span(), name))
-            }
-            TokenTag::Function => Some(Expr::Function(
-                self.parse_function(
-                    ParseFunctionOpts {
-                        is_expression: true,
-                        ..ParseFunctionOpts::default()
-                    },
-                    None,
-                )?
-                .into_function_expression(),
-            )),
-            TokenTag::At => {
-                let (start, decorators) = self.parse_decorators()?;
-                Some(Expr::Class(self.parse_class_decorated(
-                    ParseClassOpts {
-                        is_expression: true,
-                        ..ParseClassOpts::default()
-                    },
-                    Some(start),
-                    decorators,
-                )?))
-            }
-            TokenTag::Class => Some(Expr::Class(self.parse_class(
-                ParseClassOpts {
-                    is_expression: true,
-                    ..ParseClassOpts::default()
-                },
-                None,
-            )?)),
-            // `import.meta` is a PrimaryExpression and can therefore be the
-            // constructor target in `new import.meta()`. Import calls share
-            // this parser entry and are rejected by `parse_new_expression`.
-            TokenTag::Import => self.parse_import_expression(),
-            TokenTag::Await | TokenTag::Yield => self.parse_recovered_await_or_yield(minimum),
-            tag if tag.is_identifier_like() => self.parse_identifier(),
-            _ => {
-                let found = self.describe_token(token);
-                self.report(
-                    token.span(),
-                    Cow::Owned(format!("Unexpected token '{}'", found.as_ref())),
-                    ReportOptions {
-                        help: Some(Cow::Borrowed("Expected an expression")),
-                        ..ReportOptions::default()
-                    },
-                );
+            TokenTag::Await
+            | TokenTag::Yield
+            | TokenTag::New
+            | TokenTag::Typeof
+            | TokenTag::Delete
+            | TokenTag::Void => self.parse_identifier(),
+            TokenTag::Increment
+            | TokenTag::Decrement
+            | TokenTag::Plus
+            | TokenTag::Minus
+            | TokenTag::LogicalNot
+            | TokenTag::BitwiseNot
+            | TokenTag::LeftParen
+            | TokenTag::LessThan => {
+                self.report_unexpected_expression_token(token);
                 None
             }
+            _ => self
+                .parse_prefix(false, Precedence::Primary)
+                .map(|(expr, _)| expr),
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_unexpected_expression_token(&mut self, token: Token) {
+        let found = self.describe_token(token);
+        self.report(
+            token.span(),
+            Cow::Owned(format!("Unexpected token '{}'", found.as_ref())),
+            ReportOptions {
+                help: Some(Cow::Borrowed("Expected an expression")),
+                ..ReportOptions::default()
+            },
+        );
     }
 
     fn parse_identifier(&mut self) -> Option<Expr> {
@@ -11112,7 +11170,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                         },
                     );
                 }
-                if !self.is_simple_assignment_target(expression) {
+                let Some(target) = self.try_expression_to_simple_assignment_target(expression)
+                else {
                     self.report(
                         expression.span(&self.ast),
                         "Invalid assignment target",
@@ -11124,10 +11183,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                         },
                     );
                     return None;
-                }
-                Some(BindingPattern::SimpleAssignmentTarget(
-                    self.expression_to_simple_assignment_target(expression)?,
-                ))
+                };
+                Some(BindingPattern::SimpleAssignmentTarget(target))
             }
             ExprData::AssignmentExpression(assignment)
                 if assignment.operator(&self.ast) == AssignmentOperator::Assign =>
@@ -12790,7 +12847,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let callee = match self.current_token.tag() {
             TokenTag::LeftParen => self.parse_parenthesized_expression()?,
             TokenTag::New => self.parse_new_expression()?,
-            _ => self.parse_primary_expression(Precedence::Primary)?,
+            _ => self.parse_primary_expression()?,
         };
         let PostfixExpression {
             expression: callee,
@@ -14025,8 +14082,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         } else {
             argument.span(&self.ast).start
         };
-        let unwrapped = self.unwrap_parens(argument);
-        if !self.is_simple_assignment_target(unwrapped) {
+        let Some(target) = self.try_expression_to_simple_assignment_target(argument) else {
             self.report(
                 argument.span(&self.ast),
                 "Invalid operand for increment/decrement operator",
@@ -14038,8 +14094,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 },
             );
             return None;
-        }
-        let target = self.expression_to_simple_assignment_target(unwrapped)?;
+        };
         let operator = if token.tag() == TokenTag::Increment {
             UpdateOperator::Increment
         } else {
@@ -14111,35 +14166,46 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_logical_expression(&mut self, left: Expr, tag: TokenTag) -> Option<Expr> {
         let start = left.span(&self.ast).start;
-        let precedence = tag.precedence();
-        self.advance_without_escape_check()?;
-        let right = self.parse_expr(precedence.next(), ParseExpressionOpts::default())?;
-        let operator = match tag {
-            TokenTag::LogicalAnd => LogicalOperator::And,
-            TokenTag::LogicalOr => LogicalOperator::Or,
-            TokenTag::NullishCoalescing => LogicalOperator::NullishCoalescing,
+        let (operator, next_precedence) = match tag {
+            TokenTag::LogicalAnd => (LogicalOperator::And, Precedence::LogicalAnd.next()),
+            TokenTag::LogicalOr => (LogicalOperator::Or, Precedence::LogicalOr.next()),
+            TokenTag::NullishCoalescing => (
+                LogicalOperator::NullishCoalescing,
+                Precedence::LogicalOr.next(),
+            ),
             _ => unreachable!(),
         };
-        let mixes_coalesce = [left, right].into_iter().any(|expression| {
-            let ExprData::LogicalExpression(expression) = self.ast.expr_data(expression) else {
-                return false;
-            };
-            (operator == LogicalOperator::NullishCoalescing)
-                != (expression.operator(&self.ast) == LogicalOperator::NullishCoalescing)
-        });
-        if mixes_coalesce {
-            self.report(
-                Span::new(start, right.span(&self.ast).end),
-                "Logical expressions and nullish coalescing cannot be mixed",
-                ReportOptions::default(),
-            );
+        self.advance_without_escape_check()?;
+        let right = self.parse_expr(next_precedence, ParseExpressionOpts::default())?;
+        let span = Span::new(start, right.span(&self.ast).end);
+        let is_coalesce = operator == LogicalOperator::NullishCoalescing;
+        if matches!(
+            self.ast.expr_data(left),
+            ExprData::LogicalExpression(expression)
+                if (expression.operator(&self.ast) == LogicalOperator::NullishCoalescing)
+                    != is_coalesce
+        ) || matches!(
+            self.ast.expr_data(right),
+            ExprData::LogicalExpression(expression)
+                if (expression.operator(&self.ast) == LogicalOperator::NullishCoalescing)
+                    != is_coalesce
+        ) {
+            self.report_mixed_logical_coalesce(span);
         }
-        Some(self.ast.expr_logical_expression(
-            Span::new(start, right.span(&self.ast).end),
-            left,
-            right,
-            operator,
-        ))
+        Some(
+            self.ast
+                .expr_logical_expression(span, left, right, operator),
+        )
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_mixed_logical_coalesce(&mut self, span: Span) {
+        self.report(
+            span,
+            "Logical expressions and nullish coalescing cannot be mixed",
+            ReportOptions::default(),
+        );
     }
 
     // AssignmentExpression[In, Yield, Await] :
@@ -14152,20 +14218,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let start = left.span(&self.ast).start;
         let target = if tag == TokenTag::Assign {
             self.expression_to_assignment_target(left)?
-        } else if self.is_simple_assignment_target(left) {
-            self.expression_to_assignment_target(self.unwrap_parens(left))?
         } else {
-            self.report(
-                left.span(&self.ast),
-                "Invalid assignment target",
-                ReportOptions {
-                    help: Some(Cow::Borrowed(
-                        "The left-hand side of a compound assignment must be a variable or property access",
-                    )),
-                    ..ReportOptions::default()
-                },
-            );
-            return None;
+            AssignmentTarget::SimpleAssignmentTarget(
+                self.expression_to_simple_assignment_target(left)?,
+            )
         };
         self.advance_without_escape_check()?;
         let right = self.parse_value_expression(Precedence::Assignment)?;
@@ -14235,36 +14291,81 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         &mut self,
         expression: Expr,
     ) -> Option<SimpleAssignmentTarget> {
-        if !self.is_simple_assignment_target(expression) {
-            self.report(
-                expression.span(&self.ast),
-                "Invalid assignment target",
-                ReportOptions {
-                    help: Some(Cow::Borrowed(
-                        "The left-hand side of a compound assignment must be a variable or property access",
-                    )),
-                    ..ReportOptions::default()
-                },
-            );
-            return None;
+        if let Some(target) = self.try_expression_to_simple_assignment_target(expression) {
+            return Some(target);
         }
-        match self.ast.expr_data(self.unwrap_parens(expression)) {
+        self.report_invalid_assignment_target(expression);
+        None
+    }
+
+    #[inline]
+    fn try_expression_to_simple_assignment_target(
+        &self,
+        expression: Expr,
+    ) -> Option<SimpleAssignmentTarget> {
+        match self.ast.expr_data(expression) {
             ExprData::IdentifierReference(node) => {
                 Some(SimpleAssignmentTarget::IdentifierReference(node))
             }
-            ExprData::MemberExpression(node) => {
-                Some(SimpleAssignmentTarget::MemberExpression(node))
+            ExprData::MemberExpression(member) => {
+                (!member_expression_is_optional(member, &self.ast))
+                    .then_some(SimpleAssignmentTarget::MemberExpression(member))
             }
-            ExprData::TsAsExpression(node) => Some(SimpleAssignmentTarget::TsAsExpression(node)),
-            ExprData::TsSatisfiesExpression(node) => {
+            _ => self.try_expression_to_simple_assignment_target_slow(expression),
+        }
+    }
+
+    #[cold]
+    fn try_expression_to_simple_assignment_target_slow(
+        &self,
+        expression: Expr,
+    ) -> Option<SimpleAssignmentTarget> {
+        let unwrapped = self.unwrap_parens(expression);
+        match self.ast.expr_data(unwrapped) {
+            ExprData::IdentifierReference(node) => {
+                Some(SimpleAssignmentTarget::IdentifierReference(node))
+            }
+            ExprData::MemberExpression(member) => {
+                (!member_expression_is_optional(member, &self.ast))
+                    .then_some(SimpleAssignmentTarget::MemberExpression(member))
+            }
+            ExprData::TsAsExpression(node)
+                if self.is_simple_assignment_target(node.expression(&self.ast)) =>
+            {
+                Some(SimpleAssignmentTarget::TsAsExpression(node))
+            }
+            ExprData::TsSatisfiesExpression(node)
+                if self.is_simple_assignment_target(node.expression(&self.ast)) =>
+            {
                 Some(SimpleAssignmentTarget::TsSatisfiesExpression(node))
             }
-            ExprData::TsTypeAssertion(node) => Some(SimpleAssignmentTarget::TsTypeAssertion(node)),
-            ExprData::TsNonNullExpression(node) => {
+            ExprData::TsTypeAssertion(node)
+                if self.is_simple_assignment_target(node.expression(&self.ast)) =>
+            {
+                Some(SimpleAssignmentTarget::TsTypeAssertion(node))
+            }
+            ExprData::TsNonNullExpression(node)
+                if self.is_simple_assignment_target(node.expression(&self.ast)) =>
+            {
                 Some(SimpleAssignmentTarget::TsNonNullExpression(node))
             }
-            _ => unreachable!("simple assignment targets were validated above"),
+            _ => None,
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_invalid_assignment_target(&mut self, expression: Expr) {
+        self.report(
+            expression.span(&self.ast),
+            "Invalid assignment target",
+            ReportOptions {
+                help: Some(Cow::Borrowed(
+                    "The left-hand side of a compound assignment must be a variable or property access",
+                )),
+                ..ReportOptions::default()
+            },
+        );
     }
 
     fn is_simple_assignment_target(&self, mut expression: Expr) -> bool {
@@ -14296,6 +14397,18 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn expression_to_assignment_target(&mut self, expression: Expr) -> Option<AssignmentTarget> {
         match self.ast.expr_data(expression) {
+            ExprData::IdentifierReference(node) => Some(AssignmentTarget::SimpleAssignmentTarget(
+                SimpleAssignmentTarget::IdentifierReference(node),
+            )),
+            ExprData::MemberExpression(member) => {
+                if !member_expression_is_optional(member, &self.ast) {
+                    return Some(AssignmentTarget::SimpleAssignmentTarget(
+                        SimpleAssignmentTarget::MemberExpression(member),
+                    ));
+                }
+                self.report_invalid_assignment_target(expression);
+                None
+            }
             ExprData::ArrayExpression(_) | ExprData::ObjectExpression(_) => {
                 let pattern = self.expression_to_assignment_pattern(expression)?;
                 match self.ast.binding_pattern_data(pattern) {
@@ -14311,8 +14424,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             ExprData::ParenthesizedExpression(parenthesized) => {
                 let inner = self.unwrap_parens(parenthesized.expression(&self.ast));
                 if matches!(
-                    self.ast.node_kind(inner.node_id()),
-                    NodeKind::ArrayExpression | NodeKind::ObjectExpression
+                    self.ast.expr_data(inner),
+                    ExprData::ArrayExpression(_) | ExprData::ObjectExpression(_)
                 ) {
                     self.report(
                         inner.span(&self.ast),
@@ -14330,9 +14443,15 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 self.cover.record_parenthesized_target(target.node_id());
                 Some(target)
             }
-            _ => Some(AssignmentTarget::SimpleAssignmentTarget(
-                self.expression_to_simple_assignment_target(expression)?,
-            )),
+            _ => {
+                if let Some(target) =
+                    self.try_expression_to_simple_assignment_target_slow(expression)
+                {
+                    return Some(AssignmentTarget::SimpleAssignmentTarget(target));
+                }
+                self.report_invalid_assignment_target(expression);
+                None
+            }
         }
     }
 
@@ -14748,15 +14867,17 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 }
 
-fn member_expression_is_optional(member: MemberExpression, ast: &Ast<'_>) -> bool {
-    if member.optional(ast) {
-        return true;
-    }
-    match ast.expr_data(member.object(ast)) {
-        ExprData::MemberExpression(object) => member_expression_is_optional(object, ast),
-        ExprData::CallExpression(call) => call.optional(ast),
-        ExprData::ChainExpression(_) => true,
-        _ => false,
+fn member_expression_is_optional(mut member: MemberExpression, ast: &Ast<'_>) -> bool {
+    loop {
+        if member.optional(ast) {
+            return true;
+        }
+        match ast.expr_data(member.object(ast)) {
+            ExprData::MemberExpression(object) => member = object,
+            ExprData::CallExpression(call) => return call.optional(ast),
+            ExprData::ChainExpression(_) => return true,
+            _ => return false,
+        }
     }
 }
 
@@ -14778,21 +14899,21 @@ fn is_import_expression_or_member_access_on_import_expression(
 // Keep this small match with its callers to avoid an out-of-line precedence query.
 #[inline(always)]
 fn max_left_precedence(expression: Expr, ast: &Ast<'_>) -> Precedence {
-    match ast.node_kind(expression.node_id()) {
+    match ast.expr_data(expression) {
         // Their right-hand sides already consumed every tighter continuation.
-        NodeKind::ArrowFunctionExpression
-        | NodeKind::YieldExpression
-        | NodeKind::ConditionalExpression
-        | NodeKind::AssignmentExpression
-        | NodeKind::SequenceExpression => Precedence::Comma,
-        NodeKind::UpdateExpression
-        | NodeKind::UnaryExpression
-        | NodeKind::AwaitExpression
-        | NodeKind::BinaryExpression
-        | NodeKind::LogicalExpression
-        | NodeKind::TsAsExpression
-        | NodeKind::TsSatisfiesExpression
-        | NodeKind::TsTypeAssertion => Precedence::Prefix,
+        ExprData::ArrowFunctionExpression(_)
+        | ExprData::YieldExpression(_)
+        | ExprData::ConditionalExpression(_)
+        | ExprData::AssignmentExpression(_)
+        | ExprData::SequenceExpression(_) => Precedence::Comma,
+        ExprData::UpdateExpression(_)
+        | ExprData::UnaryExpression(_)
+        | ExprData::AwaitExpression(_)
+        | ExprData::BinaryExpression(_)
+        | ExprData::LogicalExpression(_)
+        | ExprData::TsAsExpression(_)
+        | ExprData::TsSatisfiesExpression(_)
+        | ExprData::TsTypeAssertion(_) => Precedence::Prefix,
         _ => Precedence::Primary,
     }
 }
