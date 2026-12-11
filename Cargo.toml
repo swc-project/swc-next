@@ -71,7 +71,7 @@ napi-derive = "3.7.2"
 
 # Bridge tooling
 cargo_metadata = "0.23.1"
-wasm-encoder   = { version = "0.264.0", default-features = false, features = ["component-model", "std", "wasmparser"] }
+wasm-encoder   = { version = "0.264.0", default-features = false, features = ["std", "wasmparser"] }
 wasmparser     = { version = "0.264.0", default-features = false, features = ["std"] }
 wasmtime       = { version = "51.0.0", default-features = false, features = ["anyhow", "cache", "cranelift", "runtime", "std"] }
 wat            = "1.257.1"

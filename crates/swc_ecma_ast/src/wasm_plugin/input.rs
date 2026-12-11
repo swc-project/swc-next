@@ -27,17 +27,26 @@ impl<'a> Input<'a> {
     ) -> Self {
         // Match the parser's spare capacity so the first plugin mutation does
         // not immediately grow and copy a full table. Keep every table within
-        // the wasm32 addressable range.
+        // both Rust's layout limit and the wasm32 addressable range.
+        let max_bytes = (isize::MAX as usize).min(u32::MAX as usize);
         let nodes_cap = nodes
             .saturating_add(nodes.div_ceil(2))
-            .min(u32::MAX as usize / size_of::<Span>());
+            .min(max_bytes / size_of::<Span>());
         let extra_cap = extra
             .saturating_add(extra.div_ceil(5))
-            .min(u32::MAX as usize / size_of::<ExtraDataUnit>());
-        let strings_cap = strings.saturating_add(strings.div_ceil(4));
+            .min(max_bytes / size_of::<ExtraDataUnit>());
+        let strings_cap = strings.saturating_add(strings.div_ceil(4)).min(max_bytes);
         let comments_cap = comments
             .saturating_add(comments.div_ceil(4))
-            .min(u32::MAX as usize / size_of::<Comment>());
+            .min(max_bytes / size_of::<Comment>());
+        assert!(
+            nodes <= nodes_cap
+                && extra <= extra_cap
+                && source <= max_bytes
+                && strings <= strings_cap
+                && comments <= comments_cap,
+            "Wasm AST table exceeds the maximum allocation size"
+        );
         let layouts = [
             Layout::array::<Span>(nodes_cap).unwrap(),
             Layout::array::<NodeKind>(nodes_cap).unwrap(),

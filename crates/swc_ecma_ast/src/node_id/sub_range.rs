@@ -1,10 +1,6 @@
 use std::marker::PhantomData;
 
-use crate::{
-    Ast, ExtraDataId,
-    brand::Brand,
-    node_id::{AstNode, NodeId},
-};
+use crate::{__private::node_id_from_raw, Ast, ExtraDataId, brand::Brand, node_id::AstNode};
 
 use super::sealed::{AstNode as SealedAstNode, SubRangeNode as SealedSubRangeNode};
 
@@ -34,7 +30,7 @@ impl<B, T: AstNode<B>> SubRangeNode<B> for T {
 
     #[inline]
     unsafe fn from_raw_node_id(raw: u32) -> Self {
-        unsafe { T::from_node_id_unchecked(NodeId::from_raw_unchecked_for(raw)) }
+        unsafe { T::from_node_id_unchecked(node_id_from_raw(raw)) }
     }
 }
 
@@ -50,8 +46,7 @@ impl<B, T: AstNode<B>> SubRangeNode<B> for Option<T> {
 
     #[inline]
     unsafe fn from_raw_node_id(raw: u32) -> Self {
-        (raw != u32::MAX)
-            .then(|| unsafe { T::from_node_id_unchecked(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { T::from_node_id_unchecked(node_id_from_raw(raw)) })
     }
 }
 

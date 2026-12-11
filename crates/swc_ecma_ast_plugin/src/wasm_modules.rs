@@ -22,6 +22,7 @@ pub use ast_ctx::AstCtx;
 pub use derive::*;
 pub use generated::{ast_node::*, ast_visitor::*};
 pub use node_id::{AstNode, ExtraData, ExtraDataId, ExtraDataUnit, NodeId, SubRange};
+use swc_next_ecma_ast::__private;
 pub use swc_next_ecma_ast::{
     AstUtf8, AstWtf8, Comment, CommentKind, CommentPosition, DUMMY_SP, Diagnostic, Label,
     ReferenceId, ScopeId, Severity, Span, SymbolId, brand, define_optional_index_type,

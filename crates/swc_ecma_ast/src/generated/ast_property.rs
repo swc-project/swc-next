@@ -11,7 +11,7 @@ impl<B> Program<B> {
     #[inline]
     pub fn hashbang<'a>(self, ast: &Ast<'a, B>) -> Option<Hashbang<B>> {
         let raw = unsafe { ast.nodes.data_unchecked(self.0.into_raw()).program.hashbang };
-        (raw != u32::MAX).then(|| unsafe { Hashbang(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { Hashbang(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn directives<'a>(self, ast: &Ast<'a, B>) -> SubRange<Directive<B>> {
@@ -2838,33 +2838,29 @@ impl<B> LabelIdentifier<B> {
 impl<B> AssignmentPattern<B> {
     #[inline]
     pub fn left<'a>(self, ast: &Ast<'a, B>) -> BindingPattern<B> {
-        unsafe {
-            BindingPattern(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .assignment_pattern
-                        .left
-                })
-                .0
-                .raw(),
-            ))
-        }
+        BindingPattern(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .assignment_pattern
+                    .left
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn right<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .assignment_pattern
-                        .right
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .assignment_pattern
+                    .right
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_left<'a>(self, ast: &mut Ast<'a, B>, left: BindingPattern<B>) {
@@ -2888,18 +2884,16 @@ impl<B> AssignmentPattern<B> {
 impl<B> BindingRestElement<B> {
     #[inline]
     pub fn argument<'a>(self, ast: &Ast<'a, B>) -> BindingPattern<B> {
-        unsafe {
-            BindingPattern(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .binding_rest_element
-                        .argument
-                })
-                .0
-                .raw(),
-            ))
-        }
+        BindingPattern(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .binding_rest_element
+                    .argument
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_argument<'a>(self, ast: &mut Ast<'a, B>, argument: BindingPattern<B>) {
@@ -2920,8 +2914,7 @@ impl<B> ArrayPattern<B> {
                 .array_pattern
                 .rest
         };
-        (raw != u32::MAX)
-            .then(|| unsafe { BindingRestElement(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { BindingRestElement(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn elements<'a>(self, ast: &Ast<'a, B>) -> SubRange<Option<BindingPattern<B>>> {
@@ -2982,8 +2975,7 @@ impl<B> ObjectPattern<B> {
                 .object_pattern
                 .rest
         };
-        (raw != u32::MAX)
-            .then(|| unsafe { BindingRestElement(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { BindingRestElement(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn properties<'a>(self, ast: &Ast<'a, B>) -> SubRange<BindingProperty<B>> {
@@ -3046,33 +3038,29 @@ impl<B> BindingProperty<B> {
     }
     #[inline]
     pub fn key<'a>(self, ast: &Ast<'a, B>) -> PropertyKey<B> {
-        unsafe {
-            PropertyKey(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .binding_property
-                        .key
-                })
-                .0
-                .raw(),
-            ))
-        }
+        PropertyKey(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .binding_property
+                    .key
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn value<'a>(self, ast: &Ast<'a, B>) -> BindingPattern<B> {
-        unsafe {
-            BindingPattern(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .binding_property
-                        .value
-                })
-                .0
-                .raw(),
-            ))
-        }
+        BindingPattern(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .binding_property
+                    .value
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_shorthand<'a>(self, ast: &mut Ast<'a, B>, shorthand: bool) {
@@ -3114,33 +3102,29 @@ impl<B> BinaryExpression<B> {
     }
     #[inline]
     pub fn left<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .binary_expression
-                        .left
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .binary_expression
+                    .left
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn right<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .binary_expression
-                        .right
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .binary_expression
+                    .right
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_operator<'a>(self, ast: &mut Ast<'a, B>, operator: BinaryOperator) {
@@ -3177,33 +3161,29 @@ impl<B> LogicalExpression<B> {
     }
     #[inline]
     pub fn left<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .logical_expression
-                        .left
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .logical_expression
+                    .left
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn right<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .logical_expression
-                        .right
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .logical_expression
+                    .right
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_operator<'a>(self, ast: &mut Ast<'a, B>, operator: LogicalOperator) {
@@ -3232,18 +3212,16 @@ impl<B> LogicalExpression<B> {
 impl<B> ConditionalExpression<B> {
     #[inline]
     pub fn test<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .conditional_expression
-                        .test
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .conditional_expression
+                    .test
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn consequent<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
@@ -3259,7 +3237,7 @@ impl<B> ConditionalExpression<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                Expr(NodeId::from_raw_unchecked_for(
+                Expr(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -3279,7 +3257,7 @@ impl<B> ConditionalExpression<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                Expr(NodeId::from_raw_unchecked_for(
+                Expr(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -3342,18 +3320,16 @@ impl<B> UnaryExpression<B> {
     }
     #[inline]
     pub fn argument<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .unary_expression
-                        .argument
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .unary_expression
+                    .argument
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_operator<'a>(self, ast: &mut Ast<'a, B>, operator: UnaryOperator) {
@@ -3385,18 +3361,16 @@ impl<B> UpdateExpression<B> {
     }
     #[inline]
     pub fn argument<'a>(self, ast: &Ast<'a, B>) -> SimpleAssignmentTarget<B> {
-        unsafe {
-            SimpleAssignmentTarget(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .update_expression
-                        .argument
-                })
-                .0
-                .raw(),
-            ))
-        }
+        SimpleAssignmentTarget(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .update_expression
+                    .argument
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_operator<'a>(self, ast: &mut Ast<'a, B>, operator: UpdateOperator) {
@@ -3429,33 +3403,29 @@ impl<B> AssignmentExpression<B> {
     }
     #[inline]
     pub fn left<'a>(self, ast: &Ast<'a, B>) -> AssignmentTarget<B> {
-        unsafe {
-            AssignmentTarget(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .assignment_expression
-                        .left
-                })
-                .0
-                .raw(),
-            ))
-        }
+        AssignmentTarget(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .assignment_expression
+                    .left
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn right<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .assignment_expression
-                        .right
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .assignment_expression
+                    .right
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_operator<'a>(self, ast: &mut Ast<'a, B>, operator: AssignmentOperator) {
@@ -3535,18 +3505,16 @@ impl<B> VariableDeclarator<B> {
     }
     #[inline]
     pub fn id<'a>(self, ast: &Ast<'a, B>) -> BindingPattern<B> {
-        unsafe {
-            BindingPattern(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .variable_declarator
-                        .id
-                })
-                .0
-                .raw(),
-            ))
-        }
+        BindingPattern(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .variable_declarator
+                    .id
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeAnnotation<B>> {
@@ -3564,7 +3532,7 @@ impl<B> VariableDeclarator<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -3583,7 +3551,7 @@ impl<B> VariableDeclarator<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+                (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -3646,18 +3614,16 @@ impl<B> VariableDeclarator<B> {
 impl<B> IfStatement<B> {
     #[inline]
     pub fn test<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .if_statement
-                        .test
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .if_statement
+                    .test
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn consequent<'a>(self, ast: &Ast<'a, B>) -> Stmt<B> {
@@ -3673,7 +3639,7 @@ impl<B> IfStatement<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                Stmt(NodeId::from_raw_unchecked_for(
+                Stmt(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -3694,7 +3660,7 @@ impl<B> IfStatement<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| unsafe { Stmt(NodeId::from_raw_unchecked_for(raw)) })
+                (raw != u32::MAX).then(|| unsafe { Stmt(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -3748,18 +3714,16 @@ impl<B> IfStatement<B> {
 impl<B> SwitchStatement<B> {
     #[inline]
     pub fn discriminant<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .switch_statement
-                        .discriminant
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .switch_statement
+                    .discriminant
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn cases<'a>(self, ast: &Ast<'a, B>) -> SubRange<SwitchCase<B>> {
@@ -3810,7 +3774,7 @@ impl<B> SwitchCase<B> {
     #[inline]
     pub fn test<'a>(self, ast: &Ast<'a, B>) -> Option<Expr<B>> {
         let raw = unsafe { ast.nodes.data_unchecked(self.0.into_raw()).switch_case.test };
-        (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn consequent<'a>(self, ast: &Ast<'a, B>) -> SubRange<Stmt<B>> {
@@ -3867,7 +3831,7 @@ impl<B> ForStatement<B> {
                 .for_statement
                 .init
         };
-        (raw != u32::MAX).then(|| unsafe { ForStatementInit(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { ForStatementInit(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn test<'a>(self, ast: &Ast<'a, B>) -> Option<Expr<B>> {
@@ -3884,7 +3848,7 @@ impl<B> ForStatement<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+                (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -3903,7 +3867,7 @@ impl<B> ForStatement<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+                (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -3921,7 +3885,7 @@ impl<B> ForStatement<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                Stmt(NodeId::from_raw_unchecked_for(
+                Stmt(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -3995,18 +3959,16 @@ impl<B> ForStatement<B> {
 impl<B> ForInStatement<B> {
     #[inline]
     pub fn left<'a>(self, ast: &Ast<'a, B>) -> ForStatementLeft<B> {
-        unsafe {
-            ForStatementLeft(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .for_in_statement
-                        .left
-                })
-                .0
-                .raw(),
-            ))
-        }
+        ForStatementLeft(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .for_in_statement
+                    .left
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn right<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
@@ -4022,7 +3984,7 @@ impl<B> ForInStatement<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                Expr(NodeId::from_raw_unchecked_for(
+                Expr(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -4042,7 +4004,7 @@ impl<B> ForInStatement<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                Stmt(NodeId::from_raw_unchecked_for(
+                Stmt(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -4101,18 +4063,16 @@ impl<B> ForOfStatement<B> {
     }
     #[inline]
     pub fn left<'a>(self, ast: &Ast<'a, B>) -> ForStatementLeft<B> {
-        unsafe {
-            ForStatementLeft(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .for_of_statement
-                        .left
-                })
-                .0
-                .raw(),
-            ))
-        }
+        ForStatementLeft(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .for_of_statement
+                    .left
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn right<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
@@ -4128,7 +4088,7 @@ impl<B> ForOfStatement<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                Expr(NodeId::from_raw_unchecked_for(
+                Expr(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -4148,7 +4108,7 @@ impl<B> ForOfStatement<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                Stmt(NodeId::from_raw_unchecked_for(
+                Stmt(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -4208,18 +4168,16 @@ impl<B> ForOfStatement<B> {
 impl<B> TryStatement<B> {
     #[inline]
     pub fn block<'a>(self, ast: &Ast<'a, B>) -> BlockStatement<B> {
-        unsafe {
-            BlockStatement(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .try_statement
-                        .block
-                })
-                .0
-                .raw(),
-            ))
-        }
+        BlockStatement(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .try_statement
+                    .block
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn handler<'a>(self, ast: &Ast<'a, B>) -> Option<CatchClause<B>> {
@@ -4236,8 +4194,7 @@ impl<B> TryStatement<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX)
-                    .then(|| unsafe { CatchClause(NodeId::from_raw_unchecked_for(raw)) })
+                (raw != u32::MAX).then(|| unsafe { CatchClause(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -4257,7 +4214,7 @@ impl<B> TryStatement<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { BlockStatement(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { BlockStatement(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -4317,7 +4274,7 @@ impl<B> CatchClause<B> {
                 .catch_clause
                 .param
         };
-        (raw != u32::MAX).then(|| unsafe { BindingPattern(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { BindingPattern(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeAnnotation<B>> {
@@ -4335,7 +4292,7 @@ impl<B> CatchClause<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -4353,7 +4310,7 @@ impl<B> CatchClause<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                BlockStatement(NodeId::from_raw_unchecked_for(
+                BlockStatement(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -4420,7 +4377,7 @@ impl<B> BreakStatement<B> {
                 .break_statement
                 .label
         };
-        (raw != u32::MAX).then(|| unsafe { LabelIdentifier(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { LabelIdentifier(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_label<'a>(self, ast: &mut Ast<'a, B>, label: Option<LabelIdentifier<B>>) {
@@ -4442,7 +4399,7 @@ impl<B> ContinueStatement<B> {
                 .continue_statement
                 .label
         };
-        (raw != u32::MAX).then(|| unsafe { LabelIdentifier(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { LabelIdentifier(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_label<'a>(self, ast: &mut Ast<'a, B>, label: Option<LabelIdentifier<B>>) {
@@ -4458,33 +4415,29 @@ impl<B> ContinueStatement<B> {
 impl<B> LabeledStatement<B> {
     #[inline]
     pub fn label<'a>(self, ast: &Ast<'a, B>) -> LabelIdentifier<B> {
-        unsafe {
-            LabelIdentifier(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .labeled_statement
-                        .label
-                })
-                .0
-                .raw(),
-            ))
-        }
+        LabelIdentifier(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .labeled_statement
+                    .label
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn body<'a>(self, ast: &Ast<'a, B>) -> Stmt<B> {
-        unsafe {
-            Stmt(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .labeled_statement
-                        .body
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Stmt(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .labeled_statement
+                    .body
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_label<'a>(self, ast: &mut Ast<'a, B>, label: LabelIdentifier<B>) {
@@ -4508,18 +4461,16 @@ impl<B> LabeledStatement<B> {
 impl<B> ExpressionStatement<B> {
     #[inline]
     pub fn expression<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .expression_statement
-                        .expression
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .expression_statement
+                    .expression
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: Expr<B>) {
@@ -4540,7 +4491,7 @@ impl<B> ReturnStatement<B> {
                 .return_statement
                 .argument
         };
-        (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_argument<'a>(self, ast: &mut Ast<'a, B>, argument: Option<Expr<B>>) {
@@ -4556,18 +4507,16 @@ impl<B> ReturnStatement<B> {
 impl<B> ThrowStatement<B> {
     #[inline]
     pub fn argument<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .throw_statement
-                        .argument
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .throw_statement
+                    .argument
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_argument<'a>(self, ast: &mut Ast<'a, B>, argument: Expr<B>) {
@@ -4584,18 +4533,16 @@ impl<B> EmptyStatement<B> {}
 impl<B> Directive<B> {
     #[inline]
     pub fn expression<'a>(self, ast: &Ast<'a, B>) -> StringLiteral<B> {
-        unsafe {
-            StringLiteral(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .directive
-                        .expression
-                })
-                .0
-                .raw(),
-            ))
-        }
+        StringLiteral(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .directive
+                    .expression
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn value<'a>(self, ast: &Ast<'a, B>) -> AstUtf8<B> {
@@ -4645,18 +4592,16 @@ impl<B> Directive<B> {
 impl<B> Decorator<B> {
     #[inline]
     pub fn expression<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .decorator
-                        .expression
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .decorator
+                    .expression
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: Expr<B>) {
@@ -4688,7 +4633,7 @@ impl<B> Class<B> {
     #[inline]
     pub fn id<'a>(self, ast: &Ast<'a, B>) -> Option<BindingIdentifier<B>> {
         let raw = unsafe { ast.nodes.data_unchecked(self.0.into_raw()).class.id };
-        (raw != u32::MAX).then(|| unsafe { BindingIdentifier(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { BindingIdentifier(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn decorators<'a>(self, ast: &Ast<'a, B>) -> SubRange<Decorator<B>> {
@@ -4720,7 +4665,7 @@ impl<B> Class<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX).then(|| unsafe {
-                    TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw))
+                    TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
                 })
             }
         }
@@ -4740,7 +4685,7 @@ impl<B> Class<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+                (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -4763,7 +4708,7 @@ impl<B> Class<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX).then(|| unsafe {
-                    TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(raw))
+                    TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
                 })
             }
         }
@@ -4796,7 +4741,7 @@ impl<B> Class<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                ClassBody(NodeId::from_raw_unchecked_for(
+                ClassBody(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -5035,7 +4980,7 @@ impl<B> MethodDefinition<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                PropertyKey(NodeId::from_raw_unchecked_for(
+                PropertyKey(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -5055,7 +5000,7 @@ impl<B> MethodDefinition<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                Function(NodeId::from_raw_unchecked_for(
+                Function(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -5237,7 +5182,7 @@ impl<B> PropertyDefinition<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                PropertyKey(NodeId::from_raw_unchecked_for(
+                PropertyKey(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -5259,7 +5204,7 @@ impl<B> PropertyDefinition<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -5278,7 +5223,7 @@ impl<B> PropertyDefinition<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+                (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -5462,7 +5407,7 @@ impl<B> Function<B> {
     #[inline]
     pub fn id<'a>(self, ast: &Ast<'a, B>) -> Option<BindingIdentifier<B>> {
         let raw = unsafe { ast.nodes.data_unchecked(self.0.into_raw()).function.id };
-        (raw != u32::MAX).then(|| unsafe { BindingIdentifier(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { BindingIdentifier(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn type_parameters<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterDeclaration<B>> {
@@ -5480,7 +5425,7 @@ impl<B> Function<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX).then(|| unsafe {
-                    TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw))
+                    TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
                 })
             }
         }
@@ -5501,7 +5446,7 @@ impl<B> Function<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsThisParameter(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -5519,7 +5464,7 @@ impl<B> Function<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                FormalParameters(NodeId::from_raw_unchecked_for(
+                FormalParameters(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -5541,7 +5486,7 @@ impl<B> Function<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -5559,7 +5504,7 @@ impl<B> Function<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                FunctionBody(NodeId::from_raw_unchecked_for(
+                FunctionBody(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -5785,33 +5730,29 @@ impl<B> BlockStatement<B> {
 impl<B> WhileStatement<B> {
     #[inline]
     pub fn test<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .while_statement
-                        .test
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .while_statement
+                    .test
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn body<'a>(self, ast: &Ast<'a, B>) -> Stmt<B> {
-        unsafe {
-            Stmt(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .while_statement
-                        .body
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Stmt(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .while_statement
+                    .body
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_test<'a>(self, ast: &mut Ast<'a, B>, test: Expr<B>) {
@@ -5835,33 +5776,29 @@ impl<B> WhileStatement<B> {
 impl<B> DoWhileStatement<B> {
     #[inline]
     pub fn body<'a>(self, ast: &Ast<'a, B>) -> Stmt<B> {
-        unsafe {
-            Stmt(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .do_while_statement
-                        .body
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Stmt(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .do_while_statement
+                    .body
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn test<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .do_while_statement
-                        .test
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .do_while_statement
+                    .test
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_body<'a>(self, ast: &mut Ast<'a, B>, body: Stmt<B>) {
@@ -5885,33 +5822,29 @@ impl<B> DoWhileStatement<B> {
 impl<B> WithStatement<B> {
     #[inline]
     pub fn object<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .with_statement
-                        .object
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .with_statement
+                    .object
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn body<'a>(self, ast: &Ast<'a, B>) -> Stmt<B> {
-        unsafe {
-            Stmt(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .with_statement
-                        .body
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Stmt(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .with_statement
+                    .body
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_object<'a>(self, ast: &mut Ast<'a, B>, object: Expr<B>) {
@@ -5949,8 +5882,7 @@ impl<B> FormalParameters<B> {
                 .formal_parameters
                 .rest
         };
-        (raw != u32::MAX)
-            .then(|| unsafe { FormalParameterRest(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { FormalParameterRest(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn items<'a>(self, ast: &Ast<'a, B>) -> SubRange<FormalParameterItem<B>> {
@@ -6010,18 +5942,16 @@ impl<B> FormalParameter<B> {
     }
     #[inline]
     pub fn pattern<'a>(self, ast: &Ast<'a, B>) -> FormalParameterPattern<B> {
-        unsafe {
-            FormalParameterPattern(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .formal_parameter
-                        .pattern
-                })
-                .0
-                .raw(),
-            ))
-        }
+        FormalParameterPattern(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .formal_parameter
+                    .pattern
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn decorators<'a>(self, ast: &Ast<'a, B>) -> SubRange<Decorator<B>> {
@@ -6053,7 +5983,7 @@ impl<B> FormalParameter<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -6072,7 +6002,7 @@ impl<B> FormalParameter<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+                (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -6157,18 +6087,16 @@ impl<B> FormalParameter<B> {
 impl<B> FormalParameterRest<B> {
     #[inline]
     pub fn argument<'a>(self, ast: &Ast<'a, B>) -> FormalParameterPattern<B> {
-        unsafe {
-            FormalParameterPattern(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .formal_parameter_rest
-                        .argument
-                })
-                .0
-                .raw(),
-            ))
-        }
+        FormalParameterPattern(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .formal_parameter_rest
+                    .argument
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn decorators<'a>(self, ast: &Ast<'a, B>) -> SubRange<Decorator<B>> {
@@ -6200,7 +6128,7 @@ impl<B> FormalParameterRest<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -6307,18 +6235,16 @@ impl<B> ObjectExpression<B> {
 impl<B> SpreadElement<B> {
     #[inline]
     pub fn argument<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .spread_element
-                        .argument
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .spread_element
+                    .argument
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_argument<'a>(self, ast: &mut Ast<'a, B>, argument: Expr<B>) {
@@ -6353,33 +6279,29 @@ impl<B> ObjectProperty<B> {
     }
     #[inline]
     pub fn key<'a>(self, ast: &Ast<'a, B>) -> PropertyKey<B> {
-        unsafe {
-            PropertyKey(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .object_property
-                        .key
-                })
-                .0
-                .raw(),
-            ))
-        }
+        PropertyKey(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .object_property
+                    .key
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn value<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .object_property
-                        .value
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .object_property
+                    .value
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_kind<'a>(self, ast: &mut Ast<'a, B>, kind: PropertyKind) {
@@ -6423,18 +6345,16 @@ impl<B> ObjectProperty<B> {
 impl<B> ParenthesizedExpression<B> {
     #[inline]
     pub fn expression<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .parenthesized_expression
-                        .expression
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .parenthesized_expression
+                    .expression
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: Expr<B>) {
@@ -6464,7 +6384,7 @@ impl<B> ArrowFunctionExpression<B> {
                 .type_parameters
         };
         (raw != u32::MAX)
-            .then(|| unsafe { TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw)) })
+            .then(|| unsafe { TsTypeParameterDeclaration(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn params<'a>(self, ast: &Ast<'a, B>) -> FormalParameters<B> {
@@ -6480,7 +6400,7 @@ impl<B> ArrowFunctionExpression<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                FormalParameters(NodeId::from_raw_unchecked_for(
+                FormalParameters(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -6502,7 +6422,7 @@ impl<B> ArrowFunctionExpression<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -6520,7 +6440,7 @@ impl<B> ArrowFunctionExpression<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                ArrowFunctionBody(NodeId::from_raw_unchecked_for(
+                ArrowFunctionBody(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -6642,33 +6562,29 @@ impl<B> MemberExpression<B> {
     }
     #[inline]
     pub fn object<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .member_expression
-                        .object
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .member_expression
+                    .object
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn property<'a>(self, ast: &Ast<'a, B>) -> PropertyKey<B> {
-        unsafe {
-            PropertyKey(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .member_expression
-                        .property
-                })
-                .0
-                .raw(),
-            ))
-        }
+        PropertyKey(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .member_expression
+                    .property
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_computed<'a>(self, ast: &mut Ast<'a, B>, computed: bool) {
@@ -6710,18 +6626,16 @@ impl<B> CallExpression<B> {
     }
     #[inline]
     pub fn callee<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .call_expression
-                        .callee
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .call_expression
+                    .callee
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_arguments<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterInstantiation<B>> {
@@ -6739,7 +6653,7 @@ impl<B> CallExpression<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX).then(|| unsafe {
-                    TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(raw))
+                    TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
                 })
             }
         }
@@ -6825,18 +6739,16 @@ impl<B> CallExpression<B> {
 impl<B> ChainExpression<B> {
     #[inline]
     pub fn expression<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .chain_expression
-                        .expression
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .chain_expression
+                    .expression
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: Expr<B>) {
@@ -6851,18 +6763,16 @@ impl<B> ChainExpression<B> {
 impl<B> TaggedTemplateExpression<B> {
     #[inline]
     pub fn tag<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .tagged_template_expression
-                        .tag
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .tagged_template_expression
+                    .tag
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_arguments<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterInstantiation<B>> {
@@ -6880,7 +6790,7 @@ impl<B> TaggedTemplateExpression<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX).then(|| unsafe {
-                    TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(raw))
+                    TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
                 })
             }
         }
@@ -6899,7 +6809,7 @@ impl<B> TaggedTemplateExpression<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                TemplateLiteral(NodeId::from_raw_unchecked_for(
+                TemplateLiteral(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -6959,18 +6869,16 @@ impl<B> TaggedTemplateExpression<B> {
 impl<B> NewExpression<B> {
     #[inline]
     pub fn callee<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .new_expression
-                        .callee
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .new_expression
+                    .callee
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_arguments<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterInstantiation<B>> {
@@ -6988,7 +6896,7 @@ impl<B> NewExpression<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX).then(|| unsafe {
-                    TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(raw))
+                    TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
                 })
             }
         }
@@ -7064,18 +6972,16 @@ impl<B> NewExpression<B> {
 impl<B> AwaitExpression<B> {
     #[inline]
     pub fn argument<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .await_expression
-                        .argument
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .await_expression
+                    .argument
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_argument<'a>(self, ast: &mut Ast<'a, B>, argument: Expr<B>) {
@@ -7100,7 +7006,7 @@ impl<B> YieldExpression<B> {
                 .yield_expression
                 .argument
         };
-        (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_delegate<'a>(self, ast: &mut Ast<'a, B>, delegate: bool) {
@@ -7121,33 +7027,29 @@ impl<B> YieldExpression<B> {
 impl<B> MetaProperty<B> {
     #[inline]
     pub fn meta<'a>(self, ast: &Ast<'a, B>) -> IdentifierName<B> {
-        unsafe {
-            IdentifierName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .meta_property
-                        .meta
-                })
-                .0
-                .raw(),
-            ))
-        }
+        IdentifierName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .meta_property
+                    .meta
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn property<'a>(self, ast: &Ast<'a, B>) -> IdentifierName<B> {
-        unsafe {
-            IdentifierName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .meta_property
-                        .property
-                })
-                .0
-                .raw(),
-            ))
-        }
+        IdentifierName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .meta_property
+                    .property
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_meta<'a>(self, ast: &mut Ast<'a, B>, meta: IdentifierName<B>) {
@@ -7175,18 +7077,16 @@ impl<B> ImportExpression<B> {
     }
     #[inline]
     pub fn source<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .import_expression
-                        .source
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .import_expression
+                    .source
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn options<'a>(self, ast: &Ast<'a, B>) -> Option<Expr<B>> {
@@ -7203,7 +7103,7 @@ impl<B> ImportExpression<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+                (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -7288,18 +7188,16 @@ impl<B> ImportDeclaration<B> {
     }
     #[inline]
     pub fn source<'a>(self, ast: &Ast<'a, B>) -> StringLiteral<B> {
-        unsafe {
-            StringLiteral(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .import_declaration
-                        .source
-                })
-                .0
-                .raw(),
-            ))
-        }
+        StringLiteral(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .import_declaration
+                    .source
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn specifiers<'a>(self, ast: &Ast<'a, B>) -> SubRange<ImportDeclarationSpecifier<B>> {
@@ -7442,33 +7340,29 @@ impl<B> ImportSpecifier<B> {
     }
     #[inline]
     pub fn imported<'a>(self, ast: &Ast<'a, B>) -> ModuleExportName<B> {
-        unsafe {
-            ModuleExportName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .import_specifier
-                        .imported
-                })
-                .0
-                .raw(),
-            ))
-        }
+        ModuleExportName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .import_specifier
+                    .imported
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn local<'a>(self, ast: &Ast<'a, B>) -> BindingIdentifier<B> {
-        unsafe {
-            BindingIdentifier(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .import_specifier
-                        .local
-                })
-                .0
-                .raw(),
-            ))
-        }
+        BindingIdentifier(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .import_specifier
+                    .local
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_import_kind<'a>(self, ast: &mut Ast<'a, B>, import_kind: ImportOrExportKind) {
@@ -7497,18 +7391,16 @@ impl<B> ImportSpecifier<B> {
 impl<B> ImportDefaultSpecifier<B> {
     #[inline]
     pub fn local<'a>(self, ast: &Ast<'a, B>) -> BindingIdentifier<B> {
-        unsafe {
-            BindingIdentifier(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .import_default_specifier
-                        .local
-                })
-                .0
-                .raw(),
-            ))
-        }
+        BindingIdentifier(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .import_default_specifier
+                    .local
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_local<'a>(self, ast: &mut Ast<'a, B>, local: BindingIdentifier<B>) {
@@ -7523,18 +7415,16 @@ impl<B> ImportDefaultSpecifier<B> {
 impl<B> ImportNamespaceSpecifier<B> {
     #[inline]
     pub fn local<'a>(self, ast: &Ast<'a, B>) -> BindingIdentifier<B> {
-        unsafe {
-            BindingIdentifier(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .import_namespace_specifier
-                        .local
-                })
-                .0
-                .raw(),
-            ))
-        }
+        BindingIdentifier(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .import_namespace_specifier
+                    .local
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_local<'a>(self, ast: &mut Ast<'a, B>, local: BindingIdentifier<B>) {
@@ -7549,33 +7439,29 @@ impl<B> ImportNamespaceSpecifier<B> {
 impl<B> ImportAttribute<B> {
     #[inline]
     pub fn key<'a>(self, ast: &Ast<'a, B>) -> ModuleExportName<B> {
-        unsafe {
-            ModuleExportName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .import_attribute
-                        .key
-                })
-                .0
-                .raw(),
-            ))
-        }
+        ModuleExportName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .import_attribute
+                    .key
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn value<'a>(self, ast: &Ast<'a, B>) -> StringLiteral<B> {
-        unsafe {
-            StringLiteral(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .import_attribute
-                        .value
-                })
-                .0
-                .raw(),
-            ))
-        }
+        StringLiteral(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .import_attribute
+                    .value
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_key<'a>(self, ast: &mut Ast<'a, B>, key: ModuleExportName<B>) {
@@ -7613,7 +7499,7 @@ impl<B> ExportNamedDeclaration<B> {
                 .export_named_declaration
                 .declaration
         };
-        (raw != u32::MAX).then(|| unsafe { Decl(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { Decl(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn specifiers<'a>(self, ast: &Ast<'a, B>) -> SubRange<ExportSpecifier<B>> {
@@ -7645,7 +7531,7 @@ impl<B> ExportNamedDeclaration<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { StringLiteral(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { StringLiteral(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -7750,18 +7636,16 @@ impl<B> ExportNamedDeclaration<B> {
 impl<B> ExportDefaultDeclaration<B> {
     #[inline]
     pub fn declaration<'a>(self, ast: &Ast<'a, B>) -> ExportDefaultDeclarationKind<B> {
-        unsafe {
-            ExportDefaultDeclarationKind(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .export_default_declaration
-                        .declaration
-                })
-                .0
-                .raw(),
-            ))
-        }
+        ExportDefaultDeclarationKind(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .export_default_declaration
+                    .declaration
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_declaration<'a>(
@@ -7794,7 +7678,7 @@ impl<B> ExportAllDeclaration<B> {
                 .export_all_declaration
                 .exported
         };
-        (raw != u32::MAX).then(|| unsafe { ModuleExportName(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { ModuleExportName(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn source<'a>(self, ast: &Ast<'a, B>) -> StringLiteral<B> {
@@ -7810,7 +7694,7 @@ impl<B> ExportAllDeclaration<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                StringLiteral(NodeId::from_raw_unchecked_for(
+                StringLiteral(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -7900,33 +7784,29 @@ impl<B> ExportSpecifier<B> {
     }
     #[inline]
     pub fn local<'a>(self, ast: &Ast<'a, B>) -> ModuleExportName<B> {
-        unsafe {
-            ModuleExportName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .export_specifier
-                        .local
-                })
-                .0
-                .raw(),
-            ))
-        }
+        ModuleExportName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .export_specifier
+                    .local
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn exported<'a>(self, ast: &Ast<'a, B>) -> ModuleExportName<B> {
-        unsafe {
-            ModuleExportName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .export_specifier
-                        .exported
-                })
-                .0
-                .raw(),
-            ))
-        }
+        ModuleExportName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .export_specifier
+                    .exported
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_export_kind<'a>(self, ast: &mut Ast<'a, B>, export_kind: ImportOrExportKind) {
@@ -9088,7 +8968,7 @@ impl<B> TsFunction<B> {
     #[inline]
     pub fn id<'a>(self, ast: &Ast<'a, B>) -> Option<BindingIdentifier<B>> {
         let raw = unsafe { ast.nodes.data_unchecked(self.0.into_raw()).ts_function.id };
-        (raw != u32::MAX).then(|| unsafe { BindingIdentifier(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { BindingIdentifier(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn type_parameters<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterDeclaration<B>> {
@@ -9106,7 +8986,7 @@ impl<B> TsFunction<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX).then(|| unsafe {
-                    TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw))
+                    TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
                 })
             }
         }
@@ -9127,7 +9007,7 @@ impl<B> TsFunction<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsThisParameter(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -9145,7 +9025,7 @@ impl<B> TsFunction<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                FormalParameters(NodeId::from_raw_unchecked_for(
+                FormalParameters(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -9167,7 +9047,7 @@ impl<B> TsFunction<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -9346,7 +9226,7 @@ impl<B> TsMethodDefinition<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                PropertyKey(NodeId::from_raw_unchecked_for(
+                PropertyKey(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -9366,7 +9246,7 @@ impl<B> TsMethodDefinition<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                TsFunction(NodeId::from_raw_unchecked_for(
+                TsFunction(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -9472,18 +9352,16 @@ impl<B> TsMethodDefinition<B> {
 impl<B> TsTypeAnnotation<B> {
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> TsType<B> {
-        unsafe {
-            TsType(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_type_annotation
-                        .type_annotation
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsType(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_type_annotation
+                    .type_annotation
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_type_annotation<'a>(self, ast: &mut Ast<'a, B>, type_annotation: TsType<B>) {
@@ -9512,18 +9390,16 @@ impl<B> TsThisType<B> {}
 impl<B> TsTypeReference<B> {
     #[inline]
     pub fn type_name<'a>(self, ast: &Ast<'a, B>) -> TsTypeName<B> {
-        unsafe {
-            TsTypeName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_type_reference
-                        .type_name
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsTypeName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_type_reference
+                    .type_name
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_arguments<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterInstantiation<B>> {
@@ -9534,7 +9410,7 @@ impl<B> TsTypeReference<B> {
                 .type_arguments
         };
         (raw != u32::MAX)
-            .then(|| unsafe { TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(raw)) })
+            .then(|| unsafe { TsTypeParameterInstantiation(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_type_name<'a>(self, ast: &mut Ast<'a, B>, type_name: TsTypeName<B>) {
@@ -9563,33 +9439,29 @@ impl<B> TsTypeReference<B> {
 impl<B> TsQualifiedName<B> {
     #[inline]
     pub fn left<'a>(self, ast: &Ast<'a, B>) -> TsQualifiedNameLeft<B> {
-        unsafe {
-            TsQualifiedNameLeft(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_qualified_name
-                        .left
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsQualifiedNameLeft(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_qualified_name
+                    .left
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn right<'a>(self, ast: &Ast<'a, B>) -> IdentifierName<B> {
-        unsafe {
-            IdentifierName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_qualified_name
-                        .right
-                })
-                .0
-                .raw(),
-            ))
-        }
+        IdentifierName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_qualified_name
+                    .right
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_left<'a>(self, ast: &mut Ast<'a, B>, left: TsQualifiedNameLeft<B>) {
@@ -9613,18 +9485,16 @@ impl<B> TsQualifiedName<B> {
 impl<B> TsTypeQuery<B> {
     #[inline]
     pub fn expr_name<'a>(self, ast: &Ast<'a, B>) -> TsTypeQueryExprName<B> {
-        unsafe {
-            TsTypeQueryExprName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_type_query
-                        .expr_name
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsTypeQueryExprName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_type_query
+                    .expr_name
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_arguments<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterInstantiation<B>> {
@@ -9635,7 +9505,7 @@ impl<B> TsTypeQuery<B> {
                 .type_arguments
         };
         (raw != u32::MAX)
-            .then(|| unsafe { TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(raw)) })
+            .then(|| unsafe { TsTypeParameterInstantiation(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_expr_name<'a>(self, ast: &mut Ast<'a, B>, expr_name: TsTypeQueryExprName<B>) {
@@ -9664,18 +9534,16 @@ impl<B> TsTypeQuery<B> {
 impl<B> TsImportType<B> {
     #[inline]
     pub fn source<'a>(self, ast: &Ast<'a, B>) -> StringLiteral<B> {
-        unsafe {
-            StringLiteral(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_import_type
-                        .source
-                })
-                .0
-                .raw(),
-            ))
-        }
+        StringLiteral(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_import_type
+                    .source
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn options<'a>(self, ast: &Ast<'a, B>) -> Option<Expr<B>> {
@@ -9692,7 +9560,7 @@ impl<B> TsImportType<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+                (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -9712,7 +9580,7 @@ impl<B> TsImportType<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsImportTypeQualifier(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsImportTypeQualifier(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -9732,7 +9600,7 @@ impl<B> TsImportType<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX).then(|| unsafe {
-                    TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(raw))
+                    TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
                 })
             }
         }
@@ -9826,18 +9694,16 @@ impl<B> TsTypeParameter<B> {
     }
     #[inline]
     pub fn name<'a>(self, ast: &Ast<'a, B>) -> BindingIdentifier<B> {
-        unsafe {
-            BindingIdentifier(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_type_parameter
-                        .name
-                })
-                .0
-                .raw(),
-            ))
-        }
+        BindingIdentifier(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_type_parameter
+                    .name
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn constraint<'a>(self, ast: &Ast<'a, B>) -> Option<TsType<B>> {
@@ -9854,7 +9720,7 @@ impl<B> TsTypeParameter<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| unsafe { TsType(NodeId::from_raw_unchecked_for(raw)) })
+                (raw != u32::MAX).then(|| unsafe { TsType(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -9873,7 +9739,7 @@ impl<B> TsTypeParameter<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| unsafe { TsType(NodeId::from_raw_unchecked_for(raw)) })
+                (raw != u32::MAX).then(|| unsafe { TsType(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -9984,18 +9850,16 @@ impl<B> TsTypeParameterInstantiation<B> {
 impl<B> TsLiteralType<B> {
     #[inline]
     pub fn literal<'a>(self, ast: &Ast<'a, B>) -> TsLiteral<B> {
-        unsafe {
-            TsLiteral(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_literal_type
-                        .literal
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsLiteral(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_literal_type
+                    .literal
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_literal<'a>(self, ast: &mut Ast<'a, B>, literal: TsLiteral<B>) {
@@ -10082,18 +9946,16 @@ impl<B> TsTemplateLiteralType<B> {
 impl<B> TsArrayType<B> {
     #[inline]
     pub fn element_type<'a>(self, ast: &Ast<'a, B>) -> TsType<B> {
-        unsafe {
-            TsType(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_array_type
-                        .element_type
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsType(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_array_type
+                    .element_type
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_element_type<'a>(self, ast: &mut Ast<'a, B>, element_type: TsType<B>) {
@@ -10108,33 +9970,29 @@ impl<B> TsArrayType<B> {
 impl<B> TsIndexedAccessType<B> {
     #[inline]
     pub fn object_type<'a>(self, ast: &Ast<'a, B>) -> TsType<B> {
-        unsafe {
-            TsType(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_indexed_access_type
-                        .object_type
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsType(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_indexed_access_type
+                    .object_type
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn index_type<'a>(self, ast: &Ast<'a, B>) -> TsType<B> {
-        unsafe {
-            TsType(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_indexed_access_type
-                        .index_type
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsType(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_indexed_access_type
+                    .index_type
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_object_type<'a>(self, ast: &mut Ast<'a, B>, object_type: TsType<B>) {
@@ -10187,33 +10045,29 @@ impl<B> TsNamedTupleMember<B> {
     }
     #[inline]
     pub fn label<'a>(self, ast: &Ast<'a, B>) -> IdentifierName<B> {
-        unsafe {
-            IdentifierName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_named_tuple_member
-                        .label
-                })
-                .0
-                .raw(),
-            ))
-        }
+        IdentifierName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_named_tuple_member
+                    .label
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn element_type<'a>(self, ast: &Ast<'a, B>) -> TsType<B> {
-        unsafe {
-            TsType(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_named_tuple_member
-                        .element_type
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsType(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_named_tuple_member
+                    .element_type
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_optional<'a>(self, ast: &mut Ast<'a, B>, optional: bool) {
@@ -10242,18 +10096,16 @@ impl<B> TsNamedTupleMember<B> {
 impl<B> TsOptionalType<B> {
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> TsType<B> {
-        unsafe {
-            TsType(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_optional_type
-                        .type_annotation
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsType(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_optional_type
+                    .type_annotation
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_type_annotation<'a>(self, ast: &mut Ast<'a, B>, type_annotation: TsType<B>) {
@@ -10268,18 +10120,16 @@ impl<B> TsOptionalType<B> {
 impl<B> TsRestType<B> {
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> TsTupleElement<B> {
-        unsafe {
-            TsTupleElement(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_rest_type
-                        .type_annotation
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsTupleElement(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_rest_type
+                    .type_annotation
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_type_annotation<'a>(self, ast: &mut Ast<'a, B>, type_annotation: TsTupleElement<B>) {
@@ -10298,18 +10148,16 @@ impl<B> TsJsDocNullableType<B> {
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> TsType<B> {
-        unsafe {
-            TsType(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_js_doc_nullable_type
-                        .type_annotation
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsType(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_js_doc_nullable_type
+                    .type_annotation
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_postfix<'a>(self, ast: &mut Ast<'a, B>, postfix: bool) {
@@ -10333,18 +10181,16 @@ impl<B> TsJsDocNonNullableType<B> {
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> TsType<B> {
-        unsafe {
-            TsType(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_js_doc_non_nullable_type
-                        .type_annotation
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsType(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_js_doc_non_nullable_type
+                    .type_annotation
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_postfix<'a>(self, ast: &mut Ast<'a, B>, postfix: bool) {
@@ -10407,18 +10253,16 @@ impl<B> TsIntersectionType<B> {
 impl<B> TsConditionalType<B> {
     #[inline]
     pub fn check_type<'a>(self, ast: &Ast<'a, B>) -> TsType<B> {
-        unsafe {
-            TsType(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_conditional_type
-                        .check_type
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsType(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_conditional_type
+                    .check_type
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn extends_type<'a>(self, ast: &Ast<'a, B>) -> TsType<B> {
@@ -10434,7 +10278,7 @@ impl<B> TsConditionalType<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                TsType(NodeId::from_raw_unchecked_for(
+                TsType(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -10454,7 +10298,7 @@ impl<B> TsConditionalType<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                TsType(NodeId::from_raw_unchecked_for(
+                TsType(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -10474,7 +10318,7 @@ impl<B> TsConditionalType<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                TsType(NodeId::from_raw_unchecked_for(
+                TsType(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -10547,18 +10391,16 @@ impl<B> TsConditionalType<B> {
 impl<B> TsInferType<B> {
     #[inline]
     pub fn type_parameter<'a>(self, ast: &Ast<'a, B>) -> TsTypeParameter<B> {
-        unsafe {
-            TsTypeParameter(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_infer_type
-                        .type_parameter
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsTypeParameter(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_infer_type
+                    .type_parameter
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_type_parameter<'a>(self, ast: &mut Ast<'a, B>, type_parameter: TsTypeParameter<B>) {
@@ -10581,18 +10423,16 @@ impl<B> TsTypeOperator<B> {
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> TsType<B> {
-        unsafe {
-            TsType(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_type_operator
-                        .type_annotation
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsType(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_type_operator
+                    .type_annotation
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_operator<'a>(self, ast: &mut Ast<'a, B>, operator: TsTypeOperatorKind) {
@@ -10612,18 +10452,16 @@ impl<B> TsTypeOperator<B> {
 impl<B> TsParenthesizedType<B> {
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> TsType<B> {
-        unsafe {
-            TsType(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_parenthesized_type
-                        .type_annotation
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsType(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_parenthesized_type
+                    .type_annotation
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_type_annotation<'a>(self, ast: &mut Ast<'a, B>, type_annotation: TsType<B>) {
@@ -10645,7 +10483,7 @@ impl<B> TsFunctionType<B> {
                 .type_parameters
         };
         (raw != u32::MAX)
-            .then(|| unsafe { TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw)) })
+            .then(|| unsafe { TsTypeParameterDeclaration(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn this_param<'a>(self, ast: &Ast<'a, B>) -> Option<TsThisParameter<B>> {
@@ -10663,7 +10501,7 @@ impl<B> TsFunctionType<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsThisParameter(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -10681,7 +10519,7 @@ impl<B> TsFunctionType<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                FormalParameters(NodeId::from_raw_unchecked_for(
+                FormalParameters(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -10701,7 +10539,7 @@ impl<B> TsFunctionType<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                TsTypeAnnotation(NodeId::from_raw_unchecked_for(
+                TsTypeAnnotation(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -10791,7 +10629,7 @@ impl<B> TsConstructorType<B> {
                 .type_parameters
         };
         (raw != u32::MAX)
-            .then(|| unsafe { TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw)) })
+            .then(|| unsafe { TsTypeParameterDeclaration(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn params<'a>(self, ast: &Ast<'a, B>) -> FormalParameters<B> {
@@ -10807,7 +10645,7 @@ impl<B> TsConstructorType<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                FormalParameters(NodeId::from_raw_unchecked_for(
+                FormalParameters(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -10827,7 +10665,7 @@ impl<B> TsConstructorType<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                TsTypeAnnotation(NodeId::from_raw_unchecked_for(
+                TsTypeAnnotation(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -10896,18 +10734,16 @@ impl<B> TsTypePredicate<B> {
     }
     #[inline]
     pub fn parameter_name<'a>(self, ast: &Ast<'a, B>) -> TsTypePredicateName<B> {
-        unsafe {
-            TsTypePredicateName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_type_predicate
-                        .parameter_name
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsTypePredicateName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_type_predicate
+                    .parameter_name
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeAnnotation<B>> {
@@ -10917,7 +10753,7 @@ impl<B> TsTypePredicate<B> {
                 .ts_type_predicate
                 .type_annotation
         };
-        (raw != u32::MAX).then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_asserts<'a>(self, ast: &mut Ast<'a, B>, asserts: bool) {
@@ -10992,18 +10828,16 @@ impl<B> TsMappedType<B> {
     }
     #[inline]
     pub fn key<'a>(self, ast: &Ast<'a, B>) -> BindingIdentifier<B> {
-        unsafe {
-            BindingIdentifier(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_mapped_type
-                        .key
-                })
-                .0
-                .raw(),
-            ))
-        }
+        BindingIdentifier(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_mapped_type
+                    .key
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn constraint<'a>(self, ast: &Ast<'a, B>) -> TsType<B> {
@@ -11019,7 +10853,7 @@ impl<B> TsMappedType<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                TsType(NodeId::from_raw_unchecked_for(
+                TsType(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -11040,7 +10874,7 @@ impl<B> TsMappedType<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| unsafe { TsType(NodeId::from_raw_unchecked_for(raw)) })
+                (raw != u32::MAX).then(|| unsafe { TsType(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -11059,7 +10893,7 @@ impl<B> TsMappedType<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX).then(|| unsafe { TsType(NodeId::from_raw_unchecked_for(raw)) })
+                (raw != u32::MAX).then(|| unsafe { TsType(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -11154,18 +10988,16 @@ impl<B> TsPropertySignature<B> {
     }
     #[inline]
     pub fn key<'a>(self, ast: &Ast<'a, B>) -> PropertyKey<B> {
-        unsafe {
-            PropertyKey(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_property_signature
-                        .key
-                })
-                .0
-                .raw(),
-            ))
-        }
+        PropertyKey(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_property_signature
+                    .key
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeAnnotation<B>> {
@@ -11175,7 +11007,7 @@ impl<B> TsPropertySignature<B> {
                 .ts_property_signature
                 .type_annotation
         };
-        (raw != u32::MAX).then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_computed<'a>(self, ast: &mut Ast<'a, B>, computed: bool) {
@@ -11235,18 +11067,16 @@ impl<B> TsMethodSignature<B> {
     }
     #[inline]
     pub fn key<'a>(self, ast: &Ast<'a, B>) -> PropertyKey<B> {
-        unsafe {
-            PropertyKey(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_method_signature
-                        .key
-                })
-                .0
-                .raw(),
-            ))
-        }
+        PropertyKey(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_method_signature
+                    .key
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_parameters<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterDeclaration<B>> {
@@ -11264,7 +11094,7 @@ impl<B> TsMethodSignature<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX).then(|| unsafe {
-                    TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw))
+                    TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
                 })
             }
         }
@@ -11285,7 +11115,7 @@ impl<B> TsMethodSignature<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsThisParameter(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -11303,7 +11133,7 @@ impl<B> TsMethodSignature<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                FormalParameters(NodeId::from_raw_unchecked_for(
+                FormalParameters(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -11325,7 +11155,7 @@ impl<B> TsMethodSignature<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -11447,7 +11277,7 @@ impl<B> TsCallSignatureDeclaration<B> {
                 .type_parameters
         };
         (raw != u32::MAX)
-            .then(|| unsafe { TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw)) })
+            .then(|| unsafe { TsTypeParameterDeclaration(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn this_param<'a>(self, ast: &Ast<'a, B>) -> Option<TsThisParameter<B>> {
@@ -11465,7 +11295,7 @@ impl<B> TsCallSignatureDeclaration<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsThisParameter(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -11483,7 +11313,7 @@ impl<B> TsCallSignatureDeclaration<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                FormalParameters(NodeId::from_raw_unchecked_for(
+                FormalParameters(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -11505,7 +11335,7 @@ impl<B> TsCallSignatureDeclaration<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -11594,7 +11424,7 @@ impl<B> TsConstructSignatureDeclaration<B> {
                 .type_parameters
         };
         (raw != u32::MAX)
-            .then(|| unsafe { TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw)) })
+            .then(|| unsafe { TsTypeParameterDeclaration(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn params<'a>(self, ast: &Ast<'a, B>) -> FormalParameters<B> {
@@ -11610,7 +11440,7 @@ impl<B> TsConstructSignatureDeclaration<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                FormalParameters(NodeId::from_raw_unchecked_for(
+                FormalParameters(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -11632,7 +11462,7 @@ impl<B> TsConstructSignatureDeclaration<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -11703,18 +11533,16 @@ impl<B> TsIndexSignature<B> {
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> TsTypeAnnotation<B> {
-        unsafe {
-            TsTypeAnnotation(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_index_signature
-                        .type_annotation
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsTypeAnnotation(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_index_signature
+                    .type_annotation
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn parameters<'a>(self, ast: &Ast<'a, B>) -> SubRange<TsIndexSignatureParameter<B>> {
@@ -11786,18 +11614,16 @@ impl<B> TsTypeAliasDeclaration<B> {
     }
     #[inline]
     pub fn id<'a>(self, ast: &Ast<'a, B>) -> BindingIdentifier<B> {
-        unsafe {
-            BindingIdentifier(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_type_alias_declaration
-                        .id
-                })
-                .0
-                .raw(),
-            ))
-        }
+        BindingIdentifier(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_type_alias_declaration
+                    .id
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_parameters<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterDeclaration<B>> {
@@ -11815,7 +11641,7 @@ impl<B> TsTypeAliasDeclaration<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX).then(|| unsafe {
-                    TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw))
+                    TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
                 })
             }
         }
@@ -11834,7 +11660,7 @@ impl<B> TsTypeAliasDeclaration<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                TsType(NodeId::from_raw_unchecked_for(
+                TsType(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -11903,18 +11729,16 @@ impl<B> TsInterfaceDeclaration<B> {
     }
     #[inline]
     pub fn id<'a>(self, ast: &Ast<'a, B>) -> BindingIdentifier<B> {
-        unsafe {
-            BindingIdentifier(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_interface_declaration
-                        .id
-                })
-                .0
-                .raw(),
-            ))
-        }
+        BindingIdentifier(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_interface_declaration
+                    .id
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_parameters<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterDeclaration<B>> {
@@ -11932,7 +11756,7 @@ impl<B> TsInterfaceDeclaration<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX).then(|| unsafe {
-                    TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw))
+                    TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
                 })
             }
         }
@@ -11965,7 +11789,7 @@ impl<B> TsInterfaceDeclaration<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                TsInterfaceBody(NodeId::from_raw_unchecked_for(
+                TsInterfaceBody(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -12072,18 +11896,16 @@ impl<B> TsInterfaceBody<B> {
 impl<B> TsInterfaceHeritage<B> {
     #[inline]
     pub fn expression<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_interface_heritage
-                        .expression
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_interface_heritage
+                    .expression
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_arguments<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterInstantiation<B>> {
@@ -12094,7 +11916,7 @@ impl<B> TsInterfaceHeritage<B> {
                 .type_arguments
         };
         (raw != u32::MAX)
-            .then(|| unsafe { TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(raw)) })
+            .then(|| unsafe { TsTypeParameterInstantiation(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: Expr<B>) {
@@ -12123,18 +11945,16 @@ impl<B> TsInterfaceHeritage<B> {
 impl<B> TsClassImplements<B> {
     #[inline]
     pub fn expression<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_class_implements
-                        .expression
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_class_implements
+                    .expression
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_arguments<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterInstantiation<B>> {
@@ -12145,7 +11965,7 @@ impl<B> TsClassImplements<B> {
                 .type_arguments
         };
         (raw != u32::MAX)
-            .then(|| unsafe { TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(raw)) })
+            .then(|| unsafe { TsTypeParameterInstantiation(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: Expr<B>) {
@@ -12182,33 +12002,29 @@ impl<B> TsEnumDeclaration<B> {
     }
     #[inline]
     pub fn id<'a>(self, ast: &Ast<'a, B>) -> BindingIdentifier<B> {
-        unsafe {
-            BindingIdentifier(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_enum_declaration
-                        .id
-                })
-                .0
-                .raw(),
-            ))
-        }
+        BindingIdentifier(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_enum_declaration
+                    .id
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn body<'a>(self, ast: &Ast<'a, B>) -> TsEnumBody<B> {
-        unsafe {
-            TsEnumBody(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_enum_declaration
-                        .body
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsEnumBody(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_enum_declaration
+                    .body
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_is_const<'a>(self, ast: &mut Ast<'a, B>, is_const: bool) {
@@ -12267,18 +12083,16 @@ impl<B> TsEnumMember<B> {
     }
     #[inline]
     pub fn id<'a>(self, ast: &Ast<'a, B>) -> TsEnumMemberName<B> {
-        unsafe {
-            TsEnumMemberName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_enum_member
-                        .id
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsEnumMemberName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_enum_member
+                    .id
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn initializer<'a>(self, ast: &Ast<'a, B>) -> Option<Expr<B>> {
@@ -12288,7 +12102,7 @@ impl<B> TsEnumMember<B> {
                 .ts_enum_member
                 .initializer
         };
-        (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_computed<'a>(self, ast: &mut Ast<'a, B>, computed: bool) {
@@ -12330,18 +12144,16 @@ impl<B> TsModuleDeclaration<B> {
     }
     #[inline]
     pub fn id<'a>(self, ast: &Ast<'a, B>) -> TsModuleName<B> {
-        unsafe {
-            TsModuleName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_module_declaration
-                        .id
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsModuleName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_module_declaration
+                    .id
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn attributes<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeLiteral<B>> {
@@ -12359,7 +12171,7 @@ impl<B> TsModuleDeclaration<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { TsTypeLiteral(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { TsTypeLiteral(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -12378,8 +12190,7 @@ impl<B> TsModuleDeclaration<B> {
         unsafe {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
-                (raw != u32::MAX)
-                    .then(|| unsafe { TsModuleBody(NodeId::from_raw_unchecked_for(raw)) })
+                (raw != u32::MAX).then(|| unsafe { TsModuleBody(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -12519,33 +12330,29 @@ impl<B> TsGlobalDeclaration<B> {
     }
     #[inline]
     pub fn id<'a>(self, ast: &Ast<'a, B>) -> IdentifierName<B> {
-        unsafe {
-            IdentifierName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_global_declaration
-                        .id
-                })
-                .0
-                .raw(),
-            ))
-        }
+        IdentifierName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_global_declaration
+                    .id
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn body<'a>(self, ast: &Ast<'a, B>) -> TsModuleBlock<B> {
-        unsafe {
-            TsModuleBlock(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_global_declaration
-                        .body
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsModuleBlock(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_global_declaration
+                    .body
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_declare<'a>(self, ast: &mut Ast<'a, B>, declare: bool) {
@@ -12590,18 +12397,16 @@ impl<B> TsParameterProperty<B> {
     }
     #[inline]
     pub fn parameter<'a>(self, ast: &Ast<'a, B>) -> FormalParameter<B> {
-        unsafe {
-            FormalParameter(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_parameter_property
-                        .parameter
-                })
-                .0
-                .raw(),
-            ))
-        }
+        FormalParameter(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_parameter_property
+                    .parameter
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn decorators<'a>(self, ast: &Ast<'a, B>) -> SubRange<Decorator<B>> {
@@ -12672,7 +12477,7 @@ impl<B> TsThisParameter<B> {
                 .ts_this_parameter
                 .type_annotation
         };
-        (raw != u32::MAX).then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_type_annotation<'a>(
@@ -12692,33 +12497,29 @@ impl<B> TsThisParameter<B> {
 impl<B> TsAsExpression<B> {
     #[inline]
     pub fn expression<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_as_expression
-                        .expression
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_as_expression
+                    .expression
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> TsType<B> {
-        unsafe {
-            TsType(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_as_expression
-                        .type_annotation
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsType(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_as_expression
+                    .type_annotation
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: Expr<B>) {
@@ -12742,33 +12543,29 @@ impl<B> TsAsExpression<B> {
 impl<B> TsSatisfiesExpression<B> {
     #[inline]
     pub fn expression<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_satisfies_expression
-                        .expression
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_satisfies_expression
+                    .expression
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> TsType<B> {
-        unsafe {
-            TsType(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_satisfies_expression
-                        .type_annotation
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsType(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_satisfies_expression
+                    .type_annotation
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: Expr<B>) {
@@ -12792,33 +12589,29 @@ impl<B> TsSatisfiesExpression<B> {
 impl<B> TsTypeAssertion<B> {
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> TsType<B> {
-        unsafe {
-            TsType(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_type_assertion
-                        .type_annotation
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsType(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_type_assertion
+                    .type_annotation
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn expression<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_type_assertion
-                        .expression
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_type_assertion
+                    .expression
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_type_annotation<'a>(self, ast: &mut Ast<'a, B>, type_annotation: TsType<B>) {
@@ -12842,18 +12635,16 @@ impl<B> TsTypeAssertion<B> {
 impl<B> TsNonNullExpression<B> {
     #[inline]
     pub fn expression<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_non_null_expression
-                        .expression
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_non_null_expression
+                    .expression
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: Expr<B>) {
@@ -12868,33 +12659,29 @@ impl<B> TsNonNullExpression<B> {
 impl<B> TsInstantiationExpression<B> {
     #[inline]
     pub fn expression<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_instantiation_expression
-                        .expression
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_instantiation_expression
+                    .expression
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_arguments<'a>(self, ast: &Ast<'a, B>) -> TsTypeParameterInstantiation<B> {
-        unsafe {
-            TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_instantiation_expression
-                        .type_arguments
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsTypeParameterInstantiation(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_instantiation_expression
+                    .type_arguments
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: Expr<B>) {
@@ -12922,18 +12709,16 @@ impl<B> TsInstantiationExpression<B> {
 impl<B> TsExportAssignment<B> {
     #[inline]
     pub fn expression<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_export_assignment
-                        .expression
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_export_assignment
+                    .expression
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: Expr<B>) {
@@ -12948,18 +12733,16 @@ impl<B> TsExportAssignment<B> {
 impl<B> TsNamespaceExportDeclaration<B> {
     #[inline]
     pub fn id<'a>(self, ast: &Ast<'a, B>) -> IdentifierName<B> {
-        unsafe {
-            IdentifierName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_namespace_export_declaration
-                        .id
-                })
-                .0
-                .raw(),
-            ))
-        }
+        IdentifierName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_namespace_export_declaration
+                    .id
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_id<'a>(self, ast: &mut Ast<'a, B>, id: IdentifierName<B>) {
@@ -12982,33 +12765,29 @@ impl<B> TsImportEqualsDeclaration<B> {
     }
     #[inline]
     pub fn id<'a>(self, ast: &Ast<'a, B>) -> BindingIdentifier<B> {
-        unsafe {
-            BindingIdentifier(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_import_equals_declaration
-                        .id
-                })
-                .0
-                .raw(),
-            ))
-        }
+        BindingIdentifier(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_import_equals_declaration
+                    .id
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn module_reference<'a>(self, ast: &Ast<'a, B>) -> TsModuleReference<B> {
-        unsafe {
-            TsModuleReference(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_import_equals_declaration
-                        .module_reference
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsModuleReference(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_import_equals_declaration
+                    .module_reference
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_import_kind<'a>(self, ast: &mut Ast<'a, B>, import_kind: ImportOrExportKind) {
@@ -13041,18 +12820,16 @@ impl<B> TsImportEqualsDeclaration<B> {
 impl<B> TsExternalModuleReference<B> {
     #[inline]
     pub fn expression<'a>(self, ast: &Ast<'a, B>) -> StringLiteral<B> {
-        unsafe {
-            StringLiteral(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_external_module_reference
-                        .expression
-                })
-                .0
-                .raw(),
-            ))
-        }
+        StringLiteral(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_external_module_reference
+                    .expression
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: StringLiteral<B>) {
@@ -13067,33 +12844,29 @@ impl<B> TsExternalModuleReference<B> {
 impl<B> TsIndexSignatureParameter<B> {
     #[inline]
     pub fn name<'a>(self, ast: &Ast<'a, B>) -> BindingIdentifier<B> {
-        unsafe {
-            BindingIdentifier(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_index_signature_parameter
-                        .name
-                })
-                .0
-                .raw(),
-            ))
-        }
+        BindingIdentifier(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_index_signature_parameter
+                    .name
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_annotation<'a>(self, ast: &Ast<'a, B>) -> TsTypeAnnotation<B> {
-        unsafe {
-            TsTypeAnnotation(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .ts_index_signature_parameter
-                        .type_annotation
-                })
-                .0
-                .raw(),
-            ))
-        }
+        TsTypeAnnotation(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .ts_index_signature_parameter
+                    .type_annotation
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_name<'a>(self, ast: &mut Ast<'a, B>, name: BindingIdentifier<B>) {
@@ -13485,18 +13258,16 @@ impl<B> JsxChild<B> {
 impl<B> JsxElement<B> {
     #[inline]
     pub fn opening_element<'a>(self, ast: &Ast<'a, B>) -> JsxOpeningElement<B> {
-        unsafe {
-            JsxOpeningElement(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .jsx_element
-                        .opening_element
-                })
-                .0
-                .raw(),
-            ))
-        }
+        JsxOpeningElement(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .jsx_element
+                    .opening_element
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn children<'a>(self, ast: &Ast<'a, B>) -> SubRange<JsxChild<B>> {
@@ -13528,7 +13299,7 @@ impl<B> JsxElement<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX)
-                    .then(|| unsafe { JsxClosingElement(NodeId::from_raw_unchecked_for(raw)) })
+                    .then(|| unsafe { JsxClosingElement(__private::node_id_from_raw(raw)) })
             }
         }
     }
@@ -13597,18 +13368,16 @@ impl<B> JsxOpeningElement<B> {
     }
     #[inline]
     pub fn name<'a>(self, ast: &Ast<'a, B>) -> JsxElementName<B> {
-        unsafe {
-            JsxElementName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .jsx_opening_element
-                        .name
-                })
-                .0
-                .raw(),
-            ))
-        }
+        JsxElementName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .jsx_opening_element
+                    .name
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn type_arguments<'a>(self, ast: &Ast<'a, B>) -> Option<TsTypeParameterInstantiation<B>> {
@@ -13626,7 +13395,7 @@ impl<B> JsxOpeningElement<B> {
             {
                 let raw = (ast.extra_data.get_unchecked(offset)).optional_node_id;
                 (raw != u32::MAX).then(|| unsafe {
-                    TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(raw))
+                    TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
                 })
             }
         }
@@ -13711,18 +13480,16 @@ impl<B> JsxOpeningElement<B> {
 impl<B> JsxClosingElement<B> {
     #[inline]
     pub fn name<'a>(self, ast: &Ast<'a, B>) -> JsxElementName<B> {
-        unsafe {
-            JsxElementName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .jsx_closing_element
-                        .name
-                })
-                .0
-                .raw(),
-            ))
-        }
+        JsxElementName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .jsx_closing_element
+                    .name
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_name<'a>(self, ast: &mut Ast<'a, B>, name: JsxElementName<B>) {
@@ -13737,18 +13504,16 @@ impl<B> JsxClosingElement<B> {
 impl<B> JsxFragment<B> {
     #[inline]
     pub fn opening_fragment<'a>(self, ast: &Ast<'a, B>) -> JsxOpeningFragment<B> {
-        unsafe {
-            JsxOpeningFragment(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .jsx_fragment
-                        .opening_fragment
-                })
-                .0
-                .raw(),
-            ))
-        }
+        JsxOpeningFragment(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .jsx_fragment
+                    .opening_fragment
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn children<'a>(self, ast: &Ast<'a, B>) -> SubRange<JsxChild<B>> {
@@ -13778,7 +13543,7 @@ impl<B> JsxFragment<B> {
         let offset = ExtraDataId::from_usize_unchecked(offset);
         unsafe {
             unsafe {
-                JsxClosingFragment(NodeId::from_raw_unchecked_for(
+                JsxClosingFragment(__private::node_id_from_raw(
                     (ast.extra_data.get_unchecked(offset)).node_id.raw(),
                 ))
             }
@@ -13867,33 +13632,29 @@ impl<B> JsxIdentifier<B> {
 impl<B> JsxNamespacedName<B> {
     #[inline]
     pub fn namespace<'a>(self, ast: &Ast<'a, B>) -> JsxIdentifier<B> {
-        unsafe {
-            JsxIdentifier(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .jsx_namespaced_name
-                        .namespace
-                })
-                .0
-                .raw(),
-            ))
-        }
+        JsxIdentifier(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .jsx_namespaced_name
+                    .namespace
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn name<'a>(self, ast: &Ast<'a, B>) -> JsxIdentifier<B> {
-        unsafe {
-            JsxIdentifier(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .jsx_namespaced_name
-                        .name
-                })
-                .0
-                .raw(),
-            ))
-        }
+        JsxIdentifier(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .jsx_namespaced_name
+                    .name
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_namespace<'a>(self, ast: &mut Ast<'a, B>, namespace: JsxIdentifier<B>) {
@@ -13917,33 +13678,29 @@ impl<B> JsxNamespacedName<B> {
 impl<B> JsxMemberExpression<B> {
     #[inline]
     pub fn object<'a>(self, ast: &Ast<'a, B>) -> JsxMemberExpressionObject<B> {
-        unsafe {
-            JsxMemberExpressionObject(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .jsx_member_expression
-                        .object
-                })
-                .0
-                .raw(),
-            ))
-        }
+        JsxMemberExpressionObject(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .jsx_member_expression
+                    .object
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn property<'a>(self, ast: &Ast<'a, B>) -> JsxIdentifier<B> {
-        unsafe {
-            JsxIdentifier(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .jsx_member_expression
-                        .property
-                })
-                .0
-                .raw(),
-            ))
-        }
+        JsxIdentifier(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .jsx_member_expression
+                    .property
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_object<'a>(self, ast: &mut Ast<'a, B>, object: JsxMemberExpressionObject<B>) {
@@ -13967,18 +13724,16 @@ impl<B> JsxMemberExpression<B> {
 impl<B> JsxAttribute<B> {
     #[inline]
     pub fn name<'a>(self, ast: &Ast<'a, B>) -> JsxAttributeName<B> {
-        unsafe {
-            JsxAttributeName(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .jsx_attribute
-                        .name
-                })
-                .0
-                .raw(),
-            ))
-        }
+        JsxAttributeName(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .jsx_attribute
+                    .name
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn value<'a>(self, ast: &Ast<'a, B>) -> Option<JsxAttributeValue<B>> {
@@ -13988,7 +13743,7 @@ impl<B> JsxAttribute<B> {
                 .jsx_attribute
                 .value
         };
-        (raw != u32::MAX).then(|| unsafe { JsxAttributeValue(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX).then(|| unsafe { JsxAttributeValue(__private::node_id_from_raw(raw)) })
     }
     #[inline]
     pub fn set_name<'a>(self, ast: &mut Ast<'a, B>, name: JsxAttributeName<B>) {
@@ -14013,18 +13768,16 @@ impl<B> JsxAttribute<B> {
 impl<B> JsxSpreadAttribute<B> {
     #[inline]
     pub fn argument<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .jsx_spread_attribute
-                        .argument
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .jsx_spread_attribute
+                    .argument
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_argument<'a>(self, ast: &mut Ast<'a, B>, argument: Expr<B>) {
@@ -14039,18 +13792,16 @@ impl<B> JsxSpreadAttribute<B> {
 impl<B> JsxExpressionContainer<B> {
     #[inline]
     pub fn expression<'a>(self, ast: &Ast<'a, B>) -> JsxExpression<B> {
-        unsafe {
-            JsxExpression(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .jsx_expression_container
-                        .expression
-                })
-                .0
-                .raw(),
-            ))
-        }
+        JsxExpression(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .jsx_expression_container
+                    .expression
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: JsxExpression<B>) {
@@ -14081,18 +13832,16 @@ impl<B> JsxText<B> {
 impl<B> JsxSpreadChild<B> {
     #[inline]
     pub fn expression<'a>(self, ast: &Ast<'a, B>) -> Expr<B> {
-        unsafe {
-            Expr(NodeId::from_raw_unchecked_for(
-                (unsafe {
-                    ast.nodes
-                        .data_unchecked(self.0.into_raw())
-                        .jsx_spread_child
-                        .expression
-                })
-                .0
-                .raw(),
-            ))
-        }
+        Expr(NodeId::new(
+            (unsafe {
+                ast.nodes
+                    .data_unchecked(self.0.into_raw())
+                    .jsx_spread_child
+                    .expression
+            })
+            .0
+            .raw(),
+        ))
     }
     #[inline]
     pub fn set_expression<'a>(self, ast: &mut Ast<'a, B>, expression: Expr<B>) {

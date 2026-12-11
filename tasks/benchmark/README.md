@@ -84,6 +84,11 @@ node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plu
 The AST provider is bundled into `swc_next`; `cargo run -p ast_tools` regenerates
 `crates/swc/src/js/wasm_plugin/prebuilt/provider.wasm`.
 
+The Wasm worker reuses the guest AST allocator across inputs. The native path
+creates a fresh allocator for each input. Building the guest with
+`--features provider-walker` measures the provider traversal API while the
+native baseline uses the Rust visitor.
+
 For `react-remove-properties`, rebuild the guest with its matching feature and
 pass the plugin name to the comparison. Its default fixture is `cal.com.tsx`.
 
@@ -94,8 +99,10 @@ node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plu
 ```
 
 Use `JS_PLUGIN_FILES`, `JS_PLUGIN_WARMUP` and `JS_PLUGIN_SAMPLES` to select the
-corpus and sample counts. Use `WASM_PLUGIN_CACHE_CONFIG` to specify a Wasmtime
-cache config when measuring module loading with an empty or populated cache.
+corpus and sample counts. Custom corpora can report differences in raw output,
+such as the order of regular expression flags. Use `WASM_PLUGIN_CACHE_CONFIG`
+to specify a Wasmtime cache config when measuring module loading with an empty
+or populated cache.
 
 The Markdown parser and formatter use the same three [documents](fixtures/markdown).
 The formatter receives a parsed document and preserves fenced code as plain text.

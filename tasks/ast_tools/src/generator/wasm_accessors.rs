@@ -90,7 +90,7 @@ pub fn wasm_accessors(schema: &Schema) -> [RawOutput; 4] {
                 fn decode(raw: u32) -> Self {
                     // SAFETY: Both sides use typed handles from the same AST.
                     unsafe {
-                        Self::from_node_id_unchecked(NodeId::from_raw_unchecked_for(raw))
+                        Self::from_node_id_unchecked(node_id_from_raw(raw))
                     }
                 }
             }

@@ -7,6 +7,8 @@
 //! function taking `&mut AstCtx<'_>` with [`wasm_plugin!`].
 //! Pass `-C link-arg=--global-base=1114112` to rustc when linking the plugin.
 //! This leaves room above the shared stack for the AST provider's static data.
+//! A plugin without active data must also pass `-C link-arg=--export=__heap_base`
+//! so the host can locate the start of its heap.
 
 #[cfg(target_arch = "wasm32")]
 mod wasm;
