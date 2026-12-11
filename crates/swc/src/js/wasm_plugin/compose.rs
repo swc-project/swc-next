@@ -18,7 +18,7 @@ use wasm_encoder::{
 };
 use wasmparser::{
     DataKind, Encoding, ExternalKind, FuncType, KnownCustom, Name, Operator, Parser, Payload,
-    TypeRef, Validator,
+    TypeRef,
 };
 use wasmtime::{Result, bail, ensure, error::Context};
 
@@ -225,8 +225,6 @@ struct ModuleInfo {
 
 impl ModuleInfo {
     fn read(bytes: &[u8]) -> Result<Self> {
-        // Validate before removing imports that would otherwise carry type information.
-        Validator::new().validate_all(bytes)?;
         let mut imports = Vec::new();
         let mut exports = HashMap::new();
         let mut types = Vec::new();

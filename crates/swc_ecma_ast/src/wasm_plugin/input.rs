@@ -5,7 +5,7 @@ use swc_next_allocator::{
     vec::{ArenaIndexVec, ArenaVec},
 };
 
-use super::{SECTION_COUNT, metadata};
+use super::{SECTION_COUNT, metadata_unchecked};
 use crate::{Ast, AstCtx, Comment, ExtraDataUnit, NodeId, NodeKind, NodePayload, Span};
 
 /// Arena storage reserved for the tables of an incoming AST.
@@ -94,7 +94,8 @@ impl<'a> Input<'a> {
             comments,
         ] = self.tables;
         let arena = self.allocator;
-        let (source_type, lang) = metadata(flags).expect("invalid AST language flags");
+        // SAFETY: The host produces the flags from a valid `SourceType` and `Lang`.
+        let (source_type, lang) = unsafe { metadata_unchecked(flags) };
         // SAFETY: The caller supplies initialized tables with the native layout.
         unsafe {
             let source = slice::from_raw_parts(source.as_ptr(), source_size);

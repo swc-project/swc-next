@@ -33,7 +33,7 @@ wasm_plugin       = [
 anyhow       = { workspace = true, optional = true }
 sha2         = { workspace = true, optional = true }
 wasm-encoder = { workspace = true, optional = true }
-wasmparser   = { workspace = true, optional = true, features = ["validate"] }
+wasmparser   = { workspace = true, optional = true }
 wasmtime     = { workspace = true, optional = true }
 
 [dependencies]
