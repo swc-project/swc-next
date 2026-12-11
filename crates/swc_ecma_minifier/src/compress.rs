@@ -4024,7 +4024,15 @@ impl Compressor {
     }
 
     #[inline]
-    fn walk_arguments(&mut self, ast: &mut Ast<'_>, args: SubRange<Argument>) {
+    fn walk_arguments(
+        &mut self,
+        ast: &mut Ast<'_>,
+        args: SubRange<Argument>,
+    ) -> Option<SubRange<Argument>> {
+        let flatten_spreads = self.options.evaluate
+            && self.options.pristine_globals
+            && !self.candidates.array_prototype_used;
+        let mut has_flattenable = false;
         for slot in args.iter() {
             let arg = ast.get_node_in_sub_range(slot);
             match ast.argument_data(arg) {
@@ -4038,9 +4046,33 @@ impl Compressor {
                     if let Some(replacement) = self.traverse_expr(ast, expr, 0) {
                         spread.set_argument(ast, replacement);
                     }
+                    if flatten_spreads && is_dense_array_literal(ast, spread.argument(ast)) {
+                        has_flattenable = true;
+                    }
                 }
             }
         }
+        if !has_flattenable {
+            return None;
+        }
+        let mut flat = Vec::with_capacity(args.len());
+        for slot in args.iter() {
+            let arg = ast.get_node_in_sub_range(slot);
+            if let ArgumentData::SpreadElement(spread) = ast.argument_data(arg)
+                && let ExprData::ArrayExpression(inner) =
+                    ast.expr_data(skip_parentheses(ast, spread.argument(ast)))
+                && is_dense_array(ast, inner)
+            {
+                for el_slot in inner.elements(ast).iter() {
+                    if let Some(el) = ast.get_node_in_sub_range(el_slot) {
+                        flat.push(el);
+                    }
+                }
+            } else {
+                flat.push(arg);
+            }
+        }
+        Some(ast.add_sub_range(flat))
     }
 
     #[cold]
@@ -5300,8 +5332,10 @@ impl Compressor {
                     callee = replacement;
                 }
                 let arguments = call.arguments(ast);
-                if !arguments.is_empty() {
-                    self.walk_arguments(ast, arguments);
+                if !arguments.is_empty()
+                    && let Some(flat) = self.walk_arguments(ast, arguments)
+                {
+                    call.set_arguments(ast, flat);
                 }
                 if !self.candidates.property_renames.is_empty() {
                     self.candidates.property_renames.rename_call(ast, call);
@@ -5867,6 +5901,10 @@ impl Compressor {
     #[inline(never)]
     fn walk_array_expr(&mut self, ast: &mut Ast<'_>, array: ArrayExpression) {
         let elements = array.elements(ast);
+        let flatten_spreads = self.options.evaluate
+            && self.options.pristine_globals
+            && !self.candidates.array_prototype_used;
+        let mut has_flattenable = false;
         for slot in elements.iter() {
             let Some(arg) = ast.get_node_in_sub_range(slot) else {
                 continue;
@@ -5882,13 +5920,39 @@ impl Compressor {
                     if let Some(replacement) = self.traverse_expr(ast, expr, 0) {
                         spread.set_argument(ast, replacement);
                     }
+                    if flatten_spreads && is_dense_array_literal(ast, spread.argument(ast)) {
+                        has_flattenable = true;
+                    }
                 }
             }
+        }
+        if has_flattenable {
+            let mut flat = Vec::with_capacity(elements.len());
+            for slot in elements.iter() {
+                let Some(arg) = ast.get_node_in_sub_range(slot) else {
+                    flat.push(None);
+                    continue;
+                };
+                if let ArgumentData::SpreadElement(spread) = ast.argument_data(arg)
+                    && let ExprData::ArrayExpression(inner) =
+                        ast.expr_data(skip_parentheses(ast, spread.argument(ast)))
+                    && is_dense_array(ast, inner)
+                {
+                    for el_slot in inner.elements(ast).iter() {
+                        flat.push(ast.get_node_in_sub_range(el_slot));
+                    }
+                } else {
+                    flat.push(Some(arg));
+                }
+            }
+            let range = ast.add_sub_range(flat);
+            array.set_elements(ast, range);
         }
     }
 
     #[inline(never)]
     fn walk_object_expr(&mut self, ast: &mut Ast<'_>, object: ObjectExpression) {
+        let mut has_flattenable = false;
         for slot in object.properties(ast).iter() {
             match ast.object_property_kind_data(ast.get_node_in_sub_range(slot)) {
                 ObjectPropertyKindData::ObjectProperty(prop) => {
@@ -5923,8 +5987,38 @@ impl Compressor {
                     if let Some(replacement) = self.traverse_expr(ast, expr, 0) {
                         spread.set_argument(ast, replacement);
                     }
+                    if self.options.evaluate && is_flattenable_object_spread(ast, spread.argument(ast))
+                    {
+                        has_flattenable = true;
+                    }
                 }
             }
+        }
+        if has_flattenable {
+            let props = object.properties(ast);
+            let mut flat = Vec::with_capacity(props.len());
+            for slot in props.iter() {
+                let kind = ast.get_node_in_sub_range(slot);
+                if let ObjectPropertyKindData::SpreadElement(spread) =
+                    ast.object_property_kind_data(kind)
+                {
+                    let arg = skip_parentheses(ast, spread.argument(ast));
+                    if is_noop_object_spread(ast, arg) {
+                        continue;
+                    }
+                    if let ExprData::ObjectExpression(inner) = ast.expr_data(arg)
+                        && is_flattenable_object(ast, inner)
+                    {
+                        for inner_slot in inner.properties(ast).iter() {
+                            flat.push(ast.get_node_in_sub_range(inner_slot));
+                        }
+                        continue;
+                    }
+                }
+                flat.push(kind);
+            }
+            let range = ast.add_sub_range(flat);
+            object.set_properties(ast, range);
         }
     }
 
@@ -5973,8 +6067,10 @@ impl Compressor {
             new.set_callee(ast, replacement);
         }
         let arguments = new.arguments(ast);
-        if !arguments.is_empty() {
-            self.walk_arguments(ast, arguments);
+        if !arguments.is_empty()
+            && let Some(flat) = self.walk_arguments(ast, arguments)
+        {
+            new.set_arguments(ast, flat);
         }
         if self.options.pristine_globals
             && let Some(replacement) = self.compress_new(ast, node, new)
@@ -6965,6 +7061,73 @@ fn is_empty_class_constructor(ast: &Ast<'_>, method: swc_next_ecma_ast::MethodDe
                 && func.body(ast).body(ast).is_empty()
         }
 }
+
+/// Whether `array` has no sparse holes (`[a, , b]`), so spreading it yields its
+/// exact elements.
+fn is_dense_array(ast: &Ast<'_>, array: ArrayExpression) -> bool {
+    array
+        .elements(ast)
+        .iter()
+        .all(|slot| ast.get_node_in_sub_range(slot).is_some())
+}
+
+fn is_dense_array_literal(ast: &Ast<'_>, expr: Expr) -> bool {
+    matches!(
+        ast.expr_data(skip_parentheses(ast, expr)),
+        ExprData::ArrayExpression(inner) if is_dense_array(ast, inner)
+    )
+}
+
+/// Whether spreading `expr` into an object literal is a pure no-op (`null`,
+/// `undefined`, booleans, numbers, and BigInts have no own enumerable
+/// properties; strings do and must be kept).
+fn is_noop_object_spread(ast: &Ast<'_>, expr: Expr) -> bool {
+    matches!(
+        Value::of(ast, expr),
+        Some(
+            Value::Null
+                | Value::Undefined
+                | Value::Boolean(_)
+                | Value::Number(_)
+                | Value::BigInt
+        )
+    )
+}
+
+fn is_non_computed_proto(ast: &Ast<'_>, prop: ObjectProperty) -> bool {
+    if prop.computed(ast) {
+        return false;
+    }
+    match ast.property_key_data(prop.key(ast)) {
+        PropertyKeyData::IdentifierName(id) => ast.get_utf8(id.name(ast)) == "__proto__",
+        PropertyKeyData::Expr(expr) => matches!(
+            ast.expr_data(skip_parentheses(ast, expr)),
+            ExprData::StringLiteral(s) if ast.get_wtf8(s.value(ast)).as_bytes() == b"__proto__"
+        ),
+    }
+}
+
+/// Whether all properties of `object` are plain own data properties or spreads
+/// that can be flattened directly into an enclosing object literal.
+fn is_flattenable_object(ast: &Ast<'_>, object: ObjectExpression) -> bool {
+    object.properties(ast).iter().all(|slot| {
+        match ast.object_property_kind_data(ast.get_node_in_sub_range(slot)) {
+            ObjectPropertyKindData::SpreadElement(_) => true,
+            ObjectPropertyKindData::ObjectProperty(prop) => {
+                prop.kind(ast) == PropertyKind::Init
+                    && !prop.method(ast)
+                    && !is_non_computed_proto(ast, prop)
+            }
+        }
+    })
+}
+
+fn is_flattenable_object_spread(ast: &Ast<'_>, expr: Expr) -> bool {
+    let expr = skip_parentheses(ast, expr);
+    is_noop_object_spread(ast, expr)
+        || matches!(ast.expr_data(expr), ExprData::ObjectExpression(inner) if is_flattenable_object(ast, inner))
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -9138,5 +9301,58 @@ mod tests {
             &typeofs_only,
         );
         assert_eq!(output, "function f(){var x;return x===void 0}");
+    }
+
+    #[test]
+    fn literal_spread_flattening() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(a,b){return[1,...[a,b],...[],2]}", &no_mangle);
+        assert_eq!(output, "function f(a,b){return[1,a,b,2]}");
+
+        let output = minify_stable("function f(){return[...[1,,2]]}", &no_mangle);
+        assert_eq!(output, "function f(){return[...[1,,2]]}");
+
+        let output = minify_stable("function f(a,b){return g(1,...[a,b],...[])}", &no_mangle);
+        assert_eq!(output, "function f(a,b){return g(1,a,b)}");
+
+        let output = minify_stable("function f(a){return new C(...[a,2])}", &no_mangle);
+        assert_eq!(output, "function f(a){return new C(a,2)}");
+
+        let output = minify_stable("function f(){return g(...[,],1)}", &no_mangle);
+        assert_eq!(output, "function f(){return g(...[,],1)}");
+
+        let output = minify_stable(
+            "Array.prototype[Symbol.iterator]=h;function f(a){return[...[a]]}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function f(a){return[...[a]]}Array.prototype[Symbol.iterator]=h;"
+        );
+
+        let output = minify_stable(
+            "function f(x){return{...{},a:1,...{b:2,...x},...null,...void 0,...!0,...1}}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x){return{a:1,b:2,...x}}");
+
+        let output = minify_stable("function f(){return{...'ab'}}", &no_mangle);
+        assert_eq!(output, "function f(){return{...\"ab\"}}");
+
+        let output = minify_stable("function f(){return{...void g()}}", &no_mangle);
+        assert_eq!(output, "function f(){return{...void g()}}");
+
+        let output = minify_stable("function f(){return{...{get a(){return 1}}}}", &no_mangle);
+        assert_eq!(output, "function f(){return{...{get a(){return 1}}}}");
+
+        let output = minify_stable("function f(p){return{...{__proto__:p}}}", &no_mangle);
+        assert_eq!(output, "function f(p){return{...{__proto__:p}}}");
+
+        let output = minify_stable("function f(p){return{...{['__proto__']:p}}}", &no_mangle);
+        assert_eq!(output, "function f(p){return{[\"__proto__\"]:p}}");
+
+        let output = minify_stable("function f(){return{...{m(){return super.x}}}}", &no_mangle);
+        assert_eq!(output, "function f(){return{...{m(){return super.x}}}}");
     }
 }
