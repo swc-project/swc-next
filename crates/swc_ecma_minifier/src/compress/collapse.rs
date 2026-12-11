@@ -208,6 +208,10 @@ impl Collapse {
         self.stable.contains(read)
     }
 
+    pub(super) fn stable(&self) -> &IdSet<NodeId> {
+        &self.stable
+    }
+
     /// Marks a cloned identifier reference as stable when its source read was
     /// stable.
     pub(super) fn mark_stable(&mut self, read: NodeId) {

@@ -52,10 +52,7 @@ use swc_next_ecma_semantic::{
 };
 
 use crate::{
-    CompressOptions, MangleOptions,
-    dynamic::DynamicScopes,
-    id_set::{IdMap, IdSet},
-    mangle::Renames,
+    CompressOptions, MangleOptions, dynamic::DynamicScopes, id_set::IdSet, mangle::Renames,
     mangle_props::PropertyRenames,
 };
 
@@ -96,7 +93,7 @@ use dead_code::Hoisted;
 use defines::Defines;
 use effects::may_have_side_effects;
 use inline::MovedFunctions;
-use order::TreeOrder;
+use order::{Extent, TreeOrder};
 use reduce::{Constant, Declarations, Reduction};
 use statements::StatementList;
 use value::Value;
@@ -137,47 +134,138 @@ impl StableBindings {
 }
 
 /// Compact map from reference `NodeId` to binding `NodeId` for reads of
-/// unwritten function-local `var` bindings.
-///
-/// Stores `(reference_node, symbol)` sorted by `reference_node` and resolves
-/// the binding through `bindings[symbol]`, which is cleared to `None` whenever
-/// any write to `symbol` is seen.
+/// unwritten function-local `var` bindings in scopes that can reach a `typeof`.
 #[derive(Default)]
 struct TypeofBindings {
-    reads: Vec<(NodeId, SymbolId)>,
-    bindings: Vec<Option<NodeId>>,
-    active: usize,
+    reads: Vec<(NodeId, NodeId)>,
+    bindings: IdSet<NodeId>,
 }
 
 impl TypeofBindings {
-    #[inline]
-    fn invalidate(&mut self, symbol: SymbolId) {
-        if let Some(slot) = self.bindings.get_mut(symbol.index())
-            && slot.take().is_some()
-        {
-            self.active -= 1;
-        }
-    }
-
-    fn finish(&mut self, sorted: bool) {
-        if self.active == 0 {
-            self.reads.clear();
-        } else if !sorted {
+    fn finish(&mut self) {
+        if self.reads.len() > 1 {
             self.reads.sort_unstable_by_key(|&(node, _)| node);
+        }
+        if self.reads.len() > 4 {
+            for &(_, binding) in &self.reads {
+                self.bindings.insert(binding);
+            }
         }
     }
 
     #[inline]
     pub(super) fn get(&self, node: &NodeId) -> Option<&NodeId> {
         let index = self.reads.binary_search_by_key(node, |&(id, _)| id).ok()?;
-        let symbol = self.reads[index].1;
-        self.bindings.get(symbol.index())?.as_ref()
+        Some(&self.reads[index].1)
+    }
+
+    #[inline]
+    pub(super) fn tracks_binding(&self, binding: NodeId) -> bool {
+        if self.reads.len() <= 4 {
+            self.reads.iter().any(|&(_, tracked)| tracked == binding)
+        } else {
+            self.bindings.contains(binding)
+        }
     }
 
     #[inline]
     pub(super) fn is_empty(&self) -> bool {
-        self.active == 0 || self.reads.is_empty()
+        self.reads.is_empty()
     }
+}
+
+fn collect_typeof_symbol(
+    semantic: &Semantic<'_>,
+    dynamic: &DynamicScopes,
+    root_program: NodeId,
+    symbol_id: SymbolId,
+    expected_scope: Option<ScopeId>,
+    reads: &mut Vec<(NodeId, NodeId)>,
+) {
+    let uses = semantic.uses(symbol_id);
+    if uses.is_empty() {
+        return;
+    }
+    let mut decls = semantic.declarations(symbol_id);
+    let (Some(declaration), None) = (decls.next(), decls.next()) else {
+        return;
+    };
+    if declaration.flags != SymbolFlags::FUNCTION_SCOPED_VAR {
+        return;
+    }
+    if expected_scope.is_some_and(|scope| declaration.scope != scope) {
+        return;
+    }
+    let scope = semantic.scope(declaration.scope);
+    if !matches!(scope.kind, ScopeKind::Function | ScopeKind::FunctionBody)
+        || scope.node == root_program
+    {
+        return;
+    }
+    if !dynamic.is_empty() && dynamic.is_visible(declaration.scope) {
+        return;
+    }
+    if semantic.linked_symbols(symbol_id).nth(1).is_some()
+        && semantic
+            .linked_symbols(symbol_id)
+            .any(|id| semantic.symbol(id).flags.contains(SymbolFlags::CATCH_VAR))
+    {
+        return;
+    }
+    if uses
+        .iter()
+        .any(|&id| semantic.reference(id).flags.is_write())
+    {
+        return;
+    }
+    for &id in uses {
+        let reference = semantic.reference(id);
+        if reference.resolution() == NameResolution::Resolved(symbol_id) {
+            reads.push((reference.node, declaration.node));
+        }
+    }
+}
+
+fn collect_typeof_scope(
+    semantic: &Semantic<'_>,
+    dynamic: &DynamicScopes,
+    root_program: NodeId,
+    scope_id: ScopeId,
+    reads: &mut Vec<(NodeId, NodeId)>,
+) {
+    let has_dynamic = !dynamic.is_empty();
+    if !has_dynamic || !dynamic.is_visible(scope_id) {
+        for symbol_id in semantic.bindings(scope_id) {
+            collect_typeof_symbol(
+                semantic,
+                dynamic,
+                root_program,
+                symbol_id,
+                Some(scope_id),
+                reads,
+            );
+        }
+    }
+    if let Some(body_scope) = semantic.scope(scope_id).function_body
+        && (!has_dynamic || !dynamic.is_visible(body_scope))
+    {
+        for symbol_id in semantic.bindings(body_scope) {
+            collect_typeof_symbol(
+                semantic,
+                dynamic,
+                root_program,
+                symbol_id,
+                Some(body_scope),
+                reads,
+            );
+        }
+    }
+}
+
+#[inline]
+fn in_outermost_loop(outermost_loops: &[Extent], extent: Extent) -> bool {
+    let index = outermost_loops.partition_point(|loop_extent| loop_extent.start <= extent.start);
+    index > 0 && outermost_loops[index - 1].contains(extent)
 }
 
 #[derive(Default)]
@@ -367,10 +455,19 @@ impl Candidates {
             || options.side_effects
             || !options.keep_fargs
             || track_immutable;
-        let mut local_vars: Vec<Option<NodeId>> = Vec::new();
-        let mut active_local_vars = 0usize;
-        let mut local_var_ref_count = 0usize;
-        let mut lexical_stable = IdMap::default();
+        let outermost_loops = if track_stable && track_immutable && !declarations.loops.is_empty() {
+            let mut stack: Vec<Extent> = Vec::new();
+            for &loop_extent in &declarations.loops {
+                while stack.last().is_some_and(|&prev| loop_extent.contains(prev)) {
+                    stack.pop();
+                }
+                stack.push(loop_extent);
+            }
+            debug_assert!(stack.windows(2).all(|pair| pair[0].end <= pair[1].start));
+            stack
+        } else {
+            Vec::new()
+        };
         let mut stable_symbols = IdSet::default();
         let mut stable_ref_count = 0usize;
         let mut check_consts = IdSet::default();
@@ -485,23 +582,6 @@ impl Candidates {
                     expression_names.push((entry.id, declaration.node));
                 }
             }
-            if options.typeofs
-                && declaration.flags == SymbolFlags::FUNCTION_SCOPED_VAR
-                && !uses.is_empty()
-            {
-                let scope = semantic.scope(declaration.scope);
-                if matches!(scope.kind, ScopeKind::Function | ScopeKind::FunctionBody)
-                    && scope.node != root_program
-                {
-                    let index = entry.id.index();
-                    if index >= local_vars.len() {
-                        local_vars.resize(index + 1, None);
-                    }
-                    local_vars[index] = Some(declaration.node);
-                    active_local_vars += 1;
-                    local_var_ref_count += uses.len();
-                }
-            }
             let top_level = scope_info.top_level(declaration.scope);
             if track_stable && (!top_level || is_module) && !uses.is_empty() {
                 stable_symbols.insert(entry.id);
@@ -509,13 +589,12 @@ impl Candidates {
                 if track_immutable
                     && !flags.intersects(SymbolFlags::IMPORT | SymbolFlags::IMPORT_EQUALS)
                     && (!flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
-                        || (!scope_info.in_generator(declaration.scope) && {
-                            let extent = order.extent(declaration.node);
-                            !declarations
-                                .loops
-                                .iter()
-                                .any(|loop_extent| loop_extent.contains(extent))
-                        }))
+                        || (!scope_info.in_generator(declaration.scope)
+                            && (outermost_loops.is_empty()
+                                || !in_outermost_loop(
+                                    &outermost_loops,
+                                    order.extent(declaration.node),
+                                ))))
                 {
                     candidates.immutable_bindings.insert(entry.id);
                     has_immutable_candidates = true;
@@ -543,9 +622,20 @@ impl Candidates {
                     && let Some(decl) = declarations.statement(entry.id, declaration.node)
                     && uses
                         .iter()
-                        .all(|id| !semantic.reference(*id).flags.is_write())
+                        .all(|&id| !semantic.reference(id).flags.is_write())
                 {
-                    lexical_stable.insert(entry.id, (declaration.scope, decl.extent.end));
+                    let decl_scope = declaration.scope;
+                    let end = decl.extent.end;
+                    for &id in uses {
+                        let reference = semantic.reference(id);
+                        if reference.resolution() == NameResolution::Resolved(entry.id)
+                            && reference.flags.is_read_only()
+                            && order.extent(reference.node).start >= end
+                            && !crosses_closure_or_class(&semantic, reference.scope, decl_scope)
+                        {
+                            candidates.stable_bases.insert(reference.node);
+                        }
+                    }
                 }
                 if options.unused && uses.is_empty() {
                     if flags.contains(SymbolFlags::BLOCK_SCOPED_VAR) {
@@ -561,22 +651,12 @@ impl Candidates {
         if has_stable_symbols {
             candidates.stable_bindings = StableBindings::with_capacity(stable_ref_count);
         }
-        let has_local_vars = active_local_vars > 0;
-        if has_local_vars {
-            candidates.typeofs = TypeofBindings {
-                reads: Vec::with_capacity(local_var_ref_count),
-                bindings: local_vars,
-                active: active_local_vars,
-            };
-        }
         let track_local_refs = (options.conditionals || options.comparisons) && has_in_function;
         if track_local_refs {
             candidates.local_references = IdSet::with_capacity(node_count);
         }
         let mut stable_sorted = true;
         let mut last_stable_node = NodeId::from_usize(0);
-        let mut typeof_sorted = true;
-        let mut last_typeof_node = NodeId::from_usize(0);
         let mut kept_const_symbols = IdSet::default();
         // Constructor names that the program assigns.
         let mut written_constructors = 0u32;
@@ -680,23 +760,6 @@ impl Candidates {
                     if has_immutable_candidates && reference.flags.is_write() {
                         candidates.immutable_bindings.remove(symbol);
                     }
-                    if has_local_vars
-                        && candidates
-                            .typeofs
-                            .bindings
-                            .get(symbol.index())
-                            .is_some_and(Option::is_some)
-                    {
-                        if reference.flags.is_write() {
-                            candidates.typeofs.invalidate(symbol);
-                        } else {
-                            if reference.node < last_typeof_node {
-                                typeof_sorted = false;
-                            }
-                            last_typeof_node = reference.node;
-                            candidates.typeofs.reads.push((reference.node, symbol));
-                        }
-                    }
                     if options.const_to_let
                         && (reference.flags.is_write() && check_consts.contains(symbol)
                             || is_module
@@ -708,24 +771,11 @@ impl Candidates {
                     if track_local_refs && in_function.contains(symbol) {
                         candidates.local_references.insert(reference.node);
                     }
-                    if options.conditionals
-                        && reference.flags.is_read_only()
-                        && let Some(&(decl_scope, end)) = lexical_stable.get(symbol)
-                        && order.extent(reference.node).start >= end
-                        && !crosses_closure_or_class(&semantic, reference.scope, decl_scope)
-                    {
-                        candidates.stable_bases.insert(reference.node);
-                    }
                 }
                 NameResolution::Uncertain { .. } => {
                     if has_immutable_candidates && reference.flags.is_write() {
                         for candidate in semantic.reference_candidates(entry.id) {
                             candidates.immutable_bindings.remove(candidate);
-                        }
-                    }
-                    if has_local_vars && reference.flags.is_write() {
-                        for candidate in semantic.reference_candidates(entry.id) {
-                            candidates.typeofs.invalidate(candidate);
                         }
                     }
                     if options.const_to_let
@@ -743,7 +793,6 @@ impl Candidates {
             }
         }
         candidates.stable_bindings.finish(stable_sorted);
-        candidates.typeofs.finish(typeof_sorted);
         for symbol in kept_const_symbols.iter() {
             for declaration in semantic.declarations(symbol) {
                 candidates.kept_consts.insert(declaration.node);
@@ -788,11 +837,10 @@ impl Candidates {
                 &mut candidates.collapse,
             );
             if options.conditionals {
-                for node in candidates.local_references.iter() {
-                    if candidates.collapse.is_stable(node) {
-                        candidates.stable_bases.insert(node);
-                    }
-                }
+                candidates.stable_bases.extend_intersection(
+                    &candidates.local_references,
+                    candidates.collapse.stable(),
+                );
             }
         }
 
@@ -971,16 +1019,88 @@ impl Candidates {
             }
         }
 
+        if options.typeofs {
+            if !positions {
+                for entry in semantic.iter_symbols() {
+                    collect_typeof_symbol(
+                        &semantic,
+                        &dynamic,
+                        root_program,
+                        entry.id,
+                        None,
+                        &mut candidates.typeofs.reads,
+                    );
+                }
+            } else if let Some(first_fn) = declarations.typeof_fn {
+                if declarations.typeof_functions.is_empty()
+                    && !candidates.moved.functions.contains(first_fn)
+                    && let Some(scope_id) = semantic.scope_of(first_fn)
+                    && semantic
+                        .scope(scope_id)
+                        .parent
+                        .and_then(|parent| scope_info.enclosing_function(parent))
+                        .is_none_or(|enc| semantic.scope(enc).node == root_program)
+                {
+                    collect_typeof_scope(
+                        &semantic,
+                        &dynamic,
+                        root_program,
+                        scope_id,
+                        &mut candidates.typeofs.reads,
+                    );
+                } else {
+                    let mut typeof_scopes = IdSet::default();
+                    let mut worklist: Vec<ScopeId> = Vec::new();
+                    for fn_node in std::iter::once(first_fn)
+                        .chain(declarations.typeof_functions.iter().copied())
+                    {
+                        if let Some(scope_id) = semantic.scope_of(fn_node) {
+                            worklist.push(scope_id);
+                        }
+                    }
+                    while let Some(start) = worklist.pop() {
+                        let mut cur = scope_info.enclosing_function(start);
+                        while let Some(id) = cur {
+                            let scope = semantic.scope(id);
+                            if scope.kind == ScopeKind::Function && scope.node != root_program {
+                                if !typeof_scopes.insert(id) {
+                                    break;
+                                }
+                                collect_typeof_scope(
+                                    &semantic,
+                                    &dynamic,
+                                    root_program,
+                                    id,
+                                    &mut candidates.typeofs.reads,
+                                );
+                                if candidates.moved.functions.contains(scope.node)
+                                    && let Some(&target_ref) =
+                                        candidates.moved.targets.get(&scope.node)
+                                {
+                                    worklist.push(semantic.reference(target_ref).scope);
+                                }
+                            }
+                            cur = scope
+                                .parent
+                                .and_then(|parent| scope_info.enclosing_function(parent));
+                        }
+                    }
+                }
+            }
+            candidates.typeofs.finish();
+        }
+
         if options.side_effects && symbol_count > 0 {
             // A removed read could leave a declaration without uses, which
             // only a later pass would remove.
-            // Pure symbols, each with the offset from which its reads are pure,
-            // or `u32::MAX` when absent.
-            let mut pure_symbols = vec![u32::MAX; symbol_count];
-            let mut any_pure = false;
+            let mut grew = false;
             let drop_fn_expr_names = options.unused && !options.keep_fn_names;
             let has_dynamic = !dynamic.is_empty();
             for entry in semantic.iter_symbols() {
+                let uses = semantic.uses(entry.id);
+                if uses.is_empty() {
+                    continue;
+                }
                 let flags = entry.symbol.flags;
                 if !is_initialized(flags)
                     // A function expression loses an unused name.
@@ -991,13 +1111,16 @@ impl Candidates {
                 {
                     continue;
                 }
-                let start = if !has_dynamic
-                    && !flags.intersects(
-                        SymbolFlags::FUNCTION_SCOPED_VAR
-                            | SymbolFlags::PARAMETER
-                            | SymbolFlags::CATCH_VAR,
-                    ) {
-                    0
+                let start = if !has_dynamic && !flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR) {
+                    if !flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
+                        0
+                    } else {
+                        let scope = semantic.declaration(entry.symbol.declaration).scope;
+                        match starts.get(ast, &semantic, flags, scope) {
+                            Some(start) => start,
+                            None => continue,
+                        }
+                    }
                 } else {
                     let mut param_scope = None;
                     let mut excluded = false;
@@ -1031,23 +1154,17 @@ impl Candidates {
                         },
                     }
                 };
-                debug_assert_ne!(start, u32::MAX);
-                pure_symbols[entry.id.index()] = start;
-                any_pure = true;
-            }
-            if any_pure {
-                candidates.pure_reads.grow_to(node_count);
-                for entry in semantic.iter_references() {
-                    let reference = entry.reference;
-                    if let NameResolution::Resolved(symbol) = reference.resolution()
+                if !grew {
+                    candidates.pure_reads.grow_to(node_count);
+                    grew = true;
+                }
+                for &ref_id in uses {
+                    let reference = semantic.reference(ref_id);
+                    if reference.resolution() == NameResolution::Resolved(entry.id)
                         && reference.flags.is_read_only()
+                        && (start == 0 || order.extent(reference.node).start >= start)
                     {
-                        let start = pure_symbols[symbol.index()];
-                        if start != u32::MAX
-                            && (start == 0 || order.extent(reference.node).start >= start)
-                        {
-                            candidates.pure_reads.insert(reference.node);
-                        }
+                        candidates.pure_reads.insert(reference.node);
                     }
                 }
             }
@@ -3547,9 +3664,10 @@ impl Compressor {
         {
             for id in original.iter() {
                 let declarator = ast.get_node_in_sub_range(id);
-                if primitive_initializer(ast, declarator)
-                    && let BindingPatternData::BindingIdentifier(binding) =
-                        ast.binding_pattern_data(declarator.id(ast))
+                if let BindingPatternData::BindingIdentifier(binding) =
+                    ast.binding_pattern_data(declarator.id(ast))
+                    && self.candidates.typeofs.tracks_binding(binding.node_id())
+                    && primitive_initializer(ast, declarator)
                 {
                     self.primitive_bindings.insert(binding.node_id());
                 }
@@ -8972,5 +9090,53 @@ mod tests {
         let input = "function f(){return typeof g==='undefined'||g===null}";
         let output = minify_stable(input, &no_mangle);
         assert_eq!(output, "function f(){return\"u\"<typeof g||g===null}");
+    }
+
+    #[test]
+    fn typeof_scoped_bindings() {
+        let no_mangle = no_mangle();
+        let typeofs_only = MinifierOptions {
+            compress: Some(CompressOptions {
+                typeofs: true,
+                ..CompressOptions::disabled()
+            }),
+            mangle: None,
+        };
+
+        let output = minify_stable(
+            "function f(){var x;return()=>typeof x==='undefined'}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(){var x;return()=>x===void 0}");
+
+        let output = minify_stable(
+            "function f(){var x;class C{static{use(typeof x==='undefined')}}return C}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function f(){var x;class C{static{use(x===void 0)}}return C}"
+        );
+
+        let output = minify_stable(
+            "function f(a=1){var x;return[a,typeof x==='undefined']}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(a=1){var x;return[a,x===void 0]}");
+
+        let output = minify_stable(
+            "function g(){function h(a){return typeof a==='undefined'}function f(){var x;return h(x)}return f}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function g(){return function(){var x;return x===void 0}}"
+        );
+
+        let output = minify_stable(
+            "function f(){var x;return typeof x==='undefined'}",
+            &typeofs_only,
+        );
+        assert_eq!(output, "function f(){var x;return x===void 0}");
     }
 }

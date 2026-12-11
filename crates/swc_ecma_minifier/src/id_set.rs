@@ -1,8 +1,7 @@
-//! Sets and maps of dense ids, such as node and symbol ids.
+//! Sets of dense ids, such as node and symbol ids.
 //!
-//! Node and symbol ids index arrays, so a bit or a slot per id replaces
-//! hashing. Both grow on insertion, which keeps nodes created during
-//! compression valid keys.
+//! Node and symbol ids index arrays, so a bit per id replaces hashing. Sets
+//! grow on insertion, which keeps nodes created during compression valid keys.
 
 use std::marker::PhantomData;
 
@@ -55,7 +54,13 @@ impl<I: Idx> IdSet<I> {
     #[cold]
     #[inline(never)]
     fn insert_grow(&mut self, word: usize, bit: u64) -> bool {
-        self.words.resize(word + 1, 0);
+        let needed = word + 1;
+        if word < 4 {
+            self.words.resize(needed, 0);
+        } else {
+            self.words.reserve(needed - self.words.len());
+            self.words.resize(self.words.capacity(), 0);
+        }
         self.words[word] = bit;
         true
     }
@@ -87,6 +92,23 @@ impl<I: Idx> IdSet<I> {
         }
     }
 
+    /// Adds all members present in both `a` and `b`.
+    pub(crate) fn extend_intersection(&mut self, a: &Self, b: &Self) {
+        let mut last = a.words.len().min(b.words.len());
+        while last > 0 && (a.words[last - 1] & b.words[last - 1]) == 0 {
+            last -= 1;
+        }
+        if last == 0 {
+            return;
+        }
+        if self.words.len() < last {
+            self.words.resize(last, 0);
+        }
+        for i in 0..last {
+            self.words[i] |= a.words[i] & b.words[i];
+        }
+    }
+
     /// Removes all members.
     pub(crate) fn clear(&mut self) {
         self.words.fill(0);
@@ -108,46 +130,6 @@ impl<I: Idx> IdSet<I> {
     }
 }
 
-/// A map from dense ids to values, with a slot per id up to the largest key.
-/// Use it for ids that are few, such as symbol ids, rather than node ids.
-pub(crate) struct IdMap<I, V> {
-    values: Vec<Option<V>>,
-    _marker: PhantomData<I>,
-}
-
-impl<I, V> Default for IdMap<I, V> {
-    fn default() -> Self {
-        Self {
-            values: Vec::new(),
-            _marker: PhantomData,
-        }
-    }
-}
-
-impl<I: Idx, V> IdMap<I, V> {
-    pub(crate) fn insert(&mut self, id: I, value: V) {
-        let index = id.index();
-        if index >= self.values.len() {
-            self.values.resize_with(index + 1, || None);
-        }
-        self.values[index] = Some(value);
-    }
-
-    pub(crate) fn get(&self, id: I) -> Option<&V> {
-        self.values.get(id.index())?.as_ref()
-    }
-}
-
-impl<I: Idx, V> FromIterator<(I, V)> for IdMap<I, V> {
-    fn from_iter<T: IntoIterator<Item = (I, V)>>(iter: T) -> Self {
-        let mut map = Self::default();
-        for (id, value) in iter {
-            map.insert(id, value);
-        }
-        map
-    }
-}
-
 #[inline]
 fn position<I: Idx>(id: I) -> (usize, u64) {
     let index = id.index();
@@ -158,7 +140,7 @@ fn position<I: Idx>(id: I) -> (usize, u64) {
 mod tests {
     use swc_next_ecma_ast::NodeId;
 
-    use super::{IdMap, IdSet};
+    use super::IdSet;
 
     #[test]
     fn membership() {
@@ -169,23 +151,28 @@ mod tests {
         assert!(set.insert(NodeId::from_usize(200)));
         assert!(!set.insert(NodeId::from_usize(200)));
         assert!(set.insert(NodeId::from_usize(3)));
+        assert!(set.insert(NodeId::from_usize(500)));
         assert!(set.contains(NodeId::from_usize(200)));
+        assert!(set.contains(NodeId::from_usize(500)));
         assert!(!set.contains(NodeId::from_usize(201)));
 
         let mut other = IdSet::default();
         other.insert(NodeId::from_usize(64));
         set.extend(&other);
         let members: Vec<_> = set.iter().map(|id| id.index()).collect();
-        assert_eq!(members, [3, 64, 200]);
+        assert_eq!(members, [3, 64, 200, 500]);
+
+        let mut inter = IdSet::default();
+        inter.insert(NodeId::from_usize(1));
+        let mut rhs = IdSet::default();
+        rhs.insert(NodeId::from_usize(64));
+        rhs.insert(NodeId::from_usize(500));
+        rhs.insert(NodeId::from_usize(999));
+        inter.extend_intersection(&set, &rhs);
+        let inter_members: Vec<_> = inter.iter().map(|id| id.index()).collect();
+        assert_eq!(inter_members, [1, 64, 500]);
 
         assert!(set.remove(NodeId::from_usize(200)));
         assert!(!set.contains(NodeId::from_usize(200)));
-
-        let mut map = IdMap::default();
-        assert_eq!(map.get(NodeId::from_usize(5)), None);
-        map.insert(NodeId::from_usize(5), 'a');
-        map.insert(NodeId::from_usize(5), 'b');
-        assert_eq!(map.get(NodeId::from_usize(5)), Some(&'b'));
-        assert_eq!(map.get(NodeId::from_usize(4)), None);
     }
 }
