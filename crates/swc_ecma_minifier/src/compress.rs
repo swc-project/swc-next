@@ -38,14 +38,11 @@ use swc_next_ecma_ast::{
     VariableKind, Visit, VisitWith, WhileStatement,
 };
 use swc_next_ecma_semantic::{
-    AnalyzeOptions, NameResolution, Semantic, SymbolFlags, analyze, scope::ScopeKind,
+    AnalyzeOptions, Declaration, NameResolution, Semantic, SymbolFlags, analyze, scope::ScopeKind,
 };
 
 use crate::{
-    CompressOptions, MangleOptions,
-    dynamic::DynamicScopes,
-    id_set::{IdMap, IdSet},
-    mangle::Renames,
+    CompressOptions, MangleOptions, dynamic::DynamicScopes, id_set::IdSet, mangle::Renames,
     mangle_props::PropertyRenames,
 };
 
@@ -86,15 +83,93 @@ use statements::StatementList;
 use value::Value;
 pub(crate) use value::skip_parentheses;
 
+/// Compact map from reference `NodeId` to `SymbolId` for resolved references
+/// whose lookup cannot run user code or change between reads.
+///
+/// Populated in `semantic.iter_references()` order (typically already sorted by
+/// `NodeId`) and queried only on the rare conditional and logical-assignment
+/// candidates, avoiding both hash-table overhead and a full-AST dense array.
+#[derive(Default)]
+struct StableBindings {
+    entries: Vec<(NodeId, SymbolId)>,
+}
+
+impl StableBindings {
+    fn with_capacity(capacity: usize) -> Self {
+        Self {
+            entries: Vec::with_capacity(capacity),
+        }
+    }
+
+    fn finish(&mut self, sorted: bool) {
+        if !sorted {
+            self.entries.sort_unstable_by_key(|&(node, _)| node);
+        }
+    }
+
+    #[inline]
+    pub(super) fn get(&self, node: &NodeId) -> Option<&SymbolId> {
+        let index = self
+            .entries
+            .binary_search_by_key(node, |&(id, _)| id)
+            .ok()?;
+        Some(&self.entries[index].1)
+    }
+}
+
+/// Compact map from reference `NodeId` to binding `NodeId` for reads of
+/// unwritten function-local `var` bindings.
+///
+/// Stores `(reference_node, symbol)` sorted by `reference_node` and resolves
+/// the binding through `bindings[symbol]`, which is cleared to `None` whenever
+/// any write to `symbol` is seen.
+#[derive(Default)]
+struct TypeofBindings {
+    reads: Vec<(NodeId, SymbolId)>,
+    bindings: Vec<Option<NodeId>>,
+    active: usize,
+}
+
+impl TypeofBindings {
+    #[inline]
+    fn invalidate(&mut self, symbol: SymbolId) {
+        if let Some(slot) = self.bindings.get_mut(symbol.index())
+            && slot.take().is_some()
+        {
+            self.active -= 1;
+        }
+    }
+
+    fn finish(&mut self, sorted: bool) {
+        if self.active == 0 {
+            self.reads.clear();
+        } else if !sorted {
+            self.reads.sort_unstable_by_key(|&(node, _)| node);
+        }
+    }
+
+    #[inline]
+    pub(super) fn get(&self, node: &NodeId) -> Option<&NodeId> {
+        let index = self.reads.binary_search_by_key(node, |&(id, _)| id).ok()?;
+        let symbol = self.reads[index].1;
+        self.bindings.get(symbol.index())?.as_ref()
+    }
+
+    #[inline]
+    pub(super) fn is_empty(&self) -> bool {
+        self.active == 0 || self.reads.is_empty()
+    }
+}
+
 #[derive(Default)]
 struct Candidates {
     /// Resolved references whose lookup cannot run user code or change between reads.
-    stable_bindings: FxHashMap<NodeId, SymbolId>,
+    stable_bindings: StableBindings,
     nullish_rewrites: FxHashMap<NodeId, modern::NullishRewrite>,
     /// The constant that replaces each read of a global name or property
     /// chain.
     globals: FxHashMap<NodeId, Constant>,
-    typeofs: FxHashMap<NodeId, NodeId>,
+    typeofs: TypeofBindings,
     /// Reads of the global constructors in `builtins::constructor_index` that
     /// no binding, assignment, `eval`, or `with` statement can change, each
     /// with the index of its name.
@@ -192,28 +267,6 @@ impl Candidates {
         let ast = unsafe { ast.ast_mut() };
         // Dynamic lookup can observe declarations absent from the static use index.
         let dynamic = DynamicScopes::build(ast, &semantic);
-        if options.directives {
-            for entry in semantic.iter_scopes() {
-                let body = match ast.kind_data(entry.scope.node) {
-                    NodeKindData::Function(function) => Some(function.body(ast)),
-                    NodeKindData::ArrowFunctionExpression(arrow) => {
-                        match ast.arrow_function_body_data(arrow.body(ast)) {
-                            ArrowFunctionBodyData::FunctionBody(body) => Some(body),
-                            ArrowFunctionBodyData::Expr(_) => None,
-                        }
-                    }
-                    _ => None,
-                };
-                if let Some(body) = body
-                    && entry
-                        .scope
-                        .parent
-                        .is_some_and(|parent| semantic.scope(parent).flags.strict)
-                {
-                    candidates.strict_bodies.insert(body.node_id());
-                }
-            }
-        }
         if let Some(mangle) = mangle {
             crate::mangle_private::rename(
                 ast,
@@ -227,9 +280,6 @@ impl Candidates {
                 candidates.property_renames =
                     PropertyRenames::build(ast, &semantic, props, keep_names);
             }
-        }
-        if options.const_to_let {
-            candidates.kept_consts = declarations::kept_consts(ast, &semantic, &dynamic);
         }
         // The analyses that compare positions in the tree take them from the
         // walk that scans the declarations.
@@ -249,24 +299,103 @@ impl Candidates {
         } else {
             Default::default()
         };
-        let scope_info = ScopeInfo::build(ast, &semantic);
+        let scope_info = ScopeInfo::build(
+            ast,
+            &semantic,
+            options.directives,
+            options.collapse_vars,
+            &mut candidates.strict_bodies,
+            &mut candidates.kept_heritage,
+        );
         let mut collapse = options
             .collapse_vars
             .then(|| collapse::Builder::new(track_globals));
-        let mut starts = ParameterStarts::new(&order);
-        let mut local_vars = IdMap::default();
+        let mut starts = ParameterStarts::new(&order, scope_info.len());
+        let root_program = ast.root_program().node_id();
+        let is_module = ast.source_type() == SourceType::Module;
+        let track_stable = options.conditionals && options.target >= 2020;
+        let track_catch_params = options.unused && options.target >= 2019;
+        let find_arguments = options.collapse_vars
+            || options.reduce_funcs
+            || options.iife_params
+            || !options.keep_fargs;
+        let mut local_vars: Vec<Option<NodeId>> = Vec::new();
+        let mut active_local_vars = 0usize;
+        let mut local_var_ref_count = 0usize;
+        let mut stable_symbols = IdSet::default();
+        let mut stable_ref_count = 0usize;
+        let mut check_consts = IdSet::default();
         let mut in_function = IdSet::default();
+        let mut has_in_function = false;
+        // The bindings of `catch` clauses that are identifiers, which are
+        // removed when they are unused.
+        let mut catch_params = IdSet::default();
+        // Functions whose own `arguments` object is referenced.
+        let mut own_arguments = IdSet::default();
         // Used names of function and class expressions.
         let mut expression_names = Vec::new();
         // Unused `let` and `const` bindings, which stay when they keep a
         // function in a nested block from binding its name in the enclosing
         // function.
         let mut unused_lexical = Vec::new();
+        let mut symbol_count = 0usize;
         for entry in semantic.iter_symbols() {
+            symbol_count = entry.id.index() + 1;
+            let flags = entry.symbol.flags;
+            if find_arguments
+                && entry.symbol.name.len() == 9
+                && ast.get_wtf8(entry.symbol.name).as_bytes() == b"arguments"
+            {
+                for &id in semantic.uses(entry.id) {
+                    let reference = semantic.reference(id);
+                    if reference.resolution() == NameResolution::Resolved(entry.id) {
+                        add_own_arguments(ast, &semantic, reference.scope, &mut own_arguments);
+                    }
+                }
+            }
+            let mut decls = semantic.declarations(entry.id);
+            let has_multiple_decls = decls.len() > 1;
+            let first_decl = decls.next();
+            let is_dynamic = if dynamic.is_empty() {
+                false
+            } else {
+                first_decl.is_some_and(|decl| {
+                    dynamic.is_visible(decl.scope)
+                        || (has_multiple_decls
+                            && semantic
+                                .declarations(entry.id)
+                                .skip(1)
+                                .any(|d| dynamic.is_visible(d.scope)))
+                })
+            };
+            if options.const_to_let && flags.contains(SymbolFlags::CONST_VAR) {
+                declarations::classify_const(
+                    &semantic,
+                    entry.id,
+                    flags,
+                    is_dynamic,
+                    first_decl,
+                    has_multiple_decls,
+                    &mut candidates.kept_consts,
+                    &mut check_consts,
+                );
+            }
             // Dynamic lookup can read or write these bindings at any time.
             // Leaving them out of `in_function` also keeps reductions away.
-            if dynamic.contains(&semantic, entry.id) {
+            if is_dynamic {
                 continue;
+            }
+            let Some(declaration) = first_decl else {
+                continue;
+            };
+            if has_multiple_decls {
+                continue;
+            }
+            if track_catch_params
+                && flags.contains(SymbolFlags::CATCH_VAR)
+                && is_catch_param_decl(ast, &semantic, declaration)
+            {
+                catch_params.insert(entry.id);
             }
             // In `catch (e) { var e = 1 }`, the initializer writes the catch
             // parameter, not the `var` binding, so neither binding has all
@@ -278,13 +407,6 @@ impl Candidates {
             {
                 continue;
             }
-            let mut declarations = semantic.declarations(entry.id);
-            let Some(declaration) = declarations.next() else {
-                continue;
-            };
-            if declarations.next().is_some() {
-                continue;
-            }
             if let Some(collapse) = &mut collapse {
                 collapse.symbol(
                     ast,
@@ -292,21 +414,16 @@ impl Candidates {
                     &scope_info,
                     &mut starts,
                     entry.id,
-                    entry.symbol.flags,
+                    flags,
                     declaration,
                 );
             }
-            let scope = semantic.scope(declaration.scope);
+            let uses = semantic.uses(entry.id);
             if options.unused
-                && (!options.keep_fn_names
-                    && entry
-                        .symbol
-                        .flags
-                        .contains(SymbolFlags::FUNCTION_EXPRESSION)
-                    || !options.keep_class_names
-                        && entry.symbol.flags.contains(SymbolFlags::CLASS_EXPRESSION))
+                && (!options.keep_fn_names && flags.contains(SymbolFlags::FUNCTION_EXPRESSION)
+                    || !options.keep_class_names && flags.contains(SymbolFlags::CLASS_EXPRESSION))
             {
-                if semantic.uses(entry.id).is_empty() {
+                if uses.is_empty() {
                     candidates.unused_names.insert(declaration.node);
                 } else {
                     expression_names.push((entry.id, declaration.node));
@@ -314,70 +431,96 @@ impl Candidates {
             }
             if options.typeofs
                 && declaration.flags == SymbolFlags::FUNCTION_SCOPED_VAR
-                && matches!(scope.kind, ScopeKind::Function | ScopeKind::FunctionBody)
-                && scope.node != ast.root_program().node_id()
-                && semantic
-                    .uses(entry.id)
-                    .iter()
-                    .all(|id| !semantic.reference(*id).flags.is_write())
+                && !uses.is_empty()
             {
-                local_vars.insert(entry.id, declaration.node);
+                let scope = semantic.scope(declaration.scope);
+                if matches!(scope.kind, ScopeKind::Function | ScopeKind::FunctionBody)
+                    && scope.node != root_program
+                {
+                    let index = entry.id.index();
+                    if index >= local_vars.len() {
+                        local_vars.resize(index + 1, None);
+                    }
+                    local_vars[index] = Some(declaration.node);
+                    active_local_vars += 1;
+                    local_var_ref_count += uses.len();
+                }
             }
             let top_level = scope_info.top_level(declaration.scope);
-            if options.conditionals
-                && options.target >= 2020
-                && (!top_level || ast.source_type() == SourceType::Module)
-            {
-                for &id in semantic.uses(entry.id) {
-                    let reference = semantic.reference(id);
-                    if reference.resolution() == NameResolution::Resolved(entry.id) {
-                        candidates.stable_bindings.insert(reference.node, entry.id);
-                    }
-                }
+            if track_stable && (!top_level || is_module) && !uses.is_empty() {
+                stable_symbols.insert(entry.id);
+                stable_ref_count += uses.len();
             }
             // Exports and `export { a }` specifiers, which are not identifier
             // references, keep a top-level binding.
-            if !top_level
+            let local_binding = !top_level
                 || options.top_level
-                    && !entry.symbol.flags.contains(SymbolFlags::EXPORTED)
-                    && semantic.uses(entry.id).iter().all(|&id| {
+                    && !flags.contains(SymbolFlags::EXPORTED)
+                    && uses.iter().all(|&id| {
                         ast.node_kind(semantic.reference(id).node) == NodeKind::IdentifierReference
-                    })
-            {
+                    });
+            if local_binding {
                 in_function.insert(entry.id);
-            }
-            if options.unused
-                && in_function.contains(entry.id)
-                && semantic.uses(entry.id).is_empty()
-            {
-                if entry.symbol.flags.contains(SymbolFlags::BLOCK_SCOPED_VAR) {
-                    unused_lexical.push((entry.symbol.name, declaration.node));
-                } else {
-                    candidates.unused.insert(declaration.node);
+                has_in_function = true;
+                if options.unused && uses.is_empty() {
+                    if flags.contains(SymbolFlags::BLOCK_SCOPED_VAR) {
+                        unused_lexical.push((entry.symbol.name, declaration.node));
+                    } else {
+                        candidates.unused.insert(declaration.node);
+                    }
                 }
             }
         }
+        let node_count = ast.node_count();
+        let has_stable_symbols = stable_ref_count > 0;
+        if has_stable_symbols {
+            candidates.stable_bindings = StableBindings::with_capacity(stable_ref_count);
+        }
+        let has_local_vars = active_local_vars > 0;
+        if has_local_vars {
+            candidates.typeofs = TypeofBindings {
+                reads: Vec::with_capacity(local_var_ref_count),
+                bindings: local_vars,
+                active: active_local_vars,
+            };
+        }
+        let track_local_refs = (options.conditionals || options.comparisons) && has_in_function;
+        if track_local_refs {
+            candidates.local_references = IdSet::with_capacity(node_count);
+        }
+        let mut stable_sorted = true;
+        let mut last_stable_node = NodeId::from_usize(0);
+        let mut typeof_sorted = true;
+        let mut last_typeof_node = NodeId::from_usize(0);
+        let mut kept_const_symbols = IdSet::default();
         // Constructor names that the program assigns.
         let mut written_constructors = 0u16;
         let defines = Defines::new(ast, &options.defines);
+        let has_define_names = !defines.names.is_empty();
+        let has_define_chains = !defines.chains.is_empty();
         let mut console = IdSet::default();
         let mut chain_roots = IdSet::default();
-        // Functions whose own `arguments` object is referenced.
-        let mut own_arguments = IdSet::default();
-        let find_arguments = options.collapse_vars
-            || options.reduce_funcs
-            || options.iife_params
-            || !options.keep_fargs;
         for entry in semantic.iter_references() {
             let reference = entry.reference;
-            let name = if find_arguments {
-                let name = ast.get_utf8(reference.name);
-                if name == "arguments" {
-                    add_own_arguments(ast, &semantic, reference.scope, &mut own_arguments);
+            let resolution = reference.resolution();
+            let unresolved_name = match resolution {
+                NameResolution::Unresolved => {
+                    let name = ast.get_utf8(reference.name);
+                    if find_arguments && name == "arguments" {
+                        add_own_arguments(ast, &semantic, reference.scope, &mut own_arguments);
+                    }
+                    Some(name)
                 }
-                Some(name)
-            } else {
-                None
+                NameResolution::Uncertain { .. } => {
+                    if find_arguments
+                        && reference.name.len() == 9
+                        && ast.get_utf8(reference.name) == "arguments"
+                    {
+                        add_own_arguments(ast, &semantic, reference.scope, &mut own_arguments);
+                    }
+                    None
+                }
+                NameResolution::Resolved(_) => None,
             };
             if let Some(collapse) = &mut collapse {
                 collapse.reference(
@@ -387,12 +530,12 @@ impl Candidates {
                     &dynamic,
                     &mut candidates.collapse,
                     reference,
-                    name,
+                    unresolved_name,
                 );
             }
-            match reference.resolution() {
+            match resolution {
                 NameResolution::Unresolved => {
-                    let name = name.unwrap_or_else(|| ast.get_utf8(reference.name));
+                    let name = unresolved_name.unwrap();
                     if options.pristine_globals
                         && let Some(index) = builtins::constructor_index(name.as_bytes())
                     {
@@ -408,31 +551,91 @@ impl Candidates {
                         if options.drop_console && name == "console" {
                             console.insert(reference.node);
                         }
-                        if defines.is_chain_root(name) {
+                        if has_define_chains && defines.is_chain_root(name) {
                             chain_roots.insert(reference.node);
                         }
-                        let global = match (defines.names.get(name), name) {
-                            (Some(&constant), _) => constant,
-                            (None, _) if !options.global_defs => continue,
-                            (None, "undefined") => Constant::Undefined,
-                            (None, "Infinity") => Constant::Number(f64::INFINITY),
-                            (None, "NaN") => Constant::Number(f64::NAN),
-                            (None, _) => continue,
-                        };
+                        let global =
+                            if has_define_names && let Some(&constant) = defines.names.get(name) {
+                                constant
+                            } else if !options.global_defs {
+                                continue;
+                            } else {
+                                match name {
+                                    "undefined" => Constant::Undefined,
+                                    "Infinity" => Constant::Number(f64::INFINITY),
+                                    "NaN" => Constant::Number(f64::NAN),
+                                    _ => continue,
+                                }
+                            };
                         candidates.globals.insert(reference.node, global);
                         candidates.replaced.insert(reference.node);
                     }
                 }
                 NameResolution::Resolved(symbol) => {
-                    if let Some(&binding) = local_vars.get(symbol) {
-                        candidates.typeofs.insert(reference.node, binding);
+                    if has_stable_symbols && stable_symbols.contains(symbol) {
+                        if reference.node < last_stable_node {
+                            stable_sorted = false;
+                        }
+                        last_stable_node = reference.node;
+                        candidates
+                            .stable_bindings
+                            .entries
+                            .push((reference.node, symbol));
                     }
-                    if (options.conditionals || options.comparisons) && in_function.contains(symbol)
+                    if has_local_vars
+                        && candidates
+                            .typeofs
+                            .bindings
+                            .get(symbol.index())
+                            .is_some_and(Option::is_some)
                     {
+                        if reference.flags.is_write() {
+                            candidates.typeofs.invalidate(symbol);
+                        } else {
+                            if reference.node < last_typeof_node {
+                                typeof_sorted = false;
+                            }
+                            last_typeof_node = reference.node;
+                            candidates.typeofs.reads.push((reference.node, symbol));
+                        }
+                    }
+                    if options.const_to_let
+                        && (reference.flags.is_write() && check_consts.contains(symbol)
+                            || is_module
+                                && check_consts.contains(symbol)
+                                && ast.node_kind(reference.node) == NodeKind::IdentifierName)
+                    {
+                        kept_const_symbols.insert(symbol);
+                    }
+                    if track_local_refs && in_function.contains(symbol) {
                         candidates.local_references.insert(reference.node);
                     }
                 }
-                NameResolution::Uncertain { .. } => {}
+                NameResolution::Uncertain { .. } => {
+                    if has_local_vars && reference.flags.is_write() {
+                        for candidate in semantic.reference_candidates(entry.id) {
+                            candidates.typeofs.invalidate(candidate);
+                        }
+                    }
+                    if options.const_to_let
+                        && (reference.flags.is_write()
+                            || is_module
+                                && ast.node_kind(reference.node) == NodeKind::IdentifierName)
+                    {
+                        for candidate in semantic.reference_candidates(entry.id) {
+                            if check_consts.contains(candidate) {
+                                kept_const_symbols.insert(candidate);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        candidates.stable_bindings.finish(stable_sorted);
+        candidates.typeofs.finish(typeof_sorted);
+        for symbol in kept_const_symbols.iter() {
+            for declaration in semantic.declarations(symbol) {
+                candidates.kept_consts.insert(declaration.node);
             }
         }
         candidates
@@ -528,19 +731,6 @@ impl Candidates {
                 candidates.unused.insert(node);
             }
         }
-        // The bindings of `catch` clauses that are identifiers, which are
-        // removed when they are unused.
-        let mut catch_params = IdSet::default();
-        if options.unused && options.target >= 2019 {
-            for entry in semantic.iter_symbols() {
-                if entry.symbol.flags.contains(SymbolFlags::CATCH_VAR)
-                    && !dynamic.contains(&semantic, entry.id)
-                    && is_catch_param(ast, &semantic, entry.id)
-                {
-                    catch_params.insert(entry.id);
-                }
-            }
-        }
         // A name whose uses are all in removed code, such as the `console`
         // calls that `drop_console` removes, is unused.
         for (symbol, node) in expression_names {
@@ -564,14 +754,6 @@ impl Candidates {
         candidates.removed_functions = reduction.functions;
         candidates.dropped_writes = std::mem::take(&mut reduction.dropped_writes);
         candidates.removed_classes = std::mem::take(&mut reduction.classes);
-        for entry in semantic.iter_scopes() {
-            if entry.scope.kind == ScopeKind::Class
-                && let NodeKindData::Class(class) = ast.kind_data(entry.scope.node)
-                && reduce::keeps_heritage(ast, &semantic, class)
-            {
-                candidates.kept_heritage.insert(entry.scope.node);
-            }
-        }
         // The analysis removed these reads with the unused values that hold
         // them.
         candidates.pure_reads = std::mem::take(&mut reduction.dropped_reads);
@@ -617,51 +799,84 @@ impl Candidates {
             }
         }
 
-        if options.side_effects {
+        if options.side_effects && symbol_count > 0 {
             // A removed read could leave a declaration without uses, which
             // only a later pass would remove.
-            // Pure symbols, each with the offset from which its reads are pure.
-            let pure_symbols: IdMap<_, _> = semantic
-                .iter_symbols()
-                .filter(|entry| {
-                    is_initialized(entry.symbol.flags)
-                        && !reduction.removable.contains(entry.id)
-                        // A function expression loses an unused name.
-                        && !(options.unused
-                            && !options.keep_fn_names
-                            && entry.symbol.flags.contains(SymbolFlags::FUNCTION_EXPRESSION))
-                        // An unused `catch` binding is removed.
-                        && !catch_params.contains(entry.id)
-                        && !dynamic.contains(&semantic, entry.id)
-                        && !semantic.declarations(entry.id).any(|declaration| {
-                            is_global_var(semantic.scope(declaration.scope).kind, declaration.flags)
-                        })
-                })
-                .filter_map(|entry| {
-                    let flags = entry.symbol.flags;
-                    let parameter = semantic.declarations(entry.id).find(|declaration| {
-                        declaration
-                            .flags
-                            .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-                    });
-                    let start = match parameter {
-                        Some(declaration) => {
-                            starts.get(ast, &semantic, flags, declaration.scope)?
-                        }
-                        None => initialized_from(ast, &order, flags, ast.root_program().node_id())?,
-                    };
-                    Some((entry.id, start))
-                })
-                .collect();
-            for entry in semantic.iter_references() {
-                let reference = entry.reference;
-                if let NameResolution::Resolved(symbol) = reference.resolution()
-                    && reference.flags.is_read_only()
-                    && pure_symbols
-                        .get(symbol)
-                        .is_some_and(|start| order.extent(reference.node).start >= *start)
+            // Pure symbols, each with the offset from which its reads are pure,
+            // or `u32::MAX` when absent.
+            let mut pure_symbols = vec![u32::MAX; symbol_count];
+            let mut any_pure = false;
+            let drop_fn_expr_names = options.unused && !options.keep_fn_names;
+            let has_dynamic = !dynamic.is_empty();
+            for entry in semantic.iter_symbols() {
+                let flags = entry.symbol.flags;
+                if !is_initialized(flags)
+                    // A function expression loses an unused name.
+                    || (drop_fn_expr_names && flags.contains(SymbolFlags::FUNCTION_EXPRESSION))
+                    || reduction.removable.contains(entry.id)
+                    // An unused `catch` binding is removed.
+                    || catch_params.contains(entry.id)
                 {
-                    candidates.pure_reads.insert(reference.node);
+                    continue;
+                }
+                let start = if !has_dynamic
+                    && !flags.intersects(
+                        SymbolFlags::FUNCTION_SCOPED_VAR
+                            | SymbolFlags::PARAMETER
+                            | SymbolFlags::CATCH_VAR,
+                    ) {
+                    0
+                } else {
+                    let mut param_scope = None;
+                    let mut excluded = false;
+                    for declaration in semantic.declarations(entry.id) {
+                        if (has_dynamic && dynamic.is_visible(declaration.scope))
+                            || (declaration.flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+                                && semantic.scope(declaration.scope).kind == ScopeKind::Global)
+                        {
+                            excluded = true;
+                            break;
+                        }
+                        if param_scope.is_none()
+                            && declaration
+                                .flags
+                                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+                        {
+                            param_scope = Some(declaration.scope);
+                        }
+                    }
+                    if excluded {
+                        continue;
+                    }
+                    match param_scope {
+                        Some(scope) => match starts.get(ast, &semantic, flags, scope) {
+                            Some(start) => start,
+                            None => continue,
+                        },
+                        None => match initialized_from(ast, &order, flags, root_program) {
+                            Some(start) => start,
+                            None => continue,
+                        },
+                    }
+                };
+                debug_assert_ne!(start, u32::MAX);
+                pure_symbols[entry.id.index()] = start;
+                any_pure = true;
+            }
+            if any_pure {
+                candidates.pure_reads.grow_to(node_count);
+                for entry in semantic.iter_references() {
+                    let reference = entry.reference;
+                    if let NameResolution::Resolved(symbol) = reference.resolution()
+                        && reference.flags.is_read_only()
+                    {
+                        let start = pure_symbols[symbol.index()];
+                        if start != u32::MAX
+                            && (start == 0 || order.extent(reference.node).start >= start)
+                        {
+                            candidates.pure_reads.insert(reference.node);
+                        }
+                    }
                 }
             }
         }
@@ -819,12 +1034,15 @@ fn add_own_arguments(
 ) {
     let mut scope = Some(scope);
     while let Some(id) = scope {
-        let node = semantic.scope(id).node;
-        if ast.node_kind(node) == NodeKind::Function {
-            functions.insert(node);
+        let entry = semantic.scope(id);
+        if entry.kind == ScopeKind::Function
+            && entry.flags.arguments_barrier
+            && ast.node_kind(entry.node) == NodeKind::Function
+        {
+            functions.insert(entry.node);
             break;
         }
-        scope = semantic.scope(id).parent;
+        scope = entry.parent;
     }
 }
 
@@ -898,12 +1116,22 @@ struct ScopeEntryInfo {
     /// Whether this scope is in the body of a generator function, outside
     /// nested functions and class static blocks.
     in_generator: bool,
+    /// Whether this scope is in strict mode.
+    strict: bool,
 }
 
 impl ScopeInfo {
-    fn build(ast: &Ast<'_>, semantic: &Semantic<'_>) -> Self {
+    fn build(
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        collect_directives: bool,
+        track_generators: bool,
+        strict_bodies: &mut IdSet<NodeId>,
+        kept_heritage: &mut IdSet<NodeId>,
+    ) -> Self {
         let root_program = ast.root_program().node_id();
         let mut entries: Vec<ScopeEntryInfo> = Vec::new();
+        let mut has_directives: Option<bool> = None;
         // Scopes are created before their descendants, in id order.
         for entry in semantic.iter_scopes() {
             let index = entry.id.index();
@@ -913,15 +1141,54 @@ impl ScopeInfo {
                 ScopeKind::Function | ScopeKind::FunctionBody => scope.node == root_program,
                 _ => parent.is_none_or(|parent| parent.top_level),
             };
-            let in_generator = match scope.kind {
+            let mut in_generator = false;
+            match scope.kind {
                 ScopeKind::Block | ScopeKind::FunctionBody | ScopeKind::With => {
-                    parent.is_some_and(|parent| parent.in_generator)
+                    in_generator = parent.is_some_and(|parent| parent.in_generator);
                 }
                 ScopeKind::Function => {
-                    matches!(ast.kind_data(scope.node), NodeKindData::Function(function) if function.generator(ast))
+                    let parent_strict = collect_directives
+                        && parent.is_some_and(|parent| parent.strict)
+                        && *has_directives.get_or_insert_with(|| {
+                            ast.node_kinds().raw.contains(&NodeKind::Directive)
+                        });
+                    let check_generator = track_generators
+                        && scope.flags.arguments_barrier
+                        && scope.node != root_program;
+                    if parent_strict || check_generator {
+                        match ast.kind_data(scope.node) {
+                            NodeKindData::Function(function) => {
+                                if check_generator {
+                                    in_generator = function.generator(ast);
+                                }
+                                if parent_strict {
+                                    let body = function.body(ast);
+                                    if !body.directives(ast).is_empty() {
+                                        strict_bodies.insert(body.node_id());
+                                    }
+                                }
+                            }
+                            NodeKindData::ArrowFunctionExpression(arrow) if parent_strict => {
+                                if let ArrowFunctionBodyData::FunctionBody(body) =
+                                    ast.arrow_function_body_data(arrow.body(ast))
+                                    && !body.directives(ast).is_empty()
+                                {
+                                    strict_bodies.insert(body.node_id());
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
                 }
-                _ => false,
-            };
+                ScopeKind::Class => {
+                    if let NodeKindData::Class(class) = ast.kind_data(scope.node)
+                        && reduce::keeps_heritage(ast, semantic, class)
+                    {
+                        kept_heritage.insert(scope.node);
+                    }
+                }
+                _ => {}
+            }
             let enclosing_function = match scope.kind {
                 ScopeKind::Function | ScopeKind::StaticBlock => Some(entry.id),
                 _ => parent.and_then(|parent| parent.enclosing_function),
@@ -930,6 +1197,7 @@ impl ScopeInfo {
                 enclosing_function,
                 top_level,
                 in_generator,
+                strict: scope.flags.strict,
             };
             if index == entries.len() {
                 entries.push(info);
@@ -939,6 +1207,11 @@ impl ScopeInfo {
             }
         }
         Self { entries }
+    }
+
+    #[inline]
+    fn len(&self) -> usize {
+        self.entries.len()
     }
 
     #[inline]
@@ -961,14 +1234,19 @@ impl ScopeInfo {
 /// a function share their scope, so each scope is looked up once.
 struct ParameterStarts<'o> {
     order: &'o TreeOrder,
-    starts: IdMap<ScopeId, Option<u32>>,
+    scope_count: usize,
+    starts: Vec<u32>,
 }
 
 impl<'o> ParameterStarts<'o> {
-    fn new(order: &'o TreeOrder) -> Self {
+    const UNCOMPUTED: u32 = u32::MAX;
+    const NONE: u32 = u32::MAX - 1;
+
+    fn new(order: &'o TreeOrder, scope_count: usize) -> Self {
         Self {
             order,
-            starts: IdMap::default(),
+            scope_count,
+            starts: Vec::new(),
         }
     }
 
@@ -984,11 +1262,25 @@ impl<'o> ParameterStarts<'o> {
         if !flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
             return Some(0);
         }
-        if let Some(&start) = self.starts.get(scope) {
-            return start;
+        let index = scope.index();
+        if self.starts.is_empty() {
+            self.starts = vec![Self::UNCOMPUTED; self.scope_count.max(index + 1)];
+        } else if index >= self.starts.len() {
+            self.starts.resize(index + 1, Self::UNCOMPUTED);
+        }
+        let cached = self.starts[index];
+        if cached != Self::UNCOMPUTED {
+            return (cached != Self::NONE).then_some(cached);
         }
         let start = parameters_end(ast, self.order, semantic.scope(scope).node);
-        self.starts.insert(scope, start);
+        let encoded = match start {
+            Some(end) => {
+                debug_assert!(end < Self::NONE);
+                end
+            }
+            None => Self::NONE,
+        };
+        self.starts[index] = encoded;
         start
     }
 }
@@ -1067,13 +1359,9 @@ fn is_undefined_string(ast: &Ast<'_>, expr: Expr) -> bool {
         if ast.get_wtf8(literal.value(ast)).as_bytes() == b"undefined")
 }
 
-/// Whether the only declaration of `symbol` is the identifier that a
-/// `catch` clause binds, as `e` in `catch (e) {}`.
-fn is_catch_param(ast: &Ast<'_>, semantic: &Semantic<'_>, symbol: SymbolId) -> bool {
-    let mut declarations = semantic.declarations(symbol);
-    let (Some(declaration), None) = (declarations.next(), declarations.next()) else {
-        return false;
-    };
+/// Whether `declaration` is the identifier that a `catch` clause binds, as `e`
+/// in `catch (e) {}`.
+fn is_catch_param_decl(ast: &Ast<'_>, semantic: &Semantic<'_>, declaration: Declaration) -> bool {
     let NodeKindData::CatchClause(clause) = ast.kind_data(semantic.scope(declaration.scope).node)
     else {
         return false;
