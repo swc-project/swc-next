@@ -153,6 +153,9 @@ impl SingleWrites {
     }
 }
 
+/// The index of `Array` in [`stable_global_index`].
+pub(super) const ARRAY_INDEX: usize = 1;
+
 /// The index of `Math` in [`stable_global_index`].
 pub(super) const MATH_INDEX: usize = 2;
 

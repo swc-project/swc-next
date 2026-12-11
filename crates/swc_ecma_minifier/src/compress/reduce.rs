@@ -721,16 +721,27 @@ impl Scan<'_, '_> {
         })
     }
 
-    /// Records `String.prototype`, whose methods the program may replace.
+    /// Records `String.prototype` and `Array.prototype` (including
+    /// namespace-qualified accesses such as `globalThis.Array.prototype`),
+    /// whose methods the program may replace.
     #[inline]
-    fn track_string_prototype(&mut self, member: MemberExpression) {
+    fn track_prototype_access(&mut self, member: MemberExpression) {
         let ast = self.ast;
-        if super::calls::property_name(ast, member) == Some("prototype")
-            && let ExprData::IdentifierReference(object) =
-                ast.expr_data(unwrap_parens(ast, member.object(ast)))
-            && ast.get_utf8(object.name(ast)) == "String"
-        {
-            self.declarations.patched_globals |= 1 << super::collapse::STRING_INDEX;
+        if super::calls::property_name(ast, member) == Some("prototype") {
+            let name = match ast.expr_data(unwrap_parens(ast, member.object(ast))) {
+                ExprData::IdentifierReference(object) => Some(ast.get_utf8(object.name(ast))),
+                ExprData::MemberExpression(object) => super::calls::property_name(ast, object),
+                _ => None,
+            };
+            match name {
+                Some("String") => {
+                    self.declarations.patched_globals |= 1 << super::collapse::STRING_INDEX;
+                }
+                Some("Array") => {
+                    self.declarations.patched_globals |= 1 << super::collapse::ARRAY_INDEX;
+                }
+                _ => {}
+            }
         }
     }
 
@@ -1516,7 +1527,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         let ast = self.ast;
         if self.flag(SCAN_TRACK_GLOBALS) {
             self.track_math_namespace(member);
-            self.track_string_prototype(member);
+            self.track_prototype_access(member);
         }
         self.visit_safe_global_expr(member.object(ast));
         let property = member.property(ast);
