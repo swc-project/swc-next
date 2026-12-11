@@ -175,6 +175,11 @@ impl Allocator {
         self.arena.reset();
     }
 
+    #[doc(hidden)]
+    pub fn allocated_bytes(&self) -> usize {
+        self.arena.allocated_bytes()
+    }
+
     pub fn alloc<T>(&self, value: T) -> &mut T {
         self.arena.alloc(value)
     }

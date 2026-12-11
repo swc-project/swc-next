@@ -109,9 +109,9 @@ function restoreDecoderHints(_, { appendPlugins, rspack }) {
             const { source } = compilation.getAsset("index.js");
             const code = source.source().toString();
             const hints = [...code.matchAll(pifeComment)];
-            if (hints.length !== 10) {
+            if (hints.length !== 12) {
               throw new Error(
-                "Expected five pairs of decoder compilation hints",
+                "Expected six pairs of decoder compilation hints",
               );
             }
             const updated = new rspack.sources.ReplaceSource(source);

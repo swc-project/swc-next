@@ -1,28 +1,40 @@
 const stateKey = Symbol("decode result state");
 
-function readProperty(result, key) {
+function readSlot(result, index) {
+  if (result === null || typeof result !== "object") {
+    throw new TypeError("Incompatible DecodeResult receiver");
+  }
   const state = result[stateKey];
-  const value = state[key];
-  return typeof value === "function" ? (state[key] = value()) : value;
+  if (state === undefined) {
+    throw new TypeError("Incompatible DecodeResult receiver");
+  }
+  const value = state[index];
+  return typeof value === "function" ? (state[index] = value()) : value;
 }
 
-// Keep the accessors independent of each parse so V8's old-generation
-// accessor metadata does not keep the decoder or its cached AST alive.
-const descriptors = Object.getOwnPropertyDescriptors({
-  get program() {
-    return readProperty(this, "program");
-  },
-  get comments() {
-    return readProperty(this, "comments");
-  },
-  get diagnostics() {
-    return readProperty(this, "diagnostics");
-  },
-});
-descriptors[stateKey] = { enumerable: false };
+// Keep the accessors shared across parses so V8's old-generation accessor
+// metadata never retains per-parse closures or cached ASTs, and use
+// Object.create so instances keep a fast in-object map instead of transitioning
+// through Object.defineProperties into dictionary mode.
+const descriptors = {
+  ...Object.getOwnPropertyDescriptors({
+    get program() {
+      return readSlot(this, 0);
+    },
+    get comments() {
+      return readSlot(this, 1);
+    },
+    get diagnostics() {
+      return readSlot(this, 2);
+    },
+  }),
+  [stateKey]: { writable: true },
+};
 
-export function createDecodeResult(state) {
-  return Object.defineProperties({ [stateKey]: state }, descriptors);
+export function createDecodeResult(program, comments, diagnostics) {
+  const result = Object.create(Object.prototype, descriptors);
+  result[stateKey] = [program, comments, diagnostics];
+  return result;
 }
 
 export function emptyRecords() {

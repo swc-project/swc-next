@@ -88,6 +88,11 @@ test("parseSync exposes the program lazily", () => {
   assert.equal(program.type, "Program");
   assert.equal(program.body[0].type, "VariableDeclaration");
   assert.equal(result.program, program);
+
+  const frozen = Object.freeze(parseSync("/* ok */ const answer = 42;", { comments: "all" }));
+  assert.equal(frozen.program, frozen.program);
+  assert.equal(frozen.comments.length, 1);
+  assert.deepEqual(frozen.diagnostics, []);
 });
 
 test("parseSync preserves source-backed lone surrogates", () => {
