@@ -22,21 +22,23 @@ use std::cell::{Cell, RefCell};
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::{Idx, wtf8::Wtf8};
 use swc_next_ecma_ast::{
-    ArgumentData, ArrayPattern, ArrowFunctionBody, ArrowFunctionBodyData, ArrowFunctionExpression,
-    AssignmentExpression, AssignmentOperator, AssignmentPattern, AssignmentTargetData, Ast, AstCtx,
-    AstUtf8, BinaryExpression, BinaryOperator, BindingIdentifier, BindingPattern,
-    BindingPatternData, BindingProperty, BlockStatement, CallExpression, CatchClause, Class,
-    ClassElementData, ClassType, ConditionalExpression, Decl, DeclData, Directive,
-    ExportDefaultDeclaration, ExportDefaultDeclarationKindData, Expr, ExprData, ForStatement,
-    ForStatementInitData, ForStatementLeft, ForStatementLeftData, FormalParameter,
+    Argument, ArgumentData, ArrayPattern, ArrowFunctionBody, ArrowFunctionBodyData,
+    ArrowFunctionExpression, AssignmentExpression, AssignmentOperator, AssignmentPattern,
+    AssignmentTarget, AssignmentTargetData, Ast, AstCtx, AstUtf8, BinaryExpression, BinaryOperator,
+    BindingIdentifier, BindingPattern, BindingPatternData, BindingProperty, BlockStatement,
+    CallExpression, CatchClause, Class, ClassElement, ClassElementData, ClassType,
+    ConditionalExpression, Decl, DeclData, Directive, ExportDefaultDeclaration,
+    ExportDefaultDeclarationKindData, Expr, ExprData, ForStatement, ForStatementInitData,
+    ForStatementLeft, ForStatementLeftData, FormalParameter, FormalParameterItem,
     FormalParameterItemData, FormalParameterPattern, FormalParameterPatternData, FormalParameters,
     Function, FunctionBody, FunctionType, GetSpan, IdentifierReference, IfStatement,
-    LogicalExpression, MemberExpression, MethodDefinition, NodeId, NodeKind, NodeKindData,
-    ObjectPattern, ObjectProperty, Program, PropertyDefinition, PropertyKey, PropertyKeyData,
-    PropertyKind, ScopeId, SetSpan, SimpleAssignmentTargetData, SourceType, Span, StaticBlock,
-    Stmt, StmtData, SubRange, SwitchCase, SymbolId, TaggedTemplateExpression, TemplateLiteral,
-    TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryExpression, UnaryOperator,
-    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, WhileStatement,
+    LogicalExpression, MemberExpression, MetaProperty, MethodDefinition, NodeId, NodeKind,
+    NodeKindData, ObjectPattern, ObjectProperty, ObjectPropertyKind, Program, PropertyDefinition,
+    PropertyKey, PropertyKeyData, PropertyKind, ScopeId, SetSpan, SimpleAssignmentTargetData,
+    SourceType, Span, StaticBlock, Stmt, StmtData, SubRange, Super, SwitchCase, SymbolId,
+    TaggedTemplateExpression, TemplateLiteral, ThisExpression, TraverseAction, TraverseMut,
+    TraverseMutCtx, TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration,
+    VariableDeclarator, VariableKind, Visit, VisitWith, WhileStatement,
 };
 use swc_next_ecma_semantic::{
     AnalyzeOptions, Declaration, NameResolution, Semantic, SymbolFlags, analyze, scope::ScopeKind,
@@ -726,6 +728,7 @@ impl Candidates {
             options,
             in_function: &in_function,
             globals: &candidates.globals,
+            globals_set: &candidates.replaced,
             name_length: &name_length,
             renames,
             removed_code: &removed_code,
@@ -768,9 +771,7 @@ impl Candidates {
         candidates.pure_reads = std::mem::take(&mut reduction.dropped_reads);
         candidates.unused.extend(&reduction.removed);
         candidates.unused.extend(&reduction.extracted);
-        for &node in reduction.inlined.keys() {
-            candidates.replaced.insert(node);
-        }
+        candidates.replaced.extend(&reduction.inlined_set);
         candidates.inlined = reduction.inlined;
         candidates.constant_bindings = reduction.constant_bindings;
         candidates.branches = std::mem::take(&mut reduction.branches);
@@ -1623,29 +1624,126 @@ struct FunctionContext<'a, 'b> {
 }
 
 impl<'a> Visit<'a> for FunctionContext<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
     fn ast(&self) -> &Ast<'a> {
         self.ast
     }
 
-    fn enter_node(&mut self, node: NodeKindData) {
-        self.found |= match node {
-            NodeKindData::ThisExpression(_)
-            | NodeKindData::Super(_)
-            | NodeKindData::MetaProperty(_) => true,
-            NodeKindData::CallExpression(call) => {
-                crate::dynamic::direct_eval(self.ast, call).is_some()
-            }
-            NodeKindData::IdentifierReference(reference) => {
-                matches!(
-                    self.ast.get_utf8(reference.name(self.ast)),
-                    "arguments" | "await" | "yield"
-                )
-            }
-            NodeKindData::BindingIdentifier(binding) => {
-                matches!(self.ast.get_utf8(binding.name(self.ast)), "await" | "yield")
-            }
-            _ => false,
-        };
+    #[inline]
+    fn visit_stmt(&mut self, node: Stmt) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_decl(&mut self, node: Decl) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_expr(&mut self, node: Expr) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_binding_pattern(&mut self, node: BindingPattern) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_assignment_target(&mut self, node: AssignmentTarget) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_property_key(&mut self, node: PropertyKey) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_argument(&mut self, node: Argument) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_object_property_kind(&mut self, node: ObjectPropertyKind) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_formal_parameter_item(&mut self, node: FormalParameterItem) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_class_element(&mut self, node: ClassElement) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_this_expression(&mut self, _node: ThisExpression) {
+        self.found = true;
+    }
+
+    #[inline]
+    fn visit_super(&mut self, _node: Super) {
+        self.found = true;
+    }
+
+    #[inline]
+    fn visit_meta_property(&mut self, _node: MetaProperty) {
+        self.found = true;
+    }
+
+    #[inline]
+    fn visit_call_expression(&mut self, node: CallExpression) {
+        if self.found {
+            return;
+        }
+        if crate::dynamic::direct_eval(self.ast, node).is_some() {
+            self.found = true;
+            return;
+        }
+        node.visit_children_with(self);
+    }
+
+    #[inline]
+    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
+        if !self.found
+            && matches!(
+                self.ast.get_utf8(node.name(self.ast)),
+                "arguments" | "await" | "yield"
+            )
+        {
+            self.found = true;
+        }
+    }
+
+    #[inline]
+    fn visit_binding_identifier(&mut self, node: BindingIdentifier) {
+        if !self.found && matches!(self.ast.get_utf8(node.name(self.ast)), "await" | "yield") {
+            self.found = true;
+        }
     }
 }
 
