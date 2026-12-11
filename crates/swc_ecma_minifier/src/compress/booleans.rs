@@ -269,13 +269,15 @@ impl Compressor {
             expr = parenthesized.expression(ast);
             data = ast.expr_data(expr);
         }
-        // A call can become the value of its function; see `iife`.
+        // A call can become the value of its function (`iife`), and a member
+        // read on a literal can fold to its selected element or property.
         let markable = match data {
             ExprData::UnaryExpression(unary) => unary.operator(ast) == UnaryOperator::LogicalNot,
             ExprData::ConditionalExpression(_)
             | ExprData::LogicalExpression(_)
             | ExprData::SequenceExpression(_) => true,
             ExprData::CallExpression(_) => self.options.inline,
+            ExprData::MemberExpression(_) => self.options.evaluate,
             _ => false,
         };
         if markable {
@@ -382,6 +384,9 @@ pub(super) struct Branches<'a> {
     pub(super) this_stable: bool,
     /// Receives the reads that conditional rewrites remove.
     pub(super) removed_reads: &'a RefCell<RemovedReads>,
+    /// Tracks remaining plain writes of uninitialized single-read local
+    /// bindings as `conditionals::hoist_assignment` merges them.
+    pub(super) single_writes: &'a RefCell<super::collapse::SingleWrites>,
     /// Keep anonymous functions and classes in the assignments that name
     /// them; see `CompressOptions::keep_fn_names` and `keep_class_names`.
     pub(super) keep_names: (bool, bool),

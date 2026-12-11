@@ -16,9 +16,9 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, BinaryOperator, Expr, ExprData, ForStatementInit, ForStatementInitData,
-    GetSpan, LogicalOperator, ObjectPropertyKindData, PropertyKeyData, Span, Stmt, StmtData,
-    UnaryExpression, UnaryOperator,
+    ArgumentData, Ast, BinaryOperator, Class, Expr, ExprData, ForStatementInit,
+    ForStatementInitData, GetSpan, LogicalOperator, ObjectPropertyKindData, PropertyKeyData,
+    PropertyKind, Span, Stmt, StmtData, UnaryExpression, UnaryOperator,
 };
 
 use super::{
@@ -172,9 +172,36 @@ impl Compressor {
         Some(statements::sequence(ast, &kept))
     }
 
+    fn keeps_discarded_class(&self, ast: &Ast<'_>, class: Class) -> bool {
+        effects::class_members(ast, class, &|expr| {
+            effects::may_have_side_effects(ast, expr)
+        }) || self.candidates.kept_heritage.contains(class.node_id())
+    }
+
+    /// Whether extracting `value` out of an object property whose value is
+    /// discarded would still emit `value` without its property naming context
+    /// while `keep_fn_names` or `keep_class_names` preserves that name.
+    pub(super) fn keeps_discarded_named_value(&self, ast: &Ast<'_>, value: Expr) -> bool {
+        if !crate::mangle::takes_name(
+            ast,
+            value,
+            self.options.keep_fn_names,
+            self.options.keep_class_names,
+        ) {
+            return false;
+        }
+        if !self.options.side_effects {
+            return true;
+        }
+        match ast.expr_data(value::skip_parentheses(ast, value)) {
+            ExprData::Class(class) => self.keeps_discarded_class(ast, class),
+            _ => false,
+        }
+    }
+
     /// Appends the parts of `expr` that may be observable to `effects`, in
     /// evaluation order.
-    fn collect_effects(&self, ast: &mut Ast<'_>, expr: Expr, effects: &mut Vec<Expr>) {
+    pub(super) fn collect_effects(&self, ast: &mut Ast<'_>, expr: Expr, effects: &mut Vec<Expr>) {
         match ast.expr_data(expr) {
             ExprData::StringLiteral(_)
             | ExprData::NumericLiteral(_)
@@ -196,11 +223,7 @@ impl Compressor {
             // Methods and instance fields do not run when the class is
             // created; see `effects::class_members`. The heritage can keep
             // the class; see `reduce::keeps_heritage`.
-            ExprData::Class(class)
-                if !effects::class_members(ast, class, &|expr| {
-                    effects::may_have_side_effects(ast, expr)
-                }) && !self.candidates.kept_heritage.contains(class.node_id()) =>
-            {
+            ExprData::Class(class) if !self.keeps_discarded_class(ast, class) => {
                 if let Some(heritage) = class.super_class(ast) {
                     self.collect_effects(ast, heritage, effects);
                 }
@@ -345,7 +368,15 @@ impl Compressor {
                         effects.push(expr);
                         return;
                     }
-                    values.push(property.value(ast));
+                    let value = property.value(ast);
+                    if property.kind(ast) == PropertyKind::Init
+                        && !property.method(ast)
+                        && self.keeps_discarded_named_value(ast, value)
+                    {
+                        effects.push(expr);
+                        return;
+                    }
+                    values.push(value);
                 }
                 for value in values {
                     self.collect_effects(ast, value, effects);

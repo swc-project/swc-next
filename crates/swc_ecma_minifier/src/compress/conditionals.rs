@@ -178,6 +178,7 @@ impl Compressor {
             stable_bases: &self.candidates.stable_bases,
             this_stable: self.this_stable(),
             removed_reads: &self.removed_reads,
+            single_writes: &self.candidates.collapse.single_writes,
             keep_names: (self.options.keep_fn_names, self.options.keep_class_names),
         }
     }
@@ -705,11 +706,11 @@ fn hoist_assignment(
         return None;
     }
     let (left_target, right_target) = (left.left(ast), right.left(ast));
-    let (is_ident, removed_base) = match (
-        assigned_name(ast, branches, left_target),
-        assigned_name(ast, branches, right_target),
+    let (is_ident, removed_base, references) = match (
+        assigned_target(ast, branches, left_target),
+        assigned_target(ast, branches, right_target),
     ) {
-        (Some(a), Some(b)) if a == b => {
+        (Some((a, left_ref)), Some((b, right_ref))) if a == b => {
             if operator != AssignmentOperator::Assign
                 && may_have_side_effects(ast, test)
                 && !branches
@@ -718,7 +719,7 @@ fn hoist_assignment(
             {
                 return None;
             }
-            (true, None)
+            (true, None, Some((left_ref, right_ref)))
         }
         _ if operator == AssignmentOperator::Assign => {
             let (left_member, _) = stable_member_target(ast, branches, left_target)?;
@@ -726,7 +727,7 @@ fn hoist_assignment(
             if left_member != right_member {
                 return None;
             }
-            (false, right_base_id)
+            (false, right_base_id, None)
         }
         _ => return None,
     };
@@ -741,6 +742,14 @@ fn hoist_assignment(
     }
     if let Some(removed) = removed_base {
         branches.removed_reads.borrow_mut().push(removed);
+    }
+    if operator == AssignmentOperator::Assign
+        && let Some((left_ref, right_ref)) = references
+    {
+        branches
+            .single_writes
+            .borrow_mut()
+            .merge(left_ref, right_ref);
     }
     let value = conditional(ast, branches, span, test, first, second, false);
     Some(Expr::AssignmentExpression(ast.assignment_expression(
@@ -830,12 +839,12 @@ fn static_member_key<'a>(ast: &Ast<'a>, member: MemberExpression) -> Option<Stat
     }
 }
 
-/// The name that an assignment to a local binding assigns.
-fn assigned_name<'a>(
+/// The name and reference node that an assignment to a local binding assigns.
+fn assigned_target<'a>(
     ast: &Ast<'a>,
     branches: Branches<'_>,
     target: AssignmentTarget,
-) -> Option<&'a str> {
+) -> Option<(&'a str, NodeId)> {
     let AssignmentTargetData::SimpleAssignmentTarget(target) = ast.assignment_target_data(target)
     else {
         return None;
@@ -845,10 +854,11 @@ fn assigned_name<'a>(
     else {
         return None;
     };
+    let node = reference.node_id();
     branches
         .local_references
-        .contains(reference.node_id())
-        .then(|| ast.get_utf8(reference.name(ast)))
+        .contains(node)
+        .then(|| (ast.get_utf8(reference.name(ast)), node))
 }
 
 /// Builds `test ? true : false` as `!!test`, or as `test` when it is a

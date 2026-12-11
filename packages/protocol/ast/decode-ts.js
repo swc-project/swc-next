@@ -103,8 +103,11 @@ function copyLittleEndianI32(view) {
   }
   return i32;
 }
-export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, source) {
+export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, source, options) {
 
+  const sourceBytes = options?.sourceBytes;
+  const parameterSpans = options?.metadata?.parameterSpans;
+  const pureCalls = options?.metadata?.pureCalls;
   const arrayBuffer = buffer instanceof ArrayBuffer ? buffer : buffer.buffer;
   const byteOffset = buffer.byteOffset ?? 0;
   const byteLength = buffer.byteLength;
@@ -136,10 +139,14 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
   const strings = extra + extraCount * 4;
   const comments = strings + ((stringPoolLength + 3) & ~3);
   const diagnostics = comments + commentCount * 16;
-  const str = (start, end) => decodePool(bytes.subarray(
-    strings + start - sourceLength,
-    strings + end - sourceLength,
-  ));
+  const str = (start, end) => start === end
+    ? ""
+    : start < sourceLength
+      ? decodePool(sourceBytes.subarray(start, end))
+      : decodePool(bytes.subarray(
+          strings + start - sourceLength,
+          strings + end - sourceLength,
+        ));
   const enumValue = (index, value) => {
     const values = ENUMS[index];
     return values !== undefined && value < values.length ? values[value] : value;
@@ -244,22 +251,22 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 3: {
         extraId = _i32[(payload + 4) >> 2];
-        const f_value = _i32[(extra + (extraId + 0) * 4) >> 2] === _i32[(extra + (extraId + 0) * 4 + 4) >> 2] ? "" : _i32[(extra + (extraId + 0) * 4) >> 2] < sourceLength ? source.slice(start + 1, end - 1) : str(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2]);
-        const f_raw = source.slice(start, end);
+        const f_value = _i32[(extra + (extraId + 0) * 4) >> 2] === _i32[(extra + (extraId + 0) * 4 + 4) >> 2] ? "" : sourceBytes === undefined && _i32[(extra + (extraId + 0) * 4) >> 2] < sourceLength ? source.slice(start + 1, end - 1) : str(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2]);
+        const f_raw = sourceBytes === undefined ? source.slice(start, end) : (_i32[(extra + (extraId + 2) * 4) >> 2] === _i32[(extra + (extraId + 2) * 4 + 4) >> 2] ? JSON.stringify(f_value) : str(_i32[(extra + (extraId + 2) * 4) >> 2], _i32[(extra + (extraId + 2) * 4 + 4) >> 2]));
         result = { type: "Literal", start, end, value: f_value, raw: f_raw };
         break;
       }
       case 4: {
         extraId = _i32[(payload + 4) >> 2];
         const f_value = _dv.getFloat64(extra + (extraId + 0) * 4, true);
-        const f_raw = source.slice(start, end);
+        const f_raw = sourceBytes === undefined ? source.slice(start, end) : (_i32[(extra + (extraId + 2) * 4) >> 2] === NULL || _i32[(extra + (extraId + 2) * 4) >> 2] === _i32[(extra + (extraId + 2) * 4 + 4) >> 2] ? String(f_value) : str(_i32[(extra + (extraId + 2) * 4) >> 2], _i32[(extra + (extraId + 2) * 4 + 4) >> 2]));
         const value = f_value;
         result = { type: "Literal", start, end, value, raw: f_raw };
         break;
       }
       case 11: {
         result = { type: "Identifier", start, end,
-          name: _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
+          name: sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
           decorators: [],
           optional: false,
           typeAnnotation: null,
@@ -268,7 +275,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 13: {
         result = { type: "Identifier", start, end,
-          name: _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
+          name: sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
           decorators: [],
           optional: false,
           typeAnnotation: null,
@@ -277,7 +284,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 14: {
         result = { type: "Identifier", start, end,
-          name: _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
+          name: sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
           decorators: [],
           optional: false,
           typeAnnotation: null,
@@ -374,6 +381,9 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_items = nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false);
         const f_rest = optionalNode(_i32[(payload + 0) >> 2]);
         if (f_rest !== null) f_items.push(f_rest);
+        if (parameterSpans !== undefined && (start !== 0 || end !== 0)) {
+          parameterSpans.set(f_items, [start, end]);
+        }
         result = { params: f_items };
         break;
       }
@@ -418,6 +428,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           arguments: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
           optional: (bytes[nodeFlags + index] & 1) !== 0,
         };
+        if (pureCalls !== undefined && ((bytes[nodeFlags + index] >> 1) & 1) !== 0) pureCalls.add(result);
         break;
       }
       case 78: {
@@ -479,23 +490,23 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 3: {
         extraId = _i32[(payload + 4) >> 2];
-        const f_value = _i32[(extra + (extraId + 0) * 4) >> 2] === _i32[(extra + (extraId + 0) * 4 + 4) >> 2] ? "" : _i32[(extra + (extraId + 0) * 4) >> 2] < sourceLength ? source.slice(start + 1, end - 1) : str(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2]);
-        const f_raw = source.slice(start, end);
+        const f_value = _i32[(extra + (extraId + 0) * 4) >> 2] === _i32[(extra + (extraId + 0) * 4 + 4) >> 2] ? "" : sourceBytes === undefined && _i32[(extra + (extraId + 0) * 4) >> 2] < sourceLength ? source.slice(start + 1, end - 1) : str(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2]);
+        const f_raw = sourceBytes === undefined ? source.slice(start, end) : (_i32[(extra + (extraId + 2) * 4) >> 2] === _i32[(extra + (extraId + 2) * 4 + 4) >> 2] ? JSON.stringify(f_value) : str(_i32[(extra + (extraId + 2) * 4) >> 2], _i32[(extra + (extraId + 2) * 4 + 4) >> 2]));
         result = { type: "Literal", start, end, value: f_value, raw: f_raw };
         break;
       }
       case 4: {
         extraId = _i32[(payload + 4) >> 2];
         const f_value = _dv.getFloat64(extra + (extraId + 0) * 4, true);
-        const f_raw = source.slice(start, end);
+        const f_raw = sourceBytes === undefined ? source.slice(start, end) : (_i32[(extra + (extraId + 2) * 4) >> 2] === NULL || _i32[(extra + (extraId + 2) * 4) >> 2] === _i32[(extra + (extraId + 2) * 4 + 4) >> 2] ? String(f_value) : str(_i32[(extra + (extraId + 2) * 4) >> 2], _i32[(extra + (extraId + 2) * 4 + 4) >> 2]));
         const value = f_value;
         result = { type: "Literal", start, end, value, raw: f_raw };
         break;
       }
       case 5: {
-        const f_raw = source.slice(start, end - 1);
+        const f_raw = sourceBytes === undefined ? source.slice(start, end - 1) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]);
         const value = BigInt(f_raw.replaceAll("_", ""));
-        result = { type: "Literal", start, end, value, raw: source.slice(start, end), bigint: value.toString() };
+        result = { type: "Literal", start, end, value, raw: sourceBytes === undefined ? source.slice(start, end) : f_raw + "n", bigint: value.toString() };
         break;
       }
       case 6: {
@@ -511,16 +522,16 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         break;
       }
       case 8: {
-        const separator = source.lastIndexOf("/", end - 1);
-        const f_pattern = source.slice(start + 1, separator);
-        const f_flags = source.slice(separator + 1, end);
+        extraId = _i32[(payload + 4) >> 2];
+        const f_pattern = sourceBytes === undefined ? source.slice(start + 1, source.lastIndexOf("/", end - 1)) : str(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2]);
+        const f_flags = sourceBytes === undefined ? source.slice(source.lastIndexOf("/", end - 1) + 1, end) : str(_i32[(extra + (extraId + 2) * 4) >> 2], _i32[(extra + (extraId + 2) * 4 + 4) >> 2]);
         let value = null;
         try {
           value = new RegExp(f_pattern, f_flags);
         } catch {}
         result = {
           type: "Literal", start, end, value,
-          raw: source.slice(start, end),
+          raw: sourceBytes === undefined ? source.slice(start, end) : "/" + f_pattern + "/" + f_flags,
           regex: { pattern: f_pattern, flags: [...f_flags].sort().join("") },
         };
         break;
@@ -535,16 +546,17 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 10: {
         extraId = _i32[(payload + 4) >> 2];
-        const f_cooked = _i32[(extra + (extraId + 0) * 4) >> 2] === _i32[(extra + (extraId + 0) * 4 + 4) >> 2] ? "" : _i32[(extra + (extraId + 0) * 4) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2]);
-        const f_raw = source.slice(start, end);
+        const f_cooked = _i32[(extra + (extraId + 0) * 4) >> 2] === _i32[(extra + (extraId + 0) * 4 + 4) >> 2] ? "" : sourceBytes === undefined && _i32[(extra + (extraId + 0) * 4) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2]);
+        const f_raw = sourceBytes === undefined ? source.slice(start, end) : str(_i32[(extra + (extraId + 2) * 4) >> 2], _i32[(extra + (extraId + 2) * 4 + 4) >> 2]);
         const f_tail = (bytes[nodeFlags + index] & 1) !== 0;
         const f_isCookedUndefined = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
-        result = { type: "TemplateElement", start: start - 1, end: f_tail ? end + 1 : end + 2, value: { raw: f_raw, cooked: f_isCookedUndefined ? null : f_cooked }, tail: f_tail };
+        const emptySpan = start === 0 && end === 0;
+        result = { type: "TemplateElement", start: emptySpan ? 0 : start - 1, end: emptySpan ? 0 : f_tail ? end + 1 : end + 2, value: { raw: f_raw, cooked: f_isCookedUndefined ? null : f_cooked }, tail: f_tail };
         break;
       }
       case 11: {
         result = { type: "Identifier", start, end,
-          name: _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
+          name: sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
           decorators: [],
           optional: false,
           typeAnnotation: null,
@@ -553,13 +565,13 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 12: {
         result = { type: "PrivateIdentifier", start, end,
-          name: _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start + 1, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
+          name: sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start + 1, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
         };
         break;
       }
       case 13: {
         result = { type: "Identifier", start, end,
-          name: _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
+          name: sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
           decorators: [],
           optional: false,
           typeAnnotation: null,
@@ -568,7 +580,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 14: {
         result = { type: "Identifier", start, end,
-          name: _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
+          name: sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
           decorators: [],
           optional: false,
           typeAnnotation: null,
@@ -577,7 +589,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 15: {
         result = { type: "Identifier", start, end,
-          name: _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
+          name: sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
           decorators: [],
           optional: false,
           typeAnnotation: null,
@@ -828,7 +840,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       case 45: {
         extraId = _i32[(payload + 4) >> 2];
         const f_expression = node(_i32[(payload + 0) >> 2]);
-        const f_value = _i32[(extra + (extraId + 0) * 4) >> 2] === _i32[(extra + (extraId + 0) * 4 + 4) >> 2] ? "" : _i32[(extra + (extraId + 0) * 4) >> 2] < sourceLength ? source.slice(f_expression.start + 1, f_expression.end - 1) : str(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2]);
+        const f_value = _i32[(extra + (extraId + 0) * 4) >> 2] === _i32[(extra + (extraId + 0) * 4 + 4) >> 2] ? "" : sourceBytes === undefined && _i32[(extra + (extraId + 0) * 4) >> 2] < sourceLength ? source.slice(f_expression.start + 1, f_expression.end - 1) : str(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2]);
         result = {
           type: "ExpressionStatement", start, end,
           expression: f_expression, directive: f_value,
@@ -1004,6 +1016,9 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         const f_items = nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false);
         const f_rest = optionalNode(_i32[(payload + 0) >> 2]);
         if (f_rest !== null) f_items.push(f_rest);
+        if (parameterSpans !== undefined && (start !== 0 || end !== 0)) {
+          parameterSpans.set(f_items, [start, end]);
+        }
         result = { params: f_items };
         break;
       }
@@ -1118,6 +1133,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
           arguments: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
           optional: (bytes[nodeFlags + index] & 1) !== 0,
         };
+        if (pureCalls !== undefined && ((bytes[nodeFlags + index] >> 1) & 1) !== 0) pureCalls.add(result);
         break;
       }
       case 70: {
@@ -1249,7 +1265,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 86: {
         result = { type: "Hashbang", start, end,
-          value: _i32[(payload + 0) >> 2] === _i32[(payload + 0 + 4) >> 2] ? "" : _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start + 2, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
+          value: _i32[(payload + 0) >> 2] === _i32[(payload + 0 + 4) >> 2] ? "" : sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start + 2, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
         };
         break;
       }
@@ -1917,7 +1933,7 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
       }
       case 167: {
         result = { type: "JSXIdentifier", start, end,
-          name: _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
+          name: sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
         };
         break;
       }
@@ -1960,10 +1976,16 @@ export const decodeTs = (/* @swc-next-pife-start */ function decodeTs(buffer, so
         break;
       }
       case 174: {
-        const raw = source.slice(start, end);
         const valueStart = _i32[(payload + 0) >> 2];
         const valueEnd = _i32[(payload + 0 + 4) >> 2];
-        const value = valueStart === valueEnd ? "" : valueStart < sourceLength ? raw : str(valueStart, valueEnd);
+        let raw, value;
+        if (sourceBytes === undefined) {
+          raw = source.slice(start, end);
+          value = valueStart === valueEnd ? "" : valueStart < sourceLength ? raw : str(valueStart, valueEnd);
+        } else {
+          value = str(valueStart, valueEnd);
+          raw = value;
+        }
         result = { type: "JSXText", start, end, value, raw };
         break;
       }

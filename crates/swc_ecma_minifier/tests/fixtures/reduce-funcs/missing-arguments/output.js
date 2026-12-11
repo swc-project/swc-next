@@ -1,1 +1,1 @@
-export function define(Constructor,protoProps){return function(Constructor,protoProps){return protoProps&&!function(target,props){for(var i=0;i<props.length;i++)target[props[i]]=i}(Constructor.prototype,protoProps),Constructor}(Constructor,protoProps)}export function iife(value){return value}
+export function define(Constructor,protoProps){return protoProps&&((target,props)=>{for(var i=0;i<props.length;i++)target[props[i]]=i})(Constructor.prototype,protoProps),Constructor}export function iife(value){return value}

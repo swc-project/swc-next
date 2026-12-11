@@ -27,31 +27,40 @@ pub(crate) fn quote_into(
     inline_script: bool,
 ) {
     let value = value.as_bytes();
+    let special_mask = |bytes: u8x16| {
+        let mut special = bytes.simd_lt(u8x16::splat(0x20))
+            | bytes.simd_ge(u8x16::splat(0x7f))
+            | bytes.simd_eq(u8x16::splat(b'\\'))
+            | bytes.simd_eq(u8x16::splat(quote));
+        if inline_script {
+            special = special | bytes.simd_eq(u8x16::splat(b'/'));
+        }
+        if quote == b'`' {
+            special = special | bytes.simd_eq(u8x16::splat(b'$'));
+        }
+        special
+    };
+
     out.push(quote);
     let quote_escape = [b'\\', quote];
     let mut start = 0;
     let mut i = 0;
     while i < value.len() {
-        while let Some(chunk) = value[i..].first_chunk::<16>() {
-            let bytes = u8x16::from_array(*chunk);
-            let mut special = bytes.simd_lt(u8x16::splat(0x20))
-                | bytes.simd_ge(u8x16::splat(0x7f))
-                | bytes.simd_eq(u8x16::splat(b'\\'))
-                | bytes.simd_eq(u8x16::splat(quote));
-            if inline_script {
-                special = special | bytes.simd_eq(u8x16::splat(b'/'));
-            }
-            if quote == b'`' {
-                special = special | bytes.simd_eq(u8x16::splat(b'$'));
-            }
-            let run = special.first_set().unwrap_or(16);
-            i += run;
-            if run < 16 {
+        let rest = &value[i..];
+        if let Some(chunk) = rest.first_chunk::<16>() {
+            let Some(offset) = special_mask(u8x16::from_array(*chunk)).first_set() else {
+                i += 16;
+                continue;
+            };
+            i += offset;
+        } else if rest.len() >= 8 {
+            // The first and last eight bytes cover the tail. Overlap doesn't affect any().
+            let mut pair = [0; 16];
+            pair[..8].copy_from_slice(&rest[..8]);
+            pair[8..].copy_from_slice(&rest[rest.len() - 8..]);
+            if !special_mask(u8x16::from_array(pair)).any() {
                 break;
             }
-        }
-        if i == value.len() {
-            break;
         }
 
         let position = i;
