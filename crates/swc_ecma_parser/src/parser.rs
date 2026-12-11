@@ -2312,7 +2312,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             || terminator.is_some_and(|tag| self.current_token.tag() == tag)
     }
 
-    // Dispatch directly from statement lists and bodies without a call per statement.
+    // Save and restore statement context around the shared statement dispatcher.
     #[inline(always)]
     fn parse_statement(&mut self, statement_context: StatementContext) -> Option<Stmt> {
         let statement_context = mem::replace(&mut self.statement_context, statement_context);
@@ -2321,28 +2321,15 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         result
     }
 
-    #[inline]
+    // Keep statement dispatch in one small tail-calling function so statement
+    // loops share a single copy in L1i and single-caller statement parsers do
+    // not bloat its prologue or stack frame.
+    #[inline(never)]
     fn parse_statement_inner(&mut self) -> Option<Stmt> {
         match self.current_token.tag() {
             TokenTag::Await => self.parse_await_using_or_expression(),
-            TokenTag::Var => {
-                let start = self.current_token.start();
-                self.advance()?;
-                self.parse_variable_declaration(VariableKind::Var, false, start)
-                    .map(|declaration| Stmt::Declaration(Decl::VariableDeclaration(declaration)))
-            }
-            TokenTag::Const => {
-                let start = self.current_token.start();
-                if self.lang.is_typescript() {
-                    if let Some(statement) = self.parse_const_enum_or_advance(start)? {
-                        return Some(statement);
-                    }
-                } else {
-                    self.advance()?;
-                }
-                self.parse_variable_declaration(VariableKind::Const, false, start)
-                    .map(|declaration| Stmt::Declaration(Decl::VariableDeclaration(declaration)))
-            }
+            TokenTag::Var => self.parse_var_statement(),
+            TokenTag::Const => self.parse_const_statement(),
             TokenTag::Let if !self.current_token.is_escaped() => self.parse_let(),
             TokenTag::Using => self.parse_using_or_expression(),
             TokenTag::LeftBrace => Some(Stmt::BlockStatement(self.parse_block_statement()?)),
@@ -2355,10 +2342,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             TokenTag::Break => self.parse_break_statement(),
             TokenTag::Continue => self.parse_continue_statement(),
             TokenTag::Debugger => self.parse_debugger_statement(),
-            TokenTag::Function => Some(Stmt::Declaration(
-                self.parse_function(ParseFunctionOpts::default(), None)?
-                    .into_declaration(),
-            )),
+            TokenTag::Function => self.parse_function_statement(),
             TokenTag::Async => self.parse_async_function_or_expression(),
             TokenTag::For => self.parse_for_statement(),
             TokenTag::Class => Some(Stmt::Declaration(Decl::Class(
@@ -2378,14 +2362,54 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             | TokenTag::Namespace
             | TokenTag::Module
             | TokenTag::Global
-                if self.lang.is_typescript() && self.is_start_of_ts_declaration()? =>
+                if self.lang.is_typescript() =>
             {
-                self.parse_ts_declaration()
+                self.parse_ts_declaration_or_expression()
             }
             _ => self.parse_expression_or_labeled_statement(),
         }
     }
 
+    #[inline(never)]
+    fn parse_var_statement(&mut self) -> Option<Stmt> {
+        let start = self.current_token.start();
+        self.advance()?;
+        self.parse_variable_declaration(VariableKind::Var, false, start)
+            .map(|declaration| Stmt::Declaration(Decl::VariableDeclaration(declaration)))
+    }
+
+    #[inline(never)]
+    fn parse_const_statement(&mut self) -> Option<Stmt> {
+        let start = self.current_token.start();
+        if self.lang.is_typescript() {
+            if let Some(statement) = self.parse_const_enum_or_advance(start)? {
+                return Some(statement);
+            }
+        } else {
+            self.advance()?;
+        }
+        self.parse_variable_declaration(VariableKind::Const, false, start)
+            .map(|declaration| Stmt::Declaration(Decl::VariableDeclaration(declaration)))
+    }
+
+    #[inline(never)]
+    fn parse_function_statement(&mut self) -> Option<Stmt> {
+        Some(Stmt::Declaration(
+            self.parse_function(ParseFunctionOpts::default(), None)?
+                .into_declaration(),
+        ))
+    }
+
+    #[inline(never)]
+    fn parse_ts_declaration_or_expression(&mut self) -> Option<Stmt> {
+        if self.is_start_of_ts_declaration()? {
+            self.parse_ts_declaration()
+        } else {
+            self.parse_expression_or_labeled_statement()
+        }
+    }
+
+    #[inline(never)]
     fn parse_decorated_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::At);
         let (decorators_start, decorators) = self.parse_decorators()?;
@@ -2478,6 +2502,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
+    #[inline(never)]
     fn parse_let(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Let);
         let token = self.current_token;
@@ -2495,6 +2520,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.parse_contextual_identifier_statement(token)
     }
 
+    #[inline(never)]
     fn parse_using_or_expression(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Using);
         let token = self.current_token;
@@ -2520,6 +2546,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.parse_expression_statement_with_expression(token.start(), expression)
     }
 
+    #[inline(never)]
     fn parse_await_using_or_expression(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Await);
         let await_span = self.current_token.span();
@@ -2579,6 +2606,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.parse_expression_statement_with_expression(start, expression)
     }
 
+    #[inline(never)]
     fn parse_async_function_or_expression(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Async);
         let start = self.current_token.start();
@@ -2596,6 +2624,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.parse_expression_or_labeled_statement()
     }
 
+    #[inline(never)]
     fn parse_import_declaration_or_expression(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Import);
         let start = self.current_token.start();
@@ -2687,6 +2716,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         result
     }
 
+    #[inline(never)]
     fn parse_empty_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Semicolon);
         let span = self.current_token.span();
@@ -2697,6 +2727,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     // IfStatement[Yield, Await, Return] :
     //   `if` `(` Expression[+In, ?Yield, ?Await] `)` Statement[?Yield, ?Await, ?Return] `else` Statement[?Yield, ?Await, ?Return]
     //   `if` `(` Expression[+In, ?Yield, ?Await] `)` Statement[?Yield, ?Await, ?Return] [lookahead != `else`]
+    #[inline(never)]
     fn parse_if_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::If);
         let start = self.current_token.start();
@@ -2731,6 +2762,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     // WhileStatement[Yield, Await, Return] :
     //   `while` `(` Expression[+In, ?Yield, ?Await] `)` Statement[?Yield, ?Await, ?Return]
+    #[inline(never)]
     fn parse_while_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::While);
         let start = self.current_token.start();
@@ -2757,6 +2789,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     // DoWhileStatement[Yield, Await, Return] :
     //   `do` Statement[?Yield, ?Await, ?Return] `while` `(` Expression[+In, ?Yield, ?Await] `)` `;`
+    #[inline(never)]
     fn parse_do_while_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Do);
         let start = self.current_token.start();
@@ -2792,6 +2825,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     // ReturnStatement[Yield, Await] :
     //   `return` `;`
     //   `return` [no LineTerminator here] Expression[+In, ?Yield, ?Await] `;`
+    #[inline(never)]
     fn parse_return_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Return);
         let start = self.current_token.start();
@@ -2819,6 +2853,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     // ThrowStatement[Yield, Await] :
     //   `throw` [no LineTerminator here] Expression[+In, ?Yield, ?Await] `;`
+    #[inline(never)]
     fn parse_throw_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Throw);
         let start = self.current_token.start();
@@ -2839,6 +2874,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )
     }
 
+    #[inline(never)]
     fn parse_break_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Break);
         let start = self.current_token.start();
@@ -2854,6 +2890,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(self.ast.stmt_break_statement(Span::new(start, end), label))
     }
 
+    #[inline(never)]
     fn parse_continue_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Continue);
         let start = self.current_token.start();
@@ -2872,6 +2909,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )
     }
 
+    #[inline(never)]
     fn parse_debugger_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Debugger);
         let start = self.current_token.start();
@@ -2882,6 +2920,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     // WithStatement[Yield, Await, Return] :
     //   `with` `(` Expression[+In, ?Yield, ?Await] `)` Statement[?Yield, ?Await, ?Return]
+    #[inline(never)]
     fn parse_with_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::With);
         let start = self.current_token.start();
@@ -5120,6 +5159,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )
     }
 
+    #[inline(never)]
     fn parse_export_declaration(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Export);
         self.record_module_declaration();
@@ -8915,6 +8955,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
+    #[inline(never)]
     fn parse_for_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::For);
         let start = self.current_token.start();
@@ -9289,6 +9330,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     // SwitchStatement[Yield, Await, Return] :
     //   `switch` `(` Expression[+In, ?Yield, ?Await] `)` CaseBlock[?Yield, ?Await, ?Return]
+    #[inline(never)]
     fn parse_switch_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Switch);
         let start = self.current_token.start();
@@ -9413,6 +9455,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         result
     }
 
+    #[inline(never)]
     fn parse_try_statement(&mut self) -> Option<Stmt> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Try);
         let start = self.current_token.start();
@@ -9631,28 +9674,32 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     #[inline]
     fn infix_precedence(&self, token: Token) -> Precedence {
         let precedence = token.tag().precedence();
-        if !token.tag().has_contextual_infix_prec() {
+        if !token.tag().has_contextual_infix_prec()
+            || (!token.has_line_terminator_before() && token.tag() != TokenTag::LogicalNot)
+        {
             return precedence;
         }
-        self.infix_precedence_slow(token, precedence)
+        self.infix_precedence_slow(precedence)
     }
 
     #[cold]
     #[inline(never)]
-    fn infix_precedence_slow(&self, token: Token, precedence: Precedence) -> Precedence {
-        match token.tag() {
+    fn infix_precedence_slow(&self, precedence: Precedence) -> Precedence {
+        match self.current_token.tag() {
             TokenTag::Increment | TokenTag::Decrement | TokenTag::As | TokenTag::Satisfies
-                if token.has_line_terminator_before() =>
+                if self.current_token.has_line_terminator_before() =>
             {
                 Precedence::Lowest
             }
             TokenTag::In | TokenTag::Instanceof
-                if token.is_escaped() && token.has_line_terminator_before() =>
+                if self.current_token.is_escaped()
+                    && self.current_token.has_line_terminator_before() =>
             {
                 Precedence::Lowest
             }
             TokenTag::LogicalNot
-                if !self.lang.is_typescript() || token.has_line_terminator_before() =>
+                if !self.lang.is_typescript()
+                    || self.current_token.has_line_terminator_before() =>
             {
                 Precedence::Lowest
             }

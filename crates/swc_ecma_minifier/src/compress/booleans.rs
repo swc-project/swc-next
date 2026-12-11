@@ -269,13 +269,15 @@ impl Compressor {
             expr = parenthesized.expression(ast);
             data = ast.expr_data(expr);
         }
-        // A call can become the value of its function; see `iife`.
+        // A call can become the value of its function (`iife`), and a member
+        // read on a literal can fold to its selected element or property.
         let markable = match data {
             ExprData::UnaryExpression(unary) => unary.operator(ast) == UnaryOperator::LogicalNot,
             ExprData::ConditionalExpression(_)
             | ExprData::LogicalExpression(_)
             | ExprData::SequenceExpression(_) => true,
             ExprData::CallExpression(_) => self.options.inline,
+            ExprData::MemberExpression(_) => self.options.evaluate,
             _ => false,
         };
         if markable {

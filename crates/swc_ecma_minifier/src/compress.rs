@@ -20,23 +20,29 @@
 use std::cell::{Cell, RefCell};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use swc_next_allocator::{Idx, wtf8::Wtf8};
+use swc_next_allocator::{
+    Idx,
+    wtf8::{Wtf8, Wtf8Buf},
+};
 use swc_next_ecma_ast::{
-    Argument, ArrowFunctionBody, ArrowFunctionBodyData, ArrowFunctionExpression,
-    AssignmentExpression, AssignmentOperator, AssignmentPattern, AssignmentTarget,
-    AssignmentTargetData, Ast, AstCtx, AstUtf8, BinaryExpression, BinaryOperator,
-    BindingIdentifier, BindingPattern, BindingPatternData, BindingProperty, BlockStatement,
-    CallExpression, CatchClause, Class, ClassElement, ClassType, ConditionalExpression, Decl,
-    DeclData, Directive, ExportDefaultDeclaration, ExportDefaultDeclarationKindData, Expr,
-    ExprData, ForStatement, ForStatementInitData, ForStatementLeft, ForStatementLeftData,
-    FormalParameter, FormalParameterItem, Function, FunctionBody, FunctionType, GetSpan,
+    Argument, ArgumentData, ArrayExpression, ArrayPattern, ArrowFunctionBody,
+    ArrowFunctionBodyData, ArrowFunctionExpression, AssignmentExpression, AssignmentOperator,
+    AssignmentPattern, AssignmentTarget, AssignmentTargetData, Ast, AstCtx, AstUtf8,
+    BinaryExpression, BinaryOperator, BindingIdentifier, BindingPattern, BindingPatternData,
+    BindingProperty, BlockStatement, CallExpression, CatchClause, Class, ClassElement,
+    ClassElementData, ClassType, ConditionalExpression, Decl, DeclData, Directive,
+    ExportDefaultDeclaration, ExportDefaultDeclarationKindData, Expr, ExprData, ForStatement,
+    ForStatementInitData, ForStatementLeft, ForStatementLeftData, FormalParameter,
+    FormalParameterItem, FormalParameterItemData, FormalParameterPattern,
+    FormalParameterPatternData, FormalParameters, Function, FunctionBody, FunctionType, GetSpan,
     IdentifierReference, IfStatement, LogicalExpression, MemberExpression, MetaProperty,
-    MethodDefinition, NodeId, NodeKind, NodeKindData, ObjectProperty, ObjectPropertyKind, Program,
-    PropertyDefinition, PropertyKey, PropertyKeyData, PropertyKind, ScopeId, SetSpan,
-    SimpleAssignmentTargetData, SourceType, Span, StaticBlock, Stmt, StmtData, SubRange, Super,
-    SwitchCase, SymbolId, TaggedTemplateExpression, TemplateLiteral, ThisExpression,
-    TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryExpression, UnaryOperator,
-    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, WhileStatement,
+    MethodDefinition, NodeId, NodeKind, NodeKindData, ObjectExpression, ObjectPattern,
+    ObjectProperty, ObjectPropertyKind, ObjectPropertyKindData, Program, PropertyDefinition,
+    PropertyKey, PropertyKeyData, PropertyKind, ScopeId, SetSpan, SimpleAssignmentTargetData,
+    SourceType, Span, StaticBlock, Stmt, StmtData, SubRange, Super, SwitchCase, SymbolId,
+    TaggedTemplateExpression, TemplateLiteral, ThisExpression, TraverseAction, TraverseMut,
+    TraverseMutCtx, TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration,
+    VariableDeclarator, VariableKind, Visit, VisitWith, WhileStatement,
 };
 use swc_next_ecma_semantic::{
     AnalyzeOptions, Declaration, NameResolution, Semantic, SymbolFlags, analyze, scope::ScopeKind,
@@ -166,6 +172,9 @@ impl TypeofBindings {
 struct Candidates {
     /// Resolved references whose lookup cannot run user code or change between reads.
     stable_bindings: StableBindings,
+    /// Symbols in `stable_bindings` that cannot be mutated after initialization,
+    /// so repeated reads across arbitrary code (getters, calls) yield the same value.
+    immutable_bindings: IdSet<SymbolId>,
     nullish_rewrites: FxHashMap<NodeId, modern::NullishRewrite>,
     /// The constant that replaces each read of a global name or property
     /// chain.
@@ -204,6 +213,12 @@ struct Candidates {
     kept_consts: IdSet<NodeId>,
     /// The parameters that each function keeps, by function node.
     parameters: FxHashMap<NodeId, parameters::Kept>,
+    /// The arguments that each call keeps after trimming unused pure trailing
+    /// arguments and middle IIFE arguments, by call node.
+    trimmed_args: FxHashMap<NodeId, parameters::TrimmedArgs>,
+    /// Direct calls to trivial multi-call local wrapper functions to inline,
+    /// by call node.
+    wrapper_calls: FxHashMap<NodeId, reduce::WrapperBody>,
     /// Single-use functions that move to their use.
     moved: MovedFunctions,
     /// Calls and chains that `drop_console` replaces with `void 0`.
@@ -316,11 +331,14 @@ impl Candidates {
         let root_program = ast.root_program().node_id();
         let is_module = ast.source_type() == SourceType::Module;
         let track_stable = options.conditionals && options.target >= 2020;
+        let track_immutable = options.conditionals && options.target >= 2021;
         let track_catch_params = options.unused && options.target >= 2019;
         let find_arguments = options.collapse_vars
             || options.reduce_funcs
             || options.iife_params
-            || !options.keep_fargs;
+            || options.side_effects
+            || !options.keep_fargs
+            || track_immutable;
         let mut local_vars: Vec<Option<NodeId>> = Vec::new();
         let mut active_local_vars = 0usize;
         let mut local_var_ref_count = 0usize;
@@ -340,6 +358,10 @@ impl Candidates {
         // function in a nested block from binding its name in the enclosing
         // function.
         let mut unused_lexical = Vec::new();
+        let mut has_immutable_candidates = false;
+        // Parameter symbols that are candidates for `immutable_bindings` once
+        // `own_arguments` is known.
+        let mut immutable_params = Vec::new();
         let mut symbol_count = 0usize;
         for entry in semantic.iter_symbols() {
             symbol_count = entry.id.index() + 1;
@@ -452,6 +474,23 @@ impl Candidates {
             if track_stable && (!top_level || is_module) && !uses.is_empty() {
                 stable_symbols.insert(entry.id);
                 stable_ref_count += uses.len();
+                if track_immutable
+                    && !flags.intersects(SymbolFlags::IMPORT | SymbolFlags::IMPORT_EQUALS)
+                    && (!flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+                        || (!scope_info.in_generator(declaration.scope) && {
+                            let extent = order.extent(declaration.node);
+                            !declarations
+                                .loops
+                                .iter()
+                                .any(|loop_extent| loop_extent.contains(extent))
+                        }))
+                {
+                    candidates.immutable_bindings.insert(entry.id);
+                    has_immutable_candidates = true;
+                    if declaration.flags.contains(SymbolFlags::PARAMETER) {
+                        immutable_params.push((entry.id, semantic.scope(declaration.scope).node));
+                    }
+                }
             }
             // Exports and `export { a }` specifiers, which are not identifier
             // references, keep a top-level binding.
@@ -584,6 +623,9 @@ impl Candidates {
                             .entries
                             .push((reference.node, symbol));
                     }
+                    if has_immutable_candidates && reference.flags.is_write() {
+                        candidates.immutable_bindings.remove(symbol);
+                    }
                     if has_local_vars
                         && candidates
                             .typeofs
@@ -614,6 +656,11 @@ impl Candidates {
                     }
                 }
                 NameResolution::Uncertain { .. } => {
+                    if has_immutable_candidates && reference.flags.is_write() {
+                        for candidate in semantic.reference_candidates(entry.id) {
+                            candidates.immutable_bindings.remove(candidate);
+                        }
+                    }
                     if has_local_vars && reference.flags.is_write() {
                         for candidate in semantic.reference_candidates(entry.id) {
                             candidates.typeofs.invalidate(candidate);
@@ -643,6 +690,11 @@ impl Candidates {
         candidates
             .constructors
             .retain(|_, index| written_constructors & (1u32 << *index) == 0);
+        for (symbol, function) in immutable_params {
+            if own_arguments.contains(function) {
+                candidates.immutable_bindings.remove(symbol);
+            }
+        }
         if let Some(collapse) = collapse {
             collapse.finish(
                 &semantic,
@@ -681,6 +733,7 @@ impl Candidates {
             candidates.dropped_calls.insert(node);
         }
 
+        let mut removed_returns = Vec::new();
         if options.conditionals && options.target >= 2020 {
             let removable_temp = |symbol| {
                 options.unused
@@ -704,6 +757,19 @@ impl Candidates {
                 {
                     candidates.nullish_rewrites.insert(node, rewrite);
                 }
+            }
+            modern::plan_return_guards(
+                ast,
+                &mut candidates,
+                &declarations.statement_lists,
+                removable_temp,
+                &mut removed_code,
+                &mut removed_returns,
+            );
+            if !candidates.nullish_rewrites.is_empty() {
+                declarations
+                    .branches
+                    .retain(|node| !candidates.nullish_rewrites.contains_key(node));
             }
         }
         let renames = &candidates.renames;
@@ -767,7 +833,12 @@ impl Candidates {
         candidates.constant_bindings = reduction.constant_bindings;
         candidates.branches = std::mem::take(&mut reduction.branches);
         candidates.unreachable = std::mem::take(&mut reduction.unreachable);
+        for node in removed_returns {
+            candidates.unreachable.insert(node);
+        }
         candidates.parameters = std::mem::take(&mut reduction.parameters);
+        candidates.trimmed_args = std::mem::take(&mut reduction.trimmed_args);
+        candidates.wrapper_calls = std::mem::take(&mut reduction.wrapper_calls);
         candidates.collapse.set_reads(
             reduction.collapse_reads,
             reduction.collapse_pairs,
@@ -918,6 +989,8 @@ pub(super) fn compress(
         function_starts: Vec::new(),
         branches: Vec::new(),
         reference_positions: IdSet::default(),
+        kept_members: IdSet::default(),
+        typeof_members: IdSet::default(),
         naming_positions: IdSet::default(),
         unnamed: IdSet::default(),
         statement_list: StatementList::default(),
@@ -935,6 +1008,7 @@ pub(super) fn compress(
         extracted: IdSet::default(),
         extracted_len: 0,
         trailing: FxHashSet::default(),
+        converted_arrows: IdSet::default(),
     };
     let _ = program.traverse_mut_with(&mut compressor, &mut TraverseMutCtx::new(ast, ()));
     inline::drop_stale_annotations(ast);
@@ -970,6 +1044,12 @@ struct Compressor {
     /// tag, or a `delete` or `typeof` operand, where a reference keeps its
     /// receiver.
     reference_positions: IdSet<NodeId>,
+    /// Member expressions used as a callee, a tag, or a `delete` operand,
+    /// where folding a literal receiver would change `this` or `delete`.
+    kept_members: IdSet<NodeId>,
+    /// Member expressions used as a `typeof` operand, where folding to a
+    /// bare identifier could stop an undeclared read from throwing.
+    typeof_members: IdSet<NodeId>,
     /// Values in positions that give their names to anonymous functions and
     /// classes, as in `const a = b`, which are not such functions or classes;
     /// see `mark_naming_position`. An entry stays until its value is
@@ -1018,6 +1098,10 @@ struct Compressor {
     /// declaration is compressed, their side effects move into a statement
     /// after it; see `split_trailing`.
     trailing: FxHashSet<NodeId>,
+    /// Arrow functions created from IIFEs during this traversal, which are
+    /// already verified free of function-context references (`this`,
+    /// `arguments`, `super`, `new.target`, direct `eval`, `await`, `yield`).
+    converted_arrows: IdSet<NodeId>,
 }
 
 /// A `"u" < typeof a` comparison of a local `var` binding.
@@ -1733,6 +1817,226 @@ impl<'a> Visit<'a> for FunctionContext<'a, '_> {
     }
 }
 
+/// Finds reads of `this`, `arguments`, `super`, `new.target`, direct `eval`,
+/// and the names `await` and `yield` in a function's own context, stopping at
+/// nested non-arrow `Function` boundaries, class member bodies, and already
+/// verified converted arrows.
+struct ArrowContext<'a, 'b> {
+    ast: &'b Ast<'a>,
+    root: NodeId,
+    converted_arrows: &'b IdSet<NodeId>,
+    found: bool,
+}
+
+impl<'a> Visit<'a> for ArrowContext<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn visit_function(&mut self, node: Function) {
+        if self.found || node.node_id() != self.root {
+            return;
+        }
+        node.visit_children_with(self);
+    }
+
+    fn visit_arrow_function_expression(&mut self, node: ArrowFunctionExpression) {
+        if self.found || self.converted_arrows.contains(node.node_id()) {
+            return;
+        }
+        node.visit_children_with(self);
+    }
+
+    fn visit_class(&mut self, node: Class) {
+        if self.found {
+            return;
+        }
+        let ast = self.ast;
+        for id in node.decorators(ast).iter() {
+            ast.get_node_in_sub_range(id).visit_with(self);
+        }
+        if let Some(super_class) = node.super_class(ast) {
+            super_class.visit_with(self);
+        }
+        for id in node.body(ast).body(ast).iter() {
+            match ast.class_element_data(ast.get_node_in_sub_range(id)) {
+                ClassElementData::MethodDefinition(method) => {
+                    for id in method.decorators(ast).iter() {
+                        ast.get_node_in_sub_range(id).visit_with(self);
+                    }
+                    if method.computed(ast) {
+                        method.key(ast).visit_with(self);
+                    }
+                }
+                ClassElementData::PropertyDefinition(property) => {
+                    for id in property.decorators(ast).iter() {
+                        ast.get_node_in_sub_range(id).visit_with(self);
+                    }
+                    if property.computed(ast) {
+                        property.key(ast).visit_with(self);
+                    }
+                }
+                ClassElementData::StaticBlock(_)
+                | ClassElementData::TsMethodDefinition(_)
+                | ClassElementData::TsIndexSignature(_) => {}
+            }
+        }
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        if self.found {
+            return;
+        }
+        self.found = match node {
+            NodeKindData::ThisExpression(_)
+            | NodeKindData::Super(_)
+            | NodeKindData::MetaProperty(_) => true,
+            NodeKindData::CallExpression(call) => {
+                crate::dynamic::direct_eval(self.ast, call).is_some()
+            }
+            NodeKindData::IdentifierReference(reference) => {
+                matches!(
+                    self.ast.get_utf8(reference.name(self.ast)),
+                    "arguments" | "await" | "yield"
+                )
+            }
+            NodeKindData::BindingIdentifier(binding) => {
+                matches!(self.ast.get_utf8(binding.name(self.ast)), "await" | "yield")
+            }
+            _ => false,
+        };
+    }
+}
+
+/// Whether `params` binds any parameter name more than once (allowed in
+/// non-strict `function`, but an early `SyntaxError` in arrow functions).
+fn has_duplicate_params(ast: &Ast<'_>, params: FormalParameters) -> bool {
+    let items = params.items(ast);
+    let rest = params.rest(ast);
+    if rest.is_none()
+        && items.len() <= 1
+        && items.get_node(ast, 0).is_none_or(|item| {
+            matches!(
+                ast.formal_parameter_item_data(item),
+                FormalParameterItemData::FormalParameter(param)
+                    if matches!(
+                        ast.formal_parameter_pattern_data(param.pattern(ast)),
+                        FormalParameterPatternData::BindingIdentifier(_)
+                    )
+            )
+        })
+    {
+        return false;
+    }
+    let mut names = Vec::new();
+    for id in items.iter() {
+        if let FormalParameterItemData::FormalParameter(param) =
+            ast.formal_parameter_item_data(ast.get_node_in_sub_range(id))
+            && collect_formal_param_names(ast, param.pattern(ast), &mut names)
+        {
+            return true;
+        }
+    }
+    if let Some(rest) = rest
+        && collect_formal_param_names(ast, rest.argument(ast), &mut names)
+    {
+        return true;
+    }
+    false
+}
+
+fn push_unique_name<'a>(name: &'a str, names: &mut Vec<&'a str>) -> bool {
+    if names.contains(&name) {
+        return true;
+    }
+    names.push(name);
+    false
+}
+
+fn collect_formal_param_names<'a>(
+    ast: &Ast<'a>,
+    pattern: FormalParameterPattern,
+    names: &mut Vec<&'a str>,
+) -> bool {
+    match ast.formal_parameter_pattern_data(pattern) {
+        FormalParameterPatternData::BindingIdentifier(binding) => {
+            push_unique_name(ast.get_utf8(binding.name(ast)), names)
+        }
+        FormalParameterPatternData::ArrayPattern(pattern) => {
+            collect_array_pattern_names(ast, pattern, names)
+        }
+        FormalParameterPatternData::ObjectPattern(pattern) => {
+            collect_object_pattern_names(ast, pattern, names)
+        }
+    }
+}
+
+fn collect_binding_pattern_names<'a>(
+    ast: &Ast<'a>,
+    pattern: BindingPattern,
+    names: &mut Vec<&'a str>,
+) -> bool {
+    match ast.binding_pattern_data(pattern) {
+        BindingPatternData::BindingIdentifier(binding) => {
+            push_unique_name(ast.get_utf8(binding.name(ast)), names)
+        }
+        BindingPatternData::AssignmentPattern(pattern) => {
+            collect_binding_pattern_names(ast, pattern.left(ast), names)
+        }
+        BindingPatternData::BindingRestElement(rest) => {
+            collect_binding_pattern_names(ast, rest.argument(ast), names)
+        }
+        BindingPatternData::ArrayPattern(pattern) => {
+            collect_array_pattern_names(ast, pattern, names)
+        }
+        BindingPatternData::ObjectPattern(pattern) => {
+            collect_object_pattern_names(ast, pattern, names)
+        }
+        BindingPatternData::SimpleAssignmentTarget(_) => false,
+    }
+}
+
+fn collect_array_pattern_names<'a>(
+    ast: &Ast<'a>,
+    pattern: ArrayPattern,
+    names: &mut Vec<&'a str>,
+) -> bool {
+    for id in pattern.elements(ast).iter() {
+        if let Some(element) = ast.get_node_in_sub_range(id)
+            && collect_binding_pattern_names(ast, element, names)
+        {
+            return true;
+        }
+    }
+    if let Some(rest) = pattern.rest(ast)
+        && collect_binding_pattern_names(ast, rest.argument(ast), names)
+    {
+        return true;
+    }
+    false
+}
+
+fn collect_object_pattern_names<'a>(
+    ast: &Ast<'a>,
+    pattern: ObjectPattern,
+    names: &mut Vec<&'a str>,
+) -> bool {
+    for id in pattern.properties(ast).iter() {
+        let property = ast.get_node_in_sub_range(id);
+        if collect_binding_pattern_names(ast, property.value(ast), names) {
+            return true;
+        }
+    }
+    if let Some(rest) = pattern.rest(ast)
+        && collect_binding_pattern_names(ast, rest.argument(ast), names)
+    {
+        return true;
+    }
+    false
+}
+
 /// Replaces the block body of an arrow function that only returns a value
 /// with the value, as in `() => { return a; }` to `() => a`.
 fn concise_arrow_body(ast: &mut Ast<'_>, node: ArrowFunctionExpression) {
@@ -2240,6 +2544,33 @@ impl Compressor {
         unbound_value(ast, node.span(ast), kept)
     }
 
+    /// Marks a member expression used as a callee, a tag, or a `delete`
+    /// operand so literal member folding preserves its receiver or `delete`
+    /// behavior.
+    #[inline]
+    fn mark_kept_member(&mut self, ast: &Ast<'_>, expr: Expr) {
+        if !self.options.evaluate {
+            return;
+        }
+        let expr = skip_parentheses(ast, expr);
+        if matches!(ast.expr_data(expr), ExprData::MemberExpression(_)) {
+            self.kept_members.insert(expr.node_id());
+        }
+    }
+
+    /// Marks a member expression used as a `typeof` operand so folding to an
+    /// identifier preserves `ReferenceError` for unresolvable names.
+    #[inline]
+    fn mark_typeof_member(&mut self, ast: &Ast<'_>, expr: Expr) {
+        if !self.options.evaluate {
+            return;
+        }
+        let expr = skip_parentheses(ast, expr);
+        if matches!(ast.expr_data(expr), ExprData::MemberExpression(_)) {
+            self.typeof_members.insert(expr.node_id());
+        }
+    }
+
     /// Records `value`, in a position that gives its name to an anonymous
     /// function or class, as in `const a = b`, when `value` does not take
     /// the name; see `keep_unnamed`.
@@ -2279,7 +2610,7 @@ impl Compressor {
                     | ExprData::ConditionalExpression(_)
                     | ExprData::LogicalExpression(_)
                     | ExprData::IdentifierReference(_)
-            )
+            ) || (self.options.evaluate && matches!(data, ExprData::MemberExpression(_)))
         };
         if marked {
             self.naming_positions.insert(value.node_id());
@@ -2324,6 +2655,7 @@ impl Compressor {
             ExprData::SequenceExpression(_)
                 | ExprData::ConditionalExpression(_)
                 | ExprData::LogicalExpression(_)
+                | ExprData::MemberExpression(_)
         );
         if !crate::mangle::takes_name(
             ast,
@@ -3274,6 +3606,15 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                 return self.enter_declaration_stmt(ast, node, declaration);
             }
             StmtData::IfStatement(statement) => {
+                if !self.candidates.nullish_rewrites.is_empty()
+                    && let Some(rewrite) = self.candidates.nullish_rewrites.remove(&node.node_id())
+                {
+                    let span = node.span(ast);
+                    let value = rewrite.apply(ast, span);
+                    return TraverseAction::ReplaceContinue(
+                        ast.stmt_return_statement(span, Some(value)),
+                    );
+                }
                 if self.options.dead_code {
                     self.branches.push(Branch {
                         start: self.hoisted.len(),
@@ -3719,7 +4060,14 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: CallExpression,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<CallExpression> {
-        self.mark_reference_position(ctx.ast, node.callee(ctx.ast));
+        let callee = node.callee(ctx.ast);
+        self.mark_reference_position(ctx.ast, callee);
+        self.mark_kept_member(ctx.ast, callee);
+        if !self.candidates.trimmed_args.is_empty()
+            && let Some(&trimmed) = self.candidates.trimmed_args.get(&node.node_id())
+        {
+            parameters::trim_args(ctx.ast, node, trimmed);
+        }
         if !self.options.pure_funcs.is_empty() && self.is_pure_call(ctx.ast, node) {
             self.pure_calls.insert(node.node_id());
         }
@@ -3731,7 +4079,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: TaggedTemplateExpression,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<TaggedTemplateExpression> {
-        self.mark_reference_position(ctx.ast, node.tag(ctx.ast));
+        let tag = node.tag(ctx.ast);
+        self.mark_reference_position(ctx.ast, tag);
+        self.mark_kept_member(ctx.ast, tag);
         TraverseAction::Continue
     }
 
@@ -3860,6 +4210,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             UnaryOperator::Delete => {
                 let argument = node.argument(ctx.ast);
                 self.mark_reference_position(ctx.ast, argument);
+                self.mark_kept_member(ctx.ast, argument);
                 let argument = skip_parentheses(ctx.ast, argument);
                 let id = argument.node_id();
                 if self.candidates.replaced.contains(id) {
@@ -3871,7 +4222,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                     }
                 }
             }
-            UnaryOperator::Typeof => self.mark_reference_position(ctx.ast, node.argument(ctx.ast)),
+            UnaryOperator::Typeof => {
+                let argument = node.argument(ctx.ast);
+                self.mark_reference_position(ctx.ast, argument);
+                self.mark_typeof_member(ctx.ast, argument);
+            }
             _ => {}
         }
         TraverseAction::Continue
@@ -3969,8 +4324,15 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         let ast = &mut *ctx.ast;
         let data = ast.expr_data(node);
         let replacement = match data {
-            ExprData::IdentifierReference(_) | ExprData::MemberExpression(_) => {
-                self.global(ast, node)
+            ExprData::IdentifierReference(_) => self.global(ast, node),
+            ExprData::MemberExpression(member) => {
+                if let Some(replacement) = self.global(ast, node) {
+                    Some(replacement)
+                } else if self.options.evaluate && !member.optional(ast) {
+                    self.fold_member(ast, node, member, None)
+                } else {
+                    None
+                }
             }
             ExprData::CallExpression(call) => {
                 let context = if self.options.inline {
@@ -3984,7 +4346,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                     let span = node.span(ast);
                     return TraverseAction::ReplaceSkip(undefined(ast, span));
                 }
-                if self.options.pristine_globals
+                let replacement = if self.options.pristine_globals
                     && let Some(replacement) = self.compress_builtin_call(ast, node, call)
                 {
                     Some(replacement)
@@ -3992,7 +4354,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                     self.compress_call(ast, node, call, context)
                 } else {
                     None
+                };
+                if replacement.is_none() && self.options.arrows && self.options.target >= 2015 {
+                    self.iife_to_arrow(ast, call);
                 }
+                replacement
             }
             ExprData::ChainExpression(_) => {
                 if self.options.drop_console
@@ -4140,7 +4506,13 @@ impl Compressor {
         // here too. The reference position mark of a call that stays is
         // kept: substituting an outer call's argument can make the call
         // inlinable when its ancestors are compressed again.
-        let value = self.inline_call(ast, call)?;
+        let value = if !self.candidates.wrapper_calls.is_empty()
+            && let Some(&body) = self.candidates.wrapper_calls.get(&call.node_id())
+        {
+            self.inline_wrapper_call(ast, call, body)
+        } else {
+            self.inline_call(ast, call)?
+        };
         // The value takes the place of the call, also for
         // `collapse_vars`, which finds the reads that follow a value by
         // their spans.
@@ -4151,6 +4523,135 @@ impl Compressor {
         // reference becomes `(0, a.b)`.
         let value = self.compress_moved(ast, value, context.flags());
         Some(self.kept_branch(ast, node, value))
+    }
+
+    /// Replaces a direct call to a trivial multi-call local wrapper function
+    /// with its returned argument (preserving leading argument side effects)
+    /// or compile-time constant (`#1328`).
+    fn inline_wrapper_call(
+        &mut self,
+        ast: &mut Ast<'_>,
+        call: CallExpression,
+        body: reduce::WrapperBody,
+    ) -> Expr {
+        let span = call.span(ast);
+        let arguments = call.arguments(ast);
+        let mut kept_effects = Vec::new();
+        let value = match body {
+            reduce::WrapperBody::Param {
+                index,
+                keep_trailing,
+            } => {
+                let arg_count = arguments.len();
+                let returned = if index < arg_count {
+                    match ast.argument_data(arguments.get_node(ast, index).unwrap()) {
+                        ArgumentData::Expr(expr) => expr,
+                        ArgumentData::SpreadElement(_) => unreachable!(),
+                    }
+                } else {
+                    undefined(ast, span)
+                };
+                for i in 0..index.min(arg_count) {
+                    if let ArgumentData::Expr(arg) =
+                        ast.argument_data(arguments.get_node(ast, i).unwrap())
+                    {
+                        if self.options.side_effects {
+                            if let Some(effect) = self.drop_value(ast, arg) {
+                                kept_effects.push(effect);
+                            }
+                        } else if may_have_side_effects(ast, arg) {
+                            kept_effects.push(arg);
+                        }
+                    }
+                }
+                if keep_trailing && index + 1 < arg_count {
+                    for i in (index + 1)..arg_count {
+                        if let ArgumentData::Expr(arg) =
+                            ast.argument_data(arguments.get_node(ast, i).unwrap())
+                        {
+                            if self.options.side_effects {
+                                if let Some(effect) = self.drop_value(ast, arg) {
+                                    kept_effects.push(effect);
+                                }
+                            } else if may_have_side_effects(ast, arg) {
+                                kept_effects.push(arg);
+                            }
+                        }
+                    }
+                }
+                returned
+            }
+            reduce::WrapperBody::Constant(constant) => {
+                for id in arguments.iter() {
+                    if let ArgumentData::Expr(arg) =
+                        ast.argument_data(ast.get_node_in_sub_range(id))
+                    {
+                        if self.options.side_effects {
+                            if let Some(effect) = self.drop_value(ast, arg) {
+                                kept_effects.push(effect);
+                            }
+                        } else if may_have_side_effects(ast, arg) {
+                            kept_effects.push(arg);
+                        }
+                    }
+                }
+                let value = constant.value(ast);
+                self.value_expr(ast, span, value)
+                    .unwrap_or_else(|| undefined(ast, span))
+            }
+        };
+        if kept_effects.is_empty() {
+            value
+        } else {
+            kept_effects.push(value);
+            statements::sequence(ast, &kept_effects)
+        }
+    }
+
+    /// Shortens a non-escaping immediately invoked function expression to arrow
+    /// syntax when its body does not depend on `this`, `arguments`, `super`,
+    /// `new.target`, direct `eval`, `await`/`yield` names, or duplicate
+    /// parameter names (`#1349`).
+    fn iife_to_arrow(&mut self, ast: &mut Ast<'_>, call: CallExpression) {
+        let callee = skip_parentheses(ast, call.callee(ast));
+        let ExprData::Function(function) = ast.expr_data(callee) else {
+            return;
+        };
+        if function.id(ast).is_some()
+            || function.generator(ast)
+            || (function.r#async(ast) && self.options.target < 2017)
+        {
+            return;
+        }
+        let params = function.params(ast);
+        if has_duplicate_params(ast, params) {
+            return;
+        }
+        let mut finder = ArrowContext {
+            ast,
+            root: function.node_id(),
+            converted_arrows: &self.converted_arrows,
+            found: false,
+        };
+        function.visit_with(&mut finder);
+        if finder.found {
+            return;
+        }
+        let span = function.span(ast);
+        let r#async = function.r#async(ast);
+        let body = function.body(ast);
+        let arrow = ast.arrow_function_expression(
+            span,
+            false,
+            r#async,
+            None,
+            params,
+            None,
+            ArrowFunctionBody::FunctionBody(body),
+        );
+        concise_arrow_body(ast, arrow);
+        self.converted_arrows.insert(arrow.node_id());
+        call.set_callee(ast, Expr::ArrowFunctionExpression(arrow));
     }
 
     fn compress_unary(
@@ -4317,13 +4818,206 @@ impl Compressor {
         self.value_expr(ast, span, value)
     }
 
+    /// Folds reads of known array literal elements (`[a(), b()][1]` ->
+    /// `(a(), b())`) and known object literal data properties
+    /// (`{ x: 1, y: 2 }.y` -> `2`).
+    fn fold_member(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        member: MemberExpression,
+        context: Option<Context>,
+    ) -> Option<Expr> {
+        let object = skip_parentheses(ast, member.object(ast));
+        let folded = match ast.expr_data(object) {
+            ExprData::ArrayExpression(array) => {
+                if self.kept_members.contains(node.node_id()) {
+                    return None;
+                }
+                self.fold_array_member(ast, node, member, array)?
+            }
+            ExprData::ObjectExpression(object) => {
+                if self.kept_members.contains(node.node_id()) {
+                    return None;
+                }
+                self.fold_object_member(ast, node, member, object)?
+            }
+            _ => return None,
+        };
+        let (mut result, built_sequence) = folded;
+        let context = context.unwrap_or_else(|| self.take_context(node.node_id()));
+        if context.flags() != 0 {
+            result = self.compress_moved(ast, result, context.flags());
+        } else if built_sequence && self.options.collapse_vars {
+            result = self
+                .collapse_sequence(ast, result, context)
+                .unwrap_or(result);
+        }
+        if self.typeof_members.contains(node.node_id()) {
+            let inner = skip_parentheses(ast, result);
+            if matches!(ast.expr_data(inner), ExprData::IdentifierReference(_))
+                && !self.candidates.pure_reads.contains(inner.node_id())
+            {
+                result = unbound_value(ast, node.span(ast), result);
+            }
+        }
+        Some(result)
+    }
+
+    fn fold_array_member(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        member: MemberExpression,
+        array: ArrayExpression,
+    ) -> Option<(Expr, bool)> {
+        if !member.computed(ast) {
+            return None;
+        }
+        let elements = array.elements(ast);
+        let target = array_index(ast, member.property(ast), elements.len())?;
+        let mut before = Vec::new();
+        let mut selected = None;
+        let mut after = Vec::new();
+        for (index, id) in elements.iter().enumerate() {
+            let Some(element) = ast.get_node_in_sub_range(id) else {
+                if index == target {
+                    return None;
+                }
+                continue;
+            };
+            let ArgumentData::Expr(expr) = ast.argument_data(element) else {
+                return None;
+            };
+            if index < target {
+                before.push(expr);
+            } else if index == target {
+                selected = Some(expr);
+            } else {
+                after.push(expr);
+            }
+        }
+        self.finish_literal_member(ast, node, before, selected?, after)
+    }
+
+    fn fold_object_member(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        member: MemberExpression,
+        object: ObjectExpression,
+    ) -> Option<(Expr, bool)> {
+        let target = member_property_key(ast, member)?;
+        if target.as_bytes() == b"__proto__" {
+            return None;
+        }
+        let properties = object.properties(ast);
+        let mut entries = Vec::with_capacity(properties.len());
+        let mut winner = None;
+        for id in properties.iter() {
+            let ObjectPropertyKindData::ObjectProperty(property) =
+                ast.object_property_kind_data(ast.get_node_in_sub_range(id))
+            else {
+                return None;
+            };
+            let key = object_property_key(ast, property)?;
+            if key.as_bytes() == b"__proto__" {
+                return None;
+            }
+            let index = entries.len();
+            if key.as_bytes() == target.as_bytes() {
+                winner = Some(index);
+            }
+            entries.push(property);
+        }
+        let winner_index = winner?;
+        let winner = entries[winner_index];
+        if winner.kind(ast) != PropertyKind::Init || winner.method(ast) {
+            return None;
+        }
+        let selected = winner.value(ast);
+        if crate::mangle::takes_name(
+            ast,
+            selected,
+            self.options.keep_fn_names,
+            self.options.keep_class_names,
+        ) {
+            return None;
+        }
+        let mut before = Vec::new();
+        let mut after = Vec::new();
+        for (index, property) in entries.into_iter().enumerate() {
+            if index == winner_index
+                || property.kind(ast) != PropertyKind::Init
+                || property.method(ast)
+            {
+                continue;
+            }
+            let value = property.value(ast);
+            if self.keeps_discarded_named_value(ast, value) {
+                return None;
+            }
+            if index < winner_index {
+                before.push(value);
+            } else {
+                after.push(value);
+            }
+        }
+        self.finish_literal_member(ast, node, before, selected, after)
+    }
+
+    fn finish_literal_member(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        before: Vec<Expr>,
+        mut selected: Expr,
+        after: Vec<Expr>,
+    ) -> Option<(Expr, bool)> {
+        let selected_constant = Value::of(ast, selected).is_some();
+        let mut after_effects = Vec::new();
+        for expr in after {
+            self.collect_discarded_effects(ast, expr, &mut after_effects);
+            if !after_effects.is_empty() && !selected_constant {
+                return None;
+            }
+        }
+        let mut effects = Vec::new();
+        for expr in before {
+            self.collect_discarded_effects(ast, expr, &mut effects);
+        }
+        effects.extend(after_effects);
+        let inner = skip_parentheses(ast, selected);
+        if self.unnamed.contains(inner.node_id())
+            && (!effects.is_empty() || !self.naming_positions.contains(node.node_id()))
+            && let ExprData::SequenceExpression(sequence) = ast.expr_data(inner)
+            && let Some(id) = sequence.expressions(ast).iter().next_back()
+        {
+            selected = ast.get_node_in_sub_range(id);
+        }
+        if effects.is_empty() {
+            Some((selected, false))
+        } else {
+            statements::push_expressions(ast, skip_parentheses(ast, selected), &mut effects);
+            Some((statements::sequence(ast, &effects), true))
+        }
+    }
+
+    fn collect_discarded_effects(&self, ast: &mut Ast<'_>, expr: Expr, effects: &mut Vec<Expr>) {
+        if self.options.side_effects {
+            self.collect_effects(ast, expr, effects);
+        } else if Value::of(ast, expr).is_none() {
+            effects.push(expr);
+        }
+    }
+
     /// Compresses an expression whose children are final, and whose value
     /// is used as `context` says. Returns the expression that replaces it,
     /// if any.
     fn compress_expr(&mut self, ast: &mut Ast<'_>, node: Expr, context: Context) -> Option<Expr> {
         match ast.expr_data(node) {
             ExprData::CallExpression(call) => {
-                if self.options.pristine_globals
+                let replacement = if self.options.pristine_globals
                     && let Some(replacement) = self.compress_builtin_call(ast, node, call)
                 {
                     Some(replacement)
@@ -4331,10 +5025,21 @@ impl Compressor {
                     self.compress_call(ast, node, call, context)
                 } else {
                     None
+                };
+                if replacement.is_none() && self.options.arrows && self.options.target >= 2015 {
+                    self.iife_to_arrow(ast, call);
                 }
+                replacement
             }
-            ExprData::IdentifierReference(_) | ExprData::MemberExpression(_) => {
-                self.global(ast, node)
+            ExprData::IdentifierReference(_) => self.global(ast, node),
+            ExprData::MemberExpression(member) => {
+                if let Some(replacement) = self.global(ast, node) {
+                    Some(replacement)
+                } else if self.options.evaluate && !member.optional(ast) {
+                    self.fold_member(ast, node, member, Some(context))
+                } else {
+                    None
+                }
             }
             ExprData::UnaryExpression(unary) => {
                 let operator = unary.operator(ast);
@@ -4367,6 +5072,96 @@ impl Compressor {
             }
             _ => None,
         }
+    }
+}
+
+/// Returns the canonical non-negative array index `< len` that `key` names,
+/// if `key` is a constant number or canonical decimal index string.
+fn array_index(ast: &Ast<'_>, key: PropertyKey, len: usize) -> Option<usize> {
+    let PropertyKeyData::Expr(expr) = ast.property_key_data(key) else {
+        return None;
+    };
+    match Value::of(ast, expr)? {
+        Value::Number(value) => {
+            if value >= 0.0 && value.is_finite() && value.fract() == 0.0 && value < len as f64 {
+                Some(value as usize)
+            } else {
+                None
+            }
+        }
+        Value::String(text) => {
+            let text = text.as_str()?;
+            let index = match text.as_bytes() {
+                [b'0'] => 0,
+                [b'1'..=b'9', rest @ ..] if rest.iter().all(u8::is_ascii_digit) => {
+                    text.parse::<usize>().ok()?
+                }
+                _ => return None,
+            };
+            (index < len).then_some(index)
+        }
+        _ => None,
+    }
+}
+
+enum StaticKey<'a> {
+    Borrowed(&'a [u8]),
+    Owned(Wtf8Buf),
+}
+
+impl StaticKey<'_> {
+    #[inline]
+    fn as_bytes(&self) -> &[u8] {
+        match self {
+            Self::Borrowed(bytes) => bytes,
+            Self::Owned(buffer) => buffer.as_bytes(),
+        }
+    }
+}
+
+fn value_to_property_key(value: Value<'_>) -> Option<StaticKey<'_>> {
+    Some(match value {
+        Value::Undefined => StaticKey::Borrowed(b"undefined"),
+        Value::Null => StaticKey::Borrowed(b"null"),
+        Value::Boolean(value) => StaticKey::Borrowed(if value { b"true" } else { b"false" }),
+        Value::String(text) => StaticKey::Borrowed(text.as_bytes()),
+        Value::Number(_) => {
+            let mut buffer = Wtf8Buf::new();
+            value.push_string(&mut buffer)?;
+            StaticKey::Owned(buffer)
+        }
+        Value::BigInt => return None,
+    })
+}
+
+fn member_property_key<'a>(ast: &Ast<'a>, member: MemberExpression) -> Option<StaticKey<'a>> {
+    match ast.property_key_data(member.property(ast)) {
+        PropertyKeyData::IdentifierName(name) if !member.computed(ast) => {
+            Some(StaticKey::Borrowed(ast.get_utf8(name.name(ast)).as_bytes()))
+        }
+        PropertyKeyData::Expr(expr) if member.computed(ast) => {
+            value_to_property_key(Value::of(ast, expr)?)
+        }
+        _ => None,
+    }
+}
+
+fn object_property_key<'a>(ast: &Ast<'a>, property: ObjectProperty) -> Option<StaticKey<'a>> {
+    match ast.property_key_data(property.key(ast)) {
+        PropertyKeyData::IdentifierName(name) if !property.computed(ast) => {
+            Some(StaticKey::Borrowed(ast.get_utf8(name.name(ast)).as_bytes()))
+        }
+        PropertyKeyData::Expr(expr) if !property.computed(ast) => match ast.expr_data(expr) {
+            ExprData::StringLiteral(literal) => Some(StaticKey::Borrowed(
+                ast.get_wtf8(literal.value(ast)).as_bytes(),
+            )),
+            ExprData::NumericLiteral(literal) => {
+                value_to_property_key(Value::Number(literal.value(ast)))
+            }
+            _ => None,
+        },
+        PropertyKeyData::Expr(expr) => value_to_property_key(Value::of(ast, expr)?),
+        _ => None,
     }
 }
 
@@ -4704,7 +5499,7 @@ mod tests {
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/* note */g()}");
-        assert_eq!(output, "function f(){/* note */!function(){h()}()}");
+        assert_eq!(output, "function f(){/* note */(()=>{h()})()}");
 
         let output = minify_with_comments("function f(){return/*@__NOINLINE__*/(()=>1)()}");
         assert_eq!(output, "function f(){return/*@__NOINLINE__*/(()=>1)()}");
@@ -4956,6 +5751,7 @@ mod tests {
         let allocator = Allocator::new();
         let parse_options = Options {
             preserve_parens: false,
+            comments: swc_next_ecma_parser::CommentMode::Annotations,
             ..Options::default()
         };
         let result = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();
@@ -4978,6 +5774,16 @@ mod tests {
         };
         assert_eq!(minify_once(&output, &repeat), output);
         output
+    }
+
+    /// Minifies `source` with `compress` (no mangling) and asserts single-pass
+    /// stability.
+    fn minify_compress_stable(source: &str, compress: CompressOptions) -> String {
+        let options = MinifierOptions {
+            compress: Some(compress),
+            mangle: None,
+        };
+        minify_stable(source, &options)
     }
 
     #[test]
@@ -5110,11 +5916,717 @@ mod tests {
     }
 
     #[test]
-    fn canonical_integer_property_keys() {
-        let no_mangle = MinifierOptions {
+    fn array_literal_member_fold() {
+        let default = CompressOptions::default();
+
+        let output = minify_compress_stable("function f(a,b){return[a(),b()][1]}", default.clone());
+        assert_eq!(output, "function f(a,b){return a(),b()}");
+
+        let output = minify_compress_stable("function f(a,b){return[a(),b()][0]}", default.clone());
+        assert_eq!(output, "function f(a,b){return[a(),b()][0]}");
+
+        let output = minify_compress_stable("function f(b){return[1,b()][0]}", default.clone());
+        assert_eq!(output, "function f(b){return b(),1}");
+
+        let output =
+            minify_compress_stable("function f(a,b){return[a(),1,b()][1]}", default.clone());
+        assert_eq!(output, "function f(a,b){return a(),b(),1}");
+
+        let output = minify_compress_stable("function f(a){return[a(),1,2][0]}", default.clone());
+        assert_eq!(output, "function f(a){return a()}");
+
+        let output = minify_compress_stable("function f(){return[10,20][\"1\"]}", default.clone());
+        assert_eq!(output, "function f(){return 20}");
+
+        let output = minify_compress_stable("function f(){return[10,20][-0]}", default.clone());
+        assert_eq!(output, "function f(){return 10}");
+
+        let output = minify_compress_stable("function f(){return[10,20][\"01\"]}", default.clone());
+        assert_eq!(output, "function f(){return[10,20][\"01\"]}");
+
+        let output = minify_compress_stable("function f(){return[10,20][\"-0\"]}", default.clone());
+        assert_eq!(output, "function f(){return[10,20][\"-0\"]}");
+
+        let output = minify_compress_stable("function f(){return[,1][0]}", default.clone());
+        assert_eq!(output, "function f(){return[,1][0]}");
+
+        let output = minify_compress_stable("function f(){return[,1][1]}", default.clone());
+        assert_eq!(output, "function f(){return 1}");
+
+        let output = minify_compress_stable("function f(a){return[...a,1][1]}", default.clone());
+        assert_eq!(output, "function f(a){return[...a,1][1]}");
+
+        let output = minify_compress_stable("function f(a){return[1,...a][0]}", default.clone());
+        assert_eq!(output, "function f(a){return[1,...a][0]}");
+
+        let output = minify_compress_stable("function f(){return[1][2]}", default.clone());
+        assert_eq!(output, "function f(){return[1][2]}");
+
+        let output = minify_compress_stable("function f(b){if([1,!!b][1])g()}", default.clone());
+        assert_eq!(output, "function f(b){b&&g()}");
+
+        let output = minify_compress_stable(
+            "function f(b){const a=[1,!!b];if(a[1])g()}",
+            default.clone(),
+        );
+        assert_eq!(output, "function f(b){b&&g()}");
+
+        let output =
+            minify_compress_stable("function f(){let x=g();return[x,1][1]}", default.clone());
+        assert_eq!(output, "function f(){return g(),1}");
+
+        let output = minify_compress_stable(
+            "function f(p){var x=g();if(p)x=1;return[x,2][1]}",
+            default.clone(),
+        );
+        assert_eq!(output, "function f(p){var x=g();return p&&(x=1),x,2}");
+
+        let output = minify_compress_stable("function f(a){return[a,2][1]}", default.clone());
+        assert_eq!(output, "function f(a){return 2}");
+
+        let no_eval = CompressOptions {
+            evaluate: false,
+            ..CompressOptions::default()
+        };
+        let output = minify_compress_stable("function f(a,b){return[a(),b()][1]}", no_eval);
+        assert_eq!(output, "function f(a,b){return[a(),b()][1]}");
+    }
+
+    #[test]
+    fn object_literal_member_fold() {
+        let default = CompressOptions::default();
+
+        let output =
+            minify_compress_stable("function f(){return { x: 1, y: 2 }.y}", default.clone());
+        assert_eq!(output, "function f(){return 2}");
+
+        let output = minify_compress_stable(
+            "function f(){const o={x:1,y:2};return o.y}",
+            default.clone(),
+        );
+        assert_eq!(output, "function f(){return 2}");
+
+        let output = minify_compress_stable("function f(a){return{x:a(),x:2}.x}", default.clone());
+        assert_eq!(output, "function f(a){return a(),2}");
+
+        let output = minify_compress_stable("function f(b){return{x:1,y:b()}.x}", default.clone());
+        assert_eq!(output, "function f(b){return b(),1}");
+
+        let output =
+            minify_compress_stable("function f(a,b){return{x:a(),y:b()}.x}", default.clone());
+        assert_eq!(output, "function f(a,b){return{x:a(),y:b()}.x}");
+
+        let output = minify_compress_stable("function f(a){return{x:a(),y:2}.x}", default.clone());
+        assert_eq!(output, "function f(a){return a()}");
+
+        let output =
+            minify_compress_stable("function f(){return{1.5:2}[\"1.5\"]}", default.clone());
+        assert_eq!(output, "function f(){return 2}");
+
+        let output = minify_compress_stable("function f(){return{[0/0]:3}[0/0]}", default.clone());
+        assert_eq!(output, "function f(){return 3}");
+
+        let output = minify_compress_stable(
+            "function f(){return{get x(){return 1},x:2}.x}",
+            default.clone(),
+        );
+        assert_eq!(output, "function f(){return 2}");
+
+        let output =
+            minify_compress_stable("function f(){return{get x(){return 1}}.x}", default.clone());
+        assert_eq!(output, "function f(){return{get x(){return 1}}.x}");
+
+        let output =
+            minify_compress_stable("function f(){return{x:1,set x(v){}}.x}", default.clone());
+        assert_eq!(output, "function f(){return{x:1,set x(v){}}.x}");
+
+        let output =
+            minify_compress_stable("function f(p){return{__proto__:p,x:1}.x}", default.clone());
+        assert_eq!(output, "function f(p){return{__proto__:p,x:1}.x}");
+
+        let output = minify_compress_stable("function f(){return{x:1}.__proto__}", default.clone());
+        assert_eq!(output, "function f(){return{x:1}.__proto__}");
+
+        let output = minify_compress_stable("function f(){return{x:1}.toString}", default.clone());
+        assert_eq!(output, "function f(){return{x:1}.toString}");
+
+        let output = minify_compress_stable("function f(k){return{[k]:1,x:2}.x}", default.clone());
+        assert_eq!(output, "function f(k){return{[k]:1,x:2}.x}");
+
+        let output = minify_compress_stable("function f(o){return{...o,x:1}.x}", default.clone());
+        assert_eq!(output, "function f(o){return{...o,x:1}.x}");
+
+        let output = minify_compress_stable(
+            "function f(){return{m(){return super.x}}.m}",
+            default.clone(),
+        );
+        assert_eq!(output, "function f(){return{m(){return super.x}}.m}");
+
+        let output = minify_compress_stable(
+            "function f(){return{x:(0,function(){})}.x}",
+            default.clone(),
+        );
+        assert_eq!(output, "function f(){return function(){}}");
+
+        let no_eval = CompressOptions {
+            evaluate: false,
+            ..CompressOptions::default()
+        };
+        let output = minify_compress_stable("function f(){return{x:1,y:2}.y}", no_eval);
+        assert_eq!(output, "function f(){return{x:1,y:2}.y}");
+    }
+
+    #[test]
+    fn literal_member_fold_guards() {
+        let default = CompressOptions::default();
+
+        let output = minify_compress_stable("function f(fn){return[fn][0]()}", default.clone());
+        assert_eq!(output, "function f(fn){return[fn][0]()}");
+
+        let output = minify_compress_stable("function f(fn){return[fn][0]?.()}", default.clone());
+        assert_eq!(output, "function f(fn){return[fn][0]?.()}");
+
+        let output = minify_compress_stable("function f(g){return{g}.g()}", default.clone());
+        assert_eq!(output, "function f(g){return{g}.g()}");
+
+        let output = minify_compress_stable(
+            "function f(){const o={m(){return this}};return o.m()}",
+            default.clone(),
+        );
+        assert_eq!(output, "function f(){return{m(){return this}}.m()}");
+
+        let output = minify_compress_stable("function f(fn){return[fn][0]`x`}", default.clone());
+        assert_eq!(output, "function f(fn){return[fn][0]`x`}");
+
+        let output = minify_compress_stable("function f(g){return{g}.g`x`}", default.clone());
+        assert_eq!(output, "function f(g){return{g}.g`x`}");
+
+        let output = minify_compress_stable("function f(a){return delete[a][0]}", default.clone());
+        assert_eq!(output, "function f(a){return delete[a][0]}");
+
+        let output = minify_compress_stable("function f(){return delete{a:1}.a}", default.clone());
+        assert_eq!(output, "function f(){return delete{a:1}.a}");
+
+        let output = minify_compress_stable(
+            "function f(){return typeof[undeclared][0]}",
+            default.clone(),
+        );
+        assert_eq!(output, "function f(){return typeof(0,undeclared)}");
+
+        let output = minify_compress_stable(
+            "function f(){return typeof{x:undeclared}.x}",
+            default.clone(),
+        );
+        assert_eq!(output, "function f(){return typeof(0,undeclared)}");
+
+        let output = minify_compress_stable("function f(){return typeof[1][0]}", default.clone());
+        assert_eq!(output, "function f(){return typeof 1}");
+
+        let output = minify_compress_stable("function f(){return typeof[10][0]}", default.clone());
+        assert_eq!(output, "function f(){return\"number\"}");
+
+        let output = minify_compress_stable(
+            "function f(){const g=[function(){}][0];return use(g),g.name}",
+            default.clone(),
+        );
+        assert_eq!(
+            output,
+            "function f(){let g=(0,function(){});return use(g),g.name}"
+        );
+
+        let output = minify_compress_stable(
+            "function f(){const g={x:function(){}}.x;return use(g),g.name}",
+            default.clone(),
+        );
+        assert_eq!(
+            output,
+            "function f(){let g=(0,function(){});return use(g),g.name}"
+        );
+
+        let keep_names = CompressOptions {
+            keep_fn_names: true,
+            keep_class_names: true,
+            ..CompressOptions::default()
+        };
+        let output =
+            minify_compress_stable("function f(){return{x:function(){}}.x}", keep_names.clone());
+        assert_eq!(output, "function f(){return{x:function(){}}.x}");
+
+        let output =
+            minify_compress_stable("function f(){return{x:class{}}.x}", keep_names.clone());
+        assert_eq!(output, "function f(){return{x:class{}}.x}");
+
+        let output = minify_compress_stable(
+            "function f(r){return{Plugin:class{static{r(this)}},value:1}.value}",
+            keep_names.clone(),
+        );
+        assert_eq!(
+            output,
+            "function f(r){return{Plugin:class{static{r(this)}},value:1}.value}"
+        );
+
+        let output = minify_compress_stable(
+            "function f(r){return{value:1,Plugin:class{static{r(this)}}}.value}",
+            keep_names.clone(),
+        );
+        assert_eq!(
+            output,
+            "function f(r){return{value:1,Plugin:class{static{r(this)}}}.value}"
+        );
+
+        let output = minify_compress_stable(
+            "function f(){return{Plugin:class{},fn:function(){},value:1}.value}",
+            keep_names.clone(),
+        );
+        assert_eq!(output, "function f(){return 1}");
+
+        let output = minify_compress_stable(
+            "function f(r){return[{Plugin:class{static{r(this)}}},1][1]}",
+            keep_names.clone(),
+        );
+        assert_eq!(
+            output,
+            "function f(r){return{Plugin:class{static{r(this)}}},1}"
+        );
+
+        let keep_names_no_side_effects = CompressOptions {
+            side_effects: false,
+            ..keep_names
+        };
+        let output = minify_compress_stable(
+            "function f(){return{fn:function(){},value:1}.value}",
+            keep_names_no_side_effects,
+        );
+        assert_eq!(
+            output,
+            "function f(){return{fn:function(){},value:1}.value}"
+        );
+    }
+
+    fn no_mangle() -> MinifierOptions {
+        MinifierOptions {
             mangle: None,
             ..MinifierOptions::default()
+        }
+    }
+
+    #[test]
+    fn iife_multi_read_inline() {
+        let opts = no_mangle();
+        let default = MinifierOptions::default();
+
+        let out = minify_stable(
+            "function f(a){return function(a){work(a);return read(a)}(a)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(a){return work(a),read(a)}");
+
+        let out = minify_stable(
+            "function f(a){return function(a){work(a);return read(a)}(a)}",
+            &default,
+        );
+        assert_eq!(out, "function f(n){return work(n),read(n)}");
+
+        let out = minify_stable(
+            "function f(a){a=1;return function(b){work(b);return read(b)}(a)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(a){return(b=>(work(b),read(b)))(a=1)}");
+
+        let out = minify_stable(
+            "function f(){return function(a){work(a);return read(a)}(get())}",
+            &opts,
+        );
+        assert_eq!(out, "function f(){return(a=>(work(a),read(a)))(get())}");
+
+        let out = minify_stable(
+            "function f(){return function(a){work(a);return read(a)}(1)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(){return work(1),read(1)}");
+
+        let out = minify_stable(
+            "function f(){return function(a){work(a);return read(a)}(\"a very long string literal here\")}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(){return(a=>(work(a),read(a)))(\"a very long string literal here\")}"
+        );
+
+        let out = minify_stable(
+            "function f(){return function(p){return delete p}(1)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(){return(p=>delete p)(1)}");
+
+        let out = minify_with_comments(
+            "function f(a){return/*#__NOINLINE__*/function(a){work(a);return read(a)}(a)}",
+        );
+        assert!(out.contains("/*#__NOINLINE__*/"));
+        assert!(out.contains("=>"));
+
+        let out = minify_stable(
+            "function f(a){void function(x){work(x);return x}(a)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(a){work(a)}");
+    }
+
+    #[test]
+    fn wrapper_call_inlining() {
+        let opts = no_mangle();
+
+        let out = minify_stable(
+            "function f(x,y){function id(a,b){return b}return use(id(x,y),id(y,x))}",
+            &opts,
+        );
+        assert_eq!(out, "function f(x,y){return use(y,x)}");
+
+        let out = minify_stable(
+            "function f(x,y){function id(a,b){return b}return use(id(eff(),y),id(x,y))}",
+            &opts,
+        );
+        assert_eq!(out, "function f(x,y){return use((eff(),y),y)}");
+
+        let out = minify_stable(
+            "function f(x,o){function id(a,b){return b}return use(id(x,o.m)(),id(x,o.n)())}",
+            &opts,
+        );
+        assert_eq!(out, "function f(x,o){return use((0,o.m)(),(0,o.n)())}");
+
+        let out = minify_stable(
+            "function f(x,y){function id(a,b){return b}return[id,id(x,y)]}",
+            &opts,
+        );
+        assert!(out.contains("function id(a,b)"));
+
+        let out = minify_stable(
+            "function f(y){function first(a,b){return a}return use(first(y,eff()),first(y,1))}",
+            &opts,
+        );
+        assert!(out.contains("function first(a,b)"));
+
+        let out = minify_stable(
+            "function f(){function first(a,b){return a}return use(first(1,eff()),first(2,0))}",
+            &opts,
+        );
+        assert_eq!(out, "function f(){return use((eff(),1),2)}");
+
+        let out = minify_stable(
+            "function f(){function twice(a){return a+a}function id(a){return a}return[id(twice(1),eff()),id(twice(2))]}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(){function twice(a){return a+a}return[(eff(),twice(1)),twice(2)]}"
+        );
+
+        let out = minify_stable(
+            "function f(){function id(a){return a}return[id(NaN,eff()),id(Infinity,eff())]}",
+            &opts,
+        );
+        assert_eq!(out, "function f(){return[(eff(),0/0),(eff(),1/0)]}");
+
+        let out = minify_stable(
+            "function f(x){function id(a,b){return b}return use(id(x),id(x,1))}",
+            &opts,
+        );
+        assert_eq!(out, "function f(x){return use(void 0,1)}");
+
+        let out = minify_stable("function f(){function c(){return 1}return c()+c()}", &opts);
+        assert_eq!(out, "function f(){return 2}");
+
+        let out = minify_stable(
+            "function f(){function a(){return(b()|0)+64|0}function b(){return c()|0}function c(){return 2084}return[a(),a()]}",
+            &opts,
+        );
+        assert_eq!(out, "function f(){return[2148,2148]}");
+
+        let out = minify_stable(
+            "function f(){function loop(){return loop()}return[loop(),loop()]}",
+            &opts,
+        );
+        assert!(out.contains("function loop()"));
+
+        let keep_names = MinifierOptions {
+            compress: Some(CompressOptions {
+                keep_fn_names: true,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
         };
+        let out = minify_stable(
+            "function f(x){function id(a,b){return b}const g=id(x,()=>1),h=id(x,()=>2);return[g,g,h,h]}",
+            &keep_names,
+        );
+        assert_eq!(
+            out,
+            "function f(x){let g=(0,()=>1),h=(0,()=>2);return[g,g,h,h]}"
+        );
+
+        let out = minify_with_comments(
+            "function f(x,y){function id(a,b){return b}return use(/*#__NOINLINE__*/id(x,y),id(y,x))}",
+        );
+        assert!(out.contains("/*#__NOINLINE__*/"));
+    }
+
+    #[test]
+    fn unused_call_arguments() {
+        let opts = no_mangle();
+
+        let out = minify_stable(
+            "function f(x){function twice(a,b){return a+a}return twice(x,1)+twice(x,2)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(x){function twice(a,b){return a+a}return twice(x)+twice(x)}"
+        );
+
+        let out = minify_stable(
+            "function f(x){function twice(a,b){return a+a}return twice(x,eff())+twice(x,2)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(x){function twice(a,b){return a+a}return twice(x,eff())+twice(x)}"
+        );
+
+        let out = minify_stable(
+            "function f(x){function g(a,b=1){return a+a}return g(x,2)+g(x,3)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(x){function g(a,b=1){return a+a}return g(x,2)+g(x,3)}"
+        );
+
+        let out = minify_stable(
+            "function f(x){function g(a,{b}){return a+a}return g(x,1)+g(x,2)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(x){function g(a,{b}){return a+a}return g(x,1)+g(x,2)}"
+        );
+
+        let out = minify_stable(
+            "function f(x){function g(a,b){return a+arguments.length}return g(x,1)+g(x,2)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(x){function g(a,b){return a+arguments.length}return g(x,1)+g(x,2)}"
+        );
+
+        let out = minify_stable(
+            "function f(arr){function twice(a,b){return a+a}return twice(...arr,1)+twice(arr,...arr)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(arr){function twice(a,b){return a+a}return twice(...arr,1)+twice(arr,...arr)}"
+        );
+
+        let out = minify_stable(
+            "function f(){function g(){return something()}function h(){return 1}return(0,g)(h)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(){return something()}");
+    }
+
+    #[test]
+    fn iife_middle_parameters() {
+        let no_arrows = MinifierOptions {
+            compress: Some(CompressOptions {
+                arrows: false,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        let opts = no_mangle();
+
+        let out = minify_stable(
+            "function f(){return function(a,b,c){return bind(a,c)}(first(),0,third())}",
+            &no_arrows,
+        );
+        assert_eq!(
+            out,
+            "function f(){return function(a,c){return bind(a,c)}(first(),third())}"
+        );
+
+        let out = minify_stable(
+            "function f(){return function(a,b,c){return bind(a,c)}(first(),0,third())}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(){return((a,c)=>bind(a,c))(first(),third())}"
+        );
+
+        let out = minify_stable(
+            "function f(){return function(a,b,c){return bind(a,c)}(first(),eff(),third())}",
+            &no_arrows,
+        );
+        assert_eq!(
+            out,
+            "function f(){return function(a,b,c){return bind(a,c)}(first(),eff(),third())}"
+        );
+
+        let out = minify_stable(
+            "function f(){return function(a,b,c){return bind(a,c,arguments.length)}(first(),0,third())}",
+            &no_arrows,
+        );
+        assert_eq!(
+            out,
+            "function f(){return function(a,b,c){return bind(a,c,arguments.length)}(first(),0,third())}"
+        );
+
+        let out = minify_stable(
+            "function f(list){return function(a,b,c){return bind(a,c)}(...list)}",
+            &no_arrows,
+        );
+        assert_eq!(
+            out,
+            "function f(list){return function(a,b,c){return bind(a,c)}(...list)}"
+        );
+
+        let out = minify_stable(
+            "function f(){return function(a,b=1,c){return bind(a,c)}(first(),0,third())}",
+            &no_arrows,
+        );
+        assert_eq!(
+            out,
+            "function f(){return function(a,b=1,c){return bind(a,c)}(first(),0,third())}"
+        );
+    }
+
+    #[test]
+    fn arrow_iife_conversion() {
+        let opts = no_mangle();
+        let es5 = MinifierOptions {
+            compress: Some(CompressOptions {
+                target: 5,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        let es2016 = MinifierOptions {
+            compress: Some(CompressOptions {
+                target: 2016,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        let es2017 = MinifierOptions {
+            compress: Some(CompressOptions {
+                target: 2017,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+
+        let out = minify_stable(
+            "function f(value){return function(x){try{return read(x)}catch(error){return recover(error)}}(value)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(value){return(x=>{try{return read(x)}catch(error){return recover(error)}})(value)}"
+        );
+
+        let out = minify_stable(
+            "function f(value){return function(x){try{return read(x)}catch(error){return recover(error)}}(value)}",
+            &es5,
+        );
+        assert_eq!(
+            out,
+            "function f(value){return function(x){try{return read(x)}catch(error){return recover(error)}}(value)}"
+        );
+
+        let out = minify_stable("!function(){try{a()}catch(e){b(e)}}();", &opts);
+        assert_eq!(out, "(()=>{try{a()}catch(e){b(e)}})();");
+
+        let out = minify_stable(
+            "function f(){return function(x){return this.v+x}(get())}",
+            &opts,
+        );
+        assert!(out.contains("function(x)"));
+
+        let out = minify_stable(
+            "function f(){return function(x){return arguments[0]+x}(get())}",
+            &opts,
+        );
+        assert!(out.contains("function(x)"));
+
+        let out = minify_stable(
+            "function f(){return function(){return new.target}()}",
+            &opts,
+        );
+        assert!(out.contains("function()"));
+
+        let out = minify_stable(
+            "function f(){return function(x){return eval(x)}(get())}",
+            &opts,
+        );
+        assert!(out.contains("function(x)"));
+
+        let out = minify_stable("function f(){return function*(x){yield x}(get())}", &opts);
+        assert!(out.contains("function*(x)"));
+
+        let out = minify_stable(
+            "function f(){return function g(x){return g(x)}(get())}",
+            &opts,
+        );
+        assert!(out.contains("function g(x)"));
+
+        let out = minify_stable(
+            "function f(){return new(function(x){return{x}})(get())}",
+            &opts,
+        );
+        assert!(out.contains("function(x)") && !out.contains("=>"));
+
+        let out = minify_stable(
+            "function f(){return function(a,a){try{return a}catch(e){return e}}(first(),second())}",
+            &opts,
+        );
+        assert!(out.contains("function(a,a)"));
+
+        let out = minify_stable(
+            "function f(v){return async function(x){return await read(x)}(v)}",
+            &es2016,
+        );
+        assert!(out.contains("async function(x)"));
+
+        let out = minify_stable(
+            "function f(v){return async function(x){return await read(x)}(v)}",
+            &es2017,
+        );
+        assert_eq!(out, "function f(v){return(async x=>await read(x))(v)}");
+
+        let out = minify_stable(
+            "function f(v){return function(x){try{return function(){return this.a}}catch(e){return x}}(v)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(v){return(x=>{try{return function(){return this.a}}catch{return x}})(v)}"
+        );
+
+        let out = minify_stable(
+            "function f(c){return c?(function g(){return{m:function(){return this.a}}})():null}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(c){return c?{m:function(){return this.a}}:null}"
+        );
+    }
+
+    #[test]
+    fn canonical_integer_property_keys() {
+        let no_mangle = no_mangle();
         let no_properties = MinifierOptions {
             compress: Some(CompressOptions {
                 properties: false,
@@ -5155,10 +6667,7 @@ mod tests {
 
     #[test]
     fn computed_property_keys() {
-        let no_mangle = MinifierOptions {
-            mangle: None,
-            ..MinifierOptions::default()
-        };
+        let no_mangle = no_mangle();
         let no_properties = MinifierOptions {
             compress: Some(CompressOptions {
                 properties: false,
@@ -5211,10 +6720,7 @@ mod tests {
     #[test]
     fn object_shorthand() {
         let default = MinifierOptions::default();
-        let no_mangle = MinifierOptions {
-            mangle: None,
-            ..MinifierOptions::default()
-        };
+        let no_mangle = no_mangle();
         let es5 = MinifierOptions {
             compress: Some(CompressOptions {
                 target: 5,

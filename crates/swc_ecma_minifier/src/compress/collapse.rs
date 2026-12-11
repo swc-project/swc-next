@@ -201,6 +201,12 @@ impl Collapse {
         self.stable.contains(read)
     }
 
+    /// Marks a cloned identifier reference as stable when its source read was
+    /// stable.
+    pub(super) fn mark_stable(&mut self, read: NodeId) {
+        self.stable.insert(read);
+    }
+
     /// Records the read of each binding whose initializer can move into it,
     /// the bindings with a second read that the traversal can remove, and
     /// uninitialized single-read bindings whose final assignment can drop.
@@ -1987,7 +1993,14 @@ impl Compressor {
             }
             _ => {}
         }
-        let context = Context::at(ast, expr, flags);
+        let context = if matches!(
+            ast.expr_data(expr),
+            ExprData::CallExpression(_) | ExprData::MemberExpression(_)
+        ) {
+            Context::from_flags(flags)
+        } else {
+            Context::at(ast, expr, flags)
+        };
         let replacement = self.compress_expr(ast, expr, context);
         self.keep_unnamed(ast, expr, replacement)
     }
