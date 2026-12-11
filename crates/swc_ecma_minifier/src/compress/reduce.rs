@@ -20,13 +20,19 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
-    ArgumentData, AssignmentExpression, AssignmentOperator, AssignmentTargetData, Ast, AstWtf8,
-    BinaryOperator, BindingPattern, BindingPatternData, CallExpression, Class, ClassType, DeclData,
-    Expr, ExprData, ForStatementInitData, ForStatementLeft, ForStatementLeftData,
-    FormalParameterItemData, FormalParameterPatternData, FormalParameters, Function, FunctionType,
-    LogicalOperator, MemberExpression, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData,
-    PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Stmt, StmtData, SubRange, SymbolId,
-    UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
+    ArgumentData, ArrayPattern, ArrowFunctionBodyData, ArrowFunctionExpression,
+    AssignmentExpression, AssignmentOperator, AssignmentPattern, AssignmentTargetData, Ast,
+    AstWtf8, BinaryExpression, BinaryOperator, BindingPattern, BindingPatternData, BindingProperty,
+    BindingRestElement, BlockStatement, CallExpression, Class, ClassType, CommentKind,
+    ConditionalExpression, DeclData, DoWhileStatement, Expr, ExprData, ExpressionStatement,
+    ForInStatement, ForOfStatement, ForStatement, ForStatementInitData, ForStatementLeft,
+    ForStatementLeftData, FormalParameterItemData, FormalParameterPatternData, FormalParameters,
+    Function, FunctionBody, FunctionType, IfStatement, LogicalExpression, LogicalOperator,
+    MemberExpression, NewExpression, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData,
+    PrivateIdentifier, Program, PropertyKeyData, ReturnStatement, ScopeId, SequenceExpression,
+    SimpleAssignmentTargetData, StaticBlock, Stmt, StmtData, SubRange, SwitchCase, SymbolId,
+    Traverse, TraverseCtx, TraverseWith, UnaryExpression, UnaryOperator, UpdateExpression,
+    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, WhileStatement,
 };
 use swc_next_ecma_semantic::{
     Declaration, NameResolution, ReferenceId, Semantic, Symbol, SymbolFlags, scope::ScopeKind,
@@ -104,6 +110,9 @@ pub(super) struct Reduction {
     /// binding. The second read can be the repeated read in `a ? a : b`,
     /// which the conditionals rewrite removes; see `booleans::read_branch`.
     pub(super) collapse_pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    /// Function expressions and arrow functions in initializers of bindings
+    /// that `collapse_vars` can move into a read.
+    pub(super) collapse_functions: Vec<NodeId>,
     /// Reads in functions and classes that would let `collapse_vars` move
     /// a value into them if they were not nested. A call that becomes the
     /// value of its function would leave such a read for a second pass, so
@@ -329,13 +338,19 @@ pub(super) struct Declarations {
     /// `let` or `const` of the name in an enclosing block prevents it.
     block_functions: FxHashSet<Vec<u8>>,
     /// Calls whose callee is a function expression.
-    iife_calls: Vec<NodeId>,
+    pub(super) iife_calls: Vec<NodeId>,
+    /// Calls of function expressions or arrow functions that initialize a
+    /// variable declarator.
+    pub(super) iife_inits: Vec<CallExpression>,
+    /// Function expressions and arrow functions that can reach a call callee
+    /// without being moved by `reduce_funcs` or `collapse_vars` declarators:
+    /// those in compound call callees, return values, arrow expression bodies,
+    /// or plain identifier assignments.
+    pub(super) inline_candidates: Vec<NodeId>,
     /// Plain writes to a name, as in `a = b`, by the reference of the name.
     writes: FxHashMap<NodeId, Write>,
     /// Unused assignments to static function properties, by receiver reference.
     property_writes: FxHashMap<NodeId, AssignmentExpression>,
-    /// The name reference of each plain write, by the assignment.
-    write_targets: FxHashMap<NodeId, NodeId>,
     /// Globals from `collapse::stable_global_index` written through a member
     /// property, as in `globalThis.Object = a` or `globalThis.Object.assign = a`.
     pub(super) patched_globals: u32,
@@ -356,39 +371,489 @@ struct Write {
 }
 
 /// Walks the tree for `Declarations::scan`.
-struct Scan<'a, 'b> {
-    ast: &'b Ast<'a>,
+struct Scan {
     declarations: Declarations,
     order: TreeOrder,
+    /// Assignments whose values are unused, pushed in reverse child order on
+    /// entering the enclosing expression statement or sequence so each sits on
+    /// top when its assignment exits.
+    unused_assignments: Vec<NodeId>,
     collect_statement_lists: bool,
+    has_noinline: bool,
+    has_pure: bool,
     track_globals: bool,
 }
 
-impl<'a> Visit<'a> for Scan<'a, '_> {
+impl Scan {
+    /// Pushes the target assignment of an unused expression onto
+    /// `unused_assignments`, following parentheses and the last item of
+    /// sequences.
+    #[inline]
+    fn push_unused(&mut self, ast: &Ast<'_>, mut expr: Expr) {
+        loop {
+            expr = skip_parentheses(ast, expr);
+            match ast.expr_data(expr) {
+                ExprData::AssignmentExpression(_) => {
+                    self.unused_assignments.push(expr.node_id());
+                    return;
+                }
+                ExprData::SequenceExpression(sequence) => {
+                    let Some(id) = sequence.expressions(ast).iter().next_back() else {
+                        return;
+                    };
+                    expr = ast.get_node_in_sub_range(id);
+                }
+                _ => return,
+            }
+        }
+    }
+}
+
+impl<'a> Traverse<'a> for Scan {
     const VISIT_TS_TYPES: bool = false;
 
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
+    #[inline]
+    fn enter_node(&mut self, node_id: NodeId, _ctx: &mut TraverseCtx<'_, 'a>) {
+        self.order.enter(node_id);
     }
 
-    fn enter_node(&mut self, node: NodeKindData) {
-        self.order.enter(node.node_id());
+    #[inline]
+    fn exit_node(&mut self, node_id: NodeId, _ctx: &mut TraverseCtx<'_, 'a>) {
+        self.order.leave(node_id);
+    }
+
+    fn enter_function_body(&mut self, body: FunctionBody, ctx: &mut TraverseCtx<'_, 'a>) {
         if self.collect_statement_lists {
-            let list = match node {
-                NodeKindData::FunctionBody(body) => body.body(self.ast),
-                NodeKindData::BlockStatement(block) => block.body(self.ast),
-                NodeKindData::StaticBlock(block) => block.body(self.ast),
-                NodeKindData::SwitchCase(case) => case.consequent(self.ast),
-                _ => return,
-            };
-            self.declarations.statement_lists.push(list);
+            self.declarations.statement_lists.push(body.body(ctx.ast));
         }
     }
 
-    fn leave_node(&mut self, node: NodeKindData) {
-        self.order.leave(node.node_id());
+    fn enter_block_statement(&mut self, block: BlockStatement, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.collect_statement_lists {
+            self.declarations.statement_lists.push(block.body(ctx.ast));
+        }
+    }
+
+    fn enter_static_block(&mut self, block: StaticBlock, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.collect_statement_lists {
+            self.declarations.statement_lists.push(block.body(ctx.ast));
+        }
+    }
+
+    fn enter_switch_case(&mut self, case: SwitchCase, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.collect_statement_lists {
+            self.declarations
+                .statement_lists
+                .push(case.consequent(ctx.ast));
+        }
+    }
+
+    fn enter_expression_statement(
+        &mut self,
+        statement: ExpressionStatement,
+        ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        self.push_unused(ctx.ast, statement.expression(ctx.ast));
+    }
+
+    fn enter_sequence_expression(
+        &mut self,
+        sequence: SequenceExpression,
+        ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        let mut items = sequence.expressions(ctx.ast).iter();
+        items.next_back();
+        while let Some(id) = items.next_back() {
+            self.push_unused(ctx.ast, ctx.ast.get_node_in_sub_range(id));
+        }
+    }
+
+    fn enter_private_identifier(
+        &mut self,
+        _node: PrivateIdentifier,
+        _ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        self.declarations.private_names.push(self.order.last());
+    }
+
+    fn exit_variable_declaration(
+        &mut self,
+        declaration: VariableDeclaration,
+        ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        let ast = ctx.ast;
+        let kind = declaration.kind(ast);
+        for id in declaration.declarators(ast).iter() {
+            let declarator = ast.get_node_in_sub_range(id);
+            let init = declarator.init(ast);
+            if let Some(init) = init {
+                let init = skip_parentheses(ast, init);
+                if let ExprData::CallExpression(call) = ast.expr_data(init) {
+                    let callee = skip_parentheses(ast, call.callee(ast));
+                    if matches!(
+                        ast.node_kind(callee.node_id()),
+                        NodeKind::Function | NodeKind::ArrowFunctionExpression
+                    ) {
+                        self.declarations.iife_inits.push(call);
+                    }
+                }
+            }
+            if let BindingPatternData::BindingIdentifier(binding) =
+                ast.binding_pattern_data(declarator.id(ast))
+            {
+                let declarator = Declarator {
+                    node: declarator,
+                    holder: declaration,
+                    init,
+                    kind,
+                    extent: self.order.extent(declarator.node_id()),
+                };
+                record(
+                    &mut self.declarations.declarators,
+                    binding.node_id(),
+                    declarator,
+                );
+            }
+        }
+    }
+
+    fn exit_for_statement(&mut self, statement: ForStatement, ctx: &mut TraverseCtx<'_, 'a>) {
+        let node = statement.node_id();
         self.declarations
-            .record_node(self.ast, &self.order, node, self.track_globals);
+            .loops
+            .push(self.order.current_extent(node));
+        self.declarations.branches.push(node);
+        if let Some(init) = statement.init(ctx.ast)
+            && let ForStatementInitData::VariableDeclaration(declaration) =
+                ctx.ast.for_statement_init_data(init)
+        {
+            self.declarations.loop_heads.insert(declaration.node_id());
+        }
+    }
+
+    fn exit_for_in_statement(&mut self, statement: ForInStatement, ctx: &mut TraverseCtx<'_, 'a>) {
+        self.declarations
+            .loops
+            .push(self.order.current_extent(statement.node_id()));
+        self.declarations
+            .loop_head(ctx.ast, statement.left(ctx.ast), self.track_globals);
+    }
+
+    fn exit_for_of_statement(&mut self, statement: ForOfStatement, ctx: &mut TraverseCtx<'_, 'a>) {
+        self.declarations
+            .loops
+            .push(self.order.current_extent(statement.node_id()));
+        self.declarations
+            .loop_head(ctx.ast, statement.left(ctx.ast), self.track_globals);
+    }
+
+    fn exit_while_statement(&mut self, statement: WhileStatement, _ctx: &mut TraverseCtx<'_, 'a>) {
+        let node = statement.node_id();
+        self.declarations
+            .loops
+            .push(self.order.current_extent(node));
+        self.declarations.branches.push(node);
+    }
+
+    fn exit_do_while_statement(
+        &mut self,
+        statement: DoWhileStatement,
+        _ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        self.declarations
+            .loops
+            .push(self.order.current_extent(statement.node_id()));
+    }
+
+    fn exit_if_statement(&mut self, statement: IfStatement, _ctx: &mut TraverseCtx<'_, 'a>) {
+        self.declarations.branches.push(statement.node_id());
+    }
+
+    fn exit_conditional_expression(
+        &mut self,
+        expr: ConditionalExpression,
+        _ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        self.declarations.branches.push(expr.node_id());
+    }
+
+    fn exit_logical_expression(&mut self, expr: LogicalExpression, _ctx: &mut TraverseCtx<'_, 'a>) {
+        self.declarations.branches.push(expr.node_id());
+    }
+
+    fn exit_assignment_expression(
+        &mut self,
+        assignment: AssignmentExpression,
+        ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        let node = assignment.node_id();
+        let unused = if self.unused_assignments.last() == Some(&node) {
+            self.unused_assignments.pop();
+            true
+        } else {
+            false
+        };
+        let ast = ctx.ast;
+        match ast.kind_data(assignment.left(ast).node_id()) {
+            NodeKindData::IdentifierReference(reference)
+                if assignment.operator(ast) == AssignmentOperator::Assign =>
+            {
+                self.declarations
+                    .writes
+                    .insert(reference.node_id(), Write { assignment, unused });
+                collect_callable(
+                    ast,
+                    assignment.right(ast),
+                    &mut self.declarations.inline_candidates,
+                );
+            }
+            NodeKindData::MemberExpression(member) => {
+                if unused
+                    && assignment.operator(ast) == AssignmentOperator::Assign
+                    && let ExprData::IdentifierReference(receiver) =
+                        ast.expr_data(skip_parentheses(ast, member.object(ast)))
+                    && let Some(key) = super::calls::property_name(ast, member)
+                    // These keys have special descriptors on functions or their prototypes.
+                    && !matches!(
+                        key,
+                        "__proto__"
+                            | "name"
+                            | "length"
+                            | "prototype"
+                            | "caller"
+                            | "arguments"
+                    )
+                {
+                    self.declarations
+                        .property_writes
+                        .insert(receiver.node_id(), assignment);
+                }
+                // `globalThis.Object = a` replaces a global,
+                // `globalThis.Object.assign = a` changes one of its properties,
+                // and `Object.keys = a` writes a property of the global directly.
+                if self.track_globals {
+                    if let PropertyKeyData::IdentifierName(name) =
+                        ast.property_key_data(member.property(ast))
+                        && let Some(index) = super::collapse::stable_global_index(
+                            ast.get_utf8(name.name(ast)).as_bytes(),
+                        )
+                    {
+                        self.declarations.patched_globals |= 1 << index;
+                    }
+                    let object = skip_parentheses(ast, member.object(ast));
+                    match ast.expr_data(object) {
+                        ExprData::IdentifierReference(_) => {
+                            self.declarations.safe_global_reads.remove(object.node_id());
+                        }
+                        ExprData::MemberExpression(object) => {
+                            if let PropertyKeyData::IdentifierName(name) =
+                                ast.property_key_data(object.property(ast))
+                                && let Some(index) = super::collapse::stable_global_index(
+                                    ast.get_utf8(name.name(ast)).as_bytes(),
+                                )
+                            {
+                                self.declarations.patched_globals |= 1 << index;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn exit_expression_statement(
+        &mut self,
+        statement: ExpressionStatement,
+        ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        if self.has_pure {
+            self.declarations
+                .unused_calls(ctx.ast, statement.expression(ctx.ast));
+        }
+    }
+
+    fn exit_call_expression(&mut self, call: CallExpression, ctx: &mut TraverseCtx<'_, 'a>) {
+        let ast = ctx.ast;
+        let node = call.node_id();
+        let callee = skip_parentheses(ast, call.callee(ast));
+        match ast.node_kind(callee.node_id()) {
+            NodeKind::IdentifierReference => {
+                // The annotation comes before the call, which starts at the
+                // parenthesis of a parenthesized callee.
+                if self.has_noinline && noinline(ast, ast.span(node).start) {
+                    self.declarations.noinline.insert(callee.node_id());
+                }
+                if self.track_globals {
+                    self.declarations.safe_global_reads.insert(callee.node_id());
+                }
+                if !call.optional(ast) {
+                    self.declarations.callees.insert(callee.node_id());
+                }
+                self.declarations
+                    .callee_calls
+                    .push((callee.node_id(), node));
+            }
+            NodeKind::Function | NodeKind::ArrowFunctionExpression => {
+                self.declarations.iife_calls.push(node);
+            }
+            NodeKind::ConditionalExpression
+            | NodeKind::LogicalExpression
+            | NodeKind::SequenceExpression
+            | NodeKind::AssignmentExpression
+            | NodeKind::ChainExpression => {
+                collect_callable(ast, callee, &mut self.declarations.inline_candidates);
+            }
+            _ => {}
+        }
+    }
+
+    fn exit_member_expression(&mut self, member: MemberExpression, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.track_globals {
+            self.declarations
+                .mark_safe_global(ctx.ast, member.object(ctx.ast));
+        }
+    }
+
+    fn exit_new_expression(&mut self, new: NewExpression, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.track_globals {
+            self.declarations
+                .mark_safe_global(ctx.ast, new.callee(ctx.ast));
+        }
+    }
+
+    fn exit_binary_expression(&mut self, binary: BinaryExpression, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.track_globals {
+            let ast = ctx.ast;
+            self.declarations.mark_safe_global(ast, binary.left(ast));
+            self.declarations.mark_safe_global(ast, binary.right(ast));
+        }
+    }
+
+    fn exit_return_statement(&mut self, statement: ReturnStatement, ctx: &mut TraverseCtx<'_, 'a>) {
+        if let Some(argument) = statement.argument(ctx.ast) {
+            collect_callable(ctx.ast, argument, &mut self.declarations.inline_candidates);
+        }
+    }
+
+    fn exit_arrow_function_expression(
+        &mut self,
+        arrow: ArrowFunctionExpression,
+        ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        if let ArrowFunctionBodyData::Expr(expr) =
+            ctx.ast.arrow_function_body_data(arrow.body(ctx.ast))
+        {
+            collect_callable(ctx.ast, expr, &mut self.declarations.inline_candidates);
+        }
+    }
+
+    fn exit_unary_expression(&mut self, unary: UnaryExpression, ctx: &mut TraverseCtx<'_, 'a>) {
+        let ast = ctx.ast;
+        match unary.operator(ast) {
+            UnaryOperator::Delete => {
+                let argument = skip_parentheses(ast, unary.argument(ast));
+                self.declarations.deleted.insert(argument.node_id());
+                if self.track_globals
+                    && let ExprData::MemberExpression(member) = ast.expr_data(argument)
+                {
+                    self.declarations.unmark_member_global(ast, member);
+                }
+            }
+            UnaryOperator::Typeof if self.track_globals => {
+                self.declarations.mark_safe_global(ast, unary.argument(ast));
+            }
+            _ => {}
+        }
+    }
+
+    fn exit_update_expression(&mut self, update: UpdateExpression, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.track_globals
+            && let SimpleAssignmentTargetData::MemberExpression(member) = ctx
+                .ast
+                .simple_assignment_target_data(update.argument(ctx.ast))
+        {
+            self.declarations.unmark_member_global(ctx.ast, member);
+        }
+    }
+
+    fn exit_array_pattern(&mut self, array: ArrayPattern, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.track_globals {
+            let ast = ctx.ast;
+            for id in array.elements(ast).iter() {
+                if let Some(element) = ast.get_node_in_sub_range(id) {
+                    self.declarations
+                        .unmark_binding_pattern_member_global(ast, element);
+                }
+            }
+        }
+    }
+
+    fn exit_assignment_pattern(
+        &mut self,
+        pattern: AssignmentPattern,
+        ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        if self.track_globals {
+            let ast = ctx.ast;
+            self.declarations
+                .unmark_binding_pattern_member_global(ast, pattern.left(ast));
+            self.declarations
+                .unmark_expr_member_global(ast, pattern.right(ast));
+        }
+    }
+
+    fn exit_binding_rest_element(
+        &mut self,
+        rest: BindingRestElement,
+        ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        if self.track_globals {
+            self.declarations
+                .unmark_binding_pattern_member_global(ctx.ast, rest.argument(ctx.ast));
+        }
+    }
+
+    fn exit_binding_property(&mut self, property: BindingProperty, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.track_globals {
+            let ast = ctx.ast;
+            if let PropertyKeyData::Expr(expr) = ast.property_key_data(property.key(ast)) {
+                self.declarations.unmark_expr_member_global(ast, expr);
+            }
+            self.declarations
+                .unmark_binding_pattern_member_global(ast, property.value(ast));
+        }
+    }
+
+    fn exit_function_body(&mut self, body: FunctionBody, ctx: &mut TraverseCtx<'_, 'a>) {
+        self.declarations
+            .top_level_vars(ctx.ast, body.body(ctx.ast));
+    }
+
+    fn exit_program(&mut self, program: Program, ctx: &mut TraverseCtx<'_, 'a>) {
+        self.declarations
+            .top_level_vars(ctx.ast, program.body(ctx.ast));
+    }
+
+    fn exit_function(&mut self, function: Function, ctx: &mut TraverseCtx<'_, 'a>) {
+        if function.function_type(ctx.ast) == FunctionType::FunctionDeclaration
+            && let Some(binding) = function.id(ctx.ast)
+        {
+            record(
+                &mut self.declarations.functions,
+                binding.node_id(),
+                function,
+            );
+        }
+    }
+
+    fn exit_class(&mut self, class: Class, ctx: &mut TraverseCtx<'_, 'a>) {
+        if class.class_type(ctx.ast) == ClassType::ClassDeclaration
+            && let Some(binding) = class.id(ctx.ast)
+        {
+            record(&mut self.declarations.classes, binding.node_id(), class);
+        }
     }
 }
 
@@ -404,6 +869,44 @@ pub(super) struct Declarator {
     /// The kind of the declaration.
     pub(super) kind: VariableKind,
     pub(super) extent: Extent,
+}
+
+/// Collects function expressions and arrow functions that `expr` can evaluate
+/// to after expression simplifications (`Parens`, `Conditional`, `Logical`,
+/// `Sequence`, dropped `Assignment`, `Chain`).
+pub(super) fn collect_callable(ast: &Ast<'_>, mut expr: Expr, out: &mut Vec<NodeId>) {
+    loop {
+        match ast.expr_data(expr) {
+            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
+                out.push(expr.node_id());
+                return;
+            }
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                expr = parenthesized.expression(ast);
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                collect_callable(ast, conditional.consequent(ast), out);
+                expr = conditional.alternate(ast);
+            }
+            ExprData::LogicalExpression(logical) => {
+                collect_callable(ast, logical.left(ast), out);
+                expr = logical.right(ast);
+            }
+            ExprData::SequenceExpression(sequence) => {
+                let Some(id) = sequence.expressions(ast).iter().next_back() else {
+                    return;
+                };
+                expr = ast.get_node_in_sub_range(id);
+            }
+            ExprData::AssignmentExpression(assignment) => {
+                expr = assignment.right(ast);
+            }
+            ExprData::ChainExpression(chain) => {
+                expr = chain.expression(ast);
+            }
+            _ => return,
+        }
+    }
 }
 
 /// Records `value` for `key`, or `None` when another value was recorded.
@@ -428,237 +931,43 @@ impl Declarations {
         collect_statement_lists: bool,
         track_globals: bool,
     ) -> (Self, TreeOrder) {
+        let mut has_noinline = false;
+        let mut has_pure = false;
+        let comments = ast.comments();
+        if !comments.is_empty() {
+            let source = ast.source().as_bytes();
+            for comment in comments {
+                if comment.kind == CommentKind::Block {
+                    match ast.get_utf8(comment.value(source)).as_bytes().trim_ascii() {
+                        b"@__NOINLINE__" | b"#__NOINLINE__" => has_noinline = true,
+                        b"@__PURE__" | b"#__PURE__" => has_pure = true,
+                        _ => {}
+                    }
+                    if has_noinline && has_pure {
+                        break;
+                    }
+                }
+            }
+        }
         let mut declarations = Self::default();
         if track_globals {
             declarations.safe_global_reads = IdSet::with_capacity(ast.node_count());
         }
         let mut scan = Scan {
-            ast,
             declarations,
             order: TreeOrder::with_capacity(ast.node_count()),
+            unused_assignments: Vec::new(),
             collect_statement_lists,
+            has_noinline,
+            has_pure,
             track_globals,
         };
-        scan.visit_program(ast.root_program());
+        ast.root_program()
+            .traverse_with(&mut scan, &mut TraverseCtx::new(ast, ()));
+        debug_assert!(scan.unused_assignments.is_empty());
         let mut declarations = scan.declarations;
         declarations.private_names.sort_unstable();
         (declarations, scan.order)
-    }
-
-    /// Records `node`. Nodes are recorded after their children, so an
-    /// operand comes before the expression that holds it, and the extents
-    /// of the node and its children are known.
-    fn record_node(
-        &mut self,
-        ast: &Ast<'_>,
-        order: &TreeOrder,
-        data: NodeKindData,
-        track_globals: bool,
-    ) {
-        let node = data.node_id();
-        match data {
-            NodeKindData::VariableDeclaration(declaration) => {
-                let kind = declaration.kind(ast);
-                for id in declaration.declarators(ast).iter() {
-                    let declarator = ast.get_node_in_sub_range(id);
-                    if let BindingPatternData::BindingIdentifier(binding) =
-                        ast.binding_pattern_data(declarator.id(ast))
-                    {
-                        let declarator = Declarator {
-                            node: declarator,
-                            holder: declaration,
-                            init: declarator.init(ast),
-                            kind,
-                            extent: order.extent(declarator.node_id()),
-                        };
-                        record(&mut self.declarators, binding.node_id(), declarator);
-                    }
-                }
-            }
-            NodeKindData::ForStatement(statement) => {
-                self.loops.push(order.extent(node));
-                self.branches.push(node);
-                if let Some(init) = statement.init(ast)
-                    && let ForStatementInitData::VariableDeclaration(declaration) =
-                        ast.for_statement_init_data(init)
-                {
-                    self.loop_heads.insert(declaration.node_id());
-                }
-            }
-            NodeKindData::ForInStatement(statement) => {
-                self.loops.push(order.extent(node));
-                self.loop_head(ast, statement.left(ast), track_globals);
-            }
-            NodeKindData::ForOfStatement(statement) => {
-                self.loops.push(order.extent(node));
-                self.loop_head(ast, statement.left(ast), track_globals);
-            }
-            NodeKindData::WhileStatement(_) => {
-                self.loops.push(order.extent(node));
-                self.branches.push(node);
-            }
-            NodeKindData::DoWhileStatement(_) => {
-                self.loops.push(order.extent(node));
-            }
-            NodeKindData::IfStatement(_)
-            | NodeKindData::ConditionalExpression(_)
-            | NodeKindData::LogicalExpression(_) => {
-                self.branches.push(node);
-            }
-            NodeKindData::PrivateIdentifier(_) => {
-                self.private_names.push(order.extent(node).start);
-            }
-            NodeKindData::AssignmentExpression(assignment) => {
-                if let AssignmentTargetData::SimpleAssignmentTarget(target) =
-                    ast.assignment_target_data(assignment.left(ast))
-                {
-                    match ast.simple_assignment_target_data(target) {
-                        SimpleAssignmentTargetData::IdentifierReference(reference)
-                            if assignment.operator(ast) == AssignmentOperator::Assign =>
-                        {
-                            let write = Write {
-                                assignment,
-                                unused: false,
-                            };
-                            self.writes.insert(reference.node_id(), write);
-                            self.write_targets.insert(node, reference.node_id());
-                        }
-                        // `globalThis.Object = a` replaces a global,
-                        // `globalThis.Object.assign = a` changes one of its properties,
-                        // and `Object.keys = a` writes a property of the global directly.
-                        SimpleAssignmentTargetData::MemberExpression(member) if track_globals => {
-                            if let PropertyKeyData::IdentifierName(name) =
-                                ast.property_key_data(member.property(ast))
-                                && let Some(index) = super::collapse::stable_global_index(
-                                    ast.get_utf8(name.name(ast)).as_bytes(),
-                                )
-                            {
-                                self.patched_globals |= 1 << index;
-                            }
-                            let object = skip_parentheses(ast, member.object(ast));
-                            match ast.expr_data(object) {
-                                ExprData::IdentifierReference(_) => {
-                                    self.safe_global_reads.remove(object.node_id());
-                                }
-                                ExprData::MemberExpression(object) => {
-                                    if let PropertyKeyData::IdentifierName(name) =
-                                        ast.property_key_data(object.property(ast))
-                                        && let Some(index) = super::collapse::stable_global_index(
-                                            ast.get_utf8(name.name(ast)).as_bytes(),
-                                        )
-                                    {
-                                        self.patched_globals |= 1 << index;
-                                    }
-                                }
-                                _ => {}
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            NodeKindData::SequenceExpression(sequence) => {
-                let items = sequence.expressions(ast);
-                for id in items.iter().take(items.len().saturating_sub(1)) {
-                    self.unused_value(ast, ast.get_node_in_sub_range(id));
-                }
-            }
-            NodeKindData::ExpressionStatement(statement) => {
-                self.unused_value(ast, statement.expression(ast));
-                self.unused_calls(ast, statement.expression(ast));
-            }
-            NodeKindData::CallExpression(call) => {
-                let callee = skip_parentheses(ast, call.callee(ast));
-                let named = ast.node_kind(callee.node_id()) == NodeKind::IdentifierReference;
-                // The annotation comes before the call, which starts at the
-                // parenthesis of a parenthesized callee.
-                if named && noinline(ast, ast.span(node).start) {
-                    self.noinline.insert(callee.node_id());
-                }
-                if named {
-                    if track_globals {
-                        self.safe_global_reads.insert(callee.node_id());
-                    }
-                    if !call.optional(ast) {
-                        self.callees.insert(callee.node_id());
-                    }
-                    self.callee_calls.push((callee.node_id(), node));
-                } else if super::parameters::is_function(ast, call.callee(ast)) {
-                    self.iife_calls.push(node);
-                }
-            }
-            NodeKindData::MemberExpression(member) if track_globals => {
-                self.mark_safe_global(ast, member.object(ast));
-            }
-            NodeKindData::NewExpression(new) if track_globals => {
-                self.mark_safe_global(ast, new.callee(ast));
-            }
-            NodeKindData::BinaryExpression(binary) if track_globals => {
-                self.mark_safe_global(ast, binary.left(ast));
-                self.mark_safe_global(ast, binary.right(ast));
-            }
-            NodeKindData::UnaryExpression(unary) => match unary.operator(ast) {
-                UnaryOperator::Delete => {
-                    let argument = skip_parentheses(ast, unary.argument(ast));
-                    self.deleted.insert(argument.node_id());
-                    if track_globals
-                        && let ExprData::MemberExpression(member) = ast.expr_data(argument)
-                    {
-                        self.unmark_member_global(ast, member);
-                    }
-                }
-                UnaryOperator::Typeof if track_globals => {
-                    self.mark_safe_global(ast, unary.argument(ast));
-                }
-                _ => {}
-            },
-            NodeKindData::UpdateExpression(update) if track_globals => {
-                if let SimpleAssignmentTargetData::MemberExpression(member) =
-                    ast.simple_assignment_target_data(update.argument(ast))
-                {
-                    self.unmark_member_global(ast, member);
-                }
-            }
-            NodeKindData::ArrayPattern(array) if track_globals => {
-                for id in array.elements(ast).iter() {
-                    if let Some(element) = ast.get_node_in_sub_range(id) {
-                        self.unmark_binding_pattern_member_global(ast, element);
-                    }
-                }
-            }
-            NodeKindData::AssignmentPattern(pattern) if track_globals => {
-                self.unmark_binding_pattern_member_global(ast, pattern.left(ast));
-                self.unmark_expr_member_global(ast, pattern.right(ast));
-            }
-            NodeKindData::BindingRestElement(rest) if track_globals => {
-                self.unmark_binding_pattern_member_global(ast, rest.argument(ast));
-            }
-            NodeKindData::BindingProperty(property) if track_globals => {
-                if let PropertyKeyData::Expr(expr) = ast.property_key_data(property.key(ast)) {
-                    self.unmark_expr_member_global(ast, expr);
-                }
-                self.unmark_binding_pattern_member_global(ast, property.value(ast));
-            }
-            NodeKindData::FunctionBody(body) => {
-                self.top_level_vars(ast, body.body(ast));
-            }
-            NodeKindData::Program(program) => {
-                self.top_level_vars(ast, program.body(ast));
-            }
-            NodeKindData::Function(function)
-                if function.function_type(ast) == FunctionType::FunctionDeclaration =>
-            {
-                if let Some(binding) = function.id(ast) {
-                    record(&mut self.functions, binding.node_id(), function);
-                }
-            }
-            NodeKindData::Class(class) if class.class_type(ast) == ClassType::ClassDeclaration => {
-                if let Some(binding) = class.id(ast) {
-                    record(&mut self.classes, binding.node_id(), class);
-                }
-            }
-            _ => {}
-        }
     }
 
     #[inline]
@@ -694,40 +1003,6 @@ impl Declarations {
             self.unmark_member_global(ast, member);
         }
     }
-
-    /// Records that the value of `expr` is unused. Items of a sequence
-    /// other than the last were recorded with the sequence.
-    fn unused_value(&mut self, ast: &Ast<'_>, expr: Expr) {
-        let expr = skip_parentheses(ast, expr);
-        match ast.expr_data(expr) {
-            ExprData::AssignmentExpression(assignment) => {
-                if let Some(reference) = self.write_targets.get(&expr.node_id())
-                    && let Some(write) = self.writes.get_mut(reference)
-                {
-                    write.unused = true;
-                } else if assignment.operator(ast) == AssignmentOperator::Assign
-                    && let AssignmentTargetData::SimpleAssignmentTarget(target) =
-                        ast.assignment_target_data(assignment.left(ast))
-                    && let SimpleAssignmentTargetData::MemberExpression(member) =
-                        ast.simple_assignment_target_data(target)
-                    && let ExprData::IdentifierReference(receiver) =
-                        ast.expr_data(skip_parentheses(ast, member.object(ast)))
-                    && let Some(key) = super::calls::property_name(ast, member)
-                    // These keys have special descriptors on functions or their prototypes.
-                    && !matches!(key, "__proto__" | "name" | "length" | "prototype" | "caller" | "arguments")
-                {
-                    self.property_writes.insert(receiver.node_id(), assignment);
-                }
-            }
-            ExprData::SequenceExpression(sequence) => {
-                if let Some(id) = sequence.expressions(ast).iter().next_back() {
-                    self.unused_value(ast, ast.get_node_in_sub_range(id));
-                }
-            }
-            _ => {}
-        }
-    }
-
     /// Records the annotated calls in the expression of an expression
     /// statement; see `unused_calls`.
     fn unused_calls(&mut self, ast: &Ast<'_>, expr: Expr) {
@@ -761,27 +1036,51 @@ impl Declarations {
     /// body or a program, and of the blocks in it.
     fn top_level_vars(&mut self, ast: &Ast<'_>, body: SubRange<Stmt>) {
         for id in body.iter() {
-            self.top_level_statement(ast, ast.get_node_in_sub_range(id), &FxHashMap::default());
+            self.top_level_statement_initial(ast, ast.get_node_in_sub_range(id));
+        }
+    }
+
+    /// Fast path of `top_level_statement` during initial scanning when no
+    /// branches have been decided yet.
+    fn top_level_statement_initial(&mut self, ast: &Ast<'_>, statement: Stmt) {
+        match ast.kind_data(statement.node_id()) {
+            NodeKindData::VariableDeclaration(declaration) => {
+                if declaration.kind(ast) == VariableKind::Var {
+                    self.top_level.insert(declaration.node_id());
+                }
+            }
+            // A labeled block can end early.
+            NodeKindData::BlockStatement(block) => {
+                for id in block.body(ast).iter() {
+                    self.top_level_statement_initial(ast, ast.get_node_in_sub_range(id));
+                }
+            }
+            NodeKindData::IfStatement(if_statement) => {
+                self.top_level_ifs.insert(statement.node_id());
+                self.joinable_statement(ast, if_statement.consequent(ast));
+                if let Some(alternate) = if_statement.alternate(ast) {
+                    self.joinable_statement(ast, alternate);
+                }
+            }
+            _ => {}
         }
     }
 
     /// Records the `var` declarations of a statement in an `if` branch that
     /// may join the top level, and of the blocks and `if` branches in it.
     fn joinable_statement(&mut self, ast: &Ast<'_>, statement: Stmt) {
-        match ast.stmt_data(statement) {
-            StmtData::Declaration(declaration) => {
-                if let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
-                    && declaration.kind(ast) == VariableKind::Var
-                {
+        match ast.kind_data(statement.node_id()) {
+            NodeKindData::VariableDeclaration(declaration) => {
+                if declaration.kind(ast) == VariableKind::Var {
                     self.joinable.insert(declaration.node_id());
                 }
             }
-            StmtData::BlockStatement(block) => {
+            NodeKindData::BlockStatement(block) => {
                 for id in block.body(ast).iter() {
                     self.joinable_statement(ast, ast.get_node_in_sub_range(id));
                 }
             }
-            StmtData::IfStatement(statement) => {
+            NodeKindData::IfStatement(statement) => {
                 self.joinable_statement(ast, statement.consequent(ast));
                 if let Some(alternate) = statement.alternate(ast) {
                     self.joinable_statement(ast, alternate);
@@ -801,17 +1100,14 @@ impl Declarations {
         statement: Stmt,
         branches: &FxHashMap<NodeId, bool>,
     ) -> bool {
-        match ast.stmt_data(statement) {
-            StmtData::Declaration(declaration) => match ast.decl_data(declaration) {
-                DeclData::VariableDeclaration(declaration)
-                    if declaration.kind(ast) == VariableKind::Var =>
-                {
-                    self.top_level.insert(declaration.node_id())
-                }
-                _ => false,
-            },
+        match ast.kind_data(statement.node_id()) {
+            NodeKindData::VariableDeclaration(declaration)
+                if declaration.kind(ast) == VariableKind::Var =>
+            {
+                self.top_level.insert(declaration.node_id())
+            }
             // A labeled block can end early.
-            StmtData::BlockStatement(block) => {
+            NodeKindData::BlockStatement(block) => {
                 let mut changed = false;
                 for id in block.body(ast).iter() {
                     changed |=
@@ -819,7 +1115,7 @@ impl Declarations {
                 }
                 changed
             }
-            StmtData::IfStatement(if_statement) => {
+            NodeKindData::IfStatement(if_statement) => {
                 self.top_level_ifs.insert(statement.node_id());
                 let kept = match branches.get(&statement.node_id()) {
                     Some(true) => Some(if_statement.consequent(ast)),
@@ -946,7 +1242,7 @@ impl Reduction {
     pub(super) fn build(
         ast: &mut Ast<'_>,
         context: &Context<'_, '_>,
-        mut declarations: Declarations,
+        declarations: &mut Declarations,
     ) -> Self {
         let mut reduction = Self::default();
         let options = context.options;
@@ -1038,8 +1334,8 @@ impl Reduction {
         }
         reduction.block_functions = declarations.block_functions.clone();
         if options.reduce_funcs {
-            reduction.moved = MovedFunctions::collect(ast, context, &declarations);
-            reduction.update_moved(ast, context, &declarations);
+            reduction.moved = MovedFunctions::collect(ast, context, declarations);
+            reduction.update_moved(ast, context, declarations);
         }
         if options.unused {
             reduction.writes = std::mem::take(&mut declarations.writes);
@@ -1047,8 +1343,7 @@ impl Reduction {
                 !options.keep_fn_names && !options.keep_class_names && !reduction.writes.is_empty();
             let mut var_statements = IdSet::default();
             for entry in context.semantic.iter_symbols() {
-                let Some(kind) =
-                    removable_kind(ast, context, &declarations, entry.id, entry.symbol)
+                let Some(kind) = removable_kind(ast, context, declarations, entry.id, entry.symbol)
                 else {
                     continue;
                 };
@@ -1064,11 +1359,11 @@ impl Reduction {
                 reduction.collect_write_only(context, &var_statements);
             }
             if options.pristine_globals && !declarations.property_writes.is_empty() {
-                reduction.collect_property_writes(ast, context, &declarations);
+                reduction.collect_property_writes(ast, context, declarations);
             }
         }
         if options.reduce_vars {
-            reduction.collect_inline_candidates(ast, context, &declarations);
+            reduction.collect_inline_candidates(ast, context, declarations);
         }
         // The reads in removed code are not uses. The references are found
         // in the nodes, because a generated call can have the span of other
@@ -1113,7 +1408,7 @@ impl Reduction {
         if options.dead_code {
             reduction.pending_branches = std::mem::take(&mut declarations.branches);
         }
-        reduction.reduce(ast, context, &mut declarations);
+        reduction.reduce(ast, context, declarations);
         if options.reduce_funcs {
             reduction.decide_moves(ast, context);
         }
@@ -1122,12 +1417,12 @@ impl Reduction {
         // stay, so the reductions continue from the moves decided so far.
         loop {
             let inlined = reduction.inlined.len();
-            reduction.parameters = reduction.trailing_parameters(ast, context, &declarations);
+            reduction.parameters = reduction.trailing_parameters(ast, context, declarations);
             if !options.dead_code || reduction.inlined.len() == inlined {
                 break;
             }
             let removed = reduction.removed_count;
-            reduction.reduce(ast, context, &mut declarations);
+            reduction.reduce(ast, context, declarations);
             if !options.reduce_funcs
                 || reduction.removed_count == removed
                 || !reduction.decide_moves(ast, context)
@@ -1146,7 +1441,7 @@ impl Reduction {
                 && declarations.classes.contains_key(&declaration.node)
             {
                 reduction.classes.insert(declaration.node);
-            } else if let Some((_, true)) = reduction.container(ast, context, &declarations, symbol)
+            } else if let Some((_, true)) = reduction.container(ast, context, declarations, symbol)
             {
                 reduction.constant_bindings.insert(declaration.node);
             }
@@ -1161,7 +1456,7 @@ impl Reduction {
             }
         }
         if options.collapse_vars {
-            reduction.collect_collapse_reads(ast, context, &declarations);
+            reduction.collect_collapse_reads(ast, context, declarations);
         }
         reduction
     }
@@ -1391,6 +1686,7 @@ impl Reduction {
             match second {
                 None => {
                     self.collapse_reads.insert(declaration.node, read);
+                    collect_callable(ast, init, &mut self.collapse_functions);
                 }
                 Some(second) => {
                     let Some(second) = movable(second) else {
@@ -1403,6 +1699,7 @@ impl Reduction {
                         (second, read)
                     };
                     self.collapse_pairs.insert(declaration.node, pair);
+                    collect_callable(ast, init, &mut self.collapse_functions);
                 }
             }
         }
@@ -3382,12 +3679,17 @@ pub(super) fn sorted_references(
     order: &TreeOrder,
     semantic: &Semantic<'_>,
 ) -> Vec<(u32, ReferenceId)> {
-    let mut references: Vec<_> = semantic
-        .iter_references()
-        .map(|entry| (order.extent(entry.reference.node).start, entry.id))
-        .collect();
+    let mut references = Vec::new();
+    let mut sorted = true;
+    let mut prev = 0;
+    for entry in semantic.iter_references() {
+        let start = order.extent(entry.reference.node).start;
+        sorted &= start >= prev;
+        prev = start;
+        references.push((start, entry.id));
+    }
     // References are listed in tree order.
-    if !references.is_sorted_by_key(|entry| entry.0) {
+    if !sorted {
         references.sort_unstable_by_key(|entry| entry.0);
     }
     references

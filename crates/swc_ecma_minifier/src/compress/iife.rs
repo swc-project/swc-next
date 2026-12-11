@@ -15,14 +15,19 @@
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, Ast, CallExpression, Expr,
-    ExprData, FormalParameterItem, FormalParameterItemData, FormalParameterPatternData,
-    FormalParameters, Function, FunctionBody, NodeId, NodeKindData, ObjectProperty, ScopeId,
-    StmtData, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryOperator, Visit,
-    VisitWith,
+    ExprData, FormalParameterItem, FormalParameterItemData, FormalParameterKind,
+    FormalParameterPatternData, FormalParameters, Function, FunctionBody, FunctionType, NodeId,
+    NodeKindData, ObjectProperty, ScopeId, Stmt, StmtData, SubRange, TraverseAction, TraverseMut,
+    TraverseMutCtx, TraverseMutWith, UnaryOperator, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
 
-use super::{Compressor, FunctionContext, reduce::Reduction, undefined, value::skip_parentheses};
+use super::{
+    Compressor, FunctionContext,
+    reduce::{Declarations, Reduction, collect_callable},
+    undefined,
+    value::skip_parentheses,
+};
 use crate::{dynamic::DynamicScopes, id_set::IdSet};
 
 /// The parameters whose reads an inlined call can replace, decided before
@@ -66,6 +71,7 @@ impl Inline {
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
         dynamic: &DynamicScopes,
+        declarations: &Declarations,
         reduction: &Reduction,
     ) -> Self {
         let mut inline = Self::default();
@@ -74,12 +80,8 @@ impl Inline {
         // Functions that are called where they are written and only return
         // a value, which are inlined before the calls around them.
         let mut transparent = IdSet::default();
-        for index in 0..ast.node_count() {
-            let node = NodeId::from_usize(index);
-            if let NodeKindData::VariableDeclarator(declarator) = ast.kind_data(node)
-                && let Some(init) = declarator.init(ast)
-                && let ExprData::CallExpression(call) = ast.expr_data(skip_parentheses(ast, init))
-                && let Some((_, value)) = inlinable(ast, skip_parentheses(ast, call.callee(ast)))
+        for &call in &declarations.iife_inits {
+            if let Some((_, value)) = inlinable(ast, skip_parentheses(ast, call.callee(ast)))
                 && matches!(
                     ast.expr_data(skip_parentheses(ast, value)),
                     ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
@@ -87,22 +89,70 @@ impl Inline {
             {
                 inline.kept.insert(call.node_id());
             }
+        }
+        let mut candidates = Vec::with_capacity(
+            declarations.iife_calls.len()
+                + declarations.inline_candidates.len()
+                + reduction.moved.uses.len()
+                + reduction.collapse_functions.len(),
+        );
+        for &node in &declarations.iife_calls {
             if let NodeKindData::CallExpression(call) = ast.kind_data(node) {
                 let callee = skip_parentheses(ast, call.callee(ast));
+                candidates.push(callee.node_id());
                 if !call.optional(ast) && inlinable(ast, callee).is_some() {
                     transparent.insert(callee.node_id());
                 }
             }
         }
-        for entry in semantic.iter_scopes() {
-            if entry.scope.kind != ScopeKind::Function {
+        candidates.extend_from_slice(&declarations.inline_candidates);
+        candidates.extend_from_slice(&reduction.collapse_functions);
+        for &expr in reduction.moved.uses.values() {
+            collect_callable(ast, expr, &mut candidates);
+        }
+        let mut seen = IdSet::default();
+        for node in candidates {
+            if !seen.insert(node) {
                 continue;
             }
-            let params = match ast.kind_data(entry.scope.node) {
-                NodeKindData::Function(function) => function.params(ast),
-                NodeKindData::ArrowFunctionExpression(arrow) => arrow.params(ast),
+            let Some(scope_id) = semantic.scope_of(node) else {
+                continue;
+            };
+            if semantic.scope(scope_id).kind != ScopeKind::Function || dynamic.is_visible(scope_id)
+            {
+                continue;
+            }
+            let params = match ast.kind_data(node) {
+                NodeKindData::Function(function) => {
+                    if function.generator(ast)
+                        || function.r#async(ast)
+                        || function.function_type(ast) == FunctionType::FunctionDeclaration
+                            && !reduction.moved.declarations.contains(node)
+                        || !may_return_only_value(ast, function.body(ast))
+                    {
+                        continue;
+                    }
+                    function.params(ast)
+                }
+                NodeKindData::ArrowFunctionExpression(arrow) => {
+                    if arrow.r#async(ast) {
+                        continue;
+                    }
+                    if let ArrowFunctionBodyData::FunctionBody(body) =
+                        ast.arrow_function_body_data(arrow.body(ast))
+                        && !may_return_only_value(ast, body)
+                    {
+                        continue;
+                    }
+                    arrow.params(ast)
+                }
                 _ => continue,
             };
+            if params.kind(ast) == FormalParameterKind::UniqueFormalParameters
+                || params.rest(ast).is_some()
+            {
+                continue;
+            }
             for id in params.items(ast).iter() {
                 let item = ast.get_node_in_sub_range(id);
                 match parameter_read(
@@ -112,7 +162,7 @@ impl Inline {
                     reduction,
                     &transparent,
                     item,
-                    entry.id,
+                    scope_id,
                 ) {
                     Some((binding, Reads::One(read))) => {
                         inline.reads.insert(binding, read);
@@ -160,17 +210,11 @@ fn parameter_read(
         return None;
     };
     let symbol = semantic.symbol_of(binding.node_id())?;
-    // A value in place of `__proto__` in `{ __proto__ }` sets the prototype.
-    if ast.get_wtf8(semantic.symbol(symbol).name).as_bytes() == b"__proto__" {
-        return None;
-    }
-    let mut declarations = semantic.declarations(symbol);
-    if dynamic.contains(semantic, symbol)
-        || declarations.next().is_none()
-        || declarations.next().is_some()
-    {
-        return None;
-    }
+    let mut uses = reduction.live_uses(semantic, symbol);
+    let (first, second) = match (uses.next(), uses.next(), uses.next()) {
+        (first, second, None) => (first, second),
+        _ => return None,
+    };
     // Every use must be a read, also in code that the traversal removes,
     // where a write would still run until then.
     if semantic
@@ -180,53 +224,143 @@ fn parameter_read(
     {
         return None;
     }
+    // A value in place of `__proto__` in `{ __proto__ }` sets the prototype.
+    if ast.get_wtf8(semantic.symbol(symbol).name).as_bytes() == b"__proto__" {
+        return None;
+    }
+    let mut declarations = semantic.declarations(symbol);
+    let (Some(declaration), None) = (declarations.next(), declarations.next()) else {
+        return None;
+    };
+    if dynamic.is_visible(declaration.scope) {
+        return None;
+    }
     let read = |id| {
         let reference = semantic.reference(id);
         if !reference.flags.is_read_only()
             || reference.resolution() != NameResolution::Resolved(symbol)
-            || runs_later(semantic, Some(transparent), reference.scope, function)
         {
             return None;
         }
+        let nested = read_nesting(semantic, transparent, reference.scope, function)?;
         Some(Read {
             node: reference.node,
-            nested: runs_later(semantic, None, reference.scope, function),
+            nested,
         })
     };
-    let mut uses = reduction.live_uses(semantic, symbol);
-    let reads = match (uses.next(), uses.next(), uses.next()) {
-        (None, ..) => Reads::One(None),
-        (Some(id), None, _) => Reads::One(Some(read(id)?)),
-        (Some(first), Some(second), None) => Reads::Pair(read(first)?, read(second)?),
-        _ => return None,
+    let reads = match (first, second) {
+        (None, _) => Reads::One(None),
+        (Some(id), None) => Reads::One(Some(read(id)?)),
+        (Some(first), Some(second)) => Reads::Pair(read(first)?, read(second)?),
     };
     Some((binding.node_id(), reads))
 }
 
-/// Whether `scope` is in a function, a class, or a class static block that
-/// is nested in `function`, whose code runs later or more than once. A
-/// function in `transparent` is inlined first, so its code moves out of it.
-fn runs_later(
+/// Checks whether `scope` runs synchronously inside `function` (at most inside
+/// functions in `transparent`, which are inlined first). Returns `None` if it
+/// is in a class, class static block, or non-transparent nested function;
+/// otherwise returns `Some(nested)`, where `nested` tells whether it crossed a
+/// transparent function.
+fn read_nesting(
     semantic: &Semantic<'_>,
-    transparent: Option<&IdSet<NodeId>>,
+    transparent: &IdSet<NodeId>,
     scope: ScopeId,
     function: ScopeId,
-) -> bool {
+) -> Option<bool> {
+    let mut nested = false;
     let mut ancestor = Some(scope);
     while let Some(id) = ancestor {
         if id == function {
-            return false;
+            return Some(nested);
         }
         let scope = semantic.scope(id);
-        if matches!(scope.kind, ScopeKind::StaticBlock | ScopeKind::Class)
-            || scope.kind == ScopeKind::Function
-                && transparent.is_none_or(|transparent| !transparent.contains(scope.node))
-        {
-            return true;
+        match scope.kind {
+            ScopeKind::StaticBlock | ScopeKind::Class => return None,
+            ScopeKind::Function => {
+                if !transparent.contains(scope.node) {
+                    return None;
+                }
+                nested = true;
+            }
+            _ => {}
         }
         ancestor = scope.parent;
     }
-    true
+    None
+}
+
+/// Whether `body` could compress into a single `return <expr>;` statement.
+/// Rejects bodies without a value-returning `return` statement or with a
+/// top-level statement before any value-returning statement that compression
+/// never eliminates or merges into a return expression.
+fn may_return_only_value(ast: &Ast<'_>, body: FunctionBody) -> bool {
+    block_may_return_only_value(ast, body.body(ast))
+}
+
+fn block_may_return_only_value(ast: &Ast<'_>, statements: SubRange<Stmt>) -> bool {
+    for id in statements.iter() {
+        match ast.stmt_data(ast.get_node_in_sub_range(id)) {
+            StmtData::ReturnStatement(ret) => return ret.argument(ast).is_some(),
+            StmtData::BlockStatement(block) => {
+                if block_may_return_only_value(ast, block.body(ast)) {
+                    return true;
+                }
+            }
+            StmtData::IfStatement(if_stmt) => {
+                if contains_return_value(ast, if_stmt.consequent(ast))
+                    || if_stmt
+                        .alternate(ast)
+                        .is_some_and(|alt| contains_return_value(ast, alt))
+                {
+                    return true;
+                }
+            }
+            StmtData::DoWhileStatement(stmt) => {
+                if contains_return_value(ast, stmt.body(ast)) {
+                    return true;
+                }
+            }
+            StmtData::ForStatement(stmt) => {
+                if contains_return_value(ast, stmt.body(ast)) {
+                    return true;
+                }
+            }
+            StmtData::WhileStatement(stmt) => {
+                if contains_return_value(ast, stmt.body(ast)) {
+                    return true;
+                }
+            }
+            StmtData::TryStatement(_)
+            | StmtData::SwitchStatement(_)
+            | StmtData::ThrowStatement(_)
+            | StmtData::WithStatement(_)
+            | StmtData::LabeledStatement(_)
+            | StmtData::ForInStatement(_)
+            | StmtData::ForOfStatement(_) => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+fn contains_return_value(ast: &Ast<'_>, statement: Stmt) -> bool {
+    match ast.stmt_data(statement) {
+        StmtData::ReturnStatement(ret) => ret.argument(ast).is_some(),
+        StmtData::BlockStatement(block) => block
+            .body(ast)
+            .iter()
+            .any(|id| contains_return_value(ast, ast.get_node_in_sub_range(id))),
+        StmtData::IfStatement(if_stmt) => {
+            contains_return_value(ast, if_stmt.consequent(ast))
+                || if_stmt
+                    .alternate(ast)
+                    .is_some_and(|alt| contains_return_value(ast, alt))
+        }
+        StmtData::DoWhileStatement(stmt) => contains_return_value(ast, stmt.body(ast)),
+        StmtData::ForStatement(stmt) => contains_return_value(ast, stmt.body(ast)),
+        StmtData::WhileStatement(stmt) => contains_return_value(ast, stmt.body(ast)),
+        _ => false,
+    }
 }
 
 /// The value that a function body only returns: `a` for `return a;`. A body
@@ -303,13 +437,19 @@ impl Compressor {
     /// Replaces a call of a function that only returns a value with the
     /// value, with each parameter read replaced with its argument.
     pub(super) fn inline_call(&mut self, ast: &mut Ast<'_>, call: CallExpression) -> Option<Expr> {
-        if call.optional(ast)
-            || self.candidates.inline.kept.contains(call.node_id())
+        if call.optional(ast) {
+            return None;
+        }
+        let callee = skip_parentheses(ast, call.callee(ast));
+        if !matches!(
+            ast.expr_data(callee),
+            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
+        ) || self.candidates.inline.kept.contains(call.node_id())
             || super::inline::noinline(ast, ast.span(call.node_id()).start)
         {
             return None;
         }
-        let (params, value) = inlinable(ast, skip_parentheses(ast, call.callee(ast)))?;
+        let (params, value) = inlinable(ast, callee)?;
         if params.rest(ast).is_some() {
             return None;
         }

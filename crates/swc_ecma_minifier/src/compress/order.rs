@@ -44,28 +44,42 @@ impl TreeOrder {
     }
 
     /// Numbers `node`, which the walk enters before its descendants.
+    #[inline]
     pub(super) fn enter(&mut self, node: NodeId) {
         self.last += 1;
         let start = self.last;
-        self.slot(node).start = start;
+        if let Some(slot) = self.extents.get_mut(node.index()) {
+            slot.start = start;
+        }
     }
 
     /// Ends the extent of `node`, which the walk leaves after its
     /// descendants.
+    #[inline]
     pub(super) fn leave(&mut self, node: NodeId) {
         let end = self.last + 1;
-        self.slot(node).end = end;
+        if let Some(slot) = self.extents.get_mut(node.index()) {
+            slot.end = end;
+        }
     }
 
+    /// The extent of `node` during its exit hook, after all descendants have
+    /// been numbered and before `leave` writes `end`.
+    #[inline]
+    pub(super) fn current_extent(&self, node: NodeId) -> Extent {
+        Extent {
+            start: self.extent(node).start,
+            end: self.last + 1,
+        }
+    }
+
+    #[inline]
+    pub(super) fn last(&self) -> u32 {
+        self.last
+    }
+
+    #[inline]
     pub(super) fn extent(&self, node: NodeId) -> Extent {
         self.extents.get(node.index()).copied().unwrap_or_default()
-    }
-
-    fn slot(&mut self, node: NodeId) -> &mut Extent {
-        let index = node.index();
-        if index >= self.extents.len() {
-            self.extents.resize(index + 1, Extent::default());
-        }
-        &mut self.extents[index]
     }
 }

@@ -26,15 +26,16 @@ use swc_next_ecma_ast::{
     AssignmentOperator, AssignmentPattern, AssignmentTargetData, Ast, AstCtx, AstUtf8,
     BinaryExpression, BinaryOperator, BindingIdentifier, BindingPattern, BindingPatternData,
     BindingProperty, BlockStatement, CallExpression, CatchClause, Class, ClassType,
-    ConditionalExpression, DeclData, Directive, ExportDefaultDeclaration,
+    ConditionalExpression, Decl, DeclData, Directive, ExportDefaultDeclaration,
     ExportDefaultDeclarationKindData, Expr, ExprData, ForStatement, ForStatementInitData,
-    ForStatementLeftData, FormalParameter, Function, FunctionBody, FunctionType, GetSpan,
-    IdentifierReference, IfStatement, LogicalExpression, MemberExpression, MethodDefinition,
-    NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition, PropertyKey,
-    PropertyKeyData, PropertyKind, ScopeId, SetSpan, SimpleAssignmentTargetData, SourceType, Span,
-    StaticBlock, Stmt, StmtData, SubRange, SwitchCase, SymbolId, TaggedTemplateExpression,
-    TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryExpression, UnaryOperator,
-    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, WhileStatement,
+    ForStatementLeft, ForStatementLeftData, FormalParameter, Function, FunctionBody, FunctionType,
+    GetSpan, IdentifierReference, IfStatement, LogicalExpression, MemberExpression,
+    MethodDefinition, NodeId, NodeKind, NodeKindData, ObjectProperty, Program, PropertyDefinition,
+    PropertyKey, PropertyKeyData, PropertyKind, ScopeId, SetSpan, SimpleAssignmentTargetData,
+    SourceType, Span, StaticBlock, Stmt, StmtData, SubRange, SwitchCase, SymbolId,
+    TaggedTemplateExpression, TemplateLiteral, TraverseAction, TraverseMut, TraverseMutCtx,
+    TraverseMutWith, UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator,
+    VariableKind, Visit, VisitWith, WhileStatement,
 };
 use swc_next_ecma_semantic::{
     AnalyzeOptions, NameResolution, Semantic, SymbolFlags, analyze, scope::ScopeKind,
@@ -243,7 +244,7 @@ impl Candidates {
             || options.dead_code
             || !options.keep_fargs;
         let track_globals = options.collapse_vars && options.pristine_globals && dynamic.is_empty();
-        let (declarations, order) = if positions {
+        let (mut declarations, order) = if positions {
             Declarations::scan(ast, options.dead_code, track_globals)
         } else {
             Default::default()
@@ -521,7 +522,7 @@ impl Candidates {
             own_arguments: &own_arguments,
             order: &order,
         };
-        let mut reduction = Reduction::build(ast, &context, declarations);
+        let mut reduction = Reduction::build(ast, &context, &mut declarations);
         for (name, node) in unused_lexical {
             if !reduction.blocks_function(ast, name) {
                 candidates.unused.insert(node);
@@ -556,7 +557,8 @@ impl Candidates {
             }
         }
         if options.inline {
-            candidates.inline = iife::Inline::build(ast, &semantic, &dynamic, &reduction);
+            candidates.inline =
+                iife::Inline::build(ast, &semantic, &dynamic, &declarations, &reduction);
         }
         candidates.moved = std::mem::take(&mut reduction.moved);
         candidates.removed_functions = reduction.functions;
@@ -681,6 +683,11 @@ pub(super) fn compress(
         .map(|name| ast.add_utf8(name))
         .collect();
     let program = ast.root_program();
+    let contexts = if options.booleans || options.conditionals {
+        vec![0; ast.node_count()]
+    } else {
+        Vec::new()
+    };
     let mut compressor = Compressor {
         options,
         candidates,
@@ -702,12 +709,13 @@ pub(super) fn compress(
         pure_calls: IdSet::default(),
         effects: Cell::default(),
         function_tail: Vec::new(),
-        contexts: FxHashMap::default(),
+        contexts,
         async_generators: Vec::new(),
         removed_reads: RefCell::default(),
         bindings: Vec::new(),
         var_scopes: vec![None],
         extracted: IdSet::default(),
+        extracted_len: 0,
         trailing: FxHashSet::default(),
     };
     let _ = program.traverse_mut_with(&mut compressor, &mut TraverseMutCtx::new(ast, ()));
@@ -766,10 +774,10 @@ struct Compressor {
     effects: Cell<Vec<Expr>>,
     /// Buffer of `compress_tail`.
     function_tail: Vec<Stmt>,
-    /// How open expressions use their values; see `booleans`. An entry is
-    /// added when the parent is entered and removed when the expression is
-    /// left, so the map holds few entries.
-    contexts: FxHashMap<NodeId, booleans::Flags>,
+    /// How open expressions use their values; see `booleans`. Indexed by
+    /// node id; an entry is set when the parent is entered and cleared when
+    /// the expression is left.
+    contexts: Vec<booleans::Flags>,
     /// Whether each open function is an async generator; see
     /// `async_generator`.
     async_generators: Vec<bool>,
@@ -785,6 +793,8 @@ struct Compressor {
     /// the traversal exits their statement, each is replaced with the side
     /// effects of its initializer; see `extract_unused`.
     extracted: IdSet<NodeId>,
+    /// Number of active entries in `extracted`.
+    extracted_len: usize,
     /// Unused declarators with side effects at the end of a declaration
     /// that keeps other declarators. When the statement list that holds the
     /// declaration is compressed, their side effects move into a statement
@@ -1401,6 +1411,7 @@ fn key_is(ast: &Ast<'_>, key: PropertyKey, name: Option<AstUtf8>) -> bool {
 
 impl Compressor {
     /// Renames a property key whose name is mangled.
+    #[inline]
     fn rename_property(&self, ast: &mut Ast<'_>, key: PropertyKey) {
         let renames = &self.candidates.property_renames;
         if !renames.is_empty() {
@@ -1409,8 +1420,26 @@ impl Compressor {
     }
 
     /// The mangled name of a binding or reference node.
+    #[inline]
     fn rename(&self, node: NodeId) -> Option<AstUtf8> {
         Some(self.names[self.candidates.renames.slot(node)?])
+    }
+
+    #[inline]
+    fn insert_extracted(&mut self, id: NodeId) {
+        if self.extracted.insert(id) {
+            self.extracted_len += 1;
+        }
+    }
+
+    #[inline]
+    fn remove_extracted(&mut self, id: NodeId) -> bool {
+        if self.extracted.remove(id) {
+            self.extracted_len -= 1;
+            true
+        } else {
+            false
+        }
     }
 
     fn removable(&self, ast: &Ast<'_>, declarator: VariableDeclarator) -> bool {
@@ -1479,6 +1508,16 @@ impl Compressor {
         kind: VariableKind,
         declarators: SubRange<VariableDeclarator>,
     ) {
+        if !declarators.iter().any(|id| {
+            let declarator = ast.get_node_in_sub_range(id);
+            matches!(
+                ast.binding_pattern_data(declarator.id(ast)),
+                BindingPatternData::BindingIdentifier(binding)
+                    if self.candidates.unused.contains(binding.node_id())
+            ) && declarator.init(ast).is_some()
+        }) {
+            return;
+        }
         let declarators: Vec<_> = declarators
             .iter()
             .map(|id| ast.get_node_in_sub_range(id))
@@ -1501,7 +1540,7 @@ impl Compressor {
         for (declarator, extractable) in declarators.iter().zip(extractable).rev() {
             if extractable {
                 if followed {
-                    self.extracted.insert(declarator.node_id());
+                    self.insert_extracted(declarator.node_id());
                 } else {
                     self.trailing.insert(declarator.node_id());
                 }
@@ -1563,17 +1602,17 @@ impl Compressor {
         statement: Stmt,
         declaration: VariableDeclaration,
     ) -> Option<Vec<Stmt>> {
-        let declarators: Vec<_> = declaration
-            .declarators(ast)
+        let range = declaration.declarators(ast);
+        if !range.iter().any(|id| {
+            self.trailing
+                .contains(&ast.get_node_in_sub_range(id).node_id())
+        }) {
+            return None;
+        }
+        let declarators: Vec<_> = range
             .iter()
             .map(|id| ast.get_node_in_sub_range(id))
             .collect();
-        if !declarators
-            .iter()
-            .any(|declarator| self.trailing.contains(&declarator.node_id()))
-        {
-            return None;
-        }
         let span = statement.span(ast);
         let kind = declaration.kind(ast);
         let lexical = kind != VariableKind::Var;
@@ -1639,30 +1678,31 @@ impl Compressor {
     /// effects of their initializers, after the initializers are compressed.
     /// Returns the expression statement or empty statement that replaces a
     /// declaration without kept declarators.
-    fn extract_unused(&mut self, ast: &mut Ast<'_>, node: Stmt) -> Option<Stmt> {
-        let StmtData::Declaration(declaration) = ast.stmt_data(node) else {
-            return None;
-        };
+    fn extract_unused(&mut self, ast: &mut Ast<'_>, node: Stmt, declaration: Decl) -> Option<Stmt> {
         let declaration = match ast.decl_data(declaration) {
             DeclData::VariableDeclaration(declaration) => declaration,
             DeclData::Class(class) => return self.extract_class(ast, node, class),
             _ => return None,
         };
-        let declarators: Vec<_> = declaration
-            .declarators(ast)
-            .iter()
-            .map(|id| ast.get_node_in_sub_range(id))
-            .collect();
-        if !declarators.iter().any(|declarator| {
-            self.extracted.contains(declarator.node_id())
-                || self.trailing.contains(&declarator.node_id())
+        if self.extracted_len == 0 && self.trailing.is_empty() {
+            return None;
+        }
+        let range = declaration.declarators(ast);
+        if !range.iter().any(|id| {
+            let id = ast.get_node_in_sub_range(id).node_id();
+            self.extracted.contains(id)
+                || (!self.trailing.is_empty() && self.trailing.contains(&id))
         }) {
             return None;
         }
+        let declarators: Vec<_> = range
+            .iter()
+            .map(|id| ast.get_node_in_sub_range(id))
+            .collect();
         let mut effects = Vec::new();
         let mut kept = Vec::with_capacity(declarators.len());
         for declarator in declarators {
-            if self.extracted.remove(declarator.node_id()) {
+            if self.remove_extracted(declarator.node_id()) {
                 let init = declarator.init(ast).unwrap();
                 let init = if self.options.side_effects {
                     self.drop_value(ast, init)
@@ -1755,15 +1795,21 @@ impl Compressor {
 
     /// Marks a conditional, logical, or sequence callee, tag, or operand,
     /// whose kept branch or last item must not become a bare reference.
-    fn mark_reference_position(&mut self, ast: &Ast<'_>, expr: Expr) {
-        let expr = skip_parentheses(ast, expr);
-        let marked = match ast.expr_data(expr) {
+    #[inline]
+    fn mark_reference_position(&mut self, ast: &Ast<'_>, mut expr: Expr) {
+        let mut data = ast.expr_data(expr);
+        while let ExprData::ParenthesizedExpression(parenthesized) = data {
+            expr = parenthesized.expression(ast);
+            data = ast.expr_data(expr);
+        }
+        let marked = match data {
             ExprData::ConditionalExpression(_) | ExprData::LogicalExpression(_) => {
                 self.options.dead_code
-                    || self
-                        .candidates
-                        .nullish_rewrites
-                        .contains_key(&expr.node_id())
+                    || !self.candidates.nullish_rewrites.is_empty()
+                        && self
+                            .candidates
+                            .nullish_rewrites
+                            .contains_key(&expr.node_id())
             }
             ExprData::SequenceExpression(_) => {
                 self.options.side_effects || self.options.collapse_vars
@@ -1799,14 +1845,32 @@ impl Compressor {
     /// conditional, or a logical expression, whose fold must not name the
     /// anonymous function or class that it leaves, and a read, which keeps
     /// such a fold unnamed when it moves there; see `move_unnamed`.
-    fn mark_naming_position(&mut self, ast: &Ast<'_>, value: Expr) {
-        let value = skip_parentheses(ast, value);
+    #[inline]
+    fn mark_naming_position(&mut self, ast: &Ast<'_>, mut value: Expr) {
+        let mut data = ast.expr_data(value);
+        while let ExprData::ParenthesizedExpression(parenthesized) = data {
+            value = parenthesized.expression(ast);
+            data = ast.expr_data(value);
+        }
         let (functions, classes) = (self.options.keep_fn_names, self.options.keep_class_names);
         let marked = if functions || classes {
-            !crate::mangle::takes_name(ast, value, functions, classes)
+            !match data {
+                ExprData::ArrowFunctionExpression(_) => functions,
+                ExprData::Function(function) => {
+                    functions
+                        && function.function_type(ast) == FunctionType::FunctionExpression
+                        && function.id(ast).is_none()
+                }
+                ExprData::Class(class) => {
+                    classes
+                        && class.class_type(ast) == ClassType::ClassExpression
+                        && class.id(ast).is_none()
+                }
+                _ => false,
+            }
         } else {
             matches!(
-                ast.expr_data(value),
+                data,
                 ExprData::SequenceExpression(_)
                     | ExprData::ConditionalExpression(_)
                     | ExprData::LogicalExpression(_)
@@ -1836,12 +1900,23 @@ impl Compressor {
         node: Expr,
         replacement: Option<Expr>,
     ) -> Option<Expr> {
+        let data = ast.expr_data(node);
+        self.keep_unnamed_data(ast, node, data, replacement)
+    }
+
+    fn keep_unnamed_data(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        data: ExprData,
+        replacement: Option<Expr>,
+    ) -> Option<Expr> {
         if !self.naming_positions.contains(node.node_id()) {
             return replacement;
         }
         let value = replacement.unwrap_or(node);
         let folded = matches!(
-            ast.expr_data(node),
+            data,
             ExprData::SequenceExpression(_)
                 | ExprData::ConditionalExpression(_)
                 | ExprData::LogicalExpression(_)
@@ -1897,9 +1972,12 @@ impl Compressor {
         node: Expr,
         logical: LogicalExpression,
     ) -> Option<Expr> {
-        let keep_left = match self.candidates.branches.get(&node.node_id()) {
-            Some(&keep_left) => keep_left,
-            None => reduce::keeps_left(logical.operator(ast), Value::of(ast, logical.left(ast))?)?,
+        let keep_left = if !self.candidates.branches.is_empty()
+            && let Some(&keep_left) = self.candidates.branches.get(&node.node_id())
+        {
+            keep_left
+        } else {
+            reduce::keeps_left(logical.operator(ast), Value::of(ast, logical.left(ast))?)?
         };
         let kept = if keep_left {
             logical.left(ast)
@@ -1912,52 +1990,12 @@ impl Compressor {
     /// The boolean value of the test of the branch at `node`, as the
     /// analysis decided it or as the compressed test shows it.
     fn branch_test(&self, ast: &Ast<'_>, node: NodeId, test: Expr) -> Option<bool> {
-        match self.candidates.branches.get(&node) {
-            Some(&test) => Some(test),
-            None => Value::of(ast, test)?.to_boolean(),
-        }
-    }
-
-    /// Records where an `if`, `while`, or `for` statement starts, and where
-    /// the alternate of the innermost open `if` starts.
-    fn enter_branch(&mut self, ast: &Ast<'_>, node: Stmt) {
-        let start = self.hoisted.len();
-        if let Some(branch) = self.branches.last_mut()
-            && branch.alternate == Some(node.node_id())
+        if !self.candidates.branches.is_empty()
+            && let Some(&test) = self.candidates.branches.get(&node)
         {
-            branch.middle = Some(start);
+            return Some(test);
         }
-        let alternate = match ast.stmt_data(node) {
-            StmtData::IfStatement(statement) => statement.alternate(ast).map(|s| s.node_id()),
-            StmtData::WhileStatement(_) | StmtData::ForStatement(_) => None,
-            _ => return,
-        };
-        self.branches.push(Branch {
-            start,
-            alternate,
-            middle: None,
-        });
-    }
-
-    /// Replaces an `if`, `while`, or `for` statement whose condition is
-    /// constant with the statements that still run.
-    fn exit_branch(&mut self, ast: &mut Ast<'_>, node: Stmt) -> Option<Stmt> {
-        let data = ast.stmt_data(node);
-        if !matches!(
-            data,
-            StmtData::IfStatement(_) | StmtData::WhileStatement(_) | StmtData::ForStatement(_)
-        ) {
-            return None;
-        }
-        // `enter_branch` pushed this statement's entry.
-        let branch = self.branches.pop()?;
-        let span = node.span(ast);
-        match data {
-            StmtData::IfStatement(statement) => self.remove_if(ast, span, statement, &branch),
-            StmtData::WhileStatement(statement) => self.remove_while(ast, span, statement, &branch),
-            StmtData::ForStatement(statement) => self.remove_for(ast, span, statement, &branch),
-            _ => None,
-        }
+        Value::of(ast, test)?.to_boolean()
     }
 
     fn remove_if(
@@ -2085,51 +2123,37 @@ impl Compressor {
             && vars::uninitialized(ast, declaration, scope.target, &mut scope.names)
     }
 
-    /// Records the first `var` statement or `for` initializer of the
-    /// innermost function, in source order, that the traversal keeps and
-    /// that no enclosing block-scoped declaration can conflict with.
-    fn record_var_target(&mut self, ast: &Ast<'_>, node: Stmt) {
-        let Some(Some(scope)) = self.var_scopes.last() else {
-            return;
-        };
-        if scope.target.is_some() || scope.found || !scope.lexical.is_empty() {
-            return;
-        }
-        let Some(declaration) = vars::holder(ast, node) else {
-            return;
-        };
-        if matches!(ast.stmt_data(node), StmtData::Declaration(_))
-            && declaration.declarators(ast).iter().all(|id| {
-                let declarator = ast.get_node_in_sub_range(id);
-                self.removable(ast, declarator) || self.extractable(ast, declarator)
-            })
+    /// Records a `for-in` or `for-of` loop whose head declares lexical
+    /// bindings, while the innermost function is still looking for a `var`
+    /// target.
+    fn enter_for_left_lexical(&mut self, ast: &Ast<'_>, node: NodeId, left: ForStatementLeft) {
+        if let Some(Some(scope)) = self.var_scopes.last_mut()
+            && !scope.found
+            && scope.lexical.is_none()
+            && matches!(
+                ast.for_statement_left_data(left),
+                ForStatementLeftData::VariableDeclaration(declaration)
+                    if declaration.kind(ast) != VariableKind::Var
+            )
         {
-            return;
-        }
-        if let Some(Some(scope)) = self.var_scopes.last_mut() {
-            scope.target = Some(declaration);
-            scope.found = true;
+            scope.lexical = Some(node);
         }
     }
 
     /// Closes a statement or `catch` clause that `Scope::lexical` holds.
+    #[inline]
     fn exit_lexical(&mut self, node: NodeId) {
         if let Some(Some(scope)) = self.var_scopes.last_mut()
-            && scope.lexical.last() == Some(&node)
+            && scope.lexical == Some(node)
         {
-            scope.lexical.pop();
+            scope.lexical = None;
         }
     }
 
     /// Records a `for (var a in b)` or `for (var a of b)` head whose
     /// declaration can be replaced with its name, which the function body
     /// declares; see `vars::declare`.
-    fn hoist_loop_head(&mut self, ast: &Ast<'_>, node: Stmt) {
-        let left = match ast.stmt_data(node) {
-            StmtData::ForInStatement(statement) => statement.left(ast),
-            StmtData::ForOfStatement(statement) => statement.left(ast),
-            _ => return,
-        };
+    fn hoist_loop_head(&mut self, ast: &Ast<'_>, node: Stmt, left: ForStatementLeft) {
         let Some(binding) = vars::loop_head(ast, left) else {
             return;
         };
@@ -2310,65 +2334,6 @@ impl Compressor {
         statements::unwrap_block(ast, body)
     }
 
-    /// Compresses the block bodies of a statement, and replaces them with
-    /// their only statement.
-    fn compress_bodies(&mut self, ast: &mut Ast<'_>, node: Stmt) {
-        match ast.stmt_data(node) {
-            StmtData::IfStatement(statement) => {
-                for body in [Some(statement.consequent(ast)), statement.alternate(ast)]
-                    .into_iter()
-                    .flatten()
-                {
-                    if let StmtData::BlockStatement(block) = ast.stmt_data(body) {
-                        self.compress_held_block(ast, block);
-                    }
-                }
-                statements::unwrap_if(ast, statement);
-            }
-            StmtData::WhileStatement(statement) => {
-                let body = self.compress_body(ast, statement.body(ast));
-                statement.set_body(ast, body);
-            }
-            // `do{a()}while(x)` is not longer than `do a();while(x)`, and
-            // some engines misparse a `do` body without braces.
-            StmtData::DoWhileStatement(statement) => {
-                if let StmtData::BlockStatement(block) = ast.stmt_data(statement.body(ast)) {
-                    self.compress_held_block(ast, block);
-                }
-            }
-            StmtData::ForStatement(statement) => {
-                let body = self.compress_body(ast, statement.body(ast));
-                statement.set_body(ast, body);
-            }
-            StmtData::ForInStatement(statement) => {
-                let body = self.compress_body(ast, statement.body(ast));
-                statement.set_body(ast, body);
-            }
-            StmtData::ForOfStatement(statement) => {
-                let body = self.compress_body(ast, statement.body(ast));
-                statement.set_body(ast, body);
-            }
-            StmtData::LabeledStatement(statement) => {
-                let body = self.compress_body(ast, statement.body(ast));
-                statement.set_body(ast, body);
-            }
-            StmtData::WithStatement(statement) => {
-                let body = self.compress_body(ast, statement.body(ast));
-                statement.set_body(ast, body);
-            }
-            StmtData::TryStatement(statement) => {
-                self.compress_held_block(ast, statement.block(ast));
-                if let Some(handler) = statement.handler(ast) {
-                    self.compress_held_block(ast, handler.body(ast));
-                }
-                if let Some(finalizer) = statement.finalizer(ast) {
-                    self.compress_held_block(ast, finalizer);
-                }
-            }
-            _ => {}
-        }
-    }
-
     /// Enters a function, or a class static block when `function` is false.
     fn enter_function_scope(&mut self, function: bool) {
         if self.options.dead_code {
@@ -2387,37 +2352,52 @@ impl Compressor {
     }
 
     /// Folds a unary or binary expression whose operands are constant.
+    fn fold(&self, ast: &mut Ast<'_>, node: Expr) -> Option<Expr> {
+        match ast.expr_data(node) {
+            ExprData::UnaryExpression(unary) => {
+                let operator = unary.operator(ast);
+                self.fold_unary(ast, node, unary, operator)
+            }
+            ExprData::BinaryExpression(binary) => self.fold_binary(ast, node, binary),
+            _ => None,
+        }
+    }
+
+    /// Folds a unary expression whose operand is constant.
     ///
     /// Operands are compressed before this runs, so a constant operand is
     /// already in a form `Value::of` reads. The result replaces the
     /// expression only if it prints shorter, which also stops canonical
     /// forms such as `!0`, `-1`, and `void 0` from being rebuilt.
-    fn fold(&self, ast: &mut Ast<'_>, node: Expr) -> Option<Expr> {
-        let (value, cost) = match ast.expr_data(node) {
-            ExprData::UnaryExpression(unary) => {
-                let operator = unary.operator(ast);
-                let argument = Value::of(ast, unary.argument(ast))?;
-                // A non-finite argument prints as a parenthesized division.
-                let parentheses = match argument {
-                    Value::Number(value) if !value.is_finite() => 2,
-                    _ => 0,
-                };
-                (
-                    Value::unary(operator, argument)?,
-                    unary_operator_cost(operator) + self.cost(argument) + parentheses,
-                )
-            }
-            ExprData::BinaryExpression(binary) => {
-                let operator = binary.operator(ast);
-                let left = Value::of(ast, binary.left(ast))?;
-                let right = Value::of(ast, binary.right(ast))?;
-                (
-                    Value::binary(ast, operator, left, right)?,
-                    self.cost(left) + binary_operator_cost(operator) + self.cost(right),
-                )
-            }
-            _ => return None,
+    fn fold_unary(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        unary: UnaryExpression,
+        operator: UnaryOperator,
+    ) -> Option<Expr> {
+        let argument = Value::of(ast, unary.argument(ast))?;
+        // A non-finite argument prints as a parenthesized division.
+        let parentheses = match argument {
+            Value::Number(value) if !value.is_finite() => 2,
+            _ => 0,
         };
+        let value = Value::unary(operator, argument)?;
+        let cost = unary_operator_cost(operator) + self.cost(argument) + parentheses;
+        if self.cost(value) >= cost {
+            return None;
+        }
+        let span = node.span(ast);
+        self.value_expr(ast, span, value)
+    }
+
+    /// Folds a binary expression whose operands are constant.
+    fn fold_binary(&self, ast: &mut Ast<'_>, node: Expr, binary: BinaryExpression) -> Option<Expr> {
+        let operator = binary.operator(ast);
+        let left = Value::of(ast, binary.left(ast))?;
+        let right = Value::of(ast, binary.right(ast))?;
+        let value = Value::binary(ast, operator, left, right)?;
+        let cost = self.cost(left) + binary_operator_cost(operator) + self.cost(right);
         if self.cost(value) >= cost {
             return None;
         }
@@ -2481,55 +2461,302 @@ impl Compressor {
         })
     }
 
+    /// Handles a `Declaration` statement on entry.
+    fn enter_declaration_stmt(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Stmt,
+        declaration: Decl,
+    ) -> TraverseAction<Stmt> {
+        let declaration = match ast.decl_data(declaration) {
+            DeclData::VariableDeclaration(declaration) => declaration,
+            // A moved function may have lost its name already.
+            DeclData::Function(function)
+                if self
+                    .candidates
+                    .moved
+                    .declarations
+                    .contains(function.node_id())
+                    || function.id(ast).is_some_and(|binding| {
+                        self.candidates
+                            .removed_functions
+                            .contains(binding.node_id())
+                    }) =>
+            {
+                let span = node.span(ast);
+                return TraverseAction::ReplaceSkip(ast.stmt_empty_statement(span));
+            }
+            _ => return TraverseAction::Continue,
+        };
+        let kind = declaration.kind(ast);
+        if kind == VariableKind::Var
+            && !declaration.declare(ast)
+            && let Some(Some(scope)) = self.var_scopes.last()
+            && scope.target.is_none()
+            && !scope.found
+            && scope.lexical.is_none()
+            && !declaration.declarators(ast).iter().all(|id| {
+                let declarator = ast.get_node_in_sub_range(id);
+                self.removable(ast, declarator) || self.extractable(ast, declarator)
+            })
+            && let Some(Some(scope)) = self.var_scopes.last_mut()
+        {
+            scope.target = Some(declaration);
+            scope.found = true;
+        }
+        if !matches!(
+            kind,
+            VariableKind::Var | VariableKind::Let | VariableKind::Const
+        ) {
+            return TraverseAction::Continue;
+        }
+        // Initializers are inspected before their children are rewritten.
+        // Loop headers are not statements: their implicit writes must not be
+        // treated as an undefined initializer.
+        let original = declaration.declarators(ast);
+        if kind == VariableKind::Var && self.options.typeofs && !self.candidates.typeofs.is_empty()
+        {
+            for id in original.iter() {
+                let declarator = ast.get_node_in_sub_range(id);
+                if primitive_initializer(ast, declarator)
+                    && let BindingPatternData::BindingIdentifier(binding) =
+                        ast.binding_pattern_data(declarator.id(ast))
+                {
+                    self.primitive_bindings.insert(binding.node_id());
+                }
+            }
+        }
+        if original.len() == 1 {
+            let declarator = ast.get_node_in_sub_range(original.first().unwrap());
+            if self.removable(ast, declarator) {
+                // Keep a barrier against turning a following string into a directive.
+                let span = node.span(ast);
+                return TraverseAction::ReplaceSkip(Stmt::EmptyStatement(
+                    ast.empty_statement(span),
+                ));
+            }
+            if let BindingPatternData::BindingIdentifier(binding) =
+                ast.binding_pattern_data(declarator.id(ast))
+                && self.candidates.unused.contains(binding.node_id())
+                && declarator.init(ast).is_some_and(|init| {
+                    !crate::mangle::takes_name(
+                        ast,
+                        init,
+                        self.options.keep_fn_names,
+                        self.options.keep_class_names,
+                    )
+                })
+            {
+                self.insert_extracted(declarator.node_id());
+            }
+            return TraverseAction::Continue;
+        }
+        self.mark_extracted(ast, kind, original);
+        if !original
+            .iter()
+            .any(|id| self.removable(ast, ast.get_node_in_sub_range(id)))
+        {
+            return TraverseAction::Continue;
+        }
+        let kept: Vec<_> = original
+            .iter()
+            .map(|id| ast.get_node_in_sub_range(id))
+            .filter(|declarator| !self.removable(ast, *declarator))
+            .collect();
+        if kept.is_empty() {
+            // Keep a barrier against turning a following string into a directive.
+            let span = node.span(ast);
+            return TraverseAction::ReplaceSkip(Stmt::EmptyStatement(ast.empty_statement(span)));
+        }
+        if kept.len() != original.len() {
+            let declarators = ast.add_sub_range(kept);
+            declaration.set_declarators(ast, declarators);
+        }
+        TraverseAction::Continue
+    }
+
     /// The rewrites of a statement whose children are final.
     fn exit_statement(&mut self, ast: &mut Ast<'_>, node: Stmt) -> TraverseAction<Stmt> {
-        if self.options.drop_debugger
-            && let StmtData::DebuggerStatement(_) = ast.stmt_data(node)
-        {
-            let span = node.span(ast);
-            return TraverseAction::ReplaceSkip(ast.stmt_empty_statement(span));
-        }
-        if self.options.dead_code
-            && let Some(replacement) = self.exit_branch(ast, node)
-        {
-            return TraverseAction::ReplaceSkip(replacement);
-        }
-        if self.options.if_return
-            && !self.async_generator()
-            && let Some(replacement) = conditionals::return_undefined(ast, node)
-        {
-            return TraverseAction::ReplaceSkip(replacement);
-        }
-        if (self.options.side_effects || self.options.negate_iife)
-            && let Some(replacement) = self.drop_statement_values(ast, node)
-        {
-            return TraverseAction::ReplaceSkip(replacement);
-        }
-        if self.options.if_return {
-            self.compress_loop_tail(ast, node);
-            tails::trim_switch_break(ast, node);
-        }
-        if self.options.hoist_vars && self.hoisting_vars() {
-            self.hoist_loop_head(ast, node);
-        }
-        if self.options.blocks {
-            self.compress_bodies(ast, node);
-        }
-        if self.options.loops
-            && let Some(replacement) = self.compress_loop(ast, node)
-        {
-            return TraverseAction::ReplaceSkip(replacement);
-        }
-        if self.options.conditionals
-            && let Some(replacement) = self.compress_if(ast, node)
-        {
-            let replacement = if self.options.side_effects || self.options.negate_iife {
-                self.drop_statement_values(ast, replacement)
-                    .unwrap_or(replacement)
-            } else {
-                replacement
-            };
-            return TraverseAction::ReplaceSkip(replacement);
+        match ast.stmt_data(node) {
+            StmtData::ExpressionStatement(_) => {
+                if (self.options.side_effects || self.options.negate_iife)
+                    && let Some(replacement) = self.drop_statement_values(ast, node)
+                {
+                    return TraverseAction::ReplaceSkip(replacement);
+                }
+            }
+            StmtData::ReturnStatement(_) => {
+                if self.options.if_return
+                    && !self.async_generator()
+                    && let Some(replacement) = conditionals::return_undefined(ast, node)
+                {
+                    return TraverseAction::ReplaceSkip(replacement);
+                }
+            }
+            StmtData::Declaration(declaration) => {
+                if let Some(replacement) = self.extract_unused(ast, node, declaration) {
+                    return match self.exit_statement(ast, replacement) {
+                        TraverseAction::Continue => TraverseAction::ReplaceSkip(replacement),
+                        action => action,
+                    };
+                }
+            }
+            StmtData::IfStatement(statement) => {
+                if self.options.dead_code
+                    && let Some(branch) = self.branches.pop()
+                    && let Some(replacement) =
+                        self.remove_if(ast, node.span(ast), statement, &branch)
+                {
+                    return TraverseAction::ReplaceSkip(replacement);
+                }
+                if self.options.blocks {
+                    for body in [Some(statement.consequent(ast)), statement.alternate(ast)]
+                        .into_iter()
+                        .flatten()
+                    {
+                        if let StmtData::BlockStatement(block) = ast.stmt_data(body) {
+                            self.compress_held_block(ast, block);
+                        }
+                    }
+                    statements::unwrap_if(ast, statement);
+                }
+                if self.options.conditionals
+                    && let Some(replacement) = self.compress_if(ast, node)
+                {
+                    let replacement = if self.options.side_effects || self.options.negate_iife {
+                        self.drop_statement_values(ast, replacement)
+                            .unwrap_or(replacement)
+                    } else {
+                        replacement
+                    };
+                    return TraverseAction::ReplaceSkip(replacement);
+                }
+            }
+            StmtData::WhileStatement(statement) => {
+                if self.options.dead_code
+                    && let Some(branch) = self.branches.pop()
+                    && let Some(replacement) =
+                        self.remove_while(ast, node.span(ast), statement, &branch)
+                {
+                    return TraverseAction::ReplaceSkip(replacement);
+                }
+                if self.options.if_return {
+                    self.compress_loop_tail(ast, node);
+                }
+                if self.options.blocks {
+                    let body = self.compress_body(ast, statement.body(ast));
+                    statement.set_body(ast, body);
+                }
+                if self.options.loops
+                    && let Some(replacement) = self.compress_loop(ast, node)
+                {
+                    return TraverseAction::ReplaceSkip(replacement);
+                }
+            }
+            StmtData::ForStatement(statement) => {
+                self.exit_lexical(node.node_id());
+                if self.options.dead_code
+                    && let Some(branch) = self.branches.pop()
+                    && let Some(replacement) =
+                        self.remove_for(ast, node.span(ast), statement, &branch)
+                {
+                    return TraverseAction::ReplaceSkip(replacement);
+                }
+                if self.options.side_effects
+                    && let Some(replacement) = self.drop_statement_values(ast, node)
+                {
+                    return TraverseAction::ReplaceSkip(replacement);
+                }
+                if self.options.if_return {
+                    self.compress_loop_tail(ast, node);
+                }
+                if self.options.blocks {
+                    let body = self.compress_body(ast, statement.body(ast));
+                    statement.set_body(ast, body);
+                }
+                if self.options.loops
+                    && let Some(replacement) = self.compress_loop(ast, node)
+                {
+                    return TraverseAction::ReplaceSkip(replacement);
+                }
+            }
+            StmtData::DoWhileStatement(statement) => {
+                if self.options.if_return {
+                    self.compress_loop_tail(ast, node);
+                }
+                // `do{a()}while(x)` is not longer than `do a();while(x)`, and
+                // some engines misparse a `do` body without braces.
+                if self.options.blocks
+                    && let StmtData::BlockStatement(block) = ast.stmt_data(statement.body(ast))
+                {
+                    self.compress_held_block(ast, block);
+                }
+                if self.options.loops
+                    && let Some(replacement) = self.compress_loop(ast, node)
+                {
+                    return TraverseAction::ReplaceSkip(replacement);
+                }
+            }
+            StmtData::ForInStatement(statement) => {
+                self.exit_lexical(node.node_id());
+                if self.options.if_return {
+                    self.compress_loop_tail(ast, node);
+                }
+                if self.options.hoist_vars && self.hoisting_vars() {
+                    self.hoist_loop_head(ast, node, statement.left(ast));
+                }
+                if self.options.blocks {
+                    let body = self.compress_body(ast, statement.body(ast));
+                    statement.set_body(ast, body);
+                }
+            }
+            StmtData::ForOfStatement(statement) => {
+                self.exit_lexical(node.node_id());
+                if self.options.if_return {
+                    self.compress_loop_tail(ast, node);
+                }
+                if self.options.hoist_vars && self.hoisting_vars() {
+                    self.hoist_loop_head(ast, node, statement.left(ast));
+                }
+                if self.options.blocks {
+                    let body = self.compress_body(ast, statement.body(ast));
+                    statement.set_body(ast, body);
+                }
+            }
+            StmtData::SwitchStatement(_) => {
+                self.exit_lexical(node.node_id());
+                if self.options.if_return {
+                    tails::trim_switch_break(ast, node);
+                }
+            }
+            StmtData::LabeledStatement(statement) => {
+                if self.options.blocks {
+                    let body = self.compress_body(ast, statement.body(ast));
+                    statement.set_body(ast, body);
+                }
+            }
+            StmtData::WithStatement(statement) => {
+                if self.options.blocks {
+                    let body = self.compress_body(ast, statement.body(ast));
+                    statement.set_body(ast, body);
+                }
+            }
+            StmtData::TryStatement(statement) => {
+                if self.options.blocks {
+                    self.compress_held_block(ast, statement.block(ast));
+                    if let Some(handler) = statement.handler(ast) {
+                        self.compress_held_block(ast, handler.body(ast));
+                    }
+                    if let Some(finalizer) = statement.finalizer(ast) {
+                        self.compress_held_block(ast, finalizer);
+                    }
+                }
+            }
+            StmtData::DebuggerStatement(_) if self.options.drop_debugger => {
+                let span = node.span(ast);
+                return TraverseAction::ReplaceSkip(ast.stmt_empty_statement(span));
+            }
+            _ => {}
         }
         TraverseAction::Continue
     }
@@ -2626,81 +2853,115 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             let span = node.span(ast);
             return TraverseAction::ReplaceSkip(Stmt::EmptyStatement(ast.empty_statement(span)));
         }
-        if self.options.dead_code {
-            self.enter_branch(ast, node);
-        }
-        if self.options.booleans || self.options.conditionals {
-            self.mark_statement_contexts(ast, node);
-        }
-        self.record_var_target(ast, node);
-        if let Some(Some(scope)) = self.var_scopes.last_mut()
-            && vars::declares_lexical(ast, node)
+        if self.options.dead_code
+            && let Some(branch) = self.branches.last_mut()
+            && branch.alternate == Some(node.node_id())
         {
-            scope.lexical.push(node.node_id());
+            branch.middle = Some(self.hoisted.len());
         }
-        let StmtData::Declaration(declaration) = ast.stmt_data(node) else {
-            return TraverseAction::Continue;
-        };
-        let declaration = match ast.decl_data(declaration) {
-            DeclData::VariableDeclaration(declaration) => declaration,
-            // A moved function may have lost its name already.
-            DeclData::Function(function)
-                if self
-                    .candidates
-                    .moved
-                    .declarations
-                    .contains(function.node_id())
-                    || function.id(ast).is_some_and(|binding| {
-                        self.candidates
-                            .removed_functions
-                            .contains(binding.node_id())
-                    }) =>
-            {
-                let span = node.span(ast);
-                return TraverseAction::ReplaceSkip(ast.stmt_empty_statement(span));
+        match ast.stmt_data(node) {
+            StmtData::ExpressionStatement(statement) => {
+                if self.options.booleans || self.options.conditionals {
+                    self.mark_unused(ast, statement.expression(ast));
+                }
             }
-            _ => return TraverseAction::Continue,
-        };
-        if !matches!(
-            declaration.kind(ast),
-            VariableKind::Var | VariableKind::Let | VariableKind::Const
-        ) {
-            return TraverseAction::Continue;
-        }
-        // Initializers are inspected before their children are rewritten.
-        // Loop headers are not statements: their implicit writes must not be
-        // treated as an undefined initializer.
-        let original = declaration.declarators(ast);
-        for id in original.iter() {
-            let declarator = ast.get_node_in_sub_range(id);
-            if primitive_initializer(ast, declarator)
-                && let BindingPatternData::BindingIdentifier(binding) =
-                    ast.binding_pattern_data(declarator.id(ast))
-            {
-                self.primitive_bindings.insert(binding.node_id());
+            StmtData::Declaration(declaration) => {
+                return self.enter_declaration_stmt(ast, node, declaration);
             }
-        }
-
-        self.mark_extracted(ast, declaration.kind(ast), original);
-        if !original
-            .iter()
-            .any(|id| self.removable(ast, ast.get_node_in_sub_range(id)))
-        {
-            return TraverseAction::Continue;
-        }
-        let kept: Vec<_> = original
-            .iter()
-            .map(|id| ast.get_node_in_sub_range(id))
-            .filter(|declarator| !self.removable(ast, *declarator))
-            .collect();
-        if kept.is_empty() {
-            // Keep a barrier against turning a following string into a directive.
-            let span = node.span(ast);
-            return TraverseAction::ReplaceSkip(Stmt::EmptyStatement(ast.empty_statement(span)));
-        }
-        if kept.len() != original.len() {
-            let declarators = ast.add_sub_range(kept);
-            declaration.set_declarators(ast, declarators);
+            StmtData::IfStatement(statement) => {
+                if self.options.dead_code {
+                    self.branches.push(Branch {
+                        start: self.hoisted.len(),
+                        alternate: statement.alternate(ast).map(|s| s.node_id()),
+                        middle: None,
+                    });
+                }
+                if self.options.booleans || self.options.conditionals {
+                    self.mark_truthy(ast, statement.test(ast));
+                }
+            }
+            StmtData::WhileStatement(statement) => {
+                if self.options.dead_code {
+                    self.branches.push(Branch {
+                        start: self.hoisted.len(),
+                        alternate: None,
+                        middle: None,
+                    });
+                }
+                if self.options.booleans || self.options.conditionals {
+                    self.mark_truthy(ast, statement.test(ast));
+                }
+            }
+            StmtData::DoWhileStatement(statement) => {
+                if self.options.booleans || self.options.conditionals {
+                    self.mark_truthy(ast, statement.test(ast));
+                }
+            }
+            StmtData::ForStatement(statement) => {
+                if self.options.dead_code {
+                    self.branches.push(Branch {
+                        start: self.hoisted.len(),
+                        alternate: None,
+                        middle: None,
+                    });
+                }
+                let mark_contexts = self.options.booleans || self.options.conditionals;
+                if let Some(init) = statement.init(ast) {
+                    match ast.for_statement_init_data(init) {
+                        ForStatementInitData::Expr(init) => {
+                            if mark_contexts {
+                                self.mark_unused(ast, init);
+                            }
+                        }
+                        ForStatementInitData::VariableDeclaration(declaration) => {
+                            if let Some(Some(scope)) = self.var_scopes.last_mut()
+                                && !scope.found
+                                && scope.target.is_none()
+                                && scope.lexical.is_none()
+                            {
+                                let kind = declaration.kind(ast);
+                                if kind == VariableKind::Var {
+                                    if !declaration.declare(ast) {
+                                        scope.target = Some(declaration);
+                                        scope.found = true;
+                                    }
+                                } else {
+                                    scope.lexical = Some(node.node_id());
+                                }
+                            }
+                        }
+                    }
+                }
+                if mark_contexts {
+                    if let Some(test) = statement.test(ast) {
+                        self.mark_truthy(ast, test);
+                    }
+                    if let Some(update) = statement.update(ast) {
+                        self.mark_unused(ast, update);
+                    }
+                }
+            }
+            StmtData::ForInStatement(statement) => {
+                self.enter_for_left_lexical(ast, node.node_id(), statement.left(ast));
+            }
+            StmtData::ForOfStatement(statement) => {
+                self.enter_for_left_lexical(ast, node.node_id(), statement.left(ast));
+            }
+            StmtData::SwitchStatement(statement) => {
+                if let Some(Some(scope)) = self.var_scopes.last_mut()
+                    && !scope.found
+                    && scope.lexical.is_none()
+                    && statement.cases(ast).iter().any(|id| {
+                        let case = ast.get_node_in_sub_range(id);
+                        case.consequent(ast)
+                            .iter()
+                            .any(|id| dead_code::is_lexical(ast, ast.get_node_in_sub_range(id)))
+                    })
+                {
+                    scope.lexical = Some(node.node_id());
+                }
+            }
+            _ => {}
         }
         TraverseAction::Continue
     }
@@ -2710,14 +2971,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: Stmt,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Stmt> {
-        self.exit_lexical(node.node_id());
-        match self.extract_unused(ctx.ast, node) {
-            Some(replacement) => match self.exit_statement(ctx.ast, replacement) {
-                TraverseAction::Continue => TraverseAction::ReplaceSkip(replacement),
-                action => action,
-            },
-            None => self.exit_statement(ctx.ast, node),
-        }
+        self.exit_statement(ctx.ast, node)
     }
 
     fn enter_block_statement(
@@ -2725,13 +2979,12 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: BlockStatement,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<BlockStatement> {
-        // `enter_stmt` sees only blocks in statement positions, not the
-        // blocks of a `try` statement or a `catch` clause.
         if let Some(Some(scope)) = self.var_scopes.last_mut()
-            && scope.lexical.last() != Some(&node.node_id())
+            && !scope.found
+            && scope.lexical.is_none()
             && statements::declares_lexical(ctx.ast, node)
         {
-            scope.lexical.push(node.node_id());
+            scope.lexical = Some(node.node_id());
         }
         TraverseAction::Continue
     }
@@ -2809,16 +3062,19 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: VariableDeclaration,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<VariableDeclaration> {
-        if self.options.dead_code && node.kind(ctx.ast) == VariableKind::Var {
-            self.hoisted.push(Hoisted::Var(node));
-        }
-        if self.options.const_to_let {
-            declarations::const_to_let(
-                ctx.ast,
-                node,
-                &self.candidates.kept_consts,
-                &mut self.bindings,
-            );
+        match node.kind(ctx.ast) {
+            VariableKind::Var if self.options.dead_code => {
+                self.hoisted.push(Hoisted::Var(node));
+            }
+            VariableKind::Const if self.options.const_to_let => {
+                declarations::const_to_let(
+                    ctx.ast,
+                    node,
+                    &self.candidates.kept_consts,
+                    &mut self.bindings,
+                );
+            }
+            _ => {}
         }
         TraverseAction::Continue
     }
@@ -2916,19 +3172,24 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: Function,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Function> {
-        if node.function_type(ctx.ast) == FunctionType::FunctionExpression
-            && node
-                .id(ctx.ast)
-                .is_some_and(|id| self.candidates.unused_names.contains(id.node_id()))
-        {
-            node.set_id(ctx.ast, None);
+        match node.function_type(ctx.ast) {
+            FunctionType::FunctionExpression => {
+                if node
+                    .id(ctx.ast)
+                    .is_some_and(|id| self.candidates.unused_names.contains(id.node_id()))
+                {
+                    node.set_id(ctx.ast, None);
+                }
+            }
+            FunctionType::FunctionDeclaration => {
+                if self.options.dead_code {
+                    self.hoisted.push(Hoisted::Function);
+                }
+            }
         }
-        if self.options.dead_code
-            && node.function_type(ctx.ast) == FunctionType::FunctionDeclaration
+        if !self.candidates.parameters.is_empty()
+            && let Some(&kept) = self.candidates.parameters.get(&node.node_id())
         {
-            self.hoisted.push(Hoisted::Function);
-        }
-        if let Some(&kept) = self.candidates.parameters.get(&node.node_id()) {
             parameters::trim(ctx.ast, node.params(ctx.ast), kept);
         }
         self.enter_function_scope(true);
@@ -2952,7 +3213,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: ArrowFunctionExpression,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<ArrowFunctionExpression> {
-        if let Some(&kept) = self.candidates.parameters.get(&node.node_id()) {
+        if !self.candidates.parameters.is_empty()
+            && let Some(&kept) = self.candidates.parameters.get(&node.node_id())
+        {
             parameters::trim(ctx.ast, node.params(ctx.ast), kept);
         }
         self.enter_function_scope(true);
@@ -2991,9 +3254,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             node.set_param(ctx.ast, None);
         }
         if let Some(Some(scope)) = self.var_scopes.last_mut()
+            && !scope.found
+            && scope.lexical.is_none()
             && node.param(ctx.ast).is_some()
         {
-            scope.lexical.push(node.node_id());
+            scope.lexical = Some(node.node_id());
         }
         TraverseAction::Continue
     }
@@ -3113,12 +3378,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<MemberExpression> {
         // Renaming first lets `a["my-key"]` become `a.g`.
-        if !self
-            .candidates
-            .property_renames
-            .is_external_read(node.node_id())
-        {
-            self.rename_property(ctx.ast, node.property(ctx.ast));
+        let renames = &self.candidates.property_renames;
+        if !renames.is_empty() && !renames.is_external_read(node.node_id()) {
+            renames.rename_key(ctx.ast, node.property(ctx.ast));
         }
         if self.options.properties {
             properties::member(ctx.ast, node);
@@ -3149,7 +3411,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: CallExpression,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<CallExpression> {
-        self.candidates.property_renames.rename_call(ctx.ast, node);
+        if !self.candidates.property_renames.is_empty() {
+            self.candidates.property_renames.rename_call(ctx.ast, node);
+        }
         TraverseAction::Continue
     }
 
@@ -3160,12 +3424,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
     ) -> TraverseAction<BindingProperty> {
         // The bound identifier may have been renamed.
         let ast = &mut *ctx.ast;
-        if !self
-            .candidates
-            .property_renames
-            .is_external_read(node.node_id())
-        {
-            self.rename_property(ast, node.key(ast));
+        let renames = &self.candidates.property_renames;
+        if !renames.is_empty() && !renames.is_external_read(node.node_id()) {
+            renames.rename_key(ast, node.key(ast));
         }
         if node.shorthand(ast) && !key_is(ast, node.key(ast), binding_name(ast, node.value(ast))) {
             node.set_shorthand(ast, false);
@@ -3180,13 +3441,17 @@ impl<'ast> TraverseMut<'ast> for Compressor {
     ) -> TraverseAction<UnaryExpression> {
         match node.operator(ctx.ast) {
             UnaryOperator::Delete => {
-                self.mark_reference_position(ctx.ast, node.argument(ctx.ast));
-                let argument = skip_parentheses(ctx.ast, node.argument(ctx.ast));
-                if self.candidates.globals.contains_key(&argument.node_id()) {
-                    self.deleted_globals.insert(argument.node_id());
-                }
-                if self.candidates.inlined.contains_key(&argument.node_id()) {
-                    self.deleted_reads.insert(argument.node_id());
+                let argument = node.argument(ctx.ast);
+                self.mark_reference_position(ctx.ast, argument);
+                let argument = skip_parentheses(ctx.ast, argument);
+                let id = argument.node_id();
+                if self.candidates.replaced.contains(id) {
+                    if self.candidates.globals.contains_key(&id) {
+                        self.deleted_globals.insert(id);
+                    }
+                    if self.candidates.inlined.contains_key(&id) {
+                        self.deleted_reads.insert(id);
+                    }
                 }
             }
             UnaryOperator::Typeof => self.mark_reference_position(ctx.ast, node.argument(ctx.ast)),
@@ -3201,7 +3466,9 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<BinaryExpression> {
         let renames = &self.candidates.property_renames;
-        if node.operator(ctx.ast) == BinaryOperator::In && !renames.is_external_read(node.node_id())
+        if !renames.is_empty()
+            && node.operator(ctx.ast) == BinaryOperator::In
+            && !renames.is_external_read(node.node_id())
         {
             renames.rename_string(ctx.ast, node.left(ctx.ast));
         }
@@ -3214,47 +3481,65 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: Expr,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Expr> {
-        if let Some(rewrite) = self.candidates.nullish_rewrites.remove(&node.node_id()) {
-            let replacement = rewrite.apply(ctx.ast, node.span(ctx.ast));
-            let replacement = if self.reference_positions.contains(node.node_id()) {
-                let value = self.kept_branch(ctx.ast, node, replacement);
-                self.mark_reference_position(ctx.ast, value);
-                value
-            } else {
-                replacement
-            };
-            if self.naming_positions.remove(node.node_id()) {
-                self.naming_positions.insert(replacement.node_id());
-            }
-            if let Some(flags) = self.contexts.remove(&node.node_id()) {
-                self.contexts.insert(replacement.node_id(), flags);
-            }
-            return TraverseAction::ReplaceContinue(replacement);
-        }
-        // The moved function is visited here, where it now is; its
-        // declaration is removed without a visit.
-        if self.candidates.moved.use_nodes.contains(node.node_id())
-            && ctx.ast.node_kind(node.node_id()) == NodeKind::IdentifierReference
-            && let Some(function) = self.candidates.moved.uses.get(&node.node_id()).copied()
-        {
-            if let ExprData::Function(function) = ctx.ast.expr_data(function)
-                && function.function_type(ctx.ast) == FunctionType::FunctionDeclaration
-            {
-                function.set_function_type(ctx.ast, FunctionType::FunctionExpression);
-                // The name of a function expression is visible only inside
-                // it and through `name`.
-                if !self.options.keep_fn_names {
-                    function.set_id(ctx.ast, None);
+        let ast = &mut *ctx.ast;
+        let data = ast.expr_data(node);
+        match data {
+            ExprData::IdentifierReference(_) => {
+                // The moved function is visited here, where it now is; its
+                // declaration is removed without a visit.
+                if self.candidates.moved.use_nodes.contains(node.node_id())
+                    && let Some(function) = self.candidates.moved.uses.get(&node.node_id()).copied()
+                {
+                    if let ExprData::Function(function) = ast.expr_data(function)
+                        && function.function_type(ast) == FunctionType::FunctionDeclaration
+                    {
+                        function.set_function_type(ast, FunctionType::FunctionExpression);
+                        // The name of a function expression is visible only inside
+                        // it and through `name`.
+                        if !self.options.keep_fn_names {
+                            function.set_id(ast, None);
+                        }
+                    }
+                    // A moved value takes the position of its read.
+                    if self.naming_positions.remove(node.node_id()) {
+                        self.naming_positions.insert(function.node_id());
+                    }
+                    return TraverseAction::ReplaceContinue(function);
                 }
             }
-            // A moved value takes the position of its read.
-            if self.naming_positions.remove(node.node_id()) {
-                self.naming_positions.insert(function.node_id());
+            ExprData::ConditionalExpression(_) => {
+                if !self.candidates.nullish_rewrites.is_empty()
+                    && let Some(rewrite) = self.candidates.nullish_rewrites.remove(&node.node_id())
+                {
+                    let replacement = rewrite.apply(ast, node.span(ast));
+                    let replacement = if self.reference_positions.contains(node.node_id()) {
+                        let value = self.kept_branch(ast, node, replacement);
+                        self.mark_reference_position(ast, value);
+                        value
+                    } else {
+                        replacement
+                    };
+                    if self.naming_positions.remove(node.node_id()) {
+                        self.naming_positions.insert(replacement.node_id());
+                    }
+                    let flags = self.take_context_flags(node.node_id());
+                    if flags != 0 {
+                        self.mark(ast, replacement, flags);
+                    }
+                    return TraverseAction::ReplaceContinue(replacement);
+                }
+                if self.options.booleans || self.options.conditionals {
+                    self.mark_expression_contexts(ast, node, data);
+                }
             }
-            return TraverseAction::ReplaceContinue(function);
-        }
-        if self.options.booleans || self.options.conditionals {
-            self.mark_expression_contexts(ctx.ast, node);
+            ExprData::UnaryExpression(_)
+            | ExprData::LogicalExpression(_)
+            | ExprData::SequenceExpression(_)
+                if self.options.booleans || self.options.conditionals =>
+            {
+                self.mark_expression_contexts(ast, node, data);
+            }
+            _ => {}
         }
         TraverseAction::Continue
     }
@@ -3264,18 +3549,114 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         node: Expr,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Expr> {
-        let context = self.exit_contexts(node);
-        if self.candidates.dropped_calls.contains(node.node_id()) {
-            let span = node.span(ctx.ast);
-            return TraverseAction::ReplaceSkip(undefined(ctx.ast, span));
-        }
-        if self.candidates.dropped_writes.contains(node.node_id())
-            && let ExprData::AssignmentExpression(assignment) = ctx.ast.expr_data(node)
-        {
-            return TraverseAction::ReplaceSkip(assignment.right(ctx.ast));
-        }
-        let replacement = self.compress_expr(ctx.ast, node, context);
-        let replacement = self.keep_unnamed(ctx.ast, node, replacement);
+        let ast = &mut *ctx.ast;
+        let data = ast.expr_data(node);
+        let replacement = match data {
+            ExprData::IdentifierReference(_) | ExprData::MemberExpression(_) => {
+                self.global(ast, node)
+            }
+            ExprData::CallExpression(call) => {
+                let context = if self.options.inline {
+                    self.take_context(node.node_id())
+                } else {
+                    Context::default()
+                };
+                if self.options.drop_console
+                    && self.candidates.dropped_calls.contains(node.node_id())
+                {
+                    let span = node.span(ast);
+                    return TraverseAction::ReplaceSkip(undefined(ast, span));
+                }
+                if self.options.inline {
+                    self.compress_call(ast, node, call, context)
+                } else {
+                    None
+                }
+            }
+            ExprData::ChainExpression(_) => {
+                if self.options.drop_console
+                    && self.candidates.dropped_calls.contains(node.node_id())
+                {
+                    let span = node.span(ast);
+                    return TraverseAction::ReplaceSkip(undefined(ast, span));
+                }
+                return TraverseAction::Continue;
+            }
+            ExprData::AssignmentExpression(assignment) => {
+                if self.candidates.dropped_writes.contains(node.node_id()) {
+                    return TraverseAction::ReplaceSkip(assignment.right(ast));
+                }
+                return TraverseAction::Continue;
+            }
+            ExprData::UnaryExpression(unary) => {
+                let operator = unary.operator(ast);
+                let context = if operator == UnaryOperator::LogicalNot {
+                    self.take_context(node.node_id())
+                } else {
+                    Context::default()
+                };
+                self.compress_unary(ast, node, unary, operator, context)
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                let context = self.take_context(node.node_id());
+                self.compress_conditional_expr(ast, node, conditional, context)
+            }
+            ExprData::LogicalExpression(logical) => {
+                let context = self.take_context(node.node_id());
+                self.compress_logical_expr(ast, node, logical, context)
+            }
+            ExprData::SequenceExpression(_) => {
+                let context = self.take_context(node.node_id());
+                self.compress_sequence_expr(ast, node, context)
+            }
+            ExprData::BinaryExpression(binary) => {
+                if self.options.evaluate {
+                    self.fold_binary(ast, node, binary)
+                } else {
+                    None
+                }
+            }
+            ExprData::TemplateLiteral(template) => {
+                if self.options.evaluate {
+                    self.compress_template(ast, node, template)
+                } else {
+                    None
+                }
+            }
+            ExprData::NewExpression(new) => {
+                if self.options.pristine_globals {
+                    self.drop_new(ast, node, new)
+                } else {
+                    None
+                }
+            }
+            ExprData::BooleanLiteral(literal) => {
+                if self.options.booleans {
+                    let span = node.span(ast);
+                    let argument = number(ast, span, if literal.value(ast) { 0.0 } else { 1.0 });
+                    Some(Expr::UnaryExpression(ast.unary_expression(
+                        span,
+                        argument,
+                        UnaryOperator::LogicalNot,
+                    )))
+                } else {
+                    None
+                }
+            }
+            ExprData::Function(_)
+            | ExprData::Class(_)
+            | ExprData::ArrowFunctionExpression(_)
+            | ExprData::ParenthesizedExpression(_) => {
+                return self
+                    .keep_unnamed_data(ast, node, data, None)
+                    .map_or(TraverseAction::Continue, TraverseAction::ReplaceSkip);
+            }
+            _ => return TraverseAction::Continue,
+        };
+        let Some(replacement) = replacement else {
+            return TraverseAction::Continue;
+        };
+        let replacement = self.keep_unnamed_data(ast, node, data, Some(replacement));
         replacement.map_or(TraverseAction::Continue, TraverseAction::ReplaceSkip)
     }
 }
@@ -3283,12 +3664,28 @@ impl<'ast> TraverseMut<'ast> for Compressor {
 impl Compressor {
     /// Rewrites a comparison whose operands are final in place.
     fn compress_binary(&mut self, ast: &mut Ast<'_>, node: BinaryExpression) {
-        if self.options.typeofs {
-            self.compress_typeof_undefined(ast, node);
-        }
-        if self.options.comparisons {
-            self.loosen_equality(ast, node);
-            comparisons::order_operands(ast, node);
+        match node.operator(ast) {
+            BinaryOperator::StrictEqual | BinaryOperator::StrictNotEqual => {
+                if self.options.typeofs {
+                    self.compress_typeof_undefined(ast, node);
+                }
+                if self.options.comparisons {
+                    self.loosen_equality(ast, node);
+                    comparisons::order_operands(ast, node);
+                }
+            }
+            BinaryOperator::Equal | BinaryOperator::NotEqual => {
+                if self.options.typeofs {
+                    self.compress_typeof_undefined(ast, node);
+                }
+                if self.options.comparisons {
+                    comparisons::order_operands(ast, node);
+                }
+            }
+            BinaryOperator::LessThan | BinaryOperator::GreaterThan if self.options.typeofs => {
+                self.compress_typeof_undefined(ast, node);
+            }
+            _ => {}
         }
     }
 
@@ -3311,144 +3708,221 @@ impl Compressor {
         }
     }
 
-    /// Compresses an expression whose children are final, and whose value
-    /// is used as `context` says. Returns the expression that replaces it,
-    /// if any.
-    fn compress_expr(&mut self, ast: &mut Ast<'_>, node: Expr, context: Context) -> Option<Expr> {
+    fn compress_call(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        call: CallExpression,
+        context: Context,
+    ) -> Option<Expr> {
         // A call that `collapse_vars` gives a function is compressed again
         // here too. The reference position mark of a call that stays is
         // kept: substituting an outer call's argument can make the call
         // inlinable when its ancestors are compressed again.
-        if self.options.inline
-            && let ExprData::CallExpression(call) = ast.expr_data(node)
-            && let Some(value) = self.inline_call(ast, call)
-        {
-            // The value takes the place of the call, also for
-            // `collapse_vars`, which finds the reads that follow a value by
-            // their spans.
-            let span = node.span(ast);
-            value.set_span(ast, span);
-            // The value takes the context of the call, such as a test where
-            // only its truthiness is used. In a reference position, a
-            // reference becomes `(0, a.b)`.
-            let value = self.compress_moved(ast, value, context.flags());
-            return Some(self.kept_branch(ast, node, value));
+        let value = self.inline_call(ast, call)?;
+        // The value takes the place of the call, also for
+        // `collapse_vars`, which finds the reads that follow a value by
+        // their spans.
+        let span = node.span(ast);
+        value.set_span(ast, span);
+        // The value takes the context of the call, such as a test where
+        // only its truthiness is used. In a reference position, a
+        // reference becomes `(0, a.b)`.
+        let value = self.compress_moved(ast, value, context.flags());
+        Some(self.kept_branch(ast, node, value))
+    }
+
+    fn compress_unary(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        unary: UnaryExpression,
+        operator: UnaryOperator,
+        context: Context,
+    ) -> Option<Expr> {
+        match operator {
+            // Deleting a declared binding does nothing and returns false.
+            UnaryOperator::Delete => {
+                if self
+                    .deleted_reads
+                    .remove(skip_parentheses(ast, unary.argument(ast)).node_id())
+                {
+                    let span = node.span(ast);
+                    return self.value_expr(ast, span, Value::Boolean(false));
+                }
+                if self.options.evaluate {
+                    self.fold_unary(ast, node, unary, operator)
+                } else {
+                    None
+                }
+            }
+            UnaryOperator::Void => {
+                if self.options.side_effects
+                    && let Some(replacement) = self.drop_void_operand(ast, node, unary)
+                {
+                    return Some(replacement);
+                }
+                if self.options.evaluate {
+                    self.fold_unary(ast, node, unary, operator)
+                } else {
+                    None
+                }
+            }
+            UnaryOperator::LogicalNot => {
+                if self.options.booleans
+                    && let Some(replacement) = self.compress_not(ast, node, unary, context)
+                {
+                    return Some(replacement);
+                }
+                if self.options.comparisons
+                    && let ExprData::BinaryExpression(binary) =
+                        ast.expr_data(skip_parentheses(ast, unary.argument(ast)))
+                    && let Some(negated) = comparisons::negated_comparison(ast, binary)
+                {
+                    binary.set_operator(ast, negated);
+                    return Some(unary.argument(ast));
+                }
+                if self.options.evaluate {
+                    self.fold_unary(ast, node, unary, operator)
+                } else {
+                    None
+                }
+            }
+            _ => {
+                if self.options.evaluate {
+                    self.fold_unary(ast, node, unary, operator)
+                } else {
+                    None
+                }
+            }
         }
+    }
+
+    fn compress_sequence_expr(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        context: Context,
+    ) -> Option<Expr> {
+        if !(self.options.side_effects || self.options.collapse_vars) {
+            return None;
+        }
+        // A sequence that keeps a reference from being called or
+        // deleted as one keeps its items.
+        let reference_position = self.reference_positions.contains(node.node_id());
+        let trimmed = if self.options.side_effects {
+            self.trim_sequence(ast, node)
+        } else {
+            self.reference_positions.remove(node.node_id());
+            None
+        };
+        if reference_position || !self.options.collapse_vars {
+            trimmed
+        } else {
+            self.collapse_sequence(ast, trimmed.unwrap_or(node), context)
+                .or(trimmed)
+        }
+    }
+
+    fn compress_conditional_expr(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        conditional: ConditionalExpression,
+        context: Context,
+    ) -> Option<Expr> {
+        let removed = if self.options.dead_code {
+            self.conditional(ast, node, conditional)
+        } else {
+            None
+        };
+        removed.or_else(|| {
+            self.options
+                .conditionals
+                .then(|| self.compress_conditional(ast, node, conditional, context))
+                .flatten()
+        })
+    }
+
+    fn compress_logical_expr(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        logical: LogicalExpression,
+        context: Context,
+    ) -> Option<Expr> {
+        let removed = if self.options.dead_code {
+            self.logical(ast, node, logical)
+        } else {
+            None
+        };
+        removed
+            .or_else(|| self.logical_assignment(ast, logical))
+            .or_else(|| {
+                self.options
+                    .comparisons
+                    .then(|| self.compress_nullish_check(ast, logical))
+                    .flatten()
+            })
+            .or_else(|| {
+                (self.options.booleans && context.unused)
+                    .then(|| booleans::flip_unused_logical(ast, node, logical))
+                    .flatten()
+            })
+    }
+
+    fn compress_template(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        template: TemplateLiteral,
+    ) -> Option<Expr> {
+        // A template without expressions prints as itself.
+        if template.expressions(ast).is_empty() {
+            return None;
+        }
+        let (value, length) = Value::template(
+            ast,
+            template,
+            |expr| Value::of(ast, expr),
+            |value| substitution_length(value, self.options.booleans),
+        )?;
+        if let Value::String(text) = value
+            && quoted_length(text) > length
+        {
+            return None;
+        }
+        let span = node.span(ast);
+        self.value_expr(ast, span, value)
+    }
+
+    /// Compresses an expression whose children are final, and whose value
+    /// is used as `context` says. Returns the expression that replaces it,
+    /// if any.
+    fn compress_expr(&mut self, ast: &mut Ast<'_>, node: Expr, context: Context) -> Option<Expr> {
         match ast.expr_data(node) {
+            ExprData::CallExpression(call) if self.options.inline => {
+                self.compress_call(ast, node, call, context)
+            }
             ExprData::IdentifierReference(_) | ExprData::MemberExpression(_) => {
                 self.global(ast, node)
             }
-            // Deleting a declared binding does nothing and returns false.
-            ExprData::UnaryExpression(unary)
-                if unary.operator(ast) == UnaryOperator::Delete
-                    && self
-                        .deleted_reads
-                        .remove(skip_parentheses(ast, unary.argument(ast)).node_id()) =>
-            {
-                let span = node.span(ast);
-                self.value_expr(ast, span, Value::Boolean(false))
+            ExprData::UnaryExpression(unary) => {
+                let operator = unary.operator(ast);
+                self.compress_unary(ast, node, unary, operator, context)
             }
-            ExprData::SequenceExpression(_)
-                if self.options.side_effects || self.options.collapse_vars =>
-            {
-                // A sequence that keeps a reference from being called or
-                // deleted as one keeps its items.
-                let reference_position = self.reference_positions.contains(node.node_id());
-                let trimmed = if self.options.side_effects {
-                    self.trim_sequence(ast, node)
-                } else {
-                    self.reference_positions.remove(node.node_id());
-                    None
-                };
-                if reference_position || !self.options.collapse_vars {
-                    trimmed
-                } else {
-                    self.collapse_sequence(ast, trimmed.unwrap_or(node), context)
-                        .or(trimmed)
-                }
-            }
-            ExprData::UnaryExpression(unary)
-                if self.options.side_effects && unary.operator(ast) == UnaryOperator::Void =>
-            {
-                self.drop_void_operand(ast, node, unary).or_else(|| {
-                    self.options
-                        .evaluate
-                        .then(|| self.fold(ast, node))
-                        .flatten()
-                })
-            }
+            ExprData::SequenceExpression(_) => self.compress_sequence_expr(ast, node, context),
             ExprData::ConditionalExpression(conditional) => {
-                let removed = if self.options.dead_code {
-                    self.conditional(ast, node, conditional)
-                } else {
-                    None
-                };
-                removed.or_else(|| {
-                    self.options
-                        .conditionals
-                        .then(|| self.compress_conditional(ast, node, conditional, context))
-                        .flatten()
-                })
+                self.compress_conditional_expr(ast, node, conditional, context)
             }
             ExprData::LogicalExpression(logical) => {
-                let removed = if self.options.dead_code {
-                    self.logical(ast, node, logical)
-                } else {
-                    None
-                };
-                removed
-                    .or_else(|| self.logical_assignment(ast, logical))
-                    .or_else(|| {
-                        self.options
-                            .comparisons
-                            .then(|| self.compress_nullish_check(ast, logical))
-                            .flatten()
-                    })
-                    .or_else(|| {
-                        (self.options.booleans && context.unused)
-                            .then(|| booleans::flip_unused_logical(ast, node, logical))
-                            .flatten()
-                    })
+                self.compress_logical_expr(ast, node, logical, context)
             }
-            ExprData::UnaryExpression(unary)
-                if self.options.booleans
-                    && unary.operator(ast) == UnaryOperator::LogicalNot
-                    && let Some(replacement) = self.compress_not(ast, node, unary, context) =>
-            {
-                Some(replacement)
+            ExprData::BinaryExpression(binary) if self.options.evaluate => {
+                self.fold_binary(ast, node, binary)
             }
-            ExprData::UnaryExpression(unary)
-                if self.options.comparisons
-                    && unary.operator(ast) == UnaryOperator::LogicalNot
-                    && let ExprData::BinaryExpression(binary) =
-                        ast.expr_data(skip_parentheses(ast, unary.argument(ast)))
-                    && let Some(operator) = comparisons::negated_comparison(ast, binary) =>
-            {
-                binary.set_operator(ast, operator);
-                Some(unary.argument(ast))
-            }
-            ExprData::UnaryExpression(_) | ExprData::BinaryExpression(_)
-                if self.options.evaluate =>
-            {
-                self.fold(ast, node)
-            }
-            // A template without expressions prints as itself.
-            ExprData::TemplateLiteral(template)
-                if self.options.evaluate && !template.expressions(ast).is_empty() =>
-            {
-                let (value, length) = Value::template(
-                    ast,
-                    template,
-                    |expr| Value::of(ast, expr),
-                    |value| substitution_length(value, self.options.booleans),
-                )?;
-                if let Value::String(text) = value
-                    && quoted_length(text) > length
-                {
-                    return None;
-                }
-                let span = node.span(ast);
-                self.value_expr(ast, span, value)
+            ExprData::TemplateLiteral(template) if self.options.evaluate => {
+                self.compress_template(ast, node, template)
             }
             ExprData::NewExpression(new) if self.options.pristine_globals => {
                 self.drop_new(ast, node, new)

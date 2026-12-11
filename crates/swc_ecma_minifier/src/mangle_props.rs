@@ -581,6 +581,7 @@ impl PropertyRenames {
         occurrences
     }
 
+    #[inline]
     pub(crate) fn is_empty(&self) -> bool {
         self.names.is_empty()
     }
@@ -588,6 +589,7 @@ impl PropertyRenames {
     /// Whether `node`, a member expression, an `in` expression, or a pattern
     /// property, reads a computed name from an external object, whose name
     /// is kept even when compression makes it a string.
+    #[inline]
     pub(crate) fn is_external_read(&self, node: NodeId) -> bool {
         self.external_reads.contains(node)
     }
@@ -640,6 +642,9 @@ impl PropertyRenames {
     /// names properties, as `"b"` in `Object.defineProperty(a, "b", c)` or
     /// in `JSON.stringify(a, ["b"])`.
     pub(crate) fn rename_call(&self, ast: &mut Ast<'_>, call: CallExpression) {
+        if self.property_name_calls.is_empty() {
+            return;
+        }
         let Some(&index) = self.property_name_calls.get(&call.node_id()) else {
             return;
         };

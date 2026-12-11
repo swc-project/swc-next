@@ -2,7 +2,6 @@
 
 use std::hash::BuildHasher;
 
-use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{ScopeId, SymbolId};
 
 use super::{
@@ -182,10 +181,7 @@ fn lookup_name_with_ts_views_policy<
     mut emit: impl FnMut(NameBinding),
 ) -> NameLookupResult {
     let LexicalLookup {
-        scopes,
-        symbols,
-        scope_maps,
-        ..
+        scopes, symbols, ..
     } = lexical;
     let arguments_barrier = query.arguments_barrier();
     let symbol_mask = if TS_LOOKUP {
@@ -206,7 +202,7 @@ fn lookup_name_with_ts_views_policy<
             lookup_lexical_name::<INCLUDE_GLOBAL, TS_LOOKUP, true>(lexical, query)
         });
     };
-    let hash = scope_maps[ScopeId::ROOT].hasher().hash_one(name);
+    let hash = rustc_hash::FxBuildHasher.hash_one(name);
     let mut state = NameLookupResult::default();
     let mut ancestor = Some(scope);
     let mut child_kind = ScopeKind::Block;
@@ -323,14 +319,11 @@ pub(super) fn lookup_lexical_name<
     query: NameLookupQuery<'_>,
 ) -> NameResolution {
     let LexicalLookup {
-        scopes,
-        symbols,
-        scope_maps,
-        ..
+        scopes, symbols, ..
     } = lexical;
     let arguments_barrier = query.arguments_barrier();
     let NameLookupQuery { scope, name, space } = query;
-    let hash = scope_maps[ScopeId::ROOT].hasher().hash_one(name);
+    let hash = rustc_hash::FxBuildHasher.hash_one(name);
     let mut ancestor = Some(scope);
     let mut child_kind = ScopeKind::Block;
     while let Some(current) = ancestor {
@@ -356,34 +349,6 @@ pub(super) fn lookup_lexical_name<
 }
 
 #[inline(always)]
-pub(super) fn lookup_javascript_name(
-    lexical: LexicalLookup<'_, '_>,
-    query: NameLookupQuery<'_>,
-    binding_ancestors: &[Option<ScopeId>],
-) -> NameResolution {
-    // An otherwise empty function scope can still stop `arguments` lookup.
-    if query.name == b"arguments" {
-        return lookup_lexical_name::<true, false, false>(lexical, query);
-    }
-    let hash = lexical.scope_maps[ScopeId::ROOT]
-        .hasher()
-        .hash_one(query.name);
-    // Only the starting scope may be empty; every later step lands on a scope
-    // with bindings through one read of the compact ancestor table.
-    let mut ancestor = Some(query.scope);
-    while let Some(current) = ancestor {
-        if let Some((_, &symbol)) = lexical.scope_maps[current]
-            .raw_entry()
-            .from_hash(hash, |name| *name == query.name)
-        {
-            return NameResolution::Resolved(symbol);
-        }
-        ancestor = binding_ancestors[current.index()];
-    }
-    NameResolution::Unresolved
-}
-
-#[inline(always)]
 pub(super) fn lookup_lexical_name_with_import_aliases<const INCLUDE_GLOBAL: bool>(
     lexical: LexicalLookup<'_, '_>,
     import_alias_spaces: &TsImportAliasSpaces,
@@ -391,14 +356,11 @@ pub(super) fn lookup_lexical_name_with_import_aliases<const INCLUDE_GLOBAL: bool
     mut emit: impl FnMut(SymbolId),
 ) -> NameResolution {
     let LexicalLookup {
-        scopes,
-        symbols,
-        scope_maps,
-        ..
+        scopes, symbols, ..
     } = lexical;
     let arguments_barrier = query.arguments_barrier();
     let NameLookupQuery { scope, name, space } = query;
-    let hash = scope_maps[ScopeId::ROOT].hasher().hash_one(name);
+    let hash = rustc_hash::FxBuildHasher.hash_one(name);
     let mut state = NameLookupResult::default();
     let mut ancestor = Some(scope);
     let mut child_kind = ScopeKind::Block;
