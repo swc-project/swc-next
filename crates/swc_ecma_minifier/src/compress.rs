@@ -35,18 +35,17 @@ use swc_next_ecma_ast::{
     ForOfStatement, ForStatement, ForStatementInit, ForStatementInitData, ForStatementLeft,
     ForStatementLeftData, FormalParameter, FormalParameterItem, FormalParameterItemData,
     FormalParameterPattern, FormalParameterPatternData, FormalParameters, Function, FunctionBody,
-    FunctionType, GetSpan, IdentifierReference, IfStatement, ImportDeclaration,
-    ImportDeclarationSpecifierData, JsxAttributeItemData, JsxAttributeValueData, JsxChild,
-    JsxChildData, JsxElement, JsxExpression, JsxExpressionData, JsxFragment, LabeledStatement,
-    LogicalExpression, MemberExpression, MetaProperty, MethodDefinitionKind, NewExpression, NodeId,
-    NodeKind, NodeKindData, ObjectExpression, ObjectPattern, ObjectProperty, ObjectPropertyKind,
-    ObjectPropertyKindData, Program, PropertyKey, PropertyKeyData, PropertyKind, ScopeId, SetSpan,
-    SimpleAssignmentTarget, SimpleAssignmentTargetData, SourceType, Span, Stmt, StmtData, SubRange,
-    Super, SwitchStatement, SymbolId, TaggedTemplateExpression, TemplateLiteral, ThisExpression,
-    TryStatement, TsEnumMemberNameData, TsFunction, TsModuleBodyData, TsModuleDeclaration,
-    TsModuleNameData, TsModuleReferenceData, TsQualifiedName, TsQualifiedNameLeftData,
-    TsTypeNameData, UnaryExpression, UnaryOperator, VariableDeclaration, VariableDeclarator,
-    VariableKind, Visit, VisitWith, WhileStatement, WithStatement,
+    FunctionType, GetSpan, IdentifierReference, IfStatement, JsxAttributeItemData,
+    JsxAttributeValueData, JsxChild, JsxChildData, JsxElement, JsxExpression, JsxExpressionData,
+    JsxFragment, LabeledStatement, LogicalExpression, MemberExpression, MetaProperty,
+    MethodDefinitionKind, NewExpression, NodeId, NodeKind, NodeKindData, ObjectExpression,
+    ObjectPattern, ObjectProperty, ObjectPropertyKind, ObjectPropertyKindData, Program,
+    PropertyKey, PropertyKeyData, PropertyKind, ScopeId, SetSpan, SimpleAssignmentTarget,
+    SimpleAssignmentTargetData, SourceType, Span, Stmt, StmtData, SubRange, Super, SwitchStatement,
+    SymbolId, TaggedTemplateExpression, TemplateLiteral, ThisExpression, TryStatement,
+    TsEnumMemberNameData, TsFunction, TsModuleBodyData, TsModuleDeclaration, UnaryExpression,
+    UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
+    WhileStatement, WithStatement,
 };
 use swc_next_ecma_semantic::{
     AnalyzeOptions, Declaration, NameResolution, Semantic, SymbolFlags, analyze, scope::ScopeKind,
@@ -250,9 +249,8 @@ struct Candidates {
     /// removes the other branch even when it cannot fold the test itself,
     /// because the analysis already counts the reads there as removed.
     branches: FxHashMap<NodeId, bool>,
-    /// Reads that can be the root of a callee in `pure_funcs`: removing
-    /// them cannot make a declaration removable.
-    pure_roots: IdSet<NodeId>,
+    /// Calls of `pure_funcs`, found before their callees are renamed.
+    pure_calls: IdSet<NodeId>,
     /// Function bodies in strict code, whose `"use strict"` directives have
     /// no effect.
     strict_bodies: IdSet<NodeId>,
@@ -263,7 +261,6 @@ struct Candidates {
     /// Statements after a jump that the traversal removes; see
     /// `Reduction::unreachable`.
     unreachable: IdSet<NodeId>,
-    renames: Renames,
     collapse: Collapse,
     property_renames: PropertyRenames,
 }
@@ -305,7 +302,7 @@ impl Candidates {
         let ast = unsafe { ast.ast_mut() };
         // Dynamic lookup can observe declarations absent from the static use index.
         let dynamic = DynamicScopes::build(ast, &semantic);
-        if let Some(mangle) = mangle {
+        let renames = if let Some(mangle) = mangle {
             crate::mangle_private::rename(
                 ast,
                 &semantic,
@@ -313,13 +310,16 @@ impl Candidates {
                 mangle.keep_class_names,
                 &mangle.reserved,
             );
-            candidates.renames = Renames::build(ast, &semantic, &dynamic, mangle);
+            let renames = Renames::build(ast, &semantic, &dynamic, mangle);
             if let Some(props) = &mangle.props {
                 let keep_names = (mangle.keep_fn_names, mangle.keep_class_names);
                 candidates.property_renames =
                     PropertyRenames::build(ast, &semantic, props, keep_names);
             }
-        }
+            renames
+        } else {
+            Renames::default()
+        };
         let track_math = options.pristine_globals && (options.evaluate || options.target >= 2016);
         let track_globals =
             (options.collapse_vars || track_math) && options.pristine_globals && dynamic.is_empty();
@@ -857,9 +857,11 @@ impl Candidates {
                     .retain(|node| !candidates.nullish_rewrites.contains_key(node));
             }
         }
-        let renames = &candidates.renames;
-        let name_length = |ast: &Ast<'_>, node: NodeId| match renames.slot(node) {
-            Some(slot) => renames.names[slot].len(),
+        let name_length = |ast: &Ast<'_>, node: NodeId| match semantic
+            .symbol_of(node)
+            .and_then(|symbol| renames.symbol_slot(symbol))
+        {
+            Some(slot) => renames.names[slot].len() as usize,
             None => match ast.kind_data(node) {
                 NodeKindData::BindingIdentifier(binding) => ast.get_utf8(binding.name(ast)).len(),
                 _ => usize::MAX / 4,
@@ -872,7 +874,7 @@ impl Candidates {
             globals: &candidates.globals,
             globals_set: &candidates.replaced,
             name_length: &name_length,
-            renames,
+            renames: &renames,
             removed_code: &removed_code,
             dropped_calls: &candidates.dropped_calls,
             dynamic: &dynamic,
@@ -931,6 +933,8 @@ impl Candidates {
         );
 
         if !options.pure_funcs.is_empty() {
+            let mut pure_roots = IdSet::default();
+            let mut has_pure_roots = false;
             for entry in semantic.iter_references() {
                 let reference = entry.reference;
                 let name = ast.get_utf8(reference.name);
@@ -953,8 +957,12 @@ impl Candidates {
                         NameResolution::Unresolved => false,
                     };
                 if !kept {
-                    candidates.pure_roots.insert(reference.node);
+                    pure_roots.insert(reference.node);
+                    has_pure_roots = true;
                 }
+            }
+            if has_pure_roots {
+                candidates.pure_calls = calls::pure_calls(ast, &pure_roots, &options.pure_funcs);
             }
         }
 
@@ -1039,6 +1047,7 @@ impl Candidates {
                 }
             }
         }
+        renames.apply(ast, &semantic);
         candidates
     }
 }
@@ -1049,13 +1058,9 @@ pub(super) fn compress(
     mangle: Option<&MangleOptions>,
 ) {
     options.const_to_let &= options.target >= 2015;
-    let mut candidates = Candidates::build(ast, &options, mangle);
+    let candidates = Candidates::build(ast, &options, mangle);
     // SAFETY: Compression keeps all handles within their originating AST.
     let ast = unsafe { ast.ast_mut() };
-    let names = std::mem::take(&mut candidates.renames.names)
-        .iter()
-        .map(|name| ast.add_utf8(name))
-        .collect();
     let program = ast.root_program();
     let node_flags = if options.booleans || options.conditionals {
         vec![0; ast.node_count()]
@@ -1073,7 +1078,6 @@ pub(super) fn compress(
     let mut compressor = Compressor {
         options,
         candidates,
-        names,
         deleted_globals: IdSet::default(),
         deleted_reads: IdSet::default(),
         primitive_bindings: IdSet::default(),
@@ -1085,7 +1089,6 @@ pub(super) fn compress(
         collapse_seq_buffers: collapse::Buffers::default(),
         collapse_pure: collapse::PureReads::default(),
         collapse_depth: 0,
-        pure_calls: IdSet::default(),
         effects: Cell::default(),
         function_tail: Vec::new(),
         node_flags,
@@ -1116,8 +1119,6 @@ const FUNCTION_CAN_SUSPEND: u8 = 2;
 struct Compressor {
     options: CompressOptions,
     candidates: Candidates,
-    /// Name of each mangling slot.
-    names: Vec<AstUtf8>,
     /// Global reads and property chains that are `delete` operands, which
     /// are kept. Reads inside the operands, such as computed keys, are
     /// replaced.
@@ -1142,8 +1143,6 @@ struct Compressor {
     /// The number of expressions that enclose the expression that the
     /// current `collapse_vars` walk visits, from the outermost target.
     collapse_depth: u32,
-    /// Calls of `pure_funcs`, found before their callees are renamed.
-    pure_calls: IdSet<NodeId>,
     /// Buffer of `drop_value`.
     effects: Cell<Vec<Expr>>,
     /// Buffer of `compress_tail`.
@@ -2265,12 +2264,6 @@ impl Compressor {
         if !renames.is_empty() {
             renames.rename_key(ast, key);
         }
-    }
-
-    /// The mangled name of a binding or reference node.
-    #[inline(always)]
-    fn rename(&self, node: NodeId) -> Option<AstUtf8> {
-        Some(self.names[self.candidates.renames.slot(node)?])
     }
 
     #[cold]
@@ -3989,13 +3982,6 @@ impl Compressor {
         }
     }
 
-    #[inline(always)]
-    fn rename_binding_identifier(&self, ast: &mut Ast<'_>, node: BindingIdentifier) {
-        if let Some(name) = self.rename(node.node_id()) {
-            node.set_name(ast, name);
-        }
-    }
-
     #[inline]
     fn walk_stmt_list(&mut self, ast: &mut Ast<'_>, list: SubRange<Stmt>) {
         for slot in list.iter() {
@@ -4129,6 +4115,7 @@ impl Compressor {
             StmtData::BreakStatement(_)
             | StmtData::ContinueStatement(_)
             | StmtData::EmptyStatement(_)
+            | StmtData::ImportDeclaration(_)
             | StmtData::ExportAllDeclaration(_)
             | StmtData::TsNamespaceExportDeclaration(_) => None,
             StmtData::ForStatement(statement) => self.walk_for_stmt(ast, node, statement),
@@ -4157,10 +4144,6 @@ impl Compressor {
                 .options
                 .drop_debugger
                 .then(|| ast.stmt_empty_statement(node.span(ast))),
-            StmtData::ImportDeclaration(import) => {
-                self.walk_import_decl(ast, import);
-                None
-            }
             StmtData::ExportNamedDeclaration(export) => {
                 self.walk_export_named_decl(ast, export);
                 None
@@ -4652,24 +4635,6 @@ impl Compressor {
 
     #[cold]
     #[inline(never)]
-    fn walk_import_decl(&mut self, ast: &mut Ast<'_>, import: ImportDeclaration) {
-        for slot in import.specifiers(ast).iter() {
-            match ast.import_declaration_specifier_data(ast.get_node_in_sub_range(slot)) {
-                ImportDeclarationSpecifierData::ImportSpecifier(spec) => {
-                    self.rename_binding_identifier(ast, spec.local(ast));
-                }
-                ImportDeclarationSpecifierData::ImportDefaultSpecifier(spec) => {
-                    self.rename_binding_identifier(ast, spec.local(ast));
-                }
-                ImportDeclarationSpecifierData::ImportNamespaceSpecifier(spec) => {
-                    self.rename_binding_identifier(ast, spec.local(ast));
-                }
-            }
-        }
-    }
-
-    #[cold]
-    #[inline(never)]
     fn walk_export_named_decl(&mut self, ast: &mut Ast<'_>, export: ExportNamedDeclaration) {
         if let Some(decl) = export.declaration(ast) {
             self.walk_decl(ast, decl);
@@ -4714,7 +4679,6 @@ impl Compressor {
         match ast.decl_data(declaration) {
             DeclData::TsFunction(ts_fn) => self.walk_ts_function(ast, ts_fn),
             DeclData::TsEnumDeclaration(ts_enum) => {
-                self.rename_binding_identifier(ast, ts_enum.id(ast));
                 for slot in ts_enum.body(ast).members(ast).iter() {
                     let member = ast.get_node_in_sub_range(slot);
                     if let TsEnumMemberNameData::TemplateLiteral(template) =
@@ -4730,23 +4694,6 @@ impl Compressor {
                 }
             }
             DeclData::TsModuleDeclaration(module) => self.walk_ts_module_declaration(ast, module),
-            DeclData::TsImportEqualsDeclaration(import) => {
-                self.rename_binding_identifier(ast, import.id(ast));
-                if let TsModuleReferenceData::TsTypeName(name) =
-                    ast.ts_module_reference_data(import.module_reference(ast))
-                {
-                    match ast.ts_type_name_data(name) {
-                        TsTypeNameData::IdentifierReference(ident) => {
-                            if let Some(name) = self.rename(ident.node_id()) {
-                                ident.set_name(ast, name);
-                            }
-                        }
-                        TsTypeNameData::TsQualifiedName(qual) => {
-                            self.walk_ts_qualified_name(ast, qual);
-                        }
-                    }
-                }
-            }
             _ => {}
         }
     }
@@ -4754,22 +4701,12 @@ impl Compressor {
     #[cold]
     #[inline(never)]
     fn walk_ts_function(&mut self, ast: &mut Ast<'_>, ts_fn: TsFunction) {
-        if let Some(id) = ts_fn.id(ast) {
-            self.rename_binding_identifier(ast, id);
-        }
         self.walk_formal_parameters(ast, ts_fn.params(ast));
     }
 
     #[cold]
     #[inline(never)]
     fn walk_ts_module_declaration(&mut self, ast: &mut Ast<'_>, module: TsModuleDeclaration) {
-        match ast.ts_module_name_data(module.id(ast)) {
-            TsModuleNameData::BindingIdentifier(ident) => {
-                self.rename_binding_identifier(ast, ident);
-            }
-            TsModuleNameData::TsQualifiedName(qual) => self.walk_ts_qualified_name(ast, qual),
-            TsModuleNameData::StringLiteral(_) => {}
-        }
         if let Some(body) = module.body(ast) {
             match ast.ts_module_body_data(body) {
                 TsModuleBodyData::TsModuleBlock(block) => self.walk_stmt_list(ast, block.body(ast)),
@@ -4777,26 +4714,6 @@ impl Compressor {
                     self.walk_ts_module_declaration(ast, nested);
                 }
             }
-        }
-    }
-
-    #[cold]
-    #[inline(never)]
-    fn walk_ts_qualified_name(&mut self, ast: &mut Ast<'_>, qual: TsQualifiedName) {
-        match ast.ts_qualified_name_left_data(qual.left(ast)) {
-            TsQualifiedNameLeftData::IdentifierReference(ident) => {
-                if let Some(name) = self.rename(ident.node_id()) {
-                    ident.set_name(ast, name);
-                }
-            }
-            TsQualifiedNameLeftData::BindingIdentifier(ident) => {
-                self.rename_binding_identifier(ast, ident);
-            }
-            TsQualifiedNameLeftData::TsQualifiedName(nested) => {
-                self.walk_ts_qualified_name(ast, nested);
-            }
-            TsQualifiedNameLeftData::IdentifierName(_)
-            | TsQualifiedNameLeftData::ThisExpression(_) => {}
         }
     }
 
@@ -4899,9 +4816,6 @@ impl Compressor {
         self.function_flags = flags;
         let prev_derived_this = self.derived_this;
         self.derived_this = is_derived_ctor;
-        if let Some(id) = node.id(ast) {
-            self.rename_binding_identifier(ast, id);
-        }
         self.walk_formal_parameters(ast, node.params(ast));
         self.walk_function_body(ast, node.body(ast));
         self.exit_function_scope(hoisted_start);
@@ -4922,9 +4836,6 @@ impl Compressor {
         let decorators = class.decorators(ast);
         if !decorators.is_empty() {
             self.walk_decorators(ast, decorators);
-        }
-        if let Some(id) = class.id(ast) {
-            self.rename_binding_identifier(ast, id);
         }
         if let Some(super_class) = class.super_class(ast)
             && let Some(replacement) = self.traverse_expr(ast, super_class)
@@ -5100,9 +5011,7 @@ impl Compressor {
         pattern: FormalParameterPattern,
     ) {
         match ast.formal_parameter_pattern_data(pattern) {
-            FormalParameterPatternData::BindingIdentifier(ident) => {
-                self.rename_binding_identifier(ast, ident);
-            }
+            FormalParameterPatternData::BindingIdentifier(_) => {}
             FormalParameterPatternData::ArrayPattern(array) => {
                 self.walk_array_pattern(ast, array);
             }
@@ -5133,9 +5042,7 @@ impl Compressor {
     #[inline]
     fn walk_binding_pattern(&mut self, ast: &mut Ast<'_>, pattern: BindingPattern) {
         match ast.binding_pattern_data(pattern) {
-            BindingPatternData::BindingIdentifier(ident) => {
-                self.rename_binding_identifier(ast, ident);
-            }
+            BindingPatternData::BindingIdentifier(_) => {}
             BindingPatternData::SimpleAssignmentTarget(target) => {
                 self.walk_simple_assignment_target(ast, target);
             }
@@ -5220,11 +5127,7 @@ impl Compressor {
     #[inline]
     fn walk_simple_assignment_target(&mut self, ast: &mut Ast<'_>, target: SimpleAssignmentTarget) {
         match ast.simple_assignment_target_data(target) {
-            SimpleAssignmentTargetData::IdentifierReference(ident) => {
-                if let Some(name) = self.rename(ident.node_id()) {
-                    ident.set_name(ast, name);
-                }
-            }
+            SimpleAssignmentTargetData::IdentifierReference(_) => {}
             SimpleAssignmentTargetData::MemberExpression(member) => {
                 let object = member.object(ast);
                 if let Some(replacement) = self.traverse_expr(ast, object) {
@@ -5283,9 +5186,6 @@ impl Compressor {
                 let id = node.node_id();
                 if self.candidates.moved.use_nodes.contains(id) {
                     return self.walk_moved_function_use(ast, node, ident, id);
-                }
-                if let Some(name) = self.rename(id) {
-                    ident.set_name(ast, name);
                 }
                 if self.candidates.replaced.contains(id)
                     && let Some(replacement) = self.global(ast, node)
@@ -5376,9 +5276,6 @@ impl Compressor {
                     && let Some(&trimmed) = self.candidates.trimmed_args.get(&id)
                 {
                     parameters::trim_args(ast, call, trimmed);
-                }
-                if !self.options.pure_funcs.is_empty() && self.is_pure_call(ast, call) {
-                    self.pure_calls.insert(id);
                 }
                 if let Some(replacement) = self.traverse_expr(ast, callee) {
                     call.set_callee(ast, replacement);
@@ -5492,7 +5389,7 @@ impl Compressor {
                 let right = assignment.right(ast);
                 match ast.assignment_target_data(left) {
                     AssignmentTargetData::SimpleAssignmentTarget(target) => {
-                        if let SimpleAssignmentTargetData::IdentifierReference(ident) =
+                        if let SimpleAssignmentTargetData::IdentifierReference(_) =
                             ast.simple_assignment_target_data(target)
                         {
                             // Only an assignment to a name names the value.
@@ -5504,9 +5401,6 @@ impl Compressor {
                                     | AssignmentOperator::NullishAssign
                             ) {
                                 self.mark_naming_position(ast, right);
-                            }
-                            if let Some(name) = self.rename(ident.node_id()) {
-                                ident.set_name(ast, name);
                             }
                         } else {
                             self.walk_simple_assignment_target(ast, target);
@@ -5729,9 +5623,6 @@ impl Compressor {
                 self.set_node_flag(function.node_id(), NAMING_POSITION);
             }
             return Some(self.traverse_expr(ast, function).unwrap_or(function));
-        }
-        if let Some(name) = self.rename(id) {
-            ident.set_name(ast, name);
         }
         if self.candidates.replaced.contains(id)
             && let Some(replacement) = self.global(ast, node)

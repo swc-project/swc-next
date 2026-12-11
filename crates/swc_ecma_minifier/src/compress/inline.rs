@@ -1263,18 +1263,33 @@ fn exposes_identity(
 /// `await`, sorted.
 fn await_names(ast: &Ast<'_>, context: &Context<'_, '_>) -> Vec<u32> {
     let (semantic, renames, order) = (context.semantic, context.renames, context.order);
-    let await_slot = renames.names.iter().position(|name| name == "await");
+    let await_slot = renames
+        .names
+        .iter()
+        .position(|&name| name.len() == 5 && ast.get_utf8(name) == "await");
     let mut starts: Vec<u32> = Vec::new();
     for entry in semantic.iter_references() {
         let reference = entry.reference;
         let is_await = match await_slot {
             None => {
-                ast.get_utf8(reference.name).as_bytes() == b"await"
-                    && renames.slot(reference.node).is_none()
+                reference.name.len() == 5
+                    && ast.get_utf8(reference.name).as_bytes() == b"await"
+                    && match reference.resolution() {
+                        NameResolution::Resolved(symbol) => renames.symbol_slot(symbol).is_none(),
+                        _ => true,
+                    }
             }
-            Some(slot) => match renames.slot(reference.node) {
-                Some(node_slot) => node_slot == slot,
-                None => ast.get_utf8(reference.name).as_bytes() == b"await",
+            Some(slot) => match reference.resolution() {
+                NameResolution::Resolved(symbol) => match renames.symbol_slot(symbol) {
+                    Some(node_slot) => node_slot == slot,
+                    None => {
+                        reference.name.len() == 5
+                            && ast.get_utf8(reference.name).as_bytes() == b"await"
+                    }
+                },
+                _ => {
+                    reference.name.len() == 5 && ast.get_utf8(reference.name).as_bytes() == b"await"
+                }
             },
         };
         if is_await {
@@ -1282,19 +1297,23 @@ fn await_names(ast: &Ast<'_>, context: &Context<'_, '_>) -> Vec<u32> {
         }
     }
     for entry in semantic.iter_symbols() {
-        let name = ast.get_wtf8(entry.symbol.name).as_bytes();
-        if await_slot.is_none() && name != b"await" {
-            continue;
-        }
-        for declaration in semantic.declarations(entry.id) {
-            let is_await = match await_slot {
-                None => renames.slot(declaration.node).is_none(),
-                Some(slot) => match renames.slot(declaration.node) {
-                    Some(node_slot) => node_slot == slot,
-                    None => name == b"await",
-                },
-            };
-            if is_await {
+        let sym_slot = renames.symbol_slot(entry.id);
+        let is_await = match await_slot {
+            None => {
+                sym_slot.is_none()
+                    && entry.symbol.name.len() == 5
+                    && ast.get_wtf8(entry.symbol.name).as_bytes() == b"await"
+            }
+            Some(slot) => match sym_slot {
+                Some(sym_slot) => sym_slot == slot,
+                None => {
+                    entry.symbol.name.len() == 5
+                        && ast.get_wtf8(entry.symbol.name).as_bytes() == b"await"
+                }
+            },
+        };
+        if is_await {
+            for declaration in semantic.declarations(entry.id) {
                 starts.push(order.extent(declaration.node).start);
             }
         }
@@ -1646,10 +1665,10 @@ impl<'a> ScopeCache<'a> {
         let mut single: Option<(&'a [u8], ScopeBindings)> = None;
         let mut map: Option<FxHashMap<&'a [u8], ScopeBindings>> = None;
         for symbol in semantic.bindings(scope).chain(own_name) {
-            let symbol_data = semantic.symbol(symbol);
-            let original = ast.get_wtf8(symbol_data.name).as_bytes();
-            let declaration = semantic.declaration(symbol_data.declaration);
-            let name = printed(renames, declaration.node, original);
+            let name = match renames.symbol_slot(symbol) {
+                Some(slot) => ast.get_utf8(renames.names[slot]).as_bytes(),
+                None => ast.get_wtf8(semantic.symbol(symbol).name).as_bytes(),
+            };
             len_mask |= 1u64 << name.len().min(63);
             if let Some(map) = &mut map {
                 map.entry(name)
@@ -1946,7 +1965,7 @@ impl<'a> ShadowContext<'a> {
                                 }
                                 .map_or_else(
                                     || ast.get_utf8(reference.name).as_bytes(),
-                                    |slot| renames.names[slot].as_bytes(),
+                                    |slot| ast.get_utf8(renames.names[slot]).as_bytes(),
                                 );
                                 let blocker = binding(name)?;
                                 let is_shadowed = if single_extent
@@ -1984,12 +2003,4 @@ struct Shadow {
     extent: usize,
     /// The index of the reference in the sorted references.
     reference: usize,
-}
-
-/// The name of a binding or reference node as it is printed.
-fn printed<'a>(renames: &'a Renames, node: NodeId, original: &'a [u8]) -> &'a [u8] {
-    match renames.slot(node) {
-        Some(slot) => renames.names[slot].as_bytes(),
-        None => original,
-    }
 }
