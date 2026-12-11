@@ -14,12 +14,10 @@
 //! return 1;
 //! ```
 
-use std::ops::Range;
-
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
     Ast, BindingIdentifier, BindingPattern, BindingPatternData, DeclData, Expr, ExprData, GetSpan,
-    NodeId, Span, Stmt, StmtData, VariableDeclaration, VariableDeclarator, VariableKind,
+    Span, Stmt, StmtData, VariableDeclaration, VariableDeclarator, VariableKind,
 };
 
 use super::value::skip_parentheses;
@@ -32,28 +30,6 @@ pub(super) enum Hoisted {
     /// mode and on conflicting lexical names, so branches that contain one
     /// are kept.
     Function,
-}
-
-/// An open `if`, `while`, or `for` statement.
-pub(super) struct Branch {
-    /// Index of the statement's first entry in the hoisted list.
-    pub(super) start: usize,
-    /// The `else` statement of an `if`.
-    pub(super) alternate: Option<NodeId>,
-    /// Index of the alternate's first entry, set when it is entered.
-    pub(super) middle: Option<usize>,
-}
-
-impl Branch {
-    /// Entries in the consequent of an `if`, or in the body of a loop.
-    pub(super) fn consequent(&self, end: usize) -> Range<usize> {
-        self.start..self.middle.unwrap_or(end)
-    }
-
-    /// Entries in the alternate of an `if`.
-    pub(super) fn alternate(&self, end: usize) -> Range<usize> {
-        self.middle.unwrap_or(end)..end
-    }
 }
 
 /// Returns the bindings that the `var` declarations in `entries` introduce,

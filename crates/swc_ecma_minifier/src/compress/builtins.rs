@@ -118,10 +118,24 @@ impl Compressor {
     #[inline]
     fn constructor(&self, ast: &Ast<'_>, callee: Expr) -> Option<usize> {
         let callee = skip_parentheses(ast, callee);
-        if !matches!(ast.expr_data(callee), ExprData::IdentifierReference(_)) {
+        let ExprData::IdentifierReference(ident) = ast.expr_data(callee) else {
+            return None;
+        };
+        if !self.candidates.constructors.contains(callee.node_id()) {
             return None;
         }
-        self.candidates.constructors.get(&callee.node_id()).copied()
+        constructor_index(ast.get_utf8(ident.name(ast)).as_bytes())
+    }
+
+    #[inline]
+    fn is_object_constructor(&self, ast: &Ast<'_>, callee: Expr) -> bool {
+        let callee = skip_parentheses(ast, callee);
+        let ExprData::IdentifierReference(ident) = ast.expr_data(callee) else {
+            return false;
+        };
+        self.candidates.constructors.contains(callee.node_id())
+            && ident.name(ast).len() == 6
+            && ast.get_utf8(ident.name(ast)) == "Object"
     }
 
     /// Simplifies a `new` expression on an unshadowed global constructor from
@@ -132,9 +146,6 @@ impl Compressor {
         node: Expr,
         new: NewExpression,
     ) -> Option<Expr> {
-        if self.candidates.constructors.is_empty() {
-            return None;
-        }
         let callee = new.callee(ast);
         let index = self.constructor(ast, callee)?;
         if index == ARRAY
@@ -174,14 +185,16 @@ impl Compressor {
         node: Expr,
         call: CallExpression,
     ) -> Option<Expr> {
-        if self.candidates.constructors.is_empty() || call.optional(ast) {
+        if call.optional(ast) {
             return None;
         }
         let callee = call.callee(ast);
         let inner = skip_parentheses(ast, callee);
         match ast.expr_data(inner) {
-            ExprData::IdentifierReference(_) => {
-                if self.candidates.constructors.get(&inner.node_id()) == Some(&ARRAY)
+            ExprData::IdentifierReference(ident) => {
+                if self.candidates.constructors.contains(inner.node_id())
+                    && ident.name(ast).len() == 5
+                    && ast.get_utf8(ident.name(ast)) == "Array"
                     && call.type_arguments(ast).is_none()
                 {
                     return array_literal(ast, node.span(ast), call.arguments(ast));
@@ -191,12 +204,25 @@ impl Compressor {
             ExprData::CallExpression(_) => {}
             _ => return None,
         }
+        self.unwrap_object_call(ast, call, callee, inner);
+        None
+    }
+
+    /// Unwraps `Object(expr)(...)` indirect calls into `(0, expr)(...)` (or
+    /// `expr(...)`).
+    pub(super) fn unwrap_object_call(
+        &self,
+        ast: &mut Ast<'_>,
+        call: CallExpression,
+        callee: Expr,
+        inner: Expr,
+    ) {
         let mut target = inner;
         let mut unwrapped = false;
         while let ExprData::CallExpression(inner) = ast.expr_data(skip_parentheses(ast, target)) {
             if inner.optional(ast)
                 || inner.type_arguments(ast).is_some()
-                || self.constructor(ast, inner.callee(ast)) != Some(OBJECT)
+                || !self.is_object_constructor(ast, inner.callee(ast))
             {
                 break;
             }
@@ -215,7 +241,6 @@ impl Compressor {
             };
             call.set_callee(ast, replacement);
         }
-        None
     }
 }
 
@@ -247,7 +272,11 @@ fn is_zero_typed_array_length(ast: &Ast<'_>, arguments: SubRange<Argument>) -> b
 
 /// Replaces `Array(...)` / `new Array(...)` arguments with an equivalent array
 /// literal when safe and shorter.
-fn array_literal(ast: &mut Ast<'_>, span: Span, arguments: SubRange<Argument>) -> Option<Expr> {
+pub(super) fn array_literal(
+    ast: &mut Ast<'_>,
+    span: Span,
+    arguments: SubRange<Argument>,
+) -> Option<Expr> {
     match arguments.len() {
         0 => Some(ast.expr_array_expression(span, SubRange::empty())),
         1 => {

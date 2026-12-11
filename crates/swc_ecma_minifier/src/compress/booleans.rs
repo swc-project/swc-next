@@ -31,16 +31,27 @@ use super::{
     value::{Value, skip_parentheses},
 };
 
-/// Bits of `Compressor::contexts`.
+/// Bits of `Compressor::node_flags`.
 pub(super) type Flags = u8;
 /// Only the truthiness of the value is used.
-pub(super) const TRUTHY: Flags = 1;
+pub(super) const TRUTHY: Flags = 1 << 0;
 /// The value is not used.
-pub(super) const UNUSED: Flags = 2;
+pub(super) const UNUSED: Flags = 1 << 1;
 /// A truthiness position where `a || b` needs parentheses.
-pub(super) const AND_OPERAND: Flags = 4;
+pub(super) const AND_OPERAND: Flags = 1 << 2;
 /// The operand of `!`.
-pub(super) const NEGATED: Flags = 8;
+pub(super) const NEGATED: Flags = 1 << 3;
+/// Mask for the lower 4 context bits.
+const CONTEXT_MASK: Flags = 0x0F;
+/// Conditional, logical, sequence, or inlined call in a callee, tag, `delete`,
+/// or `typeof` position where a reference keeps its receiver.
+pub(super) const REFERENCE_POSITION: Flags = 1 << 4;
+/// Member expression used as a callee, tag, or `delete` operand.
+pub(super) const KEPT_MEMBER: Flags = 1 << 5;
+/// Member expression used as a `typeof` operand.
+pub(super) const TYPEOF_MEMBER: Flags = 1 << 6;
+/// Value in a position that gives its name to an anonymous function or class.
+pub(super) const NAMING_POSITION: Flags = 1 << 7;
 
 /// How the value of an expression is used.
 #[derive(Clone, Copy, Default)]
@@ -179,18 +190,18 @@ const UNBOUNDED: i32 = i32::MAX / 4;
 impl Compressor {
     #[inline]
     fn context_flags(&self, id: NodeId) -> Flags {
-        self.contexts.get(id.index()).copied().unwrap_or(0)
+        self.node_flags.get(id.index()).copied().unwrap_or(0) & CONTEXT_MASK
     }
 
     /// Returns and clears the context flags recorded for `id`.
     #[inline]
     pub(super) fn take_context_flags(&mut self, id: NodeId) -> Flags {
-        let Some(slot) = self.contexts.get_mut(id.index()) else {
+        let Some(slot) = self.node_flags.get_mut(id.index()) else {
             return 0;
         };
-        let flags = *slot;
+        let flags = *slot & CONTEXT_MASK;
         if flags != 0 {
-            *slot = 0;
+            *slot &= !CONTEXT_MASK;
         }
         flags
     }
@@ -281,11 +292,7 @@ impl Compressor {
             _ => false,
         };
         if markable {
-            let index = expr.node_id().index();
-            if index >= self.contexts.len() {
-                self.contexts.resize(index + 1, 0);
-            }
-            self.contexts[index] |= flags;
+            self.set_node_flag(expr.node_id(), flags);
         }
     }
 

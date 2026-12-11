@@ -146,7 +146,7 @@ impl Compressor {
         let ExprData::SequenceExpression(sequence) = ast.expr_data(node) else {
             return None;
         };
-        let reference_position = self.reference_positions.remove(node.node_id());
+        let reference_position = self.take_node_flag(node.node_id(), booleans::REFERENCE_POSITION);
         let items: Vec<_> = sequence
             .expressions(ast)
             .iter()
