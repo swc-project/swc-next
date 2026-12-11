@@ -2685,7 +2685,16 @@ impl Compressor {
             data = ast.expr_data(expr);
         }
         let marked = match data {
-            ExprData::ConditionalExpression(_) | ExprData::LogicalExpression(_) => {
+            ExprData::ConditionalExpression(_) => {
+                self.options.dead_code
+                    || self.options.conditionals
+                    || !self.candidates.nullish_rewrites.is_empty()
+                        && self
+                            .candidates
+                            .nullish_rewrites
+                            .contains_key(&expr.node_id())
+            }
+            ExprData::LogicalExpression(_) => {
                 self.options.dead_code
                     || !self.candidates.nullish_rewrites.is_empty()
                         && self
@@ -2714,7 +2723,18 @@ impl Compressor {
     ) {
         let flag = match data {
             ExprData::MemberExpression(_) if self.options.evaluate => member_flag,
-            ExprData::ConditionalExpression(_) | ExprData::LogicalExpression(_)
+            ExprData::ConditionalExpression(_)
+                if self.options.dead_code
+                    || self.options.conditionals
+                    || (!self.candidates.nullish_rewrites.is_empty()
+                        && self
+                            .candidates
+                            .nullish_rewrites
+                            .contains_key(&expr.node_id())) =>
+            {
+                REFERENCE_POSITION
+            }
+            ExprData::LogicalExpression(_)
                 if self.options.dead_code
                     || (!self.candidates.nullish_rewrites.is_empty()
                         && self
@@ -8348,5 +8368,52 @@ mod tests {
         let input = "function f(value){return { n: value, value };}";
         let output = minify_stable(input, &mangle_only);
         assert_eq!(output, "function f(n){return{n:n,value:n}}");
+    }
+
+    #[test]
+    fn throw_conditionals_tail_void_and_computed_member_ternary() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable(
+            "function f(a){if(a)throw Error('a');else throw Error('b')}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(a){throw a?Error(\"a\"):Error(\"b\")}");
+
+        let output = minify_stable("function f(a){if(a)throw x;throw y}", &no_mangle);
+        assert_eq!(output, "function f(a){throw a?x:y}");
+
+        let output = minify_stable("function f(){return void side()}", &no_mangle);
+        assert_eq!(output, "function f(){side()}");
+
+        let output = minify_stable("async function* f(){return void side()}", &no_mangle);
+        assert_eq!(output, "async function*f(){return void side()}");
+
+        let output = minify_stable(
+            "function f(c,i,j){const x=get();return c?x[i]:x[j]}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c,i,j){return get()[c?i:j]}");
+
+        let output = minify_stable("function f(c,i,j){return c?this[i]:this[j]}", &no_mangle);
+        assert_eq!(output, "function f(c,i,j){return this[c?i:j]}");
+
+        let output = minify_stable(
+            "function f(c,i,j){const x=get();return (c?x[i]:x[j])()}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function f(c,i,j){let x=get();return(c?x[i]:x[j])()}"
+        );
+
+        let output = minify_stable(
+            "function f(c,i,j){const x=get();return delete (c?x[i]:x[j])}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function f(c,i,j){let x=get();return delete(c?x[i]:x[j])}"
+        );
     }
 }

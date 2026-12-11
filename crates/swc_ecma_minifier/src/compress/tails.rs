@@ -18,7 +18,8 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, Expr, GetSpan, LogicalOperator, NodeId, Span, Stmt, StmtData, SubRange, UnaryOperator,
+    Ast, Expr, ExprData, GetSpan, LogicalOperator, NodeId, Span, Stmt, StmtData, SubRange,
+    UnaryOperator,
 };
 
 use super::{
@@ -27,6 +28,7 @@ use super::{
     conditionals::{chain, conditional},
     dead_code::is_lexical,
     equiv, statements, undefined,
+    value::skip_parentheses,
 };
 use crate::id_set::IdSet;
 
@@ -205,6 +207,22 @@ impl Compressor {
         let span = statement.span(ast);
         match ast.stmt_data(statement) {
             _ if jump.is(ast, statement) => Some(ast.stmt_empty_statement(span)),
+            StmtData::ReturnStatement(ret)
+                if jump == Jump::Return
+                    && !self.async_generator()
+                    && let Some(arg) = ret.argument(ast)
+                    && let ExprData::UnaryExpression(unary) =
+                        ast.expr_data(skip_parentheses(ast, arg))
+                    && unary.operator(ast) == UnaryOperator::Void =>
+            {
+                let expr = unary.argument(ast);
+                let stmt = ast.stmt_expression_statement(span, expr);
+                Some(if self.options.side_effects || self.options.negate_iife {
+                    self.drop_statement_values(ast, stmt).unwrap_or(stmt)
+                } else {
+                    stmt
+                })
+            }
             StmtData::BlockStatement(block) => {
                 let mut statements = Vec::new();
                 self.flatten_held_blocks(ast, block.body(ast), &mut statements);
