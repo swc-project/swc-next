@@ -16,9 +16,9 @@
 
 use swc_next_ecma_ast::{
     Argument, ArgumentData, AssignmentTarget, AssignmentTargetData, Ast, Expr, ExprData,
-    LabelIdentifier, MemberExpression, NodeId, NodeKindData, ObjectPropertyKindData, PropertyKey,
-    PropertyKeyData, SimpleAssignmentTarget, SimpleAssignmentTargetData, Stmt, StmtData, SubRange,
-    Visit, VisitWith,
+    IdentifierReference, LabelIdentifier, MemberExpression, NodeId, ObjectPropertyKindData,
+    PropertyKey, PropertyKeyData, SimpleAssignmentTarget, SimpleAssignmentTargetData, Stmt,
+    StmtData, SubRange, Visit, VisitWith,
 };
 
 use super::{booleans::RemovedReads, value::skip_parentheses};
@@ -365,16 +365,17 @@ struct ReadCollector<'a, 'b> {
 }
 
 impl<'a> Visit<'a> for ReadCollector<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
     fn ast(&self) -> &Ast<'a> {
         self.ast
     }
 
-    fn enter_node(&mut self, node: NodeKindData) {
-        if let NodeKindData::IdentifierReference(reference) = node {
-            let id = reference.node_id();
-            if self.local_references.contains(id) {
-                self.removed.push(id);
-            }
+    #[inline]
+    fn visit_identifier_reference(&mut self, reference: IdentifierReference) {
+        let id = reference.node_id();
+        if self.local_references.contains(id) {
+            self.removed.push(id);
         }
     }
 }

@@ -18,9 +18,9 @@ use swc_next_ecma_ast::{
     BindingIdentifier, BindingPattern, CallExpression, Class, ClassElement, ClassElementData, Decl,
     Expr, ExprData, FormalParameterItem, FormalParameterItemData, FormalParameterKind,
     FormalParameterPatternData, FormalParameters, Function, FunctionBody, FunctionType,
-    IdentifierReference, NodeId, NodeKindData, ObjectProperty, ObjectPropertyKind, PropertyKey,
-    ScopeId, Span, Stmt, StmtData, SubRange, TraverseAction, TraverseMut, TraverseMutCtx,
-    TraverseMutWith, UnaryOperator, Visit, VisitWith,
+    IdentifierReference, MetaProperty, NodeId, NodeKindData, ObjectProperty, ObjectPropertyKind,
+    PropertyKey, ScopeId, Span, Stmt, StmtData, SubRange, Super, ThisExpression, TraverseAction,
+    TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryOperator, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
 
@@ -941,26 +941,79 @@ impl<'a> Visit<'a> for InlineContext<'a, '_> {
         }
     }
 
-    fn enter_node(&mut self, node: NodeKindData) {
+    #[inline]
+    fn visit_stmt(&mut self, node: Stmt) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_expr(&mut self, node: Expr) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_this_expression(&mut self, _node: ThisExpression) {
+        if self.own_context {
+            self.found = true;
+        }
+    }
+
+    #[inline]
+    fn visit_super(&mut self, _node: Super) {
+        if self.own_context {
+            self.found = true;
+        }
+    }
+
+    #[inline]
+    fn visit_meta_property(&mut self, _node: MetaProperty) {
+        if self.own_context {
+            self.found = true;
+        }
+    }
+
+    #[inline]
+    fn visit_call_expression(&mut self, call: CallExpression) {
         if self.found {
             return;
         }
-        self.found = match node {
-            NodeKindData::ThisExpression(_)
-            | NodeKindData::Super(_)
-            | NodeKindData::MetaProperty(_) => self.own_context,
-            NodeKindData::CallExpression(call) => {
-                crate::dynamic::direct_eval(self.ast, call).is_some()
+        if crate::dynamic::direct_eval(self.ast, call).is_some() {
+            self.found = true;
+            return;
+        }
+        call.visit_children_with(self);
+    }
+
+    #[inline]
+    fn visit_identifier_reference(&mut self, reference: IdentifierReference) {
+        if self.found {
+            return;
+        }
+        let name = reference.name(self.ast);
+        match name.len() {
+            5 if matches!(self.ast.get_utf8(name), "await" | "yield") => {
+                self.found = true;
             }
-            NodeKindData::IdentifierReference(reference) => {
-                let name = self.ast.get_utf8(reference.name(self.ast));
-                matches!(name, "await" | "yield") || (self.own_context && name == "arguments")
+            9 if self.own_context && self.ast.get_utf8(name) == "arguments" => {
+                self.found = true;
             }
-            NodeKindData::BindingIdentifier(binding) => {
-                matches!(self.ast.get_utf8(binding.name(self.ast)), "await" | "yield")
-            }
-            _ => false,
-        };
+            _ => {}
+        }
+    }
+
+    #[inline]
+    fn visit_binding_identifier(&mut self, binding: BindingIdentifier) {
+        if self.found {
+            return;
+        }
+        let name = binding.name(self.ast);
+        if name.len() == 5 && matches!(self.ast.get_utf8(name), "await" | "yield") {
+            self.found = true;
+        }
     }
 }
 

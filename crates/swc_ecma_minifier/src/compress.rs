@@ -1614,9 +1614,6 @@ fn redeclares_catch_param(
     struct Redeclaration<'a, 'b> {
         ast: &'b Ast<'a>,
         name: &'b [u8],
-        /// The functions and classes around the current node, whose `var`
-        /// declarations declare their own bindings.
-        depth: usize,
         found: bool,
     }
     /// Finds a binding of the name, also in a pattern, as `{ a: e }`.
@@ -1626,13 +1623,22 @@ fn redeclares_catch_param(
         found: bool,
     }
     impl<'a> Visit<'a> for Binds<'a, '_> {
+        const VISIT_TS_TYPES: bool = false;
+
         fn ast(&self) -> &Ast<'a> {
             self.ast
         }
 
-        fn enter_node(&mut self, node: NodeKindData) {
-            if let NodeKindData::BindingIdentifier(binding) = node {
-                self.found |= self.ast.get_utf8(binding.name(self.ast)).as_bytes() == self.name;
+        #[inline]
+        fn visit_binding_identifier(&mut self, binding: BindingIdentifier) {
+            if self.found {
+                return;
+            }
+            let sym = binding.name(self.ast);
+            if sym.len() as usize == self.name.len()
+                && self.ast.get_utf8(sym).as_bytes() == self.name
+            {
+                self.found = true;
             }
         }
     }
@@ -1654,8 +1660,7 @@ fn redeclares_catch_param(
             declaration: VariableDeclaration,
             writes: impl Fn(VariableDeclarator) -> bool,
         ) -> bool {
-            self.depth == 0
-                && declaration.kind(self.ast) == VariableKind::Var
+            declaration.kind(self.ast) == VariableKind::Var
                 && declaration.declarators(self.ast).iter().any(|id| {
                     let declarator = self.ast.get_node_in_sub_range(id);
                     writes(declarator) && self.declares(declarator)
@@ -1663,43 +1668,64 @@ fn redeclares_catch_param(
         }
     }
     impl<'a> Visit<'a> for Redeclaration<'a, '_> {
+        const VISIT_TS_TYPES: bool = false;
+
         fn ast(&self) -> &Ast<'a> {
             self.ast
         }
 
-        fn enter_node(&mut self, node: NodeKindData) {
-            let left = match node {
-                NodeKindData::Function(_)
-                | NodeKindData::ArrowFunctionExpression(_)
-                | NodeKindData::Class(_) => {
-                    self.depth += 1;
-                    return;
-                }
-                NodeKindData::VariableDeclaration(declaration) => {
-                    let ast = self.ast;
-                    self.found |=
-                        self.declares_in(declaration, |declarator| declarator.init(ast).is_some());
-                    return;
-                }
-                NodeKindData::ForInStatement(statement) => statement.left(self.ast),
-                NodeKindData::ForOfStatement(statement) => statement.left(self.ast),
-                _ => return,
-            };
-            if let ForStatementLeftData::VariableDeclaration(declaration) =
-                self.ast.for_statement_left_data(left)
-            {
-                self.found |= self.declares_in(declaration, |_| true);
+        #[inline]
+        fn visit_stmt(&mut self, node: Stmt) {
+            if !self.found {
+                node.visit_children_with(self);
             }
         }
 
-        fn leave_node(&mut self, node: NodeKindData) {
-            if matches!(
-                node,
-                NodeKindData::Function(_)
-                    | NodeKindData::ArrowFunctionExpression(_)
-                    | NodeKindData::Class(_)
-            ) {
-                self.depth -= 1;
+        #[inline]
+        fn visit_expr(&mut self, _node: Expr) {}
+
+        #[inline]
+        fn visit_function(&mut self, _node: Function) {}
+
+        #[inline]
+        fn visit_arrow_function_expression(&mut self, _node: ArrowFunctionExpression) {}
+
+        #[inline]
+        fn visit_class(&mut self, _node: Class) {}
+
+        fn visit_variable_declaration(&mut self, declaration: VariableDeclaration) {
+            if !self.found {
+                let ast = self.ast;
+                self.found =
+                    self.declares_in(declaration, |declarator| declarator.init(ast).is_some());
+            }
+        }
+
+        fn visit_for_in_statement(&mut self, statement: ForInStatement) {
+            if self.found {
+                return;
+            }
+            if let ForStatementLeftData::VariableDeclaration(declaration) =
+                self.ast.for_statement_left_data(statement.left(self.ast))
+            {
+                self.found = self.declares_in(declaration, |_| true);
+            }
+            if !self.found {
+                statement.body(self.ast).visit_with(self);
+            }
+        }
+
+        fn visit_for_of_statement(&mut self, statement: ForOfStatement) {
+            if self.found {
+                return;
+            }
+            if let ForStatementLeftData::VariableDeclaration(declaration) =
+                self.ast.for_statement_left_data(statement.left(self.ast))
+            {
+                self.found = self.declares_in(declaration, |_| true);
+            }
+            if !self.found {
+                statement.body(self.ast).visit_with(self);
             }
         }
     }
@@ -1712,7 +1738,6 @@ fn redeclares_catch_param(
     let mut finder = Redeclaration {
         ast,
         name: name.as_bytes(),
-        depth: 0,
         found: false,
     };
     clause.body(ast).visit_with(&mut finder);
@@ -2025,28 +2050,69 @@ impl<'a> Visit<'a> for ArrowContext<'a, '_> {
         }
     }
 
-    fn enter_node(&mut self, node: NodeKindData) {
+    #[inline]
+    fn visit_stmt(&mut self, node: Stmt) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_expr(&mut self, node: Expr) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_this_expression(&mut self, _node: ThisExpression) {
+        self.found = true;
+    }
+
+    #[inline]
+    fn visit_super(&mut self, _node: Super) {
+        self.found = true;
+    }
+
+    #[inline]
+    fn visit_meta_property(&mut self, _node: MetaProperty) {
+        self.found = true;
+    }
+
+    #[inline]
+    fn visit_call_expression(&mut self, call: CallExpression) {
         if self.found {
             return;
         }
-        self.found = match node {
-            NodeKindData::ThisExpression(_)
-            | NodeKindData::Super(_)
-            | NodeKindData::MetaProperty(_) => true,
-            NodeKindData::CallExpression(call) => {
-                crate::dynamic::direct_eval(self.ast, call).is_some()
-            }
-            NodeKindData::IdentifierReference(reference) => {
-                matches!(
-                    self.ast.get_utf8(reference.name(self.ast)),
-                    "arguments" | "await" | "yield"
-                )
-            }
-            NodeKindData::BindingIdentifier(binding) => {
-                matches!(self.ast.get_utf8(binding.name(self.ast)), "await" | "yield")
-            }
-            _ => false,
-        };
+        if crate::dynamic::direct_eval(self.ast, call).is_some() {
+            self.found = true;
+            return;
+        }
+        call.visit_children_with(self);
+    }
+
+    #[inline]
+    fn visit_identifier_reference(&mut self, reference: IdentifierReference) {
+        if self.found {
+            return;
+        }
+        let name = reference.name(self.ast);
+        if matches!(name.len(), 5 | 9)
+            && matches!(self.ast.get_utf8(name), "arguments" | "await" | "yield")
+        {
+            self.found = true;
+        }
+    }
+
+    #[inline]
+    fn visit_binding_identifier(&mut self, binding: BindingIdentifier) {
+        if self.found {
+            return;
+        }
+        let name = binding.name(self.ast);
+        if name.len() == 5 && matches!(self.ast.get_utf8(name), "await" | "yield") {
+            self.found = true;
+        }
     }
 }
 
@@ -5890,9 +5956,20 @@ impl Compressor {
     /// `new.target`, direct `eval`, `await`/`yield` names, or duplicate
     /// parameter names (`#1349`).
     fn iife_to_arrow(&mut self, ast: &mut Ast<'_>, call: CallExpression) {
-        let callee = skip_parentheses(ast, call.callee(ast));
-        let ExprData::Function(function) = ast.expr_data(callee) else {
+        let mut callee = call.callee(ast);
+        let mut kind = ast.node_kind(callee.node_id());
+        while kind == NodeKind::ParenthesizedExpression {
+            let ExprData::ParenthesizedExpression(parenthesized) = ast.expr_data(callee) else {
+                unreachable!();
+            };
+            callee = parenthesized.expression(ast);
+            kind = ast.node_kind(callee.node_id());
+        }
+        if kind != NodeKind::Function {
             return;
+        }
+        let ExprData::Function(function) = ast.expr_data(callee) else {
+            unreachable!();
         };
         if function.id(ast).is_some()
             || function.generator(ast)

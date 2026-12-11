@@ -21,8 +21,8 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, ClassBody, ClassElementData, ExprData, NodeKindData, PrivateIdentifier, PropertyKey,
-    PropertyKeyData, Visit, VisitWith,
+    Ast, CallExpression, ClassBody, ClassElementData, ExprData, NodeKindData, PrivateIdentifier,
+    PropertyKey, PropertyKeyData, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{Semantic, scope::ScopeKind};
 
@@ -209,45 +209,43 @@ fn private_key(ast: &Ast<'_>, key: PropertyKey) -> Option<Vec<u8>> {
 }
 
 impl<'a> Visit<'a> for Collector<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
     fn ast(&self) -> &Ast<'a> {
         self.ast
     }
 
-    fn enter_node(&mut self, node: NodeKindData) {
-        match node {
-            NodeKindData::ClassBody(body) => {
-                let names = self.declared(body);
-                self.classes.push(Class {
-                    parent: self.stack.last().copied(),
-                    names,
-                });
-                self.stack.push(self.classes.len() - 1);
+    fn visit_class_body(&mut self, body: ClassBody) {
+        let names = self.declared(body);
+        self.classes.push(Class {
+            parent: self.stack.last().copied(),
+            names,
+        });
+        self.stack.push(self.classes.len() - 1);
+        body.visit_children_with(self);
+        self.stack.pop();
+    }
+
+    fn visit_private_identifier(&mut self, identifier: PrivateIdentifier) {
+        let name = self.ast.get_utf8(identifier.name(self.ast)).as_bytes();
+        for &class in self.stack.iter().rev() {
+            if let Some(index) = self.classes[class]
+                .names
+                .iter()
+                .position(|(declared, _)| declared.as_slice() == name)
+            {
+                self.classes[class].names[index].1 += 1;
+                self.uses.push((identifier, class, index));
+                break;
             }
-            NodeKindData::PrivateIdentifier(identifier) => {
-                let name = self.ast.get_utf8(identifier.name(self.ast)).as_bytes();
-                for &class in self.stack.iter().rev() {
-                    if let Some(index) = self.classes[class]
-                        .names
-                        .iter()
-                        .position(|(declared, _)| declared.as_slice() == name)
-                    {
-                        self.classes[class].names[index].1 += 1;
-                        self.uses.push((identifier, class, index));
-                        break;
-                    }
-                }
-            }
-            NodeKindData::CallExpression(call) if !self.stack.is_empty() => {
-                self.eval |= crate::dynamic::direct_eval(self.ast, call).is_some();
-            }
-            _ => {}
         }
     }
 
-    fn leave_node(&mut self, node: NodeKindData) {
-        if let NodeKindData::ClassBody(_) = node {
-            self.stack.pop();
+    fn visit_call_expression(&mut self, call: CallExpression) {
+        if !self.stack.is_empty() {
+            self.eval |= crate::dynamic::direct_eval(self.ast, call).is_some();
         }
+        call.visit_children_with(self);
     }
 }
 
