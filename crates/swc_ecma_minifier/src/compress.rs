@@ -6055,8 +6055,13 @@ impl Compressor {
         } else {
             None
         };
-        removed
-            .or_else(|| self.logical_assignment(ast, logical))
+        if let Some(removed) = removed {
+            return Some(removed);
+        }
+        if self.options.booleans || self.options.conditionals {
+            flatten_logical_right(ast, logical);
+        }
+        self.logical_assignment(ast, logical)
             .or_else(|| {
                 self.options
                     .comparisons
@@ -6445,6 +6450,27 @@ fn object_property_key<'a>(ast: &Ast<'a>, property: ObjectProperty) -> Option<St
         },
         PropertyKeyData::Expr(expr) => value_to_property_key(Value::of(ast, expr)?),
         _ => None,
+    }
+}
+
+/// Rotates right-associated logical chains `a && (b && c)` into left-associated
+/// `(a && b) && c` (and similarly for `||` and `??`), dropping redundant
+/// parentheses while preserving evaluation order and results.
+fn flatten_logical_right(ast: &mut Ast<'_>, logical: LogicalExpression) {
+    let operator = logical.operator(ast);
+    while let ExprData::LogicalExpression(right) =
+        ast.expr_data(skip_parentheses(ast, logical.right(ast)))
+        && right.operator(ast) == operator
+    {
+        let a = logical.left(ast);
+        let b = right.left(ast);
+        let c = right.right(ast);
+        right.set_left(ast, a);
+        right.set_right(ast, b);
+        right.set_span(ast, logical.span(ast));
+        flatten_logical_right(ast, right);
+        logical.set_left(ast, Expr::LogicalExpression(right));
+        logical.set_right(ast, c);
     }
 }
 
@@ -8348,5 +8374,42 @@ mod tests {
         let input = "function f(value){return { n: value, value };}";
         let output = minify_stable(input, &mangle_only);
         assert_eq!(output, "function f(n){return{n:n,value:n}}");
+    }
+    #[test]
+    fn logical_flattening_and_typeof_nullish() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(a,b,c,d){return a&&(b&&(c&&d))}", &no_mangle);
+        assert_eq!(output, "function f(a,b,c,d){return a&&b&&c&&d}");
+
+        let output = minify_stable("function f(a,b,c){return a||(b||c)}", &no_mangle);
+        assert_eq!(output, "function f(a,b,c){return a||b||c}");
+
+        let output = minify_stable("function f(a,b,c){return a??(b??c)}", &no_mangle);
+        assert_eq!(output, "function f(a,b,c){return a??b??c}");
+
+        let output = minify_stable(
+            "function f(x){return typeof x==='undefined'||x===null}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x){return x==null}");
+
+        let output = minify_stable(
+            "function f(x){return x!==null&&typeof x!=='undefined'}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x){return x!=null}");
+
+        let output = minify_stable(
+            "function f(a,x){return a||typeof x==='undefined'||x===null}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(a,x){return a||x==null}");
+
+        let output = minify_stable(
+            "function f(){return typeof g==='undefined'||g===null}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(){return\"u\"<typeof g||g===null}");
     }
 }
