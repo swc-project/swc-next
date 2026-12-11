@@ -217,6 +217,7 @@ impl Candidates {
         if let Some(mangle) = mangle {
             crate::mangle_private::rename(
                 ast,
+                &semantic,
                 mangle.keep_fn_names,
                 mangle.keep_class_names,
                 &mangle.reserved,
