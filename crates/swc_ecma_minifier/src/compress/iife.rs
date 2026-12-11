@@ -15,20 +15,20 @@
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, AssignmentTarget, Ast,
-    BindingIdentifier, BindingPattern, CallExpression, Class, ClassElement, Decl, Expr, ExprData,
-    FormalParameterItem, FormalParameterItemData, FormalParameterKind, FormalParameterPatternData,
-    FormalParameters, Function, FunctionBody, FunctionType, IdentifierReference, NodeId,
-    NodeKindData, ObjectProperty, ObjectPropertyKind, PropertyKey, ScopeId, Stmt, StmtData,
-    SubRange, TraverseAction, TraverseMut, TraverseMutCtx, TraverseMutWith, UnaryOperator, Visit,
-    VisitWith,
+    BindingIdentifier, BindingPattern, CallExpression, Class, ClassElement, ClassElementData, Decl,
+    Expr, ExprData, FormalParameterItem, FormalParameterItemData, FormalParameterKind,
+    FormalParameterPatternData, FormalParameters, Function, FunctionBody, FunctionType,
+    IdentifierReference, NodeId, NodeKindData, ObjectProperty, ObjectPropertyKind, PropertyKey,
+    ScopeId, Span, Stmt, StmtData, SubRange, TraverseAction, TraverseMut, TraverseMutCtx,
+    TraverseMutWith, UnaryOperator, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
 
 use super::{
-    Compressor, FunctionContext,
-    reduce::{Declarations, Reduction, collect_callable},
+    Compressor,
+    reduce::{self, Declarations, Reduction, collect_callable},
     undefined,
-    value::skip_parentheses,
+    value::{Value, skip_parentheses},
 };
 use crate::{dynamic::DynamicScopes, id_set::IdSet};
 
@@ -42,8 +42,12 @@ pub(super) struct Inline {
     /// The two reads of each parameter that is read twice and that nothing
     /// writes, by binding node. A rewrite can remove one of them, as in
     /// `a === null || a === void 0` to `a == null` and `a ? a : b` to
-    /// `a || b`, which leaves the other one.
+    /// `a || b`, which leaves the other one, or both can be substituted when
+    /// the argument is stable or a small constant.
     pairs: FxHashMap<NodeId, (Read, Read)>,
+    /// Three or more reads of a parameter that nothing writes, by binding
+    /// node. Only allocated when a parameter has more than two reads.
+    many: FxHashMap<NodeId, Vec<Read>>,
     /// Calls that initialize a variable with the function that they return,
     /// as in `var a = (function () { return function () {}; })()`. The
     /// analysis does not see a function there, so `reduce_funcs` would move
@@ -180,6 +184,7 @@ impl Inline {
                     semantic,
                     dynamic,
                     reduction,
+                    &declarations.deleted,
                     &transparent,
                     item,
                     scope_id,
@@ -198,6 +203,9 @@ impl Inline {
                     (binding, Reads::Pair(first, second)) => {
                         inline.pairs.insert(binding, (first, second));
                     }
+                    (binding, Reads::Many(list)) => {
+                        inline.many.insert(binding, list);
+                    }
                 }
             }
         }
@@ -211,15 +219,39 @@ enum Reads {
     One(Option<Read>),
     /// Two reads, in source order.
     Pair(Read, Read),
+    /// Three or more reads, in source order.
+    Many(Vec<Read>),
 }
 
-/// The binding of a parameter that is read at most twice, outside nested
-/// functions and classes, and that nothing writes, with its reads.
+/// The surviving reads of a parameter after traversal rewrites.
+enum SurvivingReads {
+    None,
+    One(Read),
+    Pair([Read; 2]),
+    Many(Vec<Read>),
+}
+
+impl SurvivingReads {
+    fn as_slice(&self) -> &[Read] {
+        match self {
+            Self::None => &[],
+            Self::One(read) => std::slice::from_ref(read),
+            Self::Pair(pair) => pair,
+            Self::Many(reads) => reads,
+        }
+    }
+}
+
+/// The binding of a parameter that is read outside nested functions and
+/// classes, is never written, and is never the operand of `delete`, with its
+/// live reads.
+#[expect(clippy::too_many_arguments)]
 fn parameter_read(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
     reduction: &Reduction,
+    deleted: &IdSet<NodeId>,
     transparent: &IdSet<NodeId>,
     item: FormalParameterItem,
     function: ScopeId,
@@ -238,24 +270,11 @@ fn parameter_read(
     };
     let symbol = semantic.symbol_of(binding.node_id())?;
     let all_uses = semantic.uses(symbol);
-    let (first, second, live_count) = if all_uses.is_empty() {
-        (None, None, 0)
-    } else {
-        let mut uses = reduction.live_uses(semantic, symbol);
-        match (uses.next(), uses.next(), uses.next()) {
-            (None, _, None) => (None, None, 0),
-            (Some(first), None, None) => (Some(first), None, 1),
-            (Some(first), Some(second), None) => (Some(first), Some(second), 2),
-            _ => return None,
-        }
-    };
     // Every use must be a read, also in code that the traversal removes,
-    // where a write would still run until then. When all uses are live,
-    // `read` checks `is_read_only` for each one below.
-    if all_uses.len() != live_count
-        && all_uses
-            .iter()
-            .any(|id| !semantic.reference(*id).flags.is_read_only())
+    // where a write would still run until then.
+    if all_uses
+        .iter()
+        .any(|id| !semantic.reference(*id).flags.is_read_only())
     {
         return None;
     }
@@ -275,6 +294,7 @@ fn parameter_read(
         let reference = semantic.reference(id);
         if !reference.flags.is_read_only()
             || reference.resolution() != NameResolution::Resolved(symbol)
+            || deleted.contains(reference.node)
         {
             return None;
         }
@@ -284,10 +304,18 @@ fn parameter_read(
             nested,
         })
     };
-    let reads = match (first, second) {
-        (None, _) => Reads::One(None),
-        (Some(id), None) => Reads::One(Some(read(id)?)),
-        (Some(first), Some(second)) => Reads::Pair(read(first)?, read(second)?),
+    let mut uses = reduction.live_uses(semantic, symbol);
+    let reads = match (uses.next(), uses.next(), uses.next()) {
+        (None, _, _) => Reads::One(None),
+        (Some(first), None, _) => Reads::One(Some(read(first)?)),
+        (Some(first), Some(second), None) => Reads::Pair(read(first)?, read(second)?),
+        (Some(first), Some(second), Some(third)) => {
+            let mut list = vec![read(first)?, read(second)?, read(third)?];
+            for id in uses {
+                list.push(read(id)?);
+            }
+            Reads::Many(list)
+        }
     };
     Some((binding.node_id(), reads))
 }
@@ -480,7 +508,12 @@ pub(super) fn function_value(
 }
 
 pub(super) fn uses_function_context(ast: &Ast<'_>, function: Function) -> bool {
-    let mut finder = FunctionContext { ast, found: false };
+    let mut finder = InlineContext {
+        ast,
+        root: function.node_id(),
+        own_context: true,
+        found: false,
+    };
     function.visit_with(&mut finder);
     finder.found
 }
@@ -507,7 +540,15 @@ impl Compressor {
         }
         let items = params.items(ast);
         let arguments = call.arguments(ast);
-        let mut replacements = FxHashMap::default();
+        let is_arrow = matches!(ast.expr_data(callee), ExprData::ArrowFunctionExpression(_));
+        let wrapper_savings: isize =
+            if is_arrow || (self.options.arrows && self.options.target >= 2015) {
+                6
+            } else {
+                20
+            };
+        let mut extra_cost: isize = 0;
+        let mut planned: Vec<(SurvivingReads, Option<Expr>)> = Vec::new();
         for index in 0..items.len().max(arguments.len()) {
             let argument = match arguments
                 .get_node(ast, index)
@@ -524,28 +565,55 @@ impl Compressor {
                 }
                 continue;
             };
-            let read = self.parameter_read(ast, item)?;
-            match (argument, read) {
-                (None, None) => {}
-                // A parameter without an argument holds `undefined`.
-                (None, Some(read)) => {
-                    let span = ast.span(read.node);
-                    replacements.insert(read.node, undefined(ast, span));
-                }
-                (Some(argument), None) => {
+            let (binding, reads) = self.parameter_reads(ast, item)?;
+            let slice = reads.as_slice();
+            match (argument, slice) {
+                (None, []) => {}
+                (Some(argument), []) => {
                     if !is_constant(ast, argument) {
                         return None;
                     }
                 }
-                (Some(argument), Some(read)) => {
+                (None, [_]) => {
+                    planned.push((reads, None));
+                }
+                (Some(argument), &[read]) => {
                     if read.nested && !is_constant(ast, argument) && runs_later_in(ast, value, read)
                         || !self.is_movable_argument(ast, argument)
                     {
                         return None;
                     }
-                    replacements.insert(read.node, argument);
+                    planned.push((reads, Some(argument)));
+                }
+                (None, many) => {
+                    let count = many.len() as isize;
+                    let param_len = ast.get_utf8(binding.name(ast)).len() as isize;
+                    let arg_cost = "void 0".len() as isize;
+                    extra_cost += count * arg_cost - (count * param_len + param_len);
+                    planned.push((reads, None));
+                }
+                (Some(argument), many) => {
+                    if !self.is_movable_argument(ast, argument) {
+                        return None;
+                    }
+                    let constant = is_constant(ast, argument);
+                    if !constant
+                        && many
+                            .iter()
+                            .any(|&read| read.nested && runs_later_in(ast, value, read))
+                    {
+                        return None;
+                    }
+                    let arg_cost = movable_cost(ast, argument, self.options.booleans)? as isize;
+                    let count = many.len() as isize;
+                    let param_len = ast.get_utf8(binding.name(ast)).len() as isize;
+                    extra_cost += count * arg_cost - (count * param_len + param_len + arg_cost);
+                    planned.push((reads, Some(argument)));
                 }
             }
+        }
+        if extra_cost > wrapper_savings {
+            return None;
         }
         // A value that moves out of its function must not give
         // `collapse_vars` a read that only a second pass would take.
@@ -558,8 +626,19 @@ impl Compressor {
         if finder.found {
             return None;
         }
-        if replacements.is_empty() {
+        if planned.is_empty() {
             return Some(value);
+        }
+        let mut replacements = FxHashMap::default();
+        for (reads, argument) in planned {
+            for (index, &read) in reads.as_slice().iter().enumerate() {
+                let expr = match argument {
+                    None => undefined(ast, ast.span(read.node)),
+                    Some(argument) if index == 0 => argument,
+                    Some(argument) => self.clone_movable(ast, argument, ast.span(read.node)),
+                };
+                replacements.insert(read.node, expr);
+            }
         }
         let mut substitute = Substitute {
             compressor: self,
@@ -575,9 +654,14 @@ impl Compressor {
         })
     }
 
-    /// The only read of a parameter, or `None` when it is unused. Returns
-    /// `None` too when the parameter does not qualify; see `Inline`.
-    fn parameter_read(&self, ast: &Ast<'_>, item: FormalParameterItem) -> Option<Option<Read>> {
+    /// The surviving reads of a parameter after traversal rewrites, along with
+    /// its binding identifier. Returns `None` when the parameter does not
+    /// qualify; see `Inline`.
+    fn parameter_reads(
+        &self,
+        ast: &Ast<'_>,
+        item: FormalParameterItem,
+    ) -> Option<(BindingIdentifier, SurvivingReads)> {
         let FormalParameterItemData::FormalParameter(parameter) =
             ast.formal_parameter_item_data(item)
         else {
@@ -590,17 +674,80 @@ impl Compressor {
         };
         let inline = &self.candidates.inline;
         if let Some(&read) = inline.reads.get(&binding.node_id()) {
-            return Some(read);
+            let reads = match read {
+                None => SurvivingReads::None,
+                Some(read) => SurvivingReads::One(read),
+            };
+            return Some((binding, reads));
         }
-        // The read that a rewrite left.
-        let &(first, second) = inline.pairs.get(&binding.node_id())?;
+        if let Some(&(first, second)) = inline.pairs.get(&binding.node_id()) {
+            let removed = self.removed_reads.borrow();
+            let reads = match (removed.contains(first.node), removed.contains(second.node)) {
+                (true, true) => SurvivingReads::None,
+                (true, false) => SurvivingReads::One(second),
+                (false, true) => SurvivingReads::One(first),
+                (false, false) => SurvivingReads::Pair([first, second]),
+            };
+            return Some((binding, reads));
+        }
+        let list = inline.many.get(&binding.node_id())?;
         let removed = self.removed_reads.borrow();
-        if removed.contains(first.node) {
-            Some(Some(second))
-        } else if removed.contains(second.node) {
-            Some(Some(first))
-        } else {
-            None
+        let kept: Vec<Read> = list
+            .iter()
+            .copied()
+            .filter(|read| !removed.contains(read.node))
+            .collect();
+        let reads = match kept.as_slice() {
+            [] => SurvivingReads::None,
+            &[one] => SurvivingReads::One(one),
+            &[first, second] => SurvivingReads::Pair([first, second]),
+            _ => SurvivingReads::Many(kept),
+        };
+        Some((binding, reads))
+    }
+
+    /// Clones a movable argument (`IdentifierReference` or primitive constant)
+    /// into a fresh AST node for the 2nd..Nth substitution sites, preserving
+    /// mangled names and analysis flags.
+    fn clone_movable(&mut self, ast: &mut Ast<'_>, expr: Expr, span: Span) -> Expr {
+        match ast.expr_data(skip_parentheses(ast, expr)) {
+            ExprData::IdentifierReference(id) => {
+                let name = id.name(ast);
+                let cloned = ast.identifier_reference(span, name);
+                let orig_id = id.node_id();
+                let new_id = cloned.node_id();
+                if self.candidates.pure_reads.contains(orig_id) {
+                    self.candidates.pure_reads.insert(new_id);
+                }
+                if self.candidates.local_references.contains(orig_id) {
+                    self.candidates.local_references.insert(new_id);
+                }
+                if self.candidates.collapse.is_stable(orig_id) {
+                    self.candidates.collapse.mark_stable(new_id);
+                }
+                Expr::IdentifierReference(cloned)
+            }
+            ExprData::StringLiteral(literal) => {
+                Expr::StringLiteral(ast.string_literal(span, literal.value(ast), literal.raw(ast)))
+            }
+            ExprData::NumericLiteral(literal) => Expr::NumericLiteral(ast.numeric_literal(
+                span,
+                literal.value(ast),
+                literal.raw(ast),
+            )),
+            ExprData::BigIntLiteral(literal) => {
+                Expr::BigIntLiteral(ast.big_int_literal(span, literal.raw(ast)))
+            }
+            ExprData::BooleanLiteral(literal) => {
+                Expr::BooleanLiteral(ast.boolean_literal(span, literal.value(ast)))
+            }
+            ExprData::NullLiteral(_) => Expr::NullLiteral(ast.null_literal(span)),
+            ExprData::UnaryExpression(unary) => {
+                let operator = unary.operator(ast);
+                let argument = self.clone_movable(ast, unary.argument(ast), span);
+                Expr::UnaryExpression(ast.unary_expression(span, argument, operator))
+            }
+            _ => unreachable!("clone_movable called on non-movable expression"),
         }
     }
 
@@ -614,6 +761,31 @@ impl Compressor {
             }
             _ => is_constant(ast, argument),
         }
+    }
+}
+
+/// Approximate printed length of a movable argument (`IdentifierReference` or
+/// primitive constant).
+fn movable_cost(ast: &Ast<'_>, expr: Expr, booleans: bool) -> Option<usize> {
+    let expr = skip_parentheses(ast, expr);
+    match ast.expr_data(expr) {
+        ExprData::IdentifierReference(id) => Some(ast.get_utf8(id.name(ast)).len()),
+        ExprData::BigIntLiteral(literal) => Some(ast.get_utf8(literal.raw(ast)).len()),
+        ExprData::UnaryExpression(unary)
+            if unary.operator(ast) == UnaryOperator::Negate
+                && matches!(
+                    ast.expr_data(skip_parentheses(ast, unary.argument(ast))),
+                    ExprData::BigIntLiteral(_)
+                ) =>
+        {
+            let ExprData::BigIntLiteral(literal) =
+                ast.expr_data(skip_parentheses(ast, unary.argument(ast)))
+            else {
+                unreachable!()
+            };
+            Some(1 + ast.get_utf8(literal.raw(ast)).len())
+        }
+        _ => Value::of(ast, expr).and_then(|value| reduce::cost(value, booleans)),
     }
 }
 
@@ -687,6 +859,108 @@ impl<'a> Visit<'a> for Nested<'a, '_> {
         if node.node_id() == self.read {
             self.nested = false;
         }
+    }
+}
+
+/// Finds `this`, `arguments`, `super`, and `new.target` in a function's own
+/// context (matching `ArrowContext`), as well as direct `eval` calls and the
+/// names `await` and `yield` anywhere inside the function (matching `Names`).
+struct InlineContext<'a, 'b> {
+    ast: &'b Ast<'a>,
+    root: NodeId,
+    own_context: bool,
+    found: bool,
+}
+
+impl<'a> Visit<'a> for InlineContext<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    fn visit_function(&mut self, node: Function) {
+        if self.found {
+            return;
+        }
+        if node.node_id() == self.root {
+            node.visit_children_with(self);
+            return;
+        }
+        let prev = self.own_context;
+        self.own_context = false;
+        node.visit_children_with(self);
+        self.own_context = prev;
+    }
+
+    fn visit_class(&mut self, node: Class) {
+        if self.found {
+            return;
+        }
+        let ast = self.ast;
+        for id in node.decorators(ast).iter() {
+            ast.get_node_in_sub_range(id).visit_with(self);
+        }
+        if let Some(super_class) = node.super_class(ast) {
+            super_class.visit_with(self);
+        }
+        for id in node.body(ast).body(ast).iter() {
+            match ast.class_element_data(ast.get_node_in_sub_range(id)) {
+                ClassElementData::MethodDefinition(method) => {
+                    for id in method.decorators(ast).iter() {
+                        ast.get_node_in_sub_range(id).visit_with(self);
+                    }
+                    if method.computed(ast) {
+                        method.key(ast).visit_with(self);
+                    }
+                    method.value(ast).visit_with(self);
+                }
+                ClassElementData::PropertyDefinition(property) => {
+                    for id in property.decorators(ast).iter() {
+                        ast.get_node_in_sub_range(id).visit_with(self);
+                    }
+                    if property.computed(ast) {
+                        property.key(ast).visit_with(self);
+                    }
+                    if let Some(value) = property.value(ast) {
+                        let prev = self.own_context;
+                        self.own_context = false;
+                        value.visit_with(self);
+                        self.own_context = prev;
+                    }
+                }
+                ClassElementData::StaticBlock(block) => {
+                    let prev = self.own_context;
+                    self.own_context = false;
+                    block.visit_with(self);
+                    self.own_context = prev;
+                }
+                ClassElementData::TsMethodDefinition(_) | ClassElementData::TsIndexSignature(_) => {
+                }
+            }
+        }
+    }
+
+    fn enter_node(&mut self, node: NodeKindData) {
+        if self.found {
+            return;
+        }
+        self.found = match node {
+            NodeKindData::ThisExpression(_)
+            | NodeKindData::Super(_)
+            | NodeKindData::MetaProperty(_) => self.own_context,
+            NodeKindData::CallExpression(call) => {
+                crate::dynamic::direct_eval(self.ast, call).is_some()
+            }
+            NodeKindData::IdentifierReference(reference) => {
+                let name = self.ast.get_utf8(reference.name(self.ast));
+                matches!(name, "await" | "yield") || (self.own_context && name == "arguments")
+            }
+            NodeKindData::BindingIdentifier(binding) => {
+                matches!(self.ast.get_utf8(binding.name(self.ast)), "await" | "yield")
+            }
+            _ => false,
+        };
     }
 }
 
