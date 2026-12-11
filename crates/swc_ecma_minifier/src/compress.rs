@@ -5028,11 +5028,9 @@ impl Compressor {
                                 .candidates
                                 .constructors
                                 .contains(callee_inner.node_id())
-                            && ident.name(ast).len() == 5
-                            && ast.get_utf8(ident.name(ast)) == "Array"
                             && call.type_arguments(ast).is_none()
                         {
-                            builtins::array_literal(ast, node.span(ast), call.arguments(ast))
+                            self.compress_builtin_ident_call(ast, node, call, ident, None)
                         } else if self.options.inline
                             && !self.candidates.wrapper_calls.is_empty()
                             && let Some(&body) = self.candidates.wrapper_calls.get(&id)
@@ -6298,7 +6296,7 @@ impl Compressor {
         match ast.expr_data(node) {
             ExprData::CallExpression(call) => {
                 let replacement = if self.options.pristine_globals
-                    && let Some(replacement) = self.compress_builtin_call(ast, node, call)
+                    && let Some(replacement) = self.compress_builtin_call(ast, node, call, context)
                 {
                     Some(replacement)
                 } else if self.options.inline {
