@@ -369,10 +369,18 @@ impl Compressor {
 pub(super) struct Branches<'a> {
     /// Rewrite a constant branch; see `boolean_branch`.
     pub(super) booleans: bool,
+    /// Factor common trailing effects out of conditional branches.
+    pub(super) sequences: bool,
     /// References to local bindings. A read may be removed after a read of
     /// the same binding; see `read_branch`.
     pub(super) local_references: &'a IdSet<NodeId>,
-    /// Receives the reads that `read_branch` removes.
+    /// Local identifier references whose value is initialized and never
+    /// reassigned, safe to evaluate before a conditional test.
+    pub(super) stable_bases: &'a IdSet<NodeId>,
+    /// Whether `this` is initialized in the current function (false inside a
+    /// derived class constructor and arrows nested in it).
+    pub(super) this_stable: bool,
+    /// Receives the reads that conditional rewrites remove.
     pub(super) removed_reads: &'a RefCell<RemovedReads>,
     /// Keep anonymous functions and classes in the assignments that name
     /// them; see `CompressOptions::keep_fn_names` and `keep_class_names`.
@@ -518,8 +526,8 @@ fn boolean_branch(
     // The result is the test when it decides; it must then be a boolean.
     let convert = !negated && !truthy && !is_boolean(ast, test);
     // The operator replaces `?` and `:`.
-    let removed =
-        2 * i32::from(test_parenthesized(ast, test)) + expression_length(ast, constant_length);
+    let removed = 2 * i32::from(test_parenthesized(ast, test))
+        + expression_length(ast, constant_length, true);
     let test_cost = if negated {
         negation_cost(ast, test, truthy, None, Some(when), 0)
     } else if convert {
@@ -592,9 +600,9 @@ fn boolean_cost(ast: &Ast<'_>, expr: Expr, depth: u32) -> i32 {
 }
 
 /// Approximate printed length of a constant branch.
-fn expression_length(ast: &Ast<'_>, expr: Expr) -> i32 {
+pub(super) fn expression_length(ast: &Ast<'_>, expr: Expr, booleans: bool) -> i32 {
     Value::of(ast, expr)
-        .and_then(|value| reduce::cost(value, true))
+        .and_then(|value| reduce::cost(value, booleans))
         .map_or(2, |cost| i32::try_from(cost).unwrap_or(UNBOUNDED))
 }
 
@@ -673,7 +681,7 @@ pub(super) fn guard(ast: &mut Ast<'_>, span: Span, test: Expr, expr: Expr, when:
 
 /// Builds the shortest negation of `expr`, which is an operand of the
 /// logical operator `old` and whose negation becomes an operand of `new`.
-fn negate_in(
+pub(super) fn negate_in(
     ast: &mut Ast<'_>,
     expr: Expr,
     truthy: bool,
@@ -681,6 +689,18 @@ fn negate_in(
     new: Option<LogicalOperator>,
 ) -> Expr {
     build(ast, expr, truthy, old, new, 0)
+}
+
+/// The printed length that `negate_in` adds to `expr`, with the parentheses
+/// that its old and new positions need.
+pub(super) fn negation_cost_in(
+    ast: &Ast<'_>,
+    expr: Expr,
+    truthy: bool,
+    old: Option<LogicalOperator>,
+    new: Option<LogicalOperator>,
+) -> i32 {
+    negation_cost(ast, expr, truthy, old, new, 0)
 }
 
 fn build(
@@ -849,7 +869,7 @@ fn logical_parenthesized(operator: LogicalOperator, parent: Option<LogicalOperat
 
 /// Whether `expr` needs parentheses as an operand of the logical operator
 /// `parent`.
-fn parenthesized_in(ast: &Ast<'_>, expr: Expr, parent: Option<LogicalOperator>) -> bool {
+pub(super) fn parenthesized_in(ast: &Ast<'_>, expr: Expr, parent: Option<LogicalOperator>) -> bool {
     if parent.is_none() {
         return false;
     }
@@ -868,7 +888,7 @@ fn parenthesized_in(ast: &Ast<'_>, expr: Expr, parent: Option<LogicalOperator>) 
 
 /// Whether `expr` needs parentheses as the test of a conditional
 /// expression.
-fn test_parenthesized(ast: &Ast<'_>, expr: Expr) -> bool {
+pub(super) fn test_parenthesized(ast: &Ast<'_>, expr: Expr) -> bool {
     matches!(
         ast.expr_data(skip_parentheses(ast, expr)),
         ExprData::ConditionalExpression(_)
