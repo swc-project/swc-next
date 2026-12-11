@@ -9139,4 +9139,20 @@ mod tests {
         );
         assert_eq!(output, "function f(){var x;return x===void 0}");
     }
+    #[test]
+    fn return_void_tail_guards() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(a){if(a)return void g();h()}", &no_mangle);
+        assert_eq!(output, "function f(a){a?g():h()}");
+
+        let output = minify_stable("function f(a){if(a){x();return void g()}h()}", &no_mangle);
+        assert_eq!(output, "function f(a){a?(x(),g()):h()}");
+
+        let output = minify_stable("function f(){return x(),void g()}", &no_mangle);
+        assert_eq!(output, "function f(){x(),g()}");
+
+        let output = minify_stable("async function*f(a){if(a)return void g();h()}", &no_mangle);
+        assert_eq!(output, "async function*f(a){if(a)return void g();h()}");
+    }
 }
