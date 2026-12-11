@@ -5,6 +5,7 @@ mod allocator_api;
 pub mod boxed;
 pub mod hash_map;
 pub mod hash_set;
+pub mod hash_table;
 pub mod vec;
 pub mod wtf8;
 
