@@ -71,6 +71,10 @@
   - `Low`: rare or contrived input, or a problem that users are unlikely to notice.
 - Choose `Effort` by the estimated size of the fix: `Low` for a local change, `Medium` for a change
   across several functions or modules, and `High` for a design change or a large rewrite.
+- Add a component label to each issue in swc-next-issues, for example `ECMA Minifier` for a bug in
+  `swc_ecma_minifier`. Add more than one component label only when the fix must change each of those
+  components. The description of each component label names the crates or packages that it covers.
+  List the labels with `gh label list -R swc-project/swc-next-issues`.
 
 ## Code Review
 

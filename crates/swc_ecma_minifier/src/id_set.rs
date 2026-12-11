@@ -31,6 +31,15 @@ impl<I: Idx> IdSet<I> {
         }
     }
 
+    /// Ensures space for ids `0..count` so subsequent insertions do not grow
+    /// the buffer, preserving existing members.
+    pub(crate) fn grow_to(&mut self, count: usize) {
+        let words = count.div_ceil(64);
+        if self.words.len() < words {
+            self.words.resize(words, 0);
+        }
+    }
+
     /// Adds `id`, and returns whether it was absent.
     #[inline]
     pub(crate) fn insert(&mut self, id: I) -> bool {
