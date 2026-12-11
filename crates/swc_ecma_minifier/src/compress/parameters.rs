@@ -17,12 +17,12 @@ use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, Ast, BindingIdentifier, Expr, ExprData, FormalParameterItemData,
     FormalParameterKind, FormalParameterPattern, FormalParameterPatternData, FormalParameters,
-    FunctionType, NodeId, NodeKind, NodeKindData, SymbolId,
+    FunctionType, NodeId, NodeKind, NodeKindData, ObjectProperty, SymbolId, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{NameResolution, ReferenceId, Semantic};
 
 use super::{
-    order::TreeOrder,
+    order::{Extent, TreeOrder},
     reduce::{self, Constant},
     value::skip_parentheses,
 };
@@ -48,6 +48,14 @@ pub(super) fn trim(ast: &mut Ast<'_>, params: FormalParameters, kept: Kept) {
     }
 }
 
+/// Outputs updated when `trailing_parameters` replaces unpassed parameter reads
+/// with `undefined`.
+pub(super) struct InlinedOutput<'a> {
+    pub(super) values: &'a mut FxHashMap<NodeId, Constant>,
+    pub(super) nodes: &'a mut IdSet<NodeId>,
+    pub(super) recheck_extents: Option<&'a mut Vec<Extent>>,
+}
+
 /// Decides the parameters that each function keeps, by function node, and
 /// adds the reads of removed parameters that hold `undefined` to `inlined`.
 /// A parameter that `is_used` rejects is unused: its reads are in code that
@@ -66,7 +74,7 @@ pub(super) fn trailing_parameters(
     moved: &FxHashMap<NodeId, Expr>,
     context: &reduce::Context<'_, '_>,
     is_used: &dyn Fn(SymbolId) -> bool,
-    inlined: &mut FxHashMap<NodeId, Constant>,
+    inlined: &mut InlinedOutput<'_>,
 ) -> FxHashMap<NodeId, Kept> {
     let semantic = context.semantic;
     let dynamic = context.dynamic;
@@ -91,7 +99,9 @@ pub(super) fn trailing_parameters(
     let mut visit = |node: NodeId| match ast.kind_data(node) {
         NodeKindData::CallExpression(call) => {
             let mut callee = skip_parentheses(ast, call.callee(ast));
-            if let Some(&function) = moved.get(&callee.node_id()) {
+            if !moved.is_empty()
+                && let Some(&function) = moved.get(&callee.node_id())
+            {
                 callee = function;
             }
             let (params, name) = match ast.expr_data(callee) {
@@ -104,15 +114,24 @@ pub(super) fn trailing_parameters(
                 ExprData::ArrowFunctionExpression(arrow) => (arrow.params(ast), None),
                 _ => return,
             };
+            let items_len = params.items(ast).len();
+            if items_len == 0 && params.rest(ast).is_none() {
+                return;
+            }
             let arguments = call.arguments(ast);
-            // A spread argument can pass any number of arguments.
-            let count = (!arguments.iter().any(|id| {
-                matches!(
-                    ast.argument_data(ast.get_node_in_sub_range(id)),
-                    ArgumentData::SpreadElement(_)
-                )
-            }))
-            .then_some(arguments.len());
+            // A spread argument can pass any number of arguments; only needed
+            // when the call has fewer arguments than parameters.
+            let count = if arguments.len() < items_len
+                && !arguments.iter().any(|id| {
+                    matches!(
+                        ast.argument_data(ast.get_node_in_sub_range(id)),
+                        ArgumentData::SpreadElement(_)
+                    )
+                }) {
+                Some(arguments.len())
+            } else {
+                None
+            };
             let function = callee.node_id();
             // Calls are visited after functions, so this replaces a decision
             // made without the call.
@@ -134,24 +153,41 @@ pub(super) fn trailing_parameters(
     };
     match iife_calls {
         Some(calls) if options.keep_fargs => calls.iter().copied().for_each(&mut visit),
-        _ => {
+        Some(calls) => {
+            // Visit functions first, then IIFE and moved calls.
+            for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
+                if matches!(kind, NodeKind::Function | NodeKind::ArrowFunctionExpression) {
+                    visit(NodeId::from_usize(index));
+                }
+            }
+            calls.iter().copied().for_each(&mut visit);
+        }
+        None => {
             // A moved function can follow its call in the arena.
             for kinds in [
                 [NodeKind::Function, NodeKind::ArrowFunctionExpression],
                 [NodeKind::CallExpression; 2],
             ] {
-                for index in 0..ast.node_count() {
-                    let node = NodeId::from_usize(index);
-                    if kinds.contains(&ast.node_kind(node)) {
-                        visit(node);
+                for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
+                    if kinds.contains(&kind) {
+                        visit(NodeId::from_usize(index));
                     }
                 }
             }
         }
     }
-    for symbol in context.undefined {
+    for (function, symbol) in context.undefined {
+        let mut added = false;
         for id in semantic.uses(symbol) {
-            inlined.insert(semantic.reference(*id).node, Constant::Undefined);
+            let node = semantic.reference(*id).node;
+            inlined.values.insert(node, Constant::Undefined);
+            added |= inlined.nodes.insert(node);
+        }
+        if added && let Some(extents) = inlined.recheck_extents.as_deref_mut() {
+            let extent = context.order.extent(function);
+            if extents.last() != Some(&extent) {
+                extents.push(extent);
+            }
         }
     }
     decisions
@@ -171,8 +207,8 @@ struct Context<'s, 'a> {
     is_used: &'s dyn Fn(SymbolId) -> bool,
     /// The values of shorthand properties, collected when first needed.
     shorthand_values: Option<IdSet<NodeId>>,
-    /// Removed parameters whose reads are `undefined`.
-    undefined: Vec<SymbolId>,
+    /// Removed parameters whose reads are `undefined`, with their function node.
+    undefined: Vec<(NodeId, SymbolId)>,
 }
 
 impl Context<'_, '_> {
@@ -245,12 +281,16 @@ impl Context<'_, '_> {
             // redeclares holds `undefined`. Its reads become `void 0`, and
             // the name and a comma are removed from the list. A read in the
             // default of an earlier parameter throws instead.
+            if !count.is_some_and(|count| index >= count) {
+                break;
+            }
             let uses = semantic.uses(symbol);
+            if uses.is_empty() {
+                break;
+            }
             let name = (self.name_length)(ast, binding);
             let mut declarations = semantic.declarations(symbol);
-            if count.is_some_and(|count| index >= count)
-                && !uses.is_empty()
-                && uses.len() * "void 0".len() <= uses.len() * name + name + 1
+            if uses.len() * "void 0".len() <= uses.len() * name + name + 1
                 && declarations.next().is_some()
                 && declarations.next().is_none()
                 && uses.iter().all(|id| {
@@ -262,10 +302,12 @@ impl Context<'_, '_> {
                             .extent(params.node_id())
                             .contains(self.order.extent(reference.node))
                 })
-                && uses.len() * "void 0".len() + self.shorthand_cost(binding, name, uses)
-                    <= uses.len() * name + name + 1
+                && (uses.len() * ("void 0".len() + 1) <= name + 1
+                    || uses.len() * "void 0".len()
+                        + self.shorthand_cost(function, binding, name, uses)
+                        <= uses.len() * name + name + 1)
             {
-                self.undefined.push(symbol);
+                self.undefined.push((function, symbol));
                 kept.items = index;
                 continue;
             }
@@ -297,7 +339,13 @@ impl Context<'_, '_> {
     /// The extra length of the reads of `binding` that are shorthand
     /// property values when they become `void 0`: `{a}` becomes
     /// `{a:void 0}`. A renamed binding already prints `{a:b}`.
-    fn shorthand_cost(&mut self, binding: NodeId, name: usize, uses: &[ReferenceId]) -> usize {
+    fn shorthand_cost(
+        &mut self,
+        function: NodeId,
+        binding: NodeId,
+        name: usize,
+        uses: &[ReferenceId],
+    ) -> usize {
         let ast = self.ast;
         let semantic = self.semantic;
         let NodeKindData::BindingIdentifier(identifier) = ast.kind_data(binding) else {
@@ -306,14 +354,57 @@ impl Context<'_, '_> {
         if ast.get_utf8(identifier.name(ast)).len() != name {
             return 0;
         }
-        // Few parameters get here, so shorthand properties are found when
+        let extent = self.order.extent(function);
+        if (extent.end - extent.start) as usize * 8 < ast.node_count() {
+            struct ShorthandReads<'a, 'b> {
+                ast: &'b Ast<'a>,
+                semantic: &'b Semantic<'a>,
+                uses: &'b [ReferenceId],
+                count: usize,
+            }
+            impl<'a> Visit<'a> for ShorthandReads<'a, '_> {
+                const VISIT_TS_TYPES: bool = false;
+
+                fn ast(&self) -> &Ast<'a> {
+                    self.ast
+                }
+
+                #[inline]
+                fn visit_object_property(&mut self, property: ObjectProperty) {
+                    if property.shorthand(self.ast) {
+                        let value = property.value(self.ast).node_id();
+                        if self
+                            .uses
+                            .iter()
+                            .any(|&id| self.semantic.reference(id).node == value)
+                        {
+                            self.count += 1;
+                        }
+                    }
+                    property.visit_children_with(self);
+                }
+            }
+            let mut finder = ShorthandReads {
+                ast,
+                semantic,
+                uses,
+                count: 0,
+            };
+            match ast.kind_data(function) {
+                NodeKindData::Function(f) => f.visit_with(&mut finder),
+                NodeKindData::ArrowFunctionExpression(a) => a.visit_with(&mut finder),
+                _ => return 0,
+            }
+            return finder.count * (name + 1);
+        }
+        // Few huge functions get here, so shorthand properties are found when
         // first needed.
         let values = self.shorthand_values.get_or_insert_with(|| {
             let mut values = IdSet::default();
-            for index in 0..ast.node_count() {
-                let node = NodeId::from_usize(index);
-                if ast.node_kind(node) == NodeKind::ObjectProperty
-                    && let NodeKindData::ObjectProperty(property) = ast.kind_data(node)
+            for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
+                if kind == NodeKind::ObjectProperty
+                    && let NodeKindData::ObjectProperty(property) =
+                        ast.kind_data(NodeId::from_usize(index))
                     && property.shorthand(ast)
                 {
                     values.insert(property.value(ast).node_id());
