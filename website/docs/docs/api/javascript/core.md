@@ -25,7 +25,7 @@ The core packages provide synchronous parsing, code generation, and source trans
 | `langFromPath(path)` | Infer the parser language from a file path | [Parser helpers](/api/javascript/parser#path-helpers) |
 | `sourceTypeFromPath(path)` | Infer the source type from a file path | [Parser helpers](/api/javascript/parser#path-helpers) |
 
-For browser traversal, import `walk` from `@swc-next/walker`. That package is pure JavaScript and requires no initialization. `createWalker` and `visitorKeys` are also available from the walker package directly.
+`walk`, `createWalker`, and `visitorKeys` are re-exported by both `@swc-next/core` and `@swc-next/core-wasm`, or can be imported directly from `@swc-next/walker` without initializing WebAssembly.
 
 ## Browser WebAssembly
 

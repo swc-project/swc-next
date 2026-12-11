@@ -128,10 +128,18 @@ function resolveDependencies(packageJson) {
   const entries = Object.entries(packageJson.dependencies ?? {});
   if (entries.length === 0) return undefined;
   return Object.fromEntries(
-    entries.map(([name, range]) => [
-      name,
-      range === "workspace:*" ? packageJson.version : range,
-    ]),
+    entries.map(([name, range]) => {
+      if (range === "workspace:*") return [name, packageJson.version];
+      if (
+        typeof range === "string" &&
+        (range.startsWith("workspace:") || range.startsWith("catalog:"))
+      ) {
+        fail(
+          `unsupported dependency protocol for ${name} in ${packageJson.name}: ${range}`,
+        );
+      }
+      return [name, range];
+    }),
   );
 }
 

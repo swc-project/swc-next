@@ -5,7 +5,7 @@ description: Walk inputs, hooks, context methods, and reusable walkers.
 
 # Walk
 
-`@swc-next/walker` provides pure JavaScript traversal in Node.js and browsers. `@swc-next/core` also exports `walk`.
+`@swc-next/walker` provides pure JavaScript traversal in Node.js and browsers. `@swc-next/core` and `@swc-next/core-wasm` also export `walk`.
 
 ## Inputs and return value
 
