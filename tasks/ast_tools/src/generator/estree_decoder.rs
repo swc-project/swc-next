@@ -82,7 +82,7 @@ fn decoder_source(schema: &Schema, is_ts: bool, name: &str) -> String {
     output.push_str(DECODE_HELPERS);
     writeln!(
         output,
-        "export const {name} = ({PIFE_START} function {name}(buffer, source) {{"
+        "export const {name} = ({PIFE_START} function {name}(buffer, source, options) {{"
     )
     .unwrap();
     output.push_str(DECODE_PREAMBLE);
@@ -157,12 +157,10 @@ fn write_node_case(
     is_ts: bool,
 ) {
     writeln!(output, "      case {kind}: {{").unwrap();
-    if ast.name == "RegExpLiteral" {
-        output.push_str("        const separator = source.lastIndexOf(\"/\", end - 1);\n");
-    }
 
     let layout = &ast.layout;
     let mut fields = Vec::new();
+    let mut call_pure_flag: Option<String> = None;
 
     for (field_index, field) in ast.fields.iter().enumerate() {
         let skip = field.attrs.estree_skip;
@@ -173,14 +171,17 @@ fn write_node_case(
             }
             FieldLocation::Extra { index } => (format!("extra + (extraId + {index}) * 4"), true),
             FieldLocation::Flags { shift, mask } => {
-                if skip {
-                    continue;
-                }
                 let raw = if shift == 0 {
                     format!("(bytes[nodeFlags + index] & {mask})")
                 } else {
                     format!("((bytes[nodeFlags + index] >> {shift}) & {mask})")
                 };
+                if skip {
+                    if ast.name == "CallExpression" && field.name == "pure" {
+                        call_pure_flag = Some(raw);
+                    }
+                    continue;
+                }
                 let expression = match field_ty {
                     AstType::Primitive(p) if p.name == "bool" => format!("{raw} !== 0"),
                     AstType::Primitive(p) => format!("enumValue(\"{}\", {raw})", p.name),
@@ -216,7 +217,7 @@ fn write_node_case(
                     "start"
                 };
                 format!(
-                    "{name_start} < sourceLength ? source.slice({span_start}, end) : str({name_start}, {name_end})"
+                    "sourceBytes === undefined && {name_start} < sourceLength ? source.slice({span_start}, end) : str({name_start}, {name_end})"
                 )
             }
             ("StringLiteral", "value")
@@ -232,17 +233,55 @@ fn write_node_case(
                     _ => ("start", "end"),
                 };
                 format!(
-                    "{value_start} === {value_end} ? \"\" : {value_start} < sourceLength ? source.slice({slice_start}, {slice_end}) : str({value_start}, {value_end})"
+                    "{value_start} === {value_end} ? \"\" : sourceBytes === undefined && {value_start} < sourceLength ? source.slice({slice_start}, {slice_end}) : str({value_start}, {value_end})"
                 )
             }
-            ("TemplateElement", "raw") if !is_ts => {
-                r#"source.slice(start, end).replace(/\r\n?/g, "\n")"#.into()
+            ("StringLiteral", "raw") => {
+                let raw_start = read_i32(&location, aligned_i32);
+                let raw_end = read_i32(&format!("{location} + 4"), aligned_i32);
+                format!(
+                    "sourceBytes === undefined ? source.slice(start, end) : ({raw_start} === {raw_end} ? JSON.stringify(f_value) : str({raw_start}, {raw_end}))"
+                )
             }
-            ("StringLiteral" | "NumericLiteral" | "TemplateElement", "raw")
-            | ("JsxText", "value") => "source.slice(start, end)".into(),
-            ("BigIntLiteral", "raw") => "source.slice(start, end - 1)".into(),
-            ("RegExpLiteral", "pattern") => "source.slice(start + 1, separator)".into(),
-            ("RegExpLiteral", "flags") => "source.slice(separator + 1, end)".into(),
+            ("NumericLiteral", "raw") => {
+                let raw_start = read_i32(&location, aligned_i32);
+                let raw_end = read_i32(&format!("{location} + 4"), aligned_i32);
+                format!(
+                    "sourceBytes === undefined ? source.slice(start, end) : ({raw_start} === NULL || {raw_start} === {raw_end} ? String(f_value) : str({raw_start}, {raw_end}))"
+                )
+            }
+            ("TemplateElement", "raw") => {
+                let raw_start = read_i32(&location, aligned_i32);
+                let raw_end = read_i32(&format!("{location} + 4"), aligned_i32);
+                let from_source = if is_ts {
+                    "source.slice(start, end)"
+                } else {
+                    r#"source.slice(start, end).replace(/\r\n?/g, "\n")"#
+                };
+                format!("sourceBytes === undefined ? {from_source} : str({raw_start}, {raw_end})")
+            }
+            ("JsxText", "value") => "source.slice(start, end)".into(),
+            ("BigIntLiteral", "raw") => {
+                let raw_start = read_i32(&location, aligned_i32);
+                let raw_end = read_i32(&format!("{location} + 4"), aligned_i32);
+                format!(
+                    "sourceBytes === undefined ? source.slice(start, end - 1) : str({raw_start}, {raw_end})"
+                )
+            }
+            ("RegExpLiteral", "pattern") => {
+                let p_start = read_i32(&location, aligned_i32);
+                let p_end = read_i32(&format!("{location} + 4"), aligned_i32);
+                format!(
+                    "sourceBytes === undefined ? source.slice(start + 1, source.lastIndexOf(\"/\", end - 1)) : str({p_start}, {p_end})"
+                )
+            }
+            ("RegExpLiteral", "flags") => {
+                let f_start = read_i32(&location, aligned_i32);
+                let f_end = read_i32(&format!("{location} + 4"), aligned_i32);
+                format!(
+                    "sourceBytes === undefined ? source.slice(source.lastIndexOf(\"/\", end - 1) + 1, end) : str({f_start}, {f_end})"
+                )
+            }
             _ => read_expression(field_ty, schema, &location, aligned_i32),
         };
         let field_name = estree_field_name(&ast.name, &field.name);
@@ -265,6 +304,13 @@ fn write_node_case(
         write_special_node(&mut body, &ast.name, &fields, is_ts);
     } else {
         write_generic_node(&mut body, &ast.name, &fields, is_ts);
+    }
+    if let Some(pure_raw) = call_pure_flag {
+        writeln!(
+            body,
+            "        if (pureCalls !== undefined && {pure_raw} !== 0) pureCalls.add(result);"
+        )
+        .unwrap();
     }
     if body.contains("extraId") {
         let offset = layout
@@ -539,7 +585,12 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
 "#,
         ),
         "FormalParameters" => output.push_str(
-            "        if (f_rest !== null) f_items.push(f_rest);\n        result = { params: f_items };\n",
+            r#"        if (f_rest !== null) f_items.push(f_rest);
+        if (parameterSpans !== undefined && (start !== 0 || end !== 0)) {
+          parameterSpans.set(f_items, [start, end]);
+        }
+        result = { params: f_items };
+"#,
         ),
         "Function" => {
             if is_ts {
@@ -612,7 +663,7 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
         ),
         "BigIntLiteral" => output.push_str(
             r#"        const value = BigInt(f_raw.replaceAll("_", ""));
-        result = { type: "Literal", start, end, value, raw: source.slice(start, end), bigint: value.toString() };
+        result = { type: "Literal", start, end, value, raw: sourceBytes === undefined ? source.slice(start, end) : f_raw + "n", bigint: value.toString() };
 "#,
         ),
         "BooleanLiteral" => output.push_str(
@@ -632,14 +683,14 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
         } catch {}
         result = {
           type: "Literal", start, end, value,
-          raw: source.slice(start, end),
+          raw: sourceBytes === undefined ? source.slice(start, end) : "/" + f_pattern + "/" + f_flags,
           regex: { pattern: f_pattern, flags: [...f_flags].sort().join("") },
         };
 "#,
         ),
         "TemplateElement" => {
             output.push_str(if is_ts {
-                "        result = { type: \"TemplateElement\", start: start - 1, end: f_tail ? end + 1 : end + 2, value: { raw: f_raw, cooked: f_isCookedUndefined ? null : f_cooked }, tail: f_tail };\n"
+                "        const emptySpan = start === 0 && end === 0;\n        result = { type: \"TemplateElement\", start: emptySpan ? 0 : start - 1, end: emptySpan ? 0 : f_tail ? end + 1 : end + 2, value: { raw: f_raw, cooked: f_isCookedUndefined ? null : f_cooked }, tail: f_tail };\n"
             } else {
                 "        result = { type: \"TemplateElement\", start, end, value: { raw: f_raw, cooked: f_isCookedUndefined ? null : f_cooked }, tail: f_tail };\n"
             });
@@ -746,10 +797,16 @@ fn write_special_node(output: &mut String, name: &str, fields: &[DecodedField], 
             });
         }
         "JsxText" => output.push_str(
-            r#"        const raw = source.slice(start, end);
-        const valueStart = _i32[(payload + 0) >> 2];
+            r#"        const valueStart = _i32[(payload + 0) >> 2];
         const valueEnd = _i32[(payload + 0 + 4) >> 2];
-        const value = valueStart === valueEnd ? "" : valueStart < sourceLength ? raw : str(valueStart, valueEnd);
+        let raw, value;
+        if (sourceBytes === undefined) {
+          raw = source.slice(start, end);
+          value = valueStart === valueEnd ? "" : valueStart < sourceLength ? raw : str(valueStart, valueEnd);
+        } else {
+          value = str(valueStart, valueEnd);
+          raw = value;
+        }
         result = { type: "JSXText", start, end, value, raw };
 "#,
         ),
@@ -964,6 +1021,9 @@ function copyLittleEndianI32(view) {
 "#;
 
 const DECODE_PREAMBLE: &str = r#"
+  const sourceBytes = options?.sourceBytes;
+  const parameterSpans = options?.metadata?.parameterSpans;
+  const pureCalls = options?.metadata?.pureCalls;
   const arrayBuffer = buffer instanceof ArrayBuffer ? buffer : buffer.buffer;
   const byteOffset = buffer.byteOffset ?? 0;
   const byteLength = buffer.byteLength;
@@ -995,10 +1055,14 @@ const DECODE_PREAMBLE: &str = r#"
   const strings = extra + extraCount * 4;
   const comments = strings + ((stringPoolLength + 3) & ~3);
   const diagnostics = comments + commentCount * 16;
-  const str = (start, end) => decodePool(bytes.subarray(
-    strings + start - sourceLength,
-    strings + end - sourceLength,
-  ));
+  const str = (start, end) => start === end
+    ? ""
+    : start < sourceLength
+      ? decodePool(sourceBytes.subarray(start, end))
+      : decodePool(bytes.subarray(
+          strings + start - sourceLength,
+          strings + end - sourceLength,
+        ));
   const enumValue = (index, value) => {
     const values = ENUMS[index];
     return values !== undefined && value < values.length ? values[value] : value;
