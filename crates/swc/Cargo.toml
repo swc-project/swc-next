@@ -25,16 +25,16 @@ wasm_plugin       = [
     "dep:wasm-encoder",
     "dep:wasmparser",
     "dep:wasmtime",
-    "dep:wat",
+    "dep:sha2",
     "swc_next_ecma_ast/wasm_plugin",
 ]
 
 [target.'cfg(all(not(target_family = "wasm"), target_endian = "little"))'.dependencies]
 anyhow       = { workspace = true, optional = true }
+sha2         = { workspace = true, optional = true }
 wasm-encoder = { workspace = true, optional = true }
 wasmparser   = { workspace = true, optional = true, features = ["validate"] }
 wasmtime     = { workspace = true, optional = true }
-wat          = { workspace = true, optional = true }
 
 [dependencies]
 serde                        = { workspace = true, optional = true, features = ["derive"] }
@@ -47,3 +47,6 @@ swc_next_ecma_parser         = { workspace = true, optional = true }
 swc_next_ecma_semantic       = { workspace = true, optional = true }
 swc_next_ecma_transformer    = { workspace = true, optional = true }
 swc_next_ecma_transformer_v1 = { workspace = true, optional = true }
+
+[dev-dependencies]
+wat = { workspace = true }

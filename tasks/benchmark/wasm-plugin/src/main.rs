@@ -21,7 +21,6 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
-    let provider = fs::read(args.next().context("expected an AST provider Wasm path")?)?;
     let wasm = fs::read(args.next().context("expected a plugin Wasm path")?)?;
     let transform = match args.next().as_deref().and_then(std::ffi::OsStr::to_str) {
         None | Some("ident-rename") => rename,
@@ -32,7 +31,7 @@ fn main() -> Result<()> {
     let files = load_fixtures()?;
     let warmup = iterations("JS_PLUGIN_WARMUP", 3)?;
     let samples = iterations("JS_PLUGIN_SAMPLES", 20)?;
-    let runtime = WasmPluginRuntime::new(&provider, config.as_deref())?;
+    let runtime = WasmPluginRuntime::new(config.as_deref())?;
     let start = Instant::now();
     // SAFETY: The comparison runner passes its locally built Rust fixture.
     let module = unsafe { runtime.compile(&wasm) }?;

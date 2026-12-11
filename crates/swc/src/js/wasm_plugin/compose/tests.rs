@@ -1,3 +1,4 @@
+use sha2::{Digest, Sha256};
 use wasmparser::Operator;
 use wasmtime::{Engine, Instance, Module, Store};
 
@@ -22,8 +23,8 @@ fn layout() {
     assert!(shared_layout(&provider, &guest).is_err());
 }
 
-fn provider() -> Prepared {
-    let bytes = wat::parse_str(
+fn provider_bytes() -> Vec<u8> {
+    wat::parse_str(
         r#"(module
             (import "swc_ast_allocator" "alloc" (func $alloc (param i32 i32) (result i32)))
             (memory 1) (global (mut i32) (i32.const 8))
@@ -38,8 +39,26 @@ fn provider() -> Prepared {
             (func (export "ast_test_alloc") (param i32) (result i32)
                 local.get 0 i32.const 1 call $alloc))"#,
     )
-    .unwrap();
-    prepare(&bytes).unwrap()
+    .unwrap()
+}
+
+fn prepared(bytes: &[u8]) -> Prepared {
+    let mut hash = [0u8; 32];
+    hash.copy_from_slice(&Sha256::digest(bytes));
+    let bytes: &'static [u8] = Box::leak(bytes.to_vec().into_boxed_slice());
+    Prepared {
+        bytes,
+        info: ModuleInfo::read(bytes).unwrap(),
+        hash,
+    }
+}
+
+fn provider() -> Prepared {
+    prepared(&provider_bytes())
+}
+
+fn runtime(provider: &[u8], config: &Path) -> crate::js::wasm_plugin::WasmPluginRuntime {
+    crate::js::wasm_plugin::WasmPluginRuntime::build(prepared(provider), Some(config)).unwrap()
 }
 
 fn guest() -> Vec<u8> {
@@ -99,4 +118,97 @@ fn linking() {
     let memory = instance.get_memory(&mut store, "memory").unwrap();
     transform.call(&mut store, 16).unwrap();
     assert_eq!(memory.data(&store)[32..36], 43i32.to_le_bytes());
+}
+
+struct CacheDir {
+    root: PathBuf,
+    cache: PathBuf,
+    config: PathBuf,
+}
+
+impl Drop for CacheDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn temp_cache_dir(name: &str) -> CacheDir {
+    let root = std::env::temp_dir().join(format!("swc-plugin-cache-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let cache = root.join("cache");
+    fs::create_dir_all(&cache).unwrap();
+    let config = root.join("config.toml");
+    fs::write(&config, format!("[cache]\ndirectory = {cache:?}\n")).unwrap();
+    CacheDir {
+        root,
+        cache,
+        config,
+    }
+}
+
+#[test]
+fn cache_key_covers_provider_and_guest() {
+    let cache = Cache::new(Path::new("/unused"));
+    let provider = provider();
+    let guest = guest();
+    let key = cache.key(&provider, &guest);
+
+    let mut other_guest = guest.clone();
+    other_guest.push(0);
+    assert_ne!(key, cache.key(&provider, &other_guest));
+
+    let other_provider = prepared(&module_at(1114112));
+    assert_ne!(key, cache.key(&other_provider, &guest));
+}
+
+#[test]
+fn composed_cache_roundtrip() {
+    let dir = temp_cache_dir("roundtrip");
+    let cache = Cache::new(&dir.cache);
+    let key = cache.key(&provider(), &guest());
+
+    assert!(cache.get(&key).is_none());
+    cache.put(&key, b"linked");
+    assert_eq!(cache.get(&key).as_deref(), Some(&b"linked"[..]));
+    cache.remove(&key);
+    assert!(cache.get(&key).is_none());
+}
+
+#[test]
+fn compile_writes_composed_cache() {
+    let dir = temp_cache_dir("compile");
+    let runtime = runtime(&provider_bytes(), &dir.config);
+    let guest = guest();
+    let key = runtime.cache.key(&prepared(&provider_bytes()), &guest);
+
+    // SAFETY: The fixture modules are trusted and built for this test.
+    drop(unsafe { runtime.compile(&guest) }.unwrap());
+    assert!(runtime.cache.get(&key).is_some());
+
+    // The second compile reuses the cached module.
+    // SAFETY: The fixture modules are trusted and built for this test.
+    drop(unsafe { runtime.compile(&guest) }.unwrap());
+}
+
+#[test]
+fn corrupt_composed_cache_entry_is_recomposed() {
+    let dir = temp_cache_dir("corrupt");
+    let runtime = runtime(&provider_bytes(), &dir.config);
+    let guest = guest();
+    let key = runtime.cache.key(&prepared(&provider_bytes()), &guest);
+    runtime.cache.put(&key, b"not wasm");
+
+    // SAFETY: The fixture modules are trusted and built for this test.
+    drop(unsafe { runtime.compile(&guest) }.unwrap());
+    assert_ne!(runtime.cache.get(&key).as_deref(), Some(&b"not wasm"[..]));
+}
+
+#[test]
+fn embedded_provider() {
+    let mut hash = [0u8; 32];
+    hash.copy_from_slice(&Sha256::digest(super::super::provider::get()));
+    assert_eq!(hash, super::super::provider::hash());
+
+    let dir = temp_cache_dir("embedded");
+    let _runtime = crate::js::wasm_plugin::WasmPluginRuntime::new(Some(&dir.config)).unwrap();
 }
