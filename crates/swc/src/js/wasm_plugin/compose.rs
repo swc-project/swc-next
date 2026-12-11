@@ -4,6 +4,7 @@ use std::{
     collections::HashMap,
     convert::Infallible,
     fs,
+    io::Write,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -87,11 +88,12 @@ impl Cache {
             std::process::id(),
             TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
         ));
-        if fs::write(&temp, bytes).is_err() {
-            let _ = fs::remove_file(&temp);
+        let Ok(mut file) = fs::File::create_new(&temp) else {
             return;
-        }
-        if fs::rename(&temp, &path).is_err() {
+        };
+        let written = file.write_all(bytes);
+        drop(file);
+        if written.is_err() || fs::rename(&temp, &path).is_err() {
             let _ = fs::remove_file(&temp);
         }
     }
@@ -233,6 +235,7 @@ impl ModuleInfo {
         let mut needs_data_count = false;
         let mut memory = None;
         let mut stack = None;
+        let mut heap_base = None;
         let mut data_start = None;
         let mut data_end = 0;
         for payload in Parser::new(0).parse_all(bytes) {
@@ -274,6 +277,7 @@ impl ModuleInfo {
                 Payload::GlobalSection(section) => {
                     globals = section.count();
                     let first = section
+                        .clone()
                         .into_iter()
                         .next()
                         .context("missing Wasm stack pointer")??;
@@ -283,13 +287,17 @@ impl ModuleInfo {
                             && !first.ty.shared,
                         "expected the stack pointer as the first Wasm global"
                     );
-                    stack = Some(constant_i32(first.init_expr)?);
+                    stack = Some((constant_i32(first.init_expr)?, section));
                 }
                 Payload::ExportSection(section) => {
                     for export in section {
                         let export = export?;
                         if export.kind == ExternalKind::Func {
                             exports.insert(export.name.into(), export.index);
+                        } else if export.kind == ExternalKind::Global
+                            && export.name == "__heap_base"
+                        {
+                            heap_base = Some(export.index);
                         }
                     }
                 }
@@ -325,11 +333,28 @@ impl ModuleInfo {
                 _ => {}
             }
         }
-        let stack = stack.context("missing Wasm stack pointer")?;
-        let data_start = data_start.context("missing Wasm static data")?;
+        let (stack, global_section) = stack.context("missing Wasm stack pointer")?;
+        let data_start = match data_start {
+            Some(start) => start,
+            None => {
+                let index = heap_base
+                    .context("Wasm modules without static data must export __heap_base")?;
+                let global = global_section
+                    .into_iter()
+                    .nth(index as usize)
+                    .context("missing Wasm __heap_base global")??;
+                ensure!(
+                    global.ty.content_type == wasmparser::ValType::I32
+                        && !global.ty.mutable
+                        && !global.ty.shared,
+                    "expected __heap_base to be a constant wasm32 address"
+                );
+                constant_i32(global.init_expr)? as u32
+            }
+        };
         ensure!(
             stack > 0 && data_start >= stack as u32,
-            "the Wasm stack must precede static data"
+            "the Wasm stack must precede static data and the heap"
         );
         Ok(Self {
             imports,
@@ -364,10 +389,10 @@ fn shared_layout(provider: &ModuleInfo, guest: &ModuleInfo) -> Result<(MemoryTyp
         provider.stack == guest.stack,
         "the AST provider and plugin must use the same stack size"
     );
-    // The guest allocator's heap begins after the guest's static data.
+    // Keep the provider before the guest's static data and heap.
     ensure!(
         provider.data_end <= guest.data_start,
-        "plugin static data overlaps the AST provider (link the plugin with --global-base=1114112)"
+        "plugin data or heap overlaps the AST provider (link the plugin with --global-base=1114112)"
     );
     let initial = provider.memory.initial.max(guest.memory.initial);
     let maximum = match (provider.memory.maximum, guest.memory.maximum) {

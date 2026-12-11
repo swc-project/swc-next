@@ -119,6 +119,7 @@ impl WasmPluginRuntime {
     /// invariants, including retaining the original source bytes and a valid
     /// program root, and passing valid enum discriminants to the provider.
     /// Allocator callbacks must respect any AST borrow active in the provider.
+    /// The linked-module cache directory must be writable only by trusted users.
     pub unsafe fn compile(&self, wasm: &[u8]) -> anyhow::Result<WasmPluginModule> {
         let key = self.cache.key(&self.provider, wasm);
         if let Some(bytes) = self.cache.get(&key) {

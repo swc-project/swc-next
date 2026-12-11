@@ -21,6 +21,14 @@ fn layout() {
 
     let guest = ModuleInfo::read(&module_at(1048576)).unwrap();
     assert!(shared_layout(&provider, &guest).is_err());
+
+    let guest = wat::parse_str(
+        r#"(module (memory 18) (global (mut i32) (i32.const 1048576))
+            (global (export "__heap_base") i32 (i32.const 1114112)))"#,
+    )
+    .unwrap();
+    let guest = ModuleInfo::read(&guest).unwrap();
+    assert!(shared_layout(&provider, &guest).is_ok());
 }
 
 fn provider_bytes() -> Vec<u8> {

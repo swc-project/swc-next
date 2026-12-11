@@ -2,6 +2,7 @@ use std::{ptr::NonNull, slice};
 
 use swc_next_allocator::{Allocator, wtf8::Wtf8};
 use swc_next_ecma_ast::{
+    __private::node_id_from_raw,
     wasm_plugin::{ABI_VERSION, DESCRIPTOR_WORDS, Input, Sections, storage},
     *,
 };
@@ -224,16 +225,12 @@ unsafe extern "C" fn ast_kind_slots(ctx: &OwnedAst) -> u64 {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_span(ctx: &OwnedAst, node: u32) -> u64 {
-    storage::span(unsafe { ctx.ast() }, NodeId::from_raw(node)).encode()
+    unsafe { storage::span(ctx.ast(), NodeId::from_raw(node)) }.encode()
 }
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_set_span(ctx: &mut OwnedAst, node: u32, span: u64) {
-    storage::set_span(
-        unsafe { ctx.ast_mut() },
-        NodeId::from_raw(node),
-        Span::decode(span),
-    );
+    unsafe { storage::set_span(ctx.ast_mut(), NodeId::from_raw(node), Span::decode(span)) };
 }
 
 #[unsafe(no_mangle)]
@@ -248,7 +245,7 @@ unsafe extern "C" fn ast_extra_count(ctx: &OwnedAst) -> u32 {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_read_list_slot(ctx: &OwnedAst, slot: u32) -> u32 {
-    storage::read_list_slot(unsafe { ctx.ast() }, ExtraDataId::from_raw(slot))
+    unsafe { storage::read_list_slot(ctx.ast(), ExtraDataId::from_raw(slot)) }
 }
 
 #[unsafe(no_mangle)]
@@ -304,12 +301,6 @@ unsafe extern "C" fn ast_replace_data(ctx: &mut OwnedAst, old: u32, new: u32) {
     unsafe {
         storage::replace_node_data(ctx.ast_mut(), NodeId::from_raw(old), NodeId::from_raw(new))
     }
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn swc_ast_allocate_result() -> u32 {
-    // The component returns the memory view as an address and a length.
-    Box::into_raw(Box::new([0u32; 2])) as u32
 }
 
 #[unsafe(no_mangle)]
@@ -392,5 +383,5 @@ unsafe extern "C" fn ast_clear_comments(ctx: &mut OwnedAst) {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_set_comment_attachment(ctx: &mut OwnedAst, index: u32, offset: u32) {
-    storage::set_comment_attachment(unsafe { ctx.ast_mut() }, index as usize, offset);
+    unsafe { storage::set_comment_attachment(ctx.ast_mut(), index as usize, offset) };
 }

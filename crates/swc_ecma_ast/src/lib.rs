@@ -47,6 +47,21 @@ pub use strings::{AstUtf8, AstWtf8};
 pub use syntax::*;
 pub use visit::{TraverseAction, TraverseCtx, TraverseMutCtx};
 
+#[doc(hidden)]
+pub mod __private {
+    use crate::NodeId;
+
+    /// Reconstructs a branded node index from AST storage or the Wasm ABI.
+    ///
+    /// # Safety
+    ///
+    /// The index must refer to a live node in the AST identified by `B`.
+    #[inline(always)]
+    pub const unsafe fn node_id_from_raw<B>(raw: u32) -> NodeId<B> {
+        NodeId::new(raw)
+    }
+}
+
 use std::marker::PhantomData;
 
 use swc_next_allocator::vec::multi_index_vec;

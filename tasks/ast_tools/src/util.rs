@@ -111,7 +111,7 @@ pub fn generate_u32_to_field(field_ty: &AstType, schema: &Schema) -> TokenStream
         AstType::Struct(_) | AstType::Enum(_) => {
             let field_inner_ty = field_ty.repr_ident(schema);
             quote! {
-                unsafe { #field_inner_ty(NodeId::from_raw_unchecked_for(raw)) }
+                unsafe { #field_inner_ty(__private::node_id_from_raw(raw)) }
             }
         }
         AstType::Option(ast_option) => {
@@ -120,7 +120,7 @@ pub fn generate_u32_to_field(field_ty: &AstType, schema: &Schema) -> TokenStream
             match inner_ty {
                 AstType::Struct(_) | AstType::Enum(_) => quote! {
                     (raw != u32::MAX).then(|| unsafe {
-                        #field_inner_ident(NodeId::from_raw_unchecked_for(raw))
+                        #field_inner_ident(__private::node_id_from_raw(raw))
                     })
                 },
                 AstType::Primitive(primitive)
@@ -290,7 +290,7 @@ pub fn generate_extra_data_to_field(
     match field_ty {
         AstType::Struct(_) | AstType::Enum(_) => {
             let ty = field_ty.repr_ident(schema);
-            quote!(unsafe { #ty(NodeId::from_raw_unchecked_for((#data).node_id.raw())) })
+            quote!(unsafe { #ty(__private::node_id_from_raw((#data).node_id.raw())) })
         }
         AstType::SubRange(_) => quote!((#data).sub_range.rebrand()),
         AstType::Option(option) => match &schema.types[option.inner_type_id] {
@@ -298,7 +298,7 @@ pub fn generate_extra_data_to_field(
                 let ty = schema.types[option.inner_type_id].repr_ident(schema);
                 quote! {{
                     let raw = (#data).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { #ty(NodeId::from_raw_unchecked_for(raw)) })
+                    (raw != u32::MAX).then(|| unsafe { #ty(__private::node_id_from_raw(raw)) })
                 }}
             }
             AstType::Primitive(primitive) if primitive.name == "AstUtf8" => quote! {{

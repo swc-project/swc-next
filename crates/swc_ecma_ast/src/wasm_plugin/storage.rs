@@ -32,8 +32,11 @@ pub unsafe fn node_kind_unchecked(ast: &Ast<'_>, node: NodeId) -> NodeKind {
     unsafe { ast.node_kind_unchecked(node) }
 }
 
+/// # Safety
+///
+/// `node` must be a live node in this AST.
 #[inline]
-pub fn span(ast: &Ast<'_>, node: NodeId) -> Span {
+pub unsafe fn span(ast: &Ast<'_>, node: NodeId) -> Span {
     unsafe { ast.span_unchecked(node) }
 }
 
@@ -41,7 +44,7 @@ pub fn span(ast: &Ast<'_>, node: NodeId) -> Span {
 ///
 /// `node` must be a live node in this AST.
 #[inline]
-pub fn set_span(ast: &mut Ast<'_>, node: NodeId, span: Span) {
+pub unsafe fn set_span(ast: &mut Ast<'_>, node: NodeId, span: Span) {
     unsafe { ast.set_span_unchecked(node, span) }
 }
 
@@ -49,7 +52,7 @@ pub fn set_span(ast: &mut Ast<'_>, node: NodeId, span: Span) {
 ///
 /// `slot` must be a live list slot in this AST.
 #[inline]
-pub fn read_list_slot(ast: &Ast<'_>, slot: ExtraDataId) -> u32 {
+pub unsafe fn read_list_slot(ast: &Ast<'_>, slot: ExtraDataId) -> u32 {
     unsafe { ast.extra_data.get_unchecked(slot).optional_node_id }
 }
 
@@ -93,9 +96,11 @@ pub fn push_comment(ast: &mut Ast<'_>, comment: Comment) {
     ast.attached_comments.push(comment);
 }
 
+/// # Safety
+///
+/// `index` must identify a live comment in this AST.
 #[inline]
-pub fn set_comment_attachment(ast: &mut Ast<'_>, index: usize, offset: u32) {
-    // SAFETY: The trusted guest passes a live comment index.
+pub unsafe fn set_comment_attachment(ast: &mut Ast<'_>, index: usize, offset: u32) {
     unsafe {
         ast.attached_comments.get_unchecked_mut(index).attached_to = offset;
     }

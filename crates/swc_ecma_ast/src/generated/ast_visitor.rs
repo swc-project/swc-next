@@ -9364,7 +9364,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ConditionalE
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
                 unsafe {
-                    Expr(NodeId::from_raw_unchecked_for(
+                    Expr(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -9389,7 +9389,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ConditionalE
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
                 unsafe {
-                    Expr(NodeId::from_raw_unchecked_for(
+                    Expr(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -9510,7 +9510,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for VariableDecl
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -9538,7 +9538,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for VariableDecl
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+                    (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -9580,7 +9580,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for IfStatement<
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
                 unsafe {
-                    Stmt(NodeId::from_raw_unchecked_for(
+                    Stmt(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -9606,7 +9606,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for IfStatement<
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Stmt(NodeId::from_raw_unchecked_for(raw)) })
+                    (raw != u32::MAX).then(|| unsafe { Stmt(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -9729,7 +9729,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+                    (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -9754,7 +9754,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+                    (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -9778,7 +9778,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
                 unsafe {
-                    Stmt(NodeId::from_raw_unchecked_for(
+                    Stmt(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -9821,7 +9821,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForInStateme
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
                 unsafe {
-                    Expr(NodeId::from_raw_unchecked_for(
+                    Expr(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -9846,7 +9846,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForInStateme
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
                 unsafe {
-                    Stmt(NodeId::from_raw_unchecked_for(
+                    Stmt(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -9889,7 +9889,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForOfStateme
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
                 unsafe {
-                    Expr(NodeId::from_raw_unchecked_for(
+                    Expr(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -9914,7 +9914,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForOfStateme
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
                 unsafe {
-                    Stmt(NodeId::from_raw_unchecked_for(
+                    Stmt(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -9959,7 +9959,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TryStatement
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { CatchClause(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { CatchClause(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -9985,7 +9985,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TryStatement
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { BlockStatement(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { BlockStatement(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -10035,7 +10035,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CatchClause<
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -10062,7 +10062,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CatchClause<
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
                 unsafe {
-                    BlockStatement(NodeId::from_raw_unchecked_for(
+                    BlockStatement(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -10289,7 +10289,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw))
+                        TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
                     })
                 }
             }
@@ -10318,7 +10318,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+                    (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -10344,7 +10344,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(raw))
+                        TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
                     })
                 }
             }
@@ -10394,7 +10394,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(7usize) });
             unsafe {
                 unsafe {
-                    ClassBody(NodeId::from_raw_unchecked_for(
+                    ClassBody(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -10469,7 +10469,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for MethodDefini
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
                 unsafe {
-                    PropertyKey(NodeId::from_raw_unchecked_for(
+                    PropertyKey(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -10494,7 +10494,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for MethodDefini
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
             unsafe {
                 unsafe {
-                    Function(NodeId::from_raw_unchecked_for(
+                    Function(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -10550,7 +10550,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
                 unsafe {
-                    PropertyKey(NodeId::from_raw_unchecked_for(
+                    PropertyKey(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -10577,7 +10577,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -10605,7 +10605,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+                    (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -10668,7 +10668,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw))
+                        TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
                     })
                 }
             }
@@ -10698,7 +10698,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsThisParameter(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -10725,7 +10725,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
                 unsafe {
-                    FormalParameters(NodeId::from_raw_unchecked_for(
+                    FormalParameters(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -10752,7 +10752,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -10779,7 +10779,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(4usize) });
             unsafe {
                 unsafe {
-                    FunctionBody(NodeId::from_raw_unchecked_for(
+                    FunctionBody(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -11021,7 +11021,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -11049,7 +11049,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+                    (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -11115,7 +11115,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -11255,7 +11255,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrowFunctio
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
                 unsafe {
-                    FormalParameters(NodeId::from_raw_unchecked_for(
+                    FormalParameters(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -11282,7 +11282,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrowFunctio
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -11309,7 +11309,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrowFunctio
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
                 unsafe {
-                    ArrowFunctionBody(NodeId::from_raw_unchecked_for(
+                    ArrowFunctionBody(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -11392,7 +11392,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CallExpressi
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(raw))
+                        TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
                     })
                 }
             }
@@ -11475,7 +11475,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TaggedTempla
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(raw))
+                        TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
                     })
                 }
             }
@@ -11503,7 +11503,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TaggedTempla
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
                 unsafe {
-                    TemplateLiteral(NodeId::from_raw_unchecked_for(
+                    TemplateLiteral(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -11548,7 +11548,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for NewExpressio
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(raw))
+                        TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
                     })
                 }
             }
@@ -11668,7 +11668,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportExpres
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+                    (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -11872,7 +11872,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportNamedD
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { StringLiteral(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { StringLiteral(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -11961,7 +11961,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportAllDec
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
                 unsafe {
-                    StringLiteral(NodeId::from_raw_unchecked_for(
+                    StringLiteral(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -12650,7 +12650,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw))
+                        TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
                     })
                 }
             }
@@ -12680,7 +12680,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsThisParameter(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -12707,7 +12707,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
                 unsafe {
-                    FormalParameters(NodeId::from_raw_unchecked_for(
+                    FormalParameters(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -12734,7 +12734,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -12792,7 +12792,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodDefi
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
                 unsafe {
-                    PropertyKey(NodeId::from_raw_unchecked_for(
+                    PropertyKey(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -12817,7 +12817,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodDefi
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
             unsafe {
                 unsafe {
-                    TsFunction(NodeId::from_raw_unchecked_for(
+                    TsFunction(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -13089,7 +13089,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Expr(NodeId::from_raw_unchecked_for(raw)) })
+                    (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -13114,9 +13114,8 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe {
-                        TsImportTypeQualifier(NodeId::from_raw_unchecked_for(raw))
-                    })
+                    (raw != u32::MAX)
+                        .then(|| unsafe { TsImportTypeQualifier(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -13145,7 +13144,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(raw))
+                        TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
                     })
                 }
             }
@@ -13192,8 +13191,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeParame
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsType(NodeId::from_raw_unchecked_for(raw)) })
+                    (raw != u32::MAX).then(|| unsafe { TsType(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -13218,8 +13216,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeParame
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsType(NodeId::from_raw_unchecked_for(raw)) })
+                    (raw != u32::MAX).then(|| unsafe { TsType(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -13552,7 +13549,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConditiona
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
                 unsafe {
-                    TsType(NodeId::from_raw_unchecked_for(
+                    TsType(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -13577,7 +13574,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConditiona
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
                 unsafe {
-                    TsType(NodeId::from_raw_unchecked_for(
+                    TsType(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -13602,7 +13599,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConditiona
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
                 unsafe {
-                    TsType(NodeId::from_raw_unchecked_for(
+                    TsType(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -13698,7 +13695,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunctionTy
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsThisParameter(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -13725,7 +13722,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunctionTy
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
                 unsafe {
-                    FormalParameters(NodeId::from_raw_unchecked_for(
+                    FormalParameters(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -13750,7 +13747,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunctionTy
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
                 unsafe {
-                    TsTypeAnnotation(NodeId::from_raw_unchecked_for(
+                    TsTypeAnnotation(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -13796,7 +13793,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConstructo
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
                 unsafe {
-                    FormalParameters(NodeId::from_raw_unchecked_for(
+                    FormalParameters(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -13821,7 +13818,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConstructo
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
                 unsafe {
-                    TsTypeAnnotation(NodeId::from_raw_unchecked_for(
+                    TsTypeAnnotation(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -13908,7 +13905,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMappedType
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
                 unsafe {
-                    TsType(NodeId::from_raw_unchecked_for(
+                    TsType(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -13934,8 +13931,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMappedType
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsType(NodeId::from_raw_unchecked_for(raw)) })
+                    (raw != u32::MAX).then(|| unsafe { TsType(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -13960,8 +13956,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMappedType
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsType(NodeId::from_raw_unchecked_for(raw)) })
+                    (raw != u32::MAX).then(|| unsafe { TsType(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -14030,7 +14025,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw))
+                        TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
                     })
                 }
             }
@@ -14060,7 +14055,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsThisParameter(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -14087,7 +14082,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
                 unsafe {
-                    FormalParameters(NodeId::from_raw_unchecked_for(
+                    FormalParameters(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -14114,7 +14109,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -14164,7 +14159,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsCallSignat
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsThisParameter(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -14191,7 +14186,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsCallSignat
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
                 unsafe {
-                    FormalParameters(NodeId::from_raw_unchecked_for(
+                    FormalParameters(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -14218,7 +14213,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsCallSignat
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -14268,7 +14263,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B>
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
             unsafe {
                 unsafe {
-                    FormalParameters(NodeId::from_raw_unchecked_for(
+                    FormalParameters(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -14295,7 +14290,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B>
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -14382,7 +14377,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeAliasD
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw))
+                        TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
                     })
                 }
             }
@@ -14410,7 +14405,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeAliasD
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
             unsafe {
                 unsafe {
-                    TsType(NodeId::from_raw_unchecked_for(
+                    TsType(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -14455,7 +14450,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsInterfaceD
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterDeclaration(NodeId::from_raw_unchecked_for(raw))
+                        TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
                     })
                 }
             }
@@ -14505,7 +14500,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsInterfaceD
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
             unsafe {
                 unsafe {
-                    TsInterfaceBody(NodeId::from_raw_unchecked_for(
+                    TsInterfaceBody(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }
@@ -14682,7 +14677,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleDecl
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeLiteral(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsTypeLiteral(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -14711,7 +14706,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleDecl
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { TsModuleBody(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { TsModuleBody(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -15336,7 +15331,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxElement<B
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX)
-                        .then(|| unsafe { JsxClosingElement(NodeId::from_raw_unchecked_for(raw)) })
+                        .then(|| unsafe { JsxClosingElement(__private::node_id_from_raw(raw)) })
                 }
             }
         };
@@ -15383,7 +15378,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxOpeningEl
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
                     (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterInstantiation(NodeId::from_raw_unchecked_for(raw))
+                        TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
                     })
                 }
             }
@@ -15486,7 +15481,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxFragment<
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
             unsafe {
                 unsafe {
-                    JsxClosingFragment(NodeId::from_raw_unchecked_for(
+                    JsxClosingFragment(__private::node_id_from_raw(
                         (ast.read_extra_unit(offset)).node_id.raw(),
                     ))
                 }

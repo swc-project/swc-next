@@ -11,6 +11,7 @@ use swc_next_allocator::{Allocator, hash_map::HashMap as ArenaHashMap, vec::Aren
 use swc_next_ecma_ast::brand::Brand;
 
 use crate::{
+    __private::node_id_from_raw,
     node_id::SubRangeNode,
     wire::{OptionalWire, Wire, unpack, wasm_enum},
     *,
@@ -95,8 +96,9 @@ unsafe extern "C" {
 ///
 /// Node, list and string handles must come from this AST and remain valid
 /// for every use. String ranges must have the UTF-8 or WTF-8 encoding
-/// corresponding to their handle type. Access through [`AstCtx`] requires
-/// upholding these invariants.
+/// corresponding to their handle type. [`AstCtx::with_mut`] gives each AST
+/// scope a fresh brand. Raw access via [`AstCtx::ast_mut`] requires keeping
+/// handles from different ASTs separate, including root handles.
 pub struct Ast<'a, B = Brand<'static>> {
     handle: u32,
     kinds: KindSlots,
@@ -151,14 +153,12 @@ impl<'a, B> Ast<'a, B> {
         };
         nodes.into_iter().map(move |node| {
             let (id, slot) = unpack(node);
-            (kinds[slot as usize], unsafe {
-                NodeId::from_raw_unchecked_for(id)
-            })
+            (kinds[slot as usize], unsafe { node_id_from_raw(id) })
         })
     }
 
     fn root_node_id(&self) -> NodeId<B> {
-        unsafe { NodeId::from_raw_unchecked_for(ast_root(self.handle)) }
+        unsafe { node_id_from_raw(ast_root(self.handle)) }
     }
 
     pub fn root_program(&self) -> Program<B> {

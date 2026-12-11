@@ -109,21 +109,6 @@ impl NodeId<Brand<'static>> {
         Self::new(raw)
     }
 
-    /// Creates a branded `NodeId` from a `u32` without bounds checking.
-    ///
-    /// This is used by the Wasm plugin SDK, which transfers raw node indices
-    /// between the provider and guest modules.
-    ///
-    /// # Safety
-    ///
-    /// `raw` must refer to a node in the AST identified by `B`, and handles
-    /// from different ASTs must not be mixed.
-    #[doc(hidden)]
-    #[inline(always)]
-    pub const unsafe fn from_raw_unchecked_for<B>(raw: u32) -> NodeId<B> {
-        NodeId::new(raw)
-    }
-
     /// Creates a raw `NodeId` from a `usize` index.
     #[inline(always)]
     pub const fn from_usize(idx: usize) -> Self {
