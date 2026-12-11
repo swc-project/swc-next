@@ -7,21 +7,23 @@
 //! binary-encoded transformer config. Empty options select defaults.
 //! Output uses the shared [`crate::js::bridge`] output format.
 
+pub(crate) mod js_plugin;
+
 use std::collections::BTreeMap;
 
 use swc_next_bridge::{BridgeDecode, bridge};
 
 #[cfg(target_family = "wasm")]
-use super::js_plugin_runner::JsPluginRunnerViaWasmImport;
+use self::js_plugin::wasm::JsPluginRunnerViaWasmImport;
 #[cfg(not(target_family = "wasm"))]
-use super::js_plugin_runner::{JsPluginError, JsPluginRunnerViaNapi};
+use self::js_plugin::node::JsPluginRunnerViaNapi;
+use self::js_plugin::validate_stages;
 use super::{
     JsAmdModuleConfig, JsAssumptions, JsCommonJsModuleConfig, JsDecoratorConfig,
     JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule, JsModuleConfig, JsModuleInterop,
     JsModuleType, JsPolyfillConfig, JsPolyfillMode, JsPreserveModuleConfig, JsReactRefreshConfig,
     JsSystemJsModuleConfig, JsTarget, JsTransformerConfig, JsTypeScriptConfig, JsUmdModuleConfig,
-    JsxConfig, JsxRuntime, js_plugin_runner::validate_stages, transform_js_v1 as transform_js,
-    v1::transform_js_with_plugins,
+    JsxConfig, JsxRuntime, transform_js_v1 as transform_js, v1::transform_js_with_plugins,
 };
 
 use crate::{
@@ -499,13 +501,12 @@ pub unsafe fn transform_to_buffer_with_plugins(
     if plugin_stages == 0 {
         return unsafe { transform_to_buffer(source, source_utf16_len, options) };
     }
-    validate_stages(plugin_stages).map_err(|error| error.message().to_owned())?;
+    validate_stages(plugin_stages)?;
     let options =
         decode_options(options).ok_or_else(|| "invalid bridge value for `options`".to_owned())?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
     let mut runner = JsPluginRunnerViaWasmImport::new(plugin_stages, source_utf16_len as usize);
-    let output = transform_js_with_plugins(source, options.unwrap_or_default().into(), &mut runner)
-        .map_err(|error| error.message().to_owned())?;
+    let output = transform_js_with_plugins(source, options.unwrap_or_default().into(), &mut runner)?;
     Ok(output_to_vec(source, source_utf16_len, output))
 }
 
@@ -515,11 +516,7 @@ pub type NodeTransformOutput = crate::js::bridge::NodeJsOutput;
 
 /// Node-API callback for synchronous JavaScript plugin stages.
 #[cfg(not(target_family = "wasm"))]
-pub type JsPluginCallback<'env> = napi::bindgen_prelude::Function<
-    'env,
-    napi::bindgen_prelude::FnArgs<(u32, napi::bindgen_prelude::Buffer)>,
-    swc_next_bridge::NativeBytes<'env>,
->;
+pub use self::js_plugin::node::JsPluginCallback;
 
 /// Return code (and raw source map mappings/names) through the native string bridge
 /// when no diagnostics are present. Otherwise serialize into a Node-owned buffer.
@@ -563,8 +560,7 @@ pub unsafe fn transform_to_node_output_with_plugins<'env>(
     if stages == 0 {
         return unsafe { transform_to_node_output(env, source, source_utf16_len, options) };
     }
-    validate_stages(stages)
-        .map_err(|error| napi::Error::new(napi::Status::InvalidArg, error.message()))?;
+    validate_stages(stages).map_err(|message| napi::Error::new(napi::Status::InvalidArg, message))?;
     let callback = plugin_callback.ok_or_else(|| {
         napi::Error::new(
             napi::Status::InvalidArg,
@@ -579,10 +575,7 @@ pub unsafe fn transform_to_node_output_with_plugins<'env>(
     })?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
     let mut runner = JsPluginRunnerViaNapi::new(env, stages, source_utf16_len as usize, callback);
-    let output = transform_js_with_plugins(source, options.unwrap_or_default().into(), &mut runner)
-        .map_err(|error| match error {
-            JsPluginError::Napi(napi_error) => napi_error,
-            other => napi::Error::new(napi::Status::InvalidArg, other.message()),
-        })?;
+    let output =
+        transform_js_with_plugins(source, options.unwrap_or_default().into(), &mut runner)?;
     crate::js::bridge::output_to_node(env, source, source_utf16_len, output)
 }

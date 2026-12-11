@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, convert::Infallible};
 
 use swc_next_allocator::Allocator;
 #[cfg(feature = "bridge")]
@@ -26,9 +26,7 @@ use crate::{
 };
 
 #[cfg(feature = "bridge")]
-use super::js_plugin_runner::{
-    JsPluginError, JsPluginRunner, STAGE_AFTER_PARSE, STAGE_BEFORE_CODEGEN,
-};
+use super::bridge::js_plugin::{JsPluginRunner, STAGE_AFTER_PARSE, STAGE_BEFORE_CODEGEN};
 use super::{
     JsAssumptions, JsDecoratorConfig, JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule,
     JsModuleConfig, JsModuleInterop, JsModuleType, JsPolyfillConfig, JsPolyfillMode,
@@ -371,15 +369,16 @@ impl From<JsDecoratorConfig> for DecoratorOptions {
 }
 
 #[cfg(not(feature = "bridge"))]
-enum JsPluginError {}
-
-#[cfg(not(feature = "bridge"))]
-trait JsPluginRunner {}
+trait JsPluginRunner {
+    type Error;
+}
 
 struct NoJsPlugins;
 
 #[cfg(feature = "bridge")]
 impl JsPluginRunner for NoJsPlugins {
+    type Error = Infallible;
+
     fn stages(&self) -> u32 {
         0
     }
@@ -390,13 +389,15 @@ impl JsPluginRunner for NoJsPlugins {
         _ast: &AstCtx<'a>,
         _source: &'a str,
         _allocator: &'a Allocator,
-    ) -> Result<AstCtx<'a>, JsPluginError> {
+    ) -> Result<AstCtx<'a>, Infallible> {
         unreachable!("NoJsPlugins does not run plugin stages")
     }
 }
 
 #[cfg(not(feature = "bridge"))]
-impl JsPluginRunner for NoJsPlugins {}
+impl JsPluginRunner for NoJsPlugins {
+    type Error = Infallible;
+}
 
 #[cfg(feature = "bridge")]
 fn run_plugin_stage<'a, R: JsPluginRunner>(
@@ -405,7 +406,7 @@ fn run_plugin_stage<'a, R: JsPluginRunner>(
     ast: &AstCtx<'a>,
     source: &'a str,
     allocator: &'a Allocator,
-) -> Result<AstCtx<'a>, JsPluginError> {
+) -> Result<AstCtx<'a>, R::Error> {
     let saved_comments = ast.comments().to_vec();
     let mut edited = runner.run_stage(stage, ast, source, allocator)?;
     if !saved_comments.is_empty() {
@@ -419,9 +420,7 @@ fn run_plugin_stage<'a, R: JsPluginRunner>(
 
 /// Transform a source file using the v1 transformer pipeline.
 pub fn transform_js(source: &str, options: JsTransformApiOptions) -> JsOutput {
-    transform_js_inner::<true, NoJsPlugins>(source, options, None).unwrap_or_else(|_| {
-        unreachable!("transform_js without plugins cannot return JsPluginError")
-    })
+    transform_js_inner::<true, NoJsPlugins>(source, options, None).unwrap_or_else(|err| match err {})
 }
 
 #[cfg(feature = "bridge")]
@@ -429,22 +428,21 @@ pub(super) fn transform_js_with_plugins<R: JsPluginRunner>(
     source: &str,
     options: JsTransformApiOptions,
     runner: &mut R,
-) -> Result<JsOutput, JsPluginError> {
+) -> Result<JsOutput, R::Error> {
     transform_js_inner::<true, R>(source, options, Some(runner))
 }
 
 #[doc(hidden)]
 pub fn transform_js_recovering(source: &str, options: JsTransformApiOptions) -> JsOutput {
-    transform_js_inner::<false, NoJsPlugins>(source, options, None).unwrap_or_else(|_| {
-        unreachable!("transform_js_recovering without plugins cannot return JsPluginError")
-    })
+    transform_js_inner::<false, NoJsPlugins>(source, options, None)
+        .unwrap_or_else(|err| match err {})
 }
 
 fn transform_js_inner<const STOP_ON_ERRORS: bool, R: JsPluginRunner>(
     source: &str,
     options: JsTransformApiOptions,
     #[cfg_attr(not(feature = "bridge"), allow(unused_mut))] mut plugin_runner: Option<&mut R>,
-) -> Result<JsOutput, JsPluginError> {
+) -> Result<JsOutput, R::Error> {
     let mut output = JsOutput::default();
 
     // ======================= Options =======================
