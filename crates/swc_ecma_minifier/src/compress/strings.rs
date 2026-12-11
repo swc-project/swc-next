@@ -805,12 +805,7 @@ impl Compressor {
             return None;
         }
         let first_cooked = ast.get_wtf8(first_quasi.cooked(ast));
-        let first_raw = ast.get_utf8(first_quasi.raw(ast));
-        orig_overhead += if first_raw.is_empty() && !first_cooked.is_empty() {
-            template_quasi_length(first_cooked)
-        } else {
-            first_raw.len()
-        };
+        orig_overhead += template_quasi_length(first_cooked);
         let mut initial = Wtf8Buf::new();
         initial.push_wtf8(first_cooked);
         quasis.push(initial);
@@ -837,12 +832,7 @@ impl Compressor {
                 return None;
             }
             let cooked = ast.get_wtf8(quasi.cooked(ast));
-            let raw = ast.get_utf8(quasi.raw(ast));
-            orig_overhead += if raw.is_empty() && !cooked.is_empty() {
-                template_quasi_length(cooked)
-            } else {
-                raw.len()
-            };
+            orig_overhead += template_quasi_length(cooked);
             quasis.last_mut().unwrap().push_wtf8(cooked);
         }
 
@@ -1267,6 +1257,11 @@ mod tests {
         assert_eq!(
             minify("function f(){return `a\\`b`}"),
             "function f(){return\"a`b\"}"
+        );
+
+        assert_eq!(
+            minify("function f(){return `a\\`b\\n\\n\\n`}"),
+            "function f(){return`a\\`b\n\n\n`}"
         );
 
         assert_eq!(

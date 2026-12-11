@@ -77,13 +77,7 @@ fn template_literal_string<'a>(
         return None;
     }
     let cooked = ast.get_wtf8(quasi.cooked(ast));
-    let raw = ast.get_utf8(quasi.raw(ast));
-    let len = if raw.is_empty() && !cooked.is_empty() {
-        2 + template_quasi_length(cooked)
-    } else {
-        2 + raw.len()
-    };
-    Some((cooked, len))
+    Some((cooked, 2 + template_quasi_length(cooked)))
 }
 
 /// Returns a shorter key representation when `key` is a string literal or

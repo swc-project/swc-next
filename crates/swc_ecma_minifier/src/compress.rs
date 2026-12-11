@@ -6090,12 +6090,7 @@ impl Compressor {
             if !raw.is_empty() && raw.len() <= cooked.len() {
                 return None;
             }
-            let orig_len = if raw.is_empty() && !cooked.is_empty() {
-                2 + template_quasi_length(cooked)
-            } else {
-                2 + raw.len()
-            };
-            if quoted_length(cooked) < orig_len {
+            if quoted_length(cooked) < 2 + template_quasi_length(cooked) {
                 let owned = cooked.to_owned();
                 let value = ast.add_wtf8(&owned);
                 let raw = ast.empty_utf8();
