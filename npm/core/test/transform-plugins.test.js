@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 
+import { SourceMapConsumer } from "source-map";
 import { encodeTransformApiOptions } from "@swc-next/protocol/transform";
 import { transformSync as transformCore } from "@swc-next/core";
 import { transformSync as transformStandalone } from "@swc-next/transformer";
@@ -20,72 +21,6 @@ const removeDebuggerPlugin = {
     },
   },
 };
-
-// Decode VLQ mappings into [{ genLine, genCol, mapped, srcLine, srcCol, nameIndex }].
-function decodeSourceMapSegments(mappings) {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  const valueOf = new Int8Array(128).fill(-1);
-  for (let i = 0; i < alphabet.length; i++) valueOf[alphabet.charCodeAt(i)] = i;
-
-  const segments = [];
-  let genLine = 0;
-  let genCol = 0;
-  let srcLine = 0;
-  let srcCol = 0;
-  let nameIndex = 0;
-  let i = 0;
-
-  const readVlq = () => {
-    let result = 0;
-    let shift = 0;
-    while (true) {
-      const digit = valueOf[mappings.charCodeAt(i++)];
-      result += (digit & 31) << shift;
-      if ((digit & 32) === 0) break;
-      shift += 5;
-    }
-    return (result & 1) === 1 ? -(result >> 1) : result >> 1;
-  };
-
-  while (i < mappings.length) {
-    const ch = mappings[i];
-    if (ch === ";") {
-      genLine++;
-      genCol = 0;
-      i++;
-      continue;
-    }
-    if (ch === ",") {
-      i++;
-      continue;
-    }
-    genCol += readVlq();
-    if (i >= mappings.length || mappings[i] === "," || mappings[i] === ";") {
-      segments.push({ genLine, genCol, mapped: false });
-      continue;
-    }
-    readVlq(); // source index delta
-    srcLine += readVlq();
-    srcCol += readVlq();
-    let segName = null;
-    if (i < mappings.length && mappings[i] !== "," && mappings[i] !== ";") {
-      nameIndex += readVlq();
-      segName = nameIndex;
-    }
-    segments.push({ genLine, genCol, mapped: true, srcLine, srcCol, nameIndex: segName });
-  }
-  return segments;
-}
-
-function lookupLineCol(segments, line, col) {
-  let matched = null;
-  for (const seg of segments) {
-    if (seg.genLine !== line) continue;
-    if (seg.genCol <= col) matched = seg;
-    else break;
-  }
-  return matched;
-}
 
 test("transformSync plugins remove debugger and lower TypeScript", () => {
   for (const [, transformSync] of transforms) {
@@ -376,8 +311,8 @@ test("transformSync preserves comments across plugin stages", () => {
   }
 });
 
-test("sourceMap tracks moved Unicode nodes and parameter lists across inserted code", () => {
-  for (const [, transformSync] of transforms) {
+test("sourceMap tracks moved Unicode nodes and parameter lists across inserted code", async (t) => {
+  for (const [name, transformSync] of transforms) {
     const source = 'const 雪 = "🌍";\nconst 星 = 2;\nfunction f(a, b) { return a + b; }';
     const { code, map } = transformSync(source, {
       filename: "unicode.js",
@@ -409,28 +344,22 @@ test("sourceMap tracks moved Unicode nodes and parameter lists across inserted c
     assert.deepEqual(map.sources, ["unicode.js"]);
     assert.deepEqual(map.sourcesContent, [source]);
 
-    const segments = decodeSourceMapSegments(map.mappings);
-    const secondPos = code.indexOf("const 星");
-    const injectedPos = code.indexOf("injected");
-    const firstPos = code.indexOf("const 雪");
-    const paramOpenPos = code.indexOf("(a,b)");
+    await SourceMapConsumer.with(map, null, async (consumer) => {
+      const positionAt = (text) => {
+        const column = code.indexOf(text);
+        assert.notEqual(column, -1);
+        return consumer.originalPositionFor({ line: 1, column });
+      };
 
-    assert.ok(injectedPos > secondPos && firstPos > injectedPos);
-
-    const secondSeg = lookupLineCol(segments, 0, secondPos);
-    assert.equal(secondSeg?.mapped, true);
-    assert.equal(secondSeg?.srcLine, 1);
-    assert.equal(secondSeg?.srcCol, 0);
-
-    const firstSeg = lookupLineCol(segments, 0, firstPos);
-    assert.equal(firstSeg?.mapped, true);
-    assert.equal(firstSeg?.srcLine, 0);
-    assert.equal(firstSeg?.srcCol, 0);
-
-    const paramSeg = lookupLineCol(segments, 0, paramOpenPos);
-    assert.equal(paramSeg?.mapped, true);
-    assert.equal(paramSeg?.srcLine, 2);
-    assert.equal(paramSeg?.srcCol, 10);
+      assert.ok(code.indexOf("const 星") < code.indexOf("injected"));
+      assert.ok(code.indexOf("injected") < code.indexOf("const 雪"));
+      assert.deepEqual(positionAt("const 星"), { source: "unicode.js", line: 2, column: 0, name: null });
+      assert.deepEqual(positionAt("const 雪"), { source: "unicode.js", line: 1, column: 0, name: null });
+      assert.deepEqual(positionAt("(a,b)"), { source: "unicode.js", line: 3, column: 10, name: null });
+      await t.test(`${name} leaves inserted code unmapped`, { todo: "swc-next#1938" }, () => {
+        assert.deepEqual(positionAt("injected"), { source: null, line: null, column: null, name: null });
+      });
+    });
   }
 });
 
