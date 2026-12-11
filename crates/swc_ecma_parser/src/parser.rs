@@ -502,12 +502,8 @@ impl ScratchBuffer {
         self.items.len()
     }
 
-    // Keep the scratch-buffer capacity check with the surrounding list loop.
     #[inline(always)]
     fn append(&mut self, index: impl AstNode) {
-        if self.items.len() == self.items.capacity() {
-            self.items.reserve(16);
-        }
         self.items.push(index.node_id());
     }
 
@@ -2057,12 +2053,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         N: AstNode,
     {
         debug_assert!(scratch_checkpoint <= self.scratch_a.items.len());
-        let range = self.ast.add_sub_range(
-            self.scratch_a.items[scratch_checkpoint..]
-                .iter()
-                .map(|node| unsafe { N::from_node_id_unchecked(*node) }),
-        );
-        debug_assert_eq!(range.len(), self.scratch_a.items.len() - scratch_checkpoint);
+        let ids = &self.scratch_a.items[scratch_checkpoint..];
+        // SAFETY: Every scratch entry since `scratch_checkpoint` was appended as `N`.
+        let range = unsafe { self.ast.add_sub_range_from_raw_ids(ids) };
+        debug_assert_eq!(range.len(), ids.len());
         range
     }
 
@@ -2071,12 +2065,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         N: AstNode,
     {
         debug_assert!(scratch_checkpoint <= self.scratch_b.items.len());
-        let range = self.ast.add_sub_range(
-            self.scratch_b.items[scratch_checkpoint..]
-                .iter()
-                .map(|node| unsafe { N::from_node_id_unchecked(*node) }),
-        );
-        debug_assert_eq!(range.len(), self.scratch_b.items.len() - scratch_checkpoint);
+        let ids = &self.scratch_b.items[scratch_checkpoint..];
+        // SAFETY: Every scratch entry since `scratch_checkpoint` was appended as `N`.
+        let range = unsafe { self.ast.add_sub_range_from_raw_ids(ids) };
+        debug_assert_eq!(range.len(), ids.len());
         range
     }
 
@@ -2085,15 +2077,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         N: AstNode,
     {
         debug_assert!(scratch_checkpoint <= self.cover.scratch.items.len());
-        let range = self.ast.add_sub_range(
-            self.cover.scratch.items[scratch_checkpoint..]
-                .iter()
-                .map(|node| unsafe { N::from_node_id_unchecked(*node) }),
-        );
-        debug_assert_eq!(
-            range.len(),
-            self.cover.scratch.items.len() - scratch_checkpoint
-        );
+        let ids = &self.cover.scratch.items[scratch_checkpoint..];
+        // SAFETY: Every scratch entry since `scratch_checkpoint` was appended as `N`.
+        let range = unsafe { self.ast.add_sub_range_from_raw_ids(ids) };
+        debug_assert_eq!(range.len(), ids.len());
         range
     }
 
@@ -2102,15 +2089,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         N: AstNode,
     {
         debug_assert!(scratch_checkpoint <= self.scratch_decorators.items.len());
-        let range = self.ast.add_sub_range(
-            self.scratch_decorators.items[scratch_checkpoint..]
-                .iter()
-                .map(|node| unsafe { N::from_node_id_unchecked(*node) }),
-        );
-        debug_assert_eq!(
-            range.len(),
-            self.scratch_decorators.items.len() - scratch_checkpoint
-        );
+        let ids = &self.scratch_decorators.items[scratch_checkpoint..];
+        // SAFETY: Every scratch entry since `scratch_checkpoint` was appended as `N`.
+        let range = unsafe { self.ast.add_sub_range_from_raw_ids(ids) };
+        debug_assert_eq!(range.len(), ids.len());
         range
     }
 
@@ -2132,12 +2114,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     {
         debug_assert!(scratch_start <= scratch_end);
         debug_assert!(scratch_end <= self.scratch_statements.items.len());
-        let range = self.ast.add_sub_range(
-            self.scratch_statements.items[scratch_start..scratch_end]
-                .iter()
-                .map(|node| unsafe { N::from_node_id_unchecked(*node) }),
-        );
-        debug_assert_eq!(range.len(), scratch_end - scratch_start);
+        let ids = &self.scratch_statements.items[scratch_start..scratch_end];
+        // SAFETY: Every scratch entry in `scratch_start..scratch_end` was appended as `N`.
+        let range = unsafe { self.ast.add_sub_range_from_raw_ids(ids) };
+        debug_assert_eq!(range.len(), ids.len());
         range
     }
 
@@ -4323,6 +4303,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             None,
         ) {
             return None;
+        }
+        if self.current_token.tag() == TokenTag::RightParen {
+            let end = self.current_token.end();
+            self.advance()?;
+            let parameters =
+                self.ast
+                    .formal_parameters(Span::new(start, end), SubRange::empty(), None, kind);
+            return Some((None, parameters));
         }
         let this_param = if self.lang.is_typescript() && self.current_token.tag() == TokenTag::This
         {
@@ -11379,12 +11367,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     }
                 }
             }
-            let elements =
+            // SAFETY: Every scratch entry since `checkpoint` is a `BindingPattern` node ID or
+            // the `u32::MAX` sentinel representing `None`.
+            let elements: SubRange<Option<BindingPattern>> = unsafe {
                 self.ast
-                    .add_sub_range(self.cover.scratch.items[checkpoint..].iter().map(|node| {
-                        (*node != none)
-                            .then(|| unsafe { BindingPattern::from_node_id_unchecked(*node) })
-                    }));
+                    .add_sub_range_from_raw_ids(&self.cover.scratch.items[checkpoint..])
+            };
             Some(self.ast.array_pattern(span, elements, rest))
         })();
         self.cover.scratch.reset(checkpoint);
@@ -11663,15 +11651,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     } else {
                         None
                     };
-                    let elements =
+                    // SAFETY: Every scratch entry since `checkpoint` is a `BindingPattern` node ID
+                    // or the `u32::MAX` sentinel representing `None`.
+                    let elements: SubRange<Option<BindingPattern>> = unsafe {
                         self.ast
-                            .add_sub_range(self.cover.scratch.items[checkpoint..].iter().map(
-                                |node| {
-                                    (*node != none).then(|| unsafe {
-                                        BindingPattern::from_node_id_unchecked(*node)
-                                    })
-                                },
-                            ));
+                            .add_sub_range_from_raw_ids(&self.cover.scratch.items[checkpoint..])
+                    };
                     Some(BindingPattern::ArrayPattern(self.ast.array_pattern(
                         array.span(&self.ast),
                         elements,
@@ -11842,12 +11827,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             }
             end = self.current_token.end();
             self.advance_without_escape_check()?;
-            let none = NodeId::from_raw_unchecked(u32::MAX);
-            let elements =
+            // SAFETY: Every scratch entry since `checkpoint` is an `Argument` node ID or the
+            // `u32::MAX` sentinel representing `None`.
+            let elements: SubRange<Option<Argument>> = unsafe {
                 self.ast
-                    .add_sub_range(self.cover.scratch.items[checkpoint..].iter().map(|node| {
-                        (*node != none).then(|| unsafe { Argument::from_node_id_unchecked(*node) })
-                    }));
+                    .add_sub_range_from_raw_ids(&self.cover.scratch.items[checkpoint..])
+            };
             Some(ArrayCover {
                 elements,
                 start,
@@ -12841,6 +12826,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     //   ArgumentList[?Yield, ?Await] `,` `...` AssignmentExpression[+In, ?Yield, ?Await]
     #[inline(always)]
     fn parse_arguments(&mut self) -> Option<SubRange<Argument>> {
+        if self.current_token.tag() == TokenTag::RightParen {
+            return Some(SubRange::empty());
+        }
         let checkpoint = self.scratch_a.begin();
         let grammar_context = enter_grammar_context![&mut self.context, +In];
         let ts_context = self.ts_context;
@@ -13633,14 +13621,23 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn parse_jsx_attributes(&mut self) -> Option<SubRange<JsxAttributeItem>> {
+        if !matches!(
+            self.current_token.tag(),
+            TokenTag::JsxIdentifier | TokenTag::LeftBrace
+        ) {
+            return Some(SubRange::empty());
+        }
         let checkpoint = self.scratch_a.begin();
         let result = (|| {
-            while matches!(
-                self.current_token.tag(),
-                TokenTag::JsxIdentifier | TokenTag::LeftBrace
-            ) {
+            loop {
                 let attribute = self.parse_jsx_attribute()?;
                 self.scratch_a.append(attribute);
+                if !matches!(
+                    self.current_token.tag(),
+                    TokenTag::JsxIdentifier | TokenTag::LeftBrace
+                ) {
+                    break;
+                }
             }
             Some(self.add_extra_from_scratch_a(checkpoint))
         })();
