@@ -4088,6 +4088,9 @@ impl Compressor {
                 continue;
             }
             let value = property.value(ast);
+            if self.keeps_discarded_named_value(ast, value) {
+                return None;
+            }
             if index < winner_index {
                 before.push(value);
             } else {
@@ -5036,7 +5039,53 @@ mod tests {
         let output = minify_stable("function f(){return{x:function(){}}.x}", keep_names.clone());
         assert_eq!(output, "function f(){return{x:function(){}}.x}");
 
-        let output = minify_stable("function f(){return{x:class{}}.x}", keep_names);
+        let output = minify_stable("function f(){return{x:class{}}.x}", keep_names.clone());
         assert_eq!(output, "function f(){return{x:class{}}.x}");
+
+        let output = minify_stable(
+            "function f(r){return{Plugin:class{static{r(this)}},value:1}.value}",
+            keep_names.clone(),
+        );
+        assert_eq!(
+            output,
+            "function f(r){return{Plugin:class{static{r(this)}},value:1}.value}"
+        );
+
+        let output = minify_stable(
+            "function f(r){return{value:1,Plugin:class{static{r(this)}}}.value}",
+            keep_names.clone(),
+        );
+        assert_eq!(
+            output,
+            "function f(r){return{value:1,Plugin:class{static{r(this)}}}.value}"
+        );
+
+        let output = minify_stable(
+            "function f(){return{Plugin:class{},fn:function(){},value:1}.value}",
+            keep_names.clone(),
+        );
+        assert_eq!(output, "function f(){return 1}");
+
+        let output = minify_stable(
+            "function f(r){return[{Plugin:class{static{r(this)}}},1][1]}",
+            keep_names.clone(),
+        );
+        assert_eq!(
+            output,
+            "function f(r){return{Plugin:class{static{r(this)}}},1}"
+        );
+
+        let keep_names_no_side_effects = CompressOptions {
+            side_effects: false,
+            ..keep_names
+        };
+        let output = minify_stable(
+            "function f(){return{fn:function(){},value:1}.value}",
+            keep_names_no_side_effects,
+        );
+        assert_eq!(
+            output,
+            "function f(){return{fn:function(){},value:1}.value}"
+        );
     }
 }
