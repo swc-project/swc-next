@@ -478,6 +478,19 @@ pub(super) fn trim_trailing_empty_cases(
                 kept.pop();
             }
             Some(test) if !may_have_side_effects(ast, test) => {
+                // Keep a trailing empty case when an earlier `default:` reaches
+                // statements: matching this case bypasses that `default:`.
+                let bypasses_default = kept[..kept.len() - 1]
+                    .iter()
+                    .position(|c| c.test(ast).is_none())
+                    .is_some_and(|idx| {
+                        kept[idx..kept.len() - 1]
+                            .iter()
+                            .any(|c| !c.consequent(ast).is_empty())
+                    });
+                if bypasses_default {
+                    break;
+                }
                 equiv::record_removed_expr_reads(ast, test, local_references, removed_reads);
                 kept.pop();
             }

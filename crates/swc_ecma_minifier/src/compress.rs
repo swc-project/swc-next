@@ -8797,6 +8797,10 @@ mod tests {
             "function f(x){switch(x){case 1:default:a();break;case 1:b()}}"
         );
 
+        let input = "function f(x){switch(x){default:return 2;case 1:}}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){switch(x){default:return 2;case 1:}}");
+
         let output = minify_stable("function f(){try{a()}finally{}}", &no_mangle);
         assert_eq!(output, "function f(){a()}");
 
