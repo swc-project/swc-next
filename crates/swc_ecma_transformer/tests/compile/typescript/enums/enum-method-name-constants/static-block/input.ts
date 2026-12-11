@@ -1,1 +1,8 @@
-class C { static { enum E { A=x } } } const x=42;
+class C {
+  static {
+    enum E {
+      A = x,
+    }
+  }
+}
+const x = 42;

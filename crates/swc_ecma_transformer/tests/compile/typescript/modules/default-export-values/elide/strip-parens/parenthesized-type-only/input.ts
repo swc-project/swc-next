@@ -1,1 +1,2 @@
-interface X {} export default (X);
+interface X {}
+export default X;

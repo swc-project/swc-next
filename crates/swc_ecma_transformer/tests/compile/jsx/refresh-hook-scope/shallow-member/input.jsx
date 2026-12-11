@@ -1,1 +1,3 @@
-export function Shallow() { A.B.C.useHook(); }
+export function Shallow() {
+  A.B.C.useHook();
+}

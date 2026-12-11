@@ -1,1 +1,6 @@
-const o = { method() { useThing(); return super.value; } };
+const o = {
+  method() {
+    useThing();
+    return super.value;
+  },
+};

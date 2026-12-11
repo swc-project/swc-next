@@ -1,1 +1,6 @@
-const node = <><div key="a" /><span /></>;
+const node = (
+  <>
+    <div key="a" />
+    <span />
+  </>
+);

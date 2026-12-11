@@ -1,1 +1,6 @@
-function App() { const state = useState(() => { useCustom(); return 0; }); }
+function App() {
+  const state = useState(() => {
+    useCustom();
+    return 0;
+  });
+}

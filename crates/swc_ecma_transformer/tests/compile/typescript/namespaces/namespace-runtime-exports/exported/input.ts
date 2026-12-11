@@ -1,1 +1,5 @@
-export namespace N { const enum E { A=0 } }
+export namespace N {
+  const enum E {
+    A = 0,
+  }
+}

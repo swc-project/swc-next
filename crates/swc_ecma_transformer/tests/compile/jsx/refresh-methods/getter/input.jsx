@@ -1,1 +1,5 @@
-const o = { get value() { useThing(); } };
+const o = {
+  get value() {
+    useThing();
+  },
+};

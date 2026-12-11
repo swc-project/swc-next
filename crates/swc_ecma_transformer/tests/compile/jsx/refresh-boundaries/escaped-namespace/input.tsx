@@ -1,1 +1,3 @@
-namespace F\u006fo.Bar { export function App() {} }
+namespace Foo.Bar {
+  export function App() {}
+}
