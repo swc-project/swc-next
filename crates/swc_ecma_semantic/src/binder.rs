@@ -2187,11 +2187,18 @@ impl<'a> SymbolTracker<'a> {
             .expect("TypeScript state is initialized for TypeScript ASTs")
     }
 
+    #[cold]
+    #[inline(never)]
+    fn init_ts_state_cold(&mut self) {
+        self.ts = Some(Box::new(TsTrackerState::new_in(self.allocator)));
+    }
+
     #[inline(always)]
     fn ts_mut(&mut self) -> &mut TsTrackerState<'a> {
-        self.ts
-            .as_deref_mut()
-            .expect("TypeScript state is initialized for TypeScript ASTs")
+        if self.ts.is_none() {
+            self.init_ts_state_cold();
+        }
+        self.ts.as_deref_mut().unwrap()
     }
 
     fn init_ts_source_exports(&mut self, tree: &Ast<'a>) {
@@ -2759,7 +2766,7 @@ impl<'a> SymbolTracker<'a> {
     ) -> SavedContext {
         let saved = self.save_context();
         let identifier = declaration.id(tree);
-        let existing = self.ts().global_owner;
+        let existing = self.ts.as_deref().and_then(|ts| ts.global_owner);
         let (owner, _) = self.declare_symbol(
             tree,
             PendingDeclaration {

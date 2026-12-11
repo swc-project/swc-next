@@ -3,16 +3,17 @@
 
 use swc_next_ecma_ast::{
     ArrowFunctionExpression, AssignmentOperator, BlockStatement, CatchClause, Class,
-    ClassElementData, ClassType, Decorator, ExportDefaultDeclaration,
-    ExportDefaultDeclarationKindData, ExportNamedDeclaration, FormalParameterItemData,
-    FormalParameters, Function, FunctionBody, FunctionType, ImportDeclaration,
-    ImportDeclarationSpecifierData, ImportOrExportKind, JsxAttributeItemData,
+    ClassElementData, ClassType, Decl, Decorator, ExportDefaultDeclaration,
+    ExportDefaultDeclarationKind, ExportDefaultDeclarationKindData, ExportNamedDeclaration,
+    FormalParameterItemData, FormalParameters, Function, FunctionBody, FunctionType,
+    ImportDeclaration, ImportDeclarationSpecifierData, ImportOrExportKind, JsxAttributeItemData,
     JsxAttributeValueData, JsxChild, JsxChildData, JsxElement, JsxExpressionData, JsxFragment,
-    NodeId, NodeKindData, ObjectPropertyKindData, Program, Stmt, SubRange, UnaryOperator,
-    VariableDeclaration, VariableKind,
+    NodeId, NodeKindData, ObjectPropertyKindData, Program, Stmt, SubRange, TsIndexSignature,
+    TsMethodDefinition, TsTypeAnnotation, UnaryOperator, VariableDeclaration, VariableKind,
+    VisitWith,
 };
 
-use super::{SemanticBuilder, export_expression_space};
+use super::{BuilderVisitor, SemanticBuilder, export_expression_space};
 use crate::{
     ReferenceFlags, ReferenceSpace, SymbolFlags,
     binder::{Excludes, ExportState},
@@ -215,7 +216,10 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                 | NodeKindData::EmptyStatement(_)
                 | NodeKindData::DebuggerStatement(_)
                 | NodeKindData::ExportAllDeclaration(_) => return,
-                _ => return,
+                _ => {
+                    self.visit_js_stmt_fallback(stmt);
+                    return;
+                }
             }
         }
     }
@@ -338,6 +342,9 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                 self.visit_js_binding_pattern(id.node_id());
                 self.symbols.restore_context(saved);
             }
+            if let Some(ty) = declarator.type_annotation(tree) {
+                self.visit_js_type_annotation_fallback(ty);
+            }
             if let Some(init) = declarator.init(tree) {
                 self.visit_js_expr_id(init.node_id());
             }
@@ -442,8 +449,24 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
             let item = tree.get_node_in_sub_range(item);
             let parameter = match tree.formal_parameter_item_data(item) {
                 FormalParameterItemData::FormalParameter(parameter) => parameter,
-                FormalParameterItemData::TsParameterProperty(property) => property.parameter(tree),
+                FormalParameterItemData::TsParameterProperty(property) => {
+                    let decorators = property.decorators(tree);
+                    if !decorators.is_empty() {
+                        for decorator in decorators.iter() {
+                            let decorator = tree.get_node_in_sub_range(decorator);
+                            self.visit_js_decorator(decorator);
+                        }
+                    }
+                    property.parameter(tree)
+                }
             };
+            let decorators = parameter.decorators(tree);
+            if !decorators.is_empty() {
+                for decorator in decorators.iter() {
+                    let decorator = tree.get_node_in_sub_range(decorator);
+                    self.visit_js_decorator(decorator);
+                }
+            }
             let pattern = parameter.pattern(tree);
             if let NodeKindData::BindingIdentifier(ident) = tree.kind_data(pattern.node_id()) {
                 self.symbols.declare_js_simple_binding(
@@ -462,6 +485,9 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                 {
                     has_param_expr = true;
                 }
+            }
+            if let Some(ty) = parameter.type_annotation(tree) {
+                self.visit_js_type_annotation_fallback(ty);
             }
             if let Some(initializer) = parameter.initializer(tree) {
                 has_param_expr = true;
@@ -548,6 +574,9 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                     if prop.computed(tree) {
                         self.visit_js_expr_id(prop.key(tree).node_id());
                     }
+                    if let Some(ty) = prop.type_annotation(tree) {
+                        self.visit_js_type_annotation_fallback(ty);
+                    }
                     if let Some(value) = prop.value(tree) {
                         self.visit_js_expr_id(value.node_id());
                     }
@@ -565,7 +594,11 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                     }
                     self.current_scope = saved_block_scope;
                 }
-                ClassElementData::TsMethodDefinition(_) | ClassElementData::TsIndexSignature(_) => {
+                ClassElementData::TsMethodDefinition(method) => {
+                    self.visit_js_ts_method_definition_fallback(method);
+                }
+                ClassElementData::TsIndexSignature(sig) => {
+                    self.visit_js_ts_index_signature_fallback(sig);
                 }
             }
         }
@@ -652,7 +685,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                 NodeKindData::VariableDeclaration(decl) => self.visit_js_variable_declaration(decl),
                 NodeKindData::Function(func) => self.visit_js_function(func, false),
                 NodeKindData::Class(class) => self.visit_js_class(class),
-                _ => {}
+                _ => self.visit_js_decl_fallback(decl),
             }
             self.symbols.exit_export_declaration();
             return;
@@ -703,7 +736,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                     self.visit_js_expr_id(expr.node_id());
                 }
             }
-            _ => {}
+            _ => self.visit_js_export_default_fallback(declaration),
         }
         self.symbols.exit_export_declaration();
     }
@@ -929,7 +962,10 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                     self.visit_js_jsx_fragment(fr);
                     return;
                 }
-                _ => return,
+                _ => {
+                    self.visit_js_expr_fallback(node_id);
+                    return;
+                }
             }
         }
     }
@@ -995,7 +1031,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                     node_id = property.value(tree).node_id();
                 }
                 _ => {
-                    self.visit_js_expr_id(node_id);
+                    self.visit_js_reference_target_fallback(node_id, flags);
                     return;
                 }
             }
@@ -1130,6 +1166,85 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                 JsxChildData::JsxElement(el) => self.visit_js_jsx_element(el),
                 JsxChildData::JsxFragment(fr) => self.visit_js_jsx_fragment(fr),
             }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn visit_js_stmt_fallback(&mut self, stmt: Stmt) {
+        stmt.visit_with(&mut BuilderVisitor::<false, false>(self));
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn visit_js_decl_fallback(&mut self, decl: Decl) {
+        decl.visit_with(&mut BuilderVisitor::<false, false>(self));
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn visit_js_export_default_fallback(&mut self, decl: ExportDefaultDeclarationKind) {
+        decl.visit_with(&mut BuilderVisitor::<false, false>(self));
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn visit_js_type_annotation_fallback(&mut self, ty: TsTypeAnnotation) {
+        ty.visit_with(&mut BuilderVisitor::<false, false>(self));
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn visit_js_ts_method_definition_fallback(&mut self, method: TsMethodDefinition) {
+        method.visit_with(&mut BuilderVisitor::<false, false>(self));
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn visit_js_ts_index_signature_fallback(&mut self, sig: TsIndexSignature) {
+        sig.visit_with(&mut BuilderVisitor::<false, false>(self));
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn visit_js_expr_fallback(&mut self, node_id: NodeId) {
+        match self.ast.kind_data(node_id) {
+            NodeKindData::TsAsExpression(node) => {
+                node.visit_with(&mut BuilderVisitor::<false, false>(self));
+            }
+            NodeKindData::TsSatisfiesExpression(node) => {
+                node.visit_with(&mut BuilderVisitor::<false, false>(self));
+            }
+            NodeKindData::TsTypeAssertion(node) => {
+                node.visit_with(&mut BuilderVisitor::<false, false>(self));
+            }
+            NodeKindData::TsNonNullExpression(node) => {
+                node.visit_with(&mut BuilderVisitor::<false, false>(self));
+            }
+            NodeKindData::TsInstantiationExpression(node) => {
+                node.visit_with(&mut BuilderVisitor::<false, false>(self));
+            }
+            _ => {}
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn visit_js_reference_target_fallback(&mut self, node_id: NodeId, flags: ReferenceFlags) {
+        match self.ast.kind_data(node_id) {
+            NodeKindData::TsAsExpression(node) => {
+                BuilderVisitor::<false, false>(self).visit_with_reference_flags(node, flags);
+            }
+            NodeKindData::TsSatisfiesExpression(node) => {
+                BuilderVisitor::<false, false>(self).visit_with_reference_flags(node, flags);
+            }
+            NodeKindData::TsTypeAssertion(node) => {
+                BuilderVisitor::<false, false>(self).visit_with_reference_flags(node, flags);
+            }
+            NodeKindData::TsNonNullExpression(node) => {
+                BuilderVisitor::<false, false>(self).visit_with_reference_flags(node, flags);
+            }
+            _ => self.visit_js_expr_id(node_id),
         }
     }
 }

@@ -9,9 +9,10 @@ use support::{
     analysis::analyze_fixture,
     fixtures,
     model::{TestNodes, TestResolution, flags, span},
+    options::TestOptions,
 };
 use swc_next_allocator::Idx;
-use swc_next_ecma_ast::{Ast, SymbolId};
+use swc_next_ecma_ast::{Ast, Lang, SourceType, SymbolId};
 use swc_next_ecma_semantic::{ReferenceEntry, ScopeEntry, Semantic, SymbolEntry, SymbolFlags};
 
 #[derive(Serialize)]
@@ -368,4 +369,36 @@ fn semantic() {
             )
         })
     });
+}
+
+#[test]
+fn js_fast_parity_with_decorators_and_recovered_ts() {
+    let js_module = TestOptions::new(Lang::Js, SourceType::Module);
+    let check_parity = |source| {
+        analyze_fixture(source, js_module, |_, _| ());
+    };
+
+    check_parity("class C { m(@dec(() => x) a) {} }");
+
+    check_parity("class C { constructor(@dec(() => x) public a) {} }");
+
+    check_parity("export = class {};");
+
+    check_parity("export = function() {};");
+
+    check_parity("(class {} as any);");
+
+    check_parity("(function() {} satisfies any);");
+
+    check_parity("((() => {})!);");
+
+    check_parity("(x as any) = 1;");
+
+    check_parity("enum E { A = 1 }");
+
+    check_parity("namespace N { export const x = 1; }");
+
+    check_parity("let x: () => void = 1;");
+
+    check_parity("class C { p: () => void = 1; m(): void; [k: string]: any; }");
 }
