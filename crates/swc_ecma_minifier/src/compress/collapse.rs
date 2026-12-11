@@ -13,7 +13,7 @@
 //! return f().c.d;
 //! ```
 
-use std::{collections::BTreeMap, ops::Bound};
+use std::{cell::RefCell, collections::BTreeMap, ops::Bound};
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
@@ -72,6 +72,87 @@ pub(super) struct Collapse {
     /// static properties, such as `Object.assign`, are data that no value
     /// changes; see `CompressOptions::pristine_globals`.
     namespaces: IdSet<NodeId>,
+    /// Uninitialized local `var`/`let` bindings with one live read and only
+    /// plain assignments, tracked across conditional assignment hoisting so
+    /// the final assignment and its declarator can drop together.
+    pub(super) single_writes: RefCell<SingleWrites>,
+}
+
+/// An uninitialized local `var` or `let` binding with one live read and one or
+/// more plain assignments in the same function, whose declaration and final
+/// assignment can drop once conditional hoisting merges all writes into one.
+#[derive(Clone, Copy)]
+struct SingleReadWrite {
+    declarator: NodeId,
+    read: NodeId,
+    writes: u32,
+}
+
+/// Tracks uninitialized single-read local bindings whose plain assignments can
+/// merge in `conditionals::hoist_assignment` and drop with their declarator in
+/// `collapse_vars`.
+#[derive(Default)]
+pub(super) struct SingleWrites {
+    bindings: FxHashMap<SymbolId, SingleReadWrite>,
+    refs: FxHashMap<NodeId, SymbolId>,
+    declarators: IdSet<NodeId>,
+}
+
+impl SingleWrites {
+    pub(super) fn insert(
+        &mut self,
+        symbol: SymbolId,
+        declarator: NodeId,
+        read: NodeId,
+        writes: &[NodeId],
+    ) {
+        self.bindings.insert(
+            symbol,
+            SingleReadWrite {
+                declarator,
+                read,
+                writes: writes.len() as u32,
+            },
+        );
+        self.declarators.insert(declarator);
+        for &write in writes {
+            self.refs.insert(write, symbol);
+        }
+    }
+
+    #[inline]
+    pub(super) fn has_declarator(&self, declarator: NodeId) -> bool {
+        self.declarators.contains(declarator)
+    }
+
+    /// Records that `conditionals::hoist_assignment` merged two plain
+    /// assignments into one, keeping `left` and discarding `right`.
+    #[inline]
+    pub(super) fn merge(&mut self, left: NodeId, right: NodeId) {
+        if self.refs.is_empty() {
+            return;
+        }
+        if let Some(&symbol) = self.refs.get(&left)
+            && self.refs.get(&right) == Some(&symbol)
+        {
+            self.refs.remove(&right);
+            if let Some(entry) = self.bindings.get_mut(&symbol) {
+                entry.writes = entry.writes.saturating_sub(1);
+            }
+        }
+    }
+
+    /// Returns `(declarator, sole_read)` when `write` is the only remaining
+    /// live write of its tracked binding.
+    #[inline]
+    pub(super) fn sole_write(&self, write: NodeId) -> Option<(NodeId, NodeId)> {
+        if self.refs.is_empty() {
+            return None;
+        }
+        let &symbol = self.refs.get(&write)?;
+        let entry = self.bindings.get(&symbol)?;
+        (entry.writes == 1).then_some((entry.declarator, entry.read))
+    }
 }
 
 /// The index of `Math` in [`stable_global_index`].
@@ -123,18 +204,27 @@ impl Collapse {
         self.stable.contains(read)
     }
 
+    /// Marks a cloned identifier reference as stable when its source read was
+    /// stable.
+    pub(super) fn mark_stable(&mut self, read: NodeId) {
+        self.stable.insert(read);
+    }
+
     /// Records the read of each binding whose initializer can move into it,
-    /// and the bindings with a second read that the traversal can remove.
+    /// the bindings with a second read that the traversal can remove, and
+    /// uninitialized single-read bindings whose final assignment can drop.
     pub(super) fn set_reads(
         &mut self,
         reads: FxHashMap<NodeId, NodeId>,
         pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+        single_writes: SingleWrites,
     ) {
         for &binding in reads.keys().chain(pairs.keys()) {
             self.bindings.insert(binding);
         }
         self.reads = reads;
         self.pairs = pairs;
+        self.single_writes = RefCell::new(single_writes);
     }
 }
 
@@ -357,6 +447,9 @@ enum Item {
 struct Pending {
     /// The index of the item that holds the value.
     item: usize,
+    /// The item index of an uninitialized declarator removed together with
+    /// `item` when a sole remaining assignment drops its target.
+    drop_declarator: Option<usize>,
     search: Search,
 }
 
@@ -451,6 +544,9 @@ pub(super) struct Buffers {
     /// static block, whose function declarations are initialized when the
     /// scope is entered.
     scope_list: bool,
+    /// Item indices of uninitialized declarators tracked by `single_writes`
+    /// that appeared earlier in this statement list, by declarator node id.
+    uninitialized: FxHashMap<NodeId, usize>,
 }
 
 impl Buffers {
@@ -460,20 +556,28 @@ impl Buffers {
         self.owners.clear();
         self.strict.clear();
         self.pure.clear();
+        self.uninitialized.clear();
     }
 
     fn is_empty(&self) -> bool {
         self.strict.is_empty() && self.pure.is_empty()
     }
 
-    fn push(&mut self, ast: &Ast<'_>, item: Item, owner: usize, pending: Option<Option<Search>>) {
+    fn push(
+        &mut self,
+        ast: &Ast<'_>,
+        item: Item,
+        owner: usize,
+        pending: Option<Option<(Search, Option<usize>)>>,
+    ) {
         let index = self.items.len();
         self.items.push(Some(item));
         self.owners.push(owner);
         match pending {
-            Some(Some(search)) => {
+            Some(Some((search, drop_declarator))) => {
                 let pending = Pending {
                     item: index,
+                    drop_declarator,
                     search,
                 };
                 match search.target {
@@ -717,8 +821,28 @@ impl Compressor {
                             continue;
                         }
                     }
-                    let pending = self.pending_declarator(ast, declaration, declarator);
+                    let pending = self
+                        .pending_declarator(ast, declaration, declarator)
+                        .map(|search| search.map(|search| (search, None)));
+                    let item_index = buffers.items.len();
                     buffers.push(ast, Item::Declarator(declarator), index, pending);
+                    if declarator.init(ast).is_none()
+                        && self
+                            .candidates
+                            .collapse
+                            .single_writes
+                            .borrow()
+                            .has_declarator(declarator.node_id())
+                        && !has_comments(
+                            ast,
+                            ast.span(declarator.node_id()),
+                            ast.span(declaration.node_id()).start,
+                        )
+                    {
+                        buffers
+                            .uninitialized
+                            .insert(declarator.node_id(), item_index);
+                    }
                 }
             }
             _ => {
@@ -984,7 +1108,23 @@ impl Compressor {
             {
                 break;
             }
-            let Walk::Found(replacement) = self.walk(ast, &pending.search, current, flags) else {
+            let mut drop_declarator = pending.drop_declarator;
+            let walk = self.walk(ast, &pending.search, current, flags);
+            let Walk::Found(replacement) = (match walk {
+                Walk::Found(_) => walk,
+                _ if drop_declarator.is_some()
+                    && matches!(
+                        ast.expr_data(skip_parentheses(ast, pending.search.value)),
+                        ExprData::IdentifierReference(_)
+                    )
+                    && let Some(Item::Expr(item)) = buffers.items[pending.item]
+                    && let Some(fallback) = self.pending_assignment(ast, item) =>
+                {
+                    drop_declarator = None;
+                    self.walk(ast, &fallback, current, flags)
+                }
+                other => other,
+            }) else {
                 break;
             };
             collapsed = true;
@@ -993,6 +1133,9 @@ impl Compressor {
             }
             buffers.strict.pop();
             buffers.items[pending.item] = None;
+            if let Some(declarator) = drop_declarator {
+                buffers.items[declarator] = None;
+            }
         }
         collapsed.then_some(current)
     }
@@ -1065,14 +1208,84 @@ impl Compressor {
         ast: &mut Ast<'_>,
         buffers: &Buffers,
         item: Expr,
-    ) -> Option<Option<Search>> {
+    ) -> Option<Option<(Search, Option<usize>)>> {
+        if let Some((search, declarator)) = self.pending_droppable_assignment(ast, buffers, item) {
+            return Some(Some((search, Some(declarator))));
+        }
         if let Some(search) = self.pending_assignment(ast, item) {
-            return Some(Some(search));
+            return Some(Some((search, None)));
         }
         // Only values that must run first stop at an item.
         let waiting = !buffers.strict.is_empty();
         let suspends = buffers.strict.iter().any(|pending| pending.search.suspends);
         (waiting && self.is_clean(ast, item, suspends)).then_some(None)
+    }
+
+    /// If `item` is the sole remaining plain assignment to an uninitialized
+    /// single-read local variable whose declarator is in `buffers`, returns
+    /// the search that moves its right-hand side and the item index of the
+    /// declarator to remove with it.
+    fn pending_droppable_assignment(
+        &self,
+        ast: &Ast<'_>,
+        buffers: &Buffers,
+        item: Expr,
+    ) -> Option<(Search, usize)> {
+        if buffers.uninitialized.is_empty() {
+            return None;
+        }
+        let ExprData::AssignmentExpression(assignment) = ast.expr_data(skip_parentheses(ast, item))
+        else {
+            return None;
+        };
+        if assignment.operator(ast) != AssignmentOperator::Assign {
+            return None;
+        }
+        let AssignmentTargetData::SimpleAssignmentTarget(target) =
+            ast.assignment_target_data(assignment.left(ast))
+        else {
+            return None;
+        };
+        let SimpleAssignmentTargetData::IdentifierReference(reference) =
+            ast.simple_assignment_target_data(target)
+        else {
+            return None;
+        };
+        let (declarator, read) = self
+            .candidates
+            .collapse
+            .single_writes
+            .borrow()
+            .sole_write(reference.node_id())?;
+        let &declarator_item = buffers.uninitialized.get(&declarator)?;
+        let span = ast.span(item.node_id());
+        if has_comments(ast, span, span.start) {
+            return None;
+        }
+        let value = assignment.right(ast);
+        if crate::mangle::takes_name(
+            ast,
+            value,
+            self.options.keep_fn_names,
+            self.options.keep_class_names,
+        ) {
+            return None;
+        }
+        let collapse = &self.candidates.collapse;
+        Some((
+            Search {
+                target: Some(Target::Read(read)),
+                value,
+                strict: true,
+                callee: !is_member(ast, value)
+                    && !collapse
+                        .dynamic
+                        .contains(skip_parentheses(ast, value).node_id()),
+                suspends: suspends(ast, value),
+                depth: nesting(ast, value),
+            },
+            declarator_item,
+        ))
     }
 
     /// The assignment to a local variable that a later read can take.
@@ -1217,10 +1430,20 @@ impl Compressor {
             ($child:expr, $new:ident => $apply:expr) => {
                 visit!(@walk, $child, $new => $apply);
             };
-            // A callee, a tag, or a `typeof` operand, where a sequence or a
-            // conditional must not become a bare reference.
+            // A `typeof` operand, where a sequence or a conditional must not
+            // become a bare reference.
             (reference $child:expr, $new:ident => $apply:expr) => {
                 visit!(@walk_reference, $child, $new => $apply);
+            };
+            // An optional call callee or template tag, where a replaced
+            // member or dynamic reference becomes `(0, value)`.
+            (callee $child:expr, $new:ident => $apply:expr) => {
+                visit!(@walk_callee, $child, $new => $apply);
+            };
+            // A non-optional call callee, where bare `eval` also becomes
+            // `(0, eval)` so the call stays indirect.
+            (call_callee $child:expr, $new:ident => $apply:expr) => {
+                visit!(@walk_call_callee, $child, $new => $apply);
             };
             (@$method:ident, $child:expr, $new:ident => $apply:expr) => {
                 let child = $child;
@@ -1437,13 +1660,7 @@ impl Compressor {
                 let callee = call.callee(ast);
                 // A `super` call evaluates its arguments first.
                 if !matches!(ast.expr_data(callee), ExprData::Super(_)) {
-                    // Replacing an alias with bare `eval` would make the call direct.
-                    if self.refuses(ast, search, callee, |value| {
-                        !value.callee || crate::dynamic::eval_reference(ast, value.value).is_some()
-                    }) {
-                        return Walk::Fail;
-                    }
-                    visit!(reference callee, new => call.set_callee(ast, new));
+                    visit!(call_callee callee, new => call.set_callee(ast, new));
                 }
                 arguments!(call.arguments(ast));
                 return Walk::Dirty;
@@ -1480,10 +1697,7 @@ impl Compressor {
                     }
                     Some(ExprData::CallExpression(call)) => {
                         let callee = call.callee(ast);
-                        if self.refuses(ast, search, callee, |value| !value.callee) {
-                            return Walk::Fail;
-                        }
-                        visit!(reference callee, new => call.set_callee(ast, new));
+                        visit!(callee callee, new => call.set_callee(ast, new));
                     }
                     _ => {}
                 }
@@ -1491,10 +1705,7 @@ impl Compressor {
             }
             ExprData::TaggedTemplateExpression(tagged) => {
                 let tag = tagged.tag(ast);
-                if self.refuses(ast, search, tag, |value| !value.callee) {
-                    return Walk::Fail;
-                }
-                visit!(reference tag, new => tagged.set_tag(ast, new));
+                visit!(callee tag, new => tagged.set_tag(ast, new));
                 let expressions = tagged.quasi(ast).expressions(ast);
                 for id in expressions.iter() {
                     let item = ast.get_node_in_sub_range(id);
@@ -1595,10 +1806,23 @@ impl Compressor {
     /// nest more than `MAX_DEPTH` expressions deep at the read stays, so
     /// that a long chain of moves does not nest too deeply for a parser.
     fn found(&mut self, ast: &Ast<'_>, search: &Search, expr: Expr) -> Option<Expr> {
+        self.found_with(ast, search, expr, |_| ())
+            .map(|(value, _)| value)
+    }
+
+    /// Like `found`, also returning `extra(matched)` for the matched `Search`.
+    fn found_with<T>(
+        &mut self,
+        ast: &Ast<'_>,
+        search: &Search,
+        expr: Expr,
+        extra: impl FnOnce(&Search) -> T,
+    ) -> Option<(Expr, T)> {
         let depth = self.collapse_depth;
         let fits = |value: &Search| depth + value.depth <= MAX_DEPTH;
         if !matches!(search.target, Some(Target::Pure)) {
-            return (search.matches(ast, expr) && fits(search)).then_some(search.value);
+            return (search.matches(ast, expr) && fits(search))
+                .then(|| (search.value, extra(search)));
         }
         if !matches!(ast.expr_data(expr), ExprData::IdentifierReference(_)) {
             return None;
@@ -1613,7 +1837,7 @@ impl Compressor {
         }
         let (value, key) = pure.reads.remove(&expr.node_id())?;
         pure.moved.push(key);
-        Some(value.value)
+        Some((value.value, extra(&value)))
     }
 
     /// Whether `expr`, which can be in parentheses, is a read that `search`
@@ -1638,6 +1862,57 @@ impl Compressor {
             pure.remove(&expr.node_id());
         }
         false
+    }
+
+    fn walk_callee(
+        &mut self,
+        ast: &mut Ast<'_>,
+        search: &Search,
+        expr: Expr,
+        flags: Flags,
+    ) -> Walk {
+        self.walk_callee_expr(ast, search, expr, flags, false)
+    }
+
+    fn walk_call_callee(
+        &mut self,
+        ast: &mut Ast<'_>,
+        search: &Search,
+        expr: Expr,
+        flags: Flags,
+    ) -> Walk {
+        self.walk_callee_expr(ast, search, expr, flags, true)
+    }
+
+    /// Walks a callee or tag, wrapping a replaced read in `(0, value)` when
+    /// placing `value` directly there would pass a receiver or, with
+    /// `direct_eval`, turn an alias call into a direct `eval`.
+    fn walk_callee_expr(
+        &mut self,
+        ast: &mut Ast<'_>,
+        search: &Search,
+        expr: Expr,
+        flags: Flags,
+        direct_eval: bool,
+    ) -> Walk {
+        let inner = skip_parentheses(ast, expr);
+        self.collapse_depth += 1;
+        let matched = self.found_with(ast, search, inner, |value| {
+            !value.callee
+                || (direct_eval && crate::dynamic::eval_reference(ast, value.value).is_some())
+        });
+        self.collapse_depth -= 1;
+        if let Some((value, detach)) = matched {
+            let value = self.move_unnamed(ast, value, inner);
+            let value = self.compress_moved(ast, value, flags);
+            let replacement = if detach {
+                super::unbound_value(ast, ast.span(inner.node_id()), value)
+            } else {
+                value
+            };
+            return Walk::Found(Some(replacement));
+        }
+        self.walk_reference(ast, search, expr, flags)
     }
 
     /// Walks a callee, a tag, or a `typeof` operand. The traversal removed
@@ -1721,7 +1996,14 @@ impl Compressor {
             }
             _ => {}
         }
-        let context = Context::at(ast, expr, flags);
+        let context = if matches!(
+            ast.expr_data(expr),
+            ExprData::CallExpression(_) | ExprData::MemberExpression(_)
+        ) {
+            Context::from_flags(flags)
+        } else {
+            Context::at(ast, expr, flags)
+        };
         let replacement = self.compress_expr(ast, expr, context);
         self.keep_unnamed(ast, expr, replacement)
     }
@@ -1821,10 +2103,14 @@ fn assigns_identifier(ast: &Ast<'_>, expr: Expr) -> bool {
 
 /// Whether `expr` is a member reference, which a call would use as `this`.
 fn is_member(ast: &Ast<'_>, expr: Expr) -> bool {
-    matches!(
-        ast.expr_data(skip_parentheses(ast, expr)),
-        ExprData::MemberExpression(_) | ExprData::ChainExpression(_)
-    )
+    match ast.expr_data(skip_parentheses(ast, expr)) {
+        ExprData::MemberExpression(_) => true,
+        ExprData::ChainExpression(chain) => matches!(
+            ast.expr_data(skip_parentheses(ast, chain.expression(ast))),
+            ExprData::MemberExpression(_)
+        ),
+        _ => false,
+    }
 }
 
 /// The most expressions that may enclose a moved value and the expressions
