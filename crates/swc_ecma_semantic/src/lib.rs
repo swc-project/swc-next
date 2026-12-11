@@ -722,7 +722,15 @@ impl Iterator for ScopeIterator<'_> {
             }
         }
     }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let remaining = self.list.raw.len().saturating_sub(self.index as usize);
+        (0, Some(remaining))
+    }
 }
+
+impl std::iter::FusedIterator for ScopeIterator<'_> {}
 
 pub struct BindingIterator<'a> {
     inner: Values<'a, &'a [u8], SymbolId>,
@@ -759,7 +767,22 @@ impl Iterator for SymbolIterator<'_> {
             symbol,
         })
     }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let len = self.len();
+        (len, Some(len))
+    }
 }
+
+impl ExactSizeIterator for SymbolIterator<'_> {
+    #[inline]
+    fn len(&self) -> usize {
+        self.symbols.raw.len().saturating_sub(self.index as usize)
+    }
+}
+
+impl std::iter::FusedIterator for SymbolIterator<'_> {}
 
 pub struct ReferenceIterator<'a> {
     references: &'a IndexSlice<ReferenceId, [Reference]>,
@@ -777,20 +800,44 @@ impl Iterator for ReferenceIterator<'_> {
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
+        let Some(node_semantic) = self.node_semantic else {
+            let index = self.index as usize;
+            let reference = *self.references.raw.get(index)?;
+            self.index += 1;
+            return Some(ReferenceEntry {
+                id: ReferenceId::from_usize(index),
+                reference,
+            });
+        };
         loop {
             let index = self.index as usize;
             let reference = *self.references.raw.get(index)?;
             self.index += 1;
-            let id = ReferenceId::from_usize(index);
-            if self
-                .node_semantic
-                .is_none_or(|node_semantic| node_semantic[reference.node].reference().is_some())
-            {
-                return Some(ReferenceEntry { id, reference });
+            if node_semantic[reference.node].reference().is_some() {
+                return Some(ReferenceEntry {
+                    id: ReferenceId::from_usize(index),
+                    reference,
+                });
             }
         }
     }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let remaining = self
+            .references
+            .raw
+            .len()
+            .saturating_sub(self.index as usize);
+        if self.node_semantic.is_none() {
+            (remaining, Some(remaining))
+        } else {
+            (0, Some(remaining))
+        }
+    }
 }
+
+impl std::iter::FusedIterator for ReferenceIterator<'_> {}
 
 impl Iterator for DeclarationIterator<'_> {
     type Item = DeclarationEntry;
@@ -805,7 +852,25 @@ impl Iterator for DeclarationIterator<'_> {
             declaration,
         })
     }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let len = self.len();
+        (len, Some(len))
+    }
 }
+
+impl ExactSizeIterator for DeclarationIterator<'_> {
+    #[inline]
+    fn len(&self) -> usize {
+        self.declarations
+            .raw
+            .len()
+            .saturating_sub(self.index as usize)
+    }
+}
+
+impl std::iter::FusedIterator for DeclarationIterator<'_> {}
 
 mod sealed {
     use swc_next_ecma_ast::AstCtx;

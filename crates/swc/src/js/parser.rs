@@ -160,16 +160,15 @@ pub mod bridge {
     use std::cell::RefCell;
 
     use swc_next_allocator::Allocator;
+    #[cfg(not(target_family = "wasm"))]
+    use swc_next_bridge::napi;
     use swc_next_bridge::{BridgeDecodeOptional, bridge};
-    use swc_next_ecma_ast::ffi::ast::{buffer_size, serialize_into_ptr};
+    use swc_next_ecma_ast::ffi::ast as ast_ffi;
     use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
     use swc_next_ecma_semantic::{SyntaxChecks, check_syntax};
 
     use super::{JsLang, JsParseApiOptions, JsParserConfig as ParserConfig, JsSourceType};
     use crate::js::CommentsOption;
-
-    #[cfg(not(target_family = "wasm"))]
-    use swc_next_bridge::{BridgeDecode, napi};
 
     const MAX_RETAINED_ALLOCATOR_BYTES: usize = 16 * 1024 * 1024;
 
@@ -247,12 +246,13 @@ pub mod bridge {
         source_utf16_len: u32,
         options: u32,
     ) -> napi::Result<swc_next_bridge::RawBuffer> {
-        let options = <Option<ParserConfig> as BridgeDecode>::decode(options).ok_or_else(|| {
-            napi::Error::new(
-                napi::Status::InvalidArg,
-                "invalid bridge value for `options`",
-            )
-        })?;
+        let options = <Option<ParserConfig> as swc_next_bridge::BridgeDecode>::decode(options)
+            .ok_or_else(|| {
+                napi::Error::new(
+                    napi::Status::InvalidArg,
+                    "invalid bridge value for `options`",
+                )
+            })?;
         unsafe {
             parse_with_raw_buffer(source, source_utf16_len, options, |size, fill| {
                 swc_next_bridge::create_buffer_uninit(env, size, fill)
@@ -286,10 +286,10 @@ pub mod bridge {
             diagnostics.extend(check_syntax(&result.ast, SyntaxChecks::all()));
         }
 
-        let required = buffer_size(&result.ast, &diagnostics);
+        let required = ast_ffi::buffer_size(&result.ast, &diagnostics);
         allocate(required, &mut |dst| {
             let written = unsafe {
-                serialize_into_ptr(
+                ast_ffi::serialize_into_ptr(
                     &result.ast,
                     &diagnostics,
                     dst,

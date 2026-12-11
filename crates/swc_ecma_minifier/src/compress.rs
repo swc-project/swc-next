@@ -3374,39 +3374,167 @@ impl Compressor {
         unary: UnaryExpression,
         operator: UnaryOperator,
     ) -> Option<Expr> {
-        let argument = Value::of(ast, unary.argument(ast))?;
-        // A non-finite argument prints as a parenthesized division.
-        let parentheses = match argument {
-            Value::Number(value) if !value.is_finite() => 2,
-            _ => 0,
-        };
-        let value = Value::unary(operator, argument)?;
-        let cost = unary_operator_cost(operator) + self.cost(argument) + parentheses;
-        if self.cost(value) >= cost {
-            return None;
-        }
-        let span = node.span(ast);
-        self.value_expr(ast, span, value)
-    }
-
-    /// Folds a binary expression whose operands are constant, or merges
-    /// adjacent string constants across an addition chain.
-    fn fold_binary(&self, ast: &mut Ast<'_>, node: Expr, binary: BinaryExpression) -> Option<Expr> {
-        let operator = binary.operator(ast);
-        if let Some(left) = Value::of(ast, binary.left(ast))
-            && let Some(right) = Value::of(ast, binary.right(ast))
-            && let Some(value) = Value::binary(ast, operator, left, right)
-        {
-            let cost = self.cost(left) + binary_operator_cost(operator) + self.cost(right);
-            if self.cost(value) < cost {
-                let span = node.span(ast);
-                return self.value_expr(ast, span, value);
+        let arg = unary.argument(ast);
+        if let Some(argument) = Value::of(ast, arg) {
+            // A non-finite argument prints as a parenthesized division.
+            let parentheses = match argument {
+                Value::Number(value) if !value.is_finite() => 2,
+                _ => 0,
+            };
+            if let Some(value) = Value::unary(operator, argument) {
+                let cost = unary_operator_cost(operator) + self.cost(argument) + parentheses;
+                if self.cost(value) < cost {
+                    let span = node.span(ast);
+                    return self.value_expr(ast, span, value);
+                }
             }
         }
-        if operator == BinaryOperator::Add {
-            return self.fold_string_add_chain(ast, node, binary);
+        if operator == UnaryOperator::Positive
+            && types::primitive_type(ast, arg) == Some(types::PrimitiveType::Number)
+        {
+            return Some(arg);
         }
         None
+    }
+
+    /// Folds a binary expression whose operands are constant, simplifies
+    /// numeric/string identity operations, or merges adjacent string constants
+    /// across an addition chain.
+    fn fold_binary(&self, ast: &mut Ast<'_>, node: Expr, binary: BinaryExpression) -> Option<Expr> {
+        let operator = binary.operator(ast);
+        let left_expr = binary.left(ast);
+        let left_val = Value::of(ast, left_expr);
+        if let Some(left) = left_val {
+            let right_expr = binary.right(ast);
+            let right_val = Value::of(ast, right_expr);
+            if let Some(right) = right_val
+                && let Some(value) = Value::binary(ast, operator, left, right)
+            {
+                let cost = self.cost(left) + binary_operator_cost(operator) + self.cost(right);
+                if self.cost(value) < cost {
+                    let span = node.span(ast);
+                    return self.value_expr(ast, span, value);
+                }
+            }
+            if operator == BinaryOperator::Add {
+                if left == Value::String(Wtf8::from_str(""))
+                    && types::primitive_type(ast, right_expr) == Some(types::PrimitiveType::String)
+                {
+                    return Some(right_expr);
+                }
+                return self.fold_string_add_chain(ast, node, binary);
+            }
+            if matches!(
+                operator,
+                BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Subtract
+            ) {
+                return self.fold_numeric_identity(
+                    ast,
+                    node.span(ast),
+                    operator,
+                    left_expr,
+                    right_expr,
+                    left_val,
+                    right_val,
+                );
+            }
+            return None;
+        }
+        match operator {
+            BinaryOperator::Add => {
+                let right_expr = binary.right(ast);
+                if Value::of(ast, right_expr) == Some(Value::String(Wtf8::from_str("")))
+                    && types::primitive_type(ast, left_expr) == Some(types::PrimitiveType::String)
+                {
+                    return Some(left_expr);
+                }
+                self.fold_string_add_chain(ast, node, binary)
+            }
+            BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Subtract => {
+                let right_expr = binary.right(ast);
+                let right_val = Value::of(ast, right_expr)?;
+                self.fold_numeric_identity(
+                    ast,
+                    node.span(ast),
+                    operator,
+                    left_expr,
+                    right_expr,
+                    None,
+                    Some(right_val),
+                )
+            }
+            _ => None,
+        }
+    }
+
+    /// Simplifies `x * 1`, `1 * x`, `x / 1`, `x - 0` to `+x` (or `x` when
+    /// already known to be a number) and `x * -1` / `-1 * x` to `-x` for known
+    /// non-BigInt primitives, when the result prints no longer.
+    #[allow(clippy::too_many_arguments)]
+    fn fold_numeric_identity(
+        &self,
+        ast: &mut Ast<'_>,
+        span: Span,
+        operator: BinaryOperator,
+        left_expr: Expr,
+        right_expr: Expr,
+        left_val: Option<Value<'_>>,
+        right_val: Option<Value<'_>>,
+    ) -> Option<Expr> {
+        let to_plus = |ast: &mut Ast<'_>, expr: Expr, is_left: bool| -> Option<Expr> {
+            if types::primitive_type(ast, expr) == Some(types::PrimitiveType::Number) {
+                return Some(expr);
+            }
+            if unary_adds_parens_over_binary(ast, expr, operator, is_left) {
+                return None;
+            }
+            Some(Expr::UnaryExpression(ast.unary_expression(
+                span,
+                expr,
+                UnaryOperator::Positive,
+            )))
+        };
+        let to_negate = |ast: &mut Ast<'_>, expr: Expr| -> Option<Expr> {
+            let inner = skip_parentheses(ast, expr);
+            if matches!(
+                ast.expr_data(inner),
+                ExprData::UnaryExpression(u) if u.operator(ast) == UnaryOperator::Negate
+            ) {
+                return None;
+            }
+            let non_bigint = types::primitive_type(ast, inner).is_some()
+                || matches!(Value::of(ast, inner), Some(Value::Null | Value::Undefined));
+            if !non_bigint {
+                return None;
+            }
+            Some(Expr::UnaryExpression(ast.unary_expression(
+                span,
+                expr,
+                UnaryOperator::Negate,
+            )))
+        };
+        match operator {
+            BinaryOperator::Multiply => {
+                if right_val == Some(Value::Number(1.0)) {
+                    to_plus(ast, left_expr, true)
+                } else if left_val == Some(Value::Number(1.0)) {
+                    to_plus(ast, right_expr, false)
+                } else if right_val == Some(Value::Number(-1.0)) {
+                    to_negate(ast, left_expr)
+                } else if left_val == Some(Value::Number(-1.0)) {
+                    to_negate(ast, right_expr)
+                } else {
+                    None
+                }
+            }
+            BinaryOperator::Divide if right_val == Some(Value::Number(1.0)) => {
+                to_plus(ast, left_expr, true)
+            }
+            BinaryOperator::Subtract if right_val == Some(Value::Number(0.0)) => {
+                to_plus(ast, left_expr, true)
+            }
+            _ => None,
+        }
     }
 
     /// Approximate printed length of the expression `value_expr` builds.
@@ -5226,11 +5354,9 @@ impl Compressor {
                                 .candidates
                                 .constructors
                                 .contains(callee_inner.node_id())
-                            && ident.name(ast).len() == 5
-                            && ast.get_utf8(ident.name(ast)) == "Array"
                             && call.type_arguments(ast).is_none()
                         {
-                            builtins::array_literal(ast, node.span(ast), call.arguments(ast))
+                            self.compress_builtin_ident_call(ast, node, call, ident, None)
                         } else if self.options.inline
                             && !self.candidates.wrapper_calls.is_empty()
                             && let Some(&body) = self.candidates.wrapper_calls.get(&id)
@@ -6496,7 +6622,7 @@ impl Compressor {
         match ast.expr_data(node) {
             ExprData::CallExpression(call) => {
                 let replacement = if self.options.pristine_globals
-                    && let Some(replacement) = self.compress_builtin_call(ast, node, call)
+                    && let Some(replacement) = self.compress_builtin_call(ast, node, call, context)
                 {
                     Some(replacement)
                 } else if self.options.inline {
@@ -6643,6 +6769,40 @@ fn object_property_key<'a>(ast: &Ast<'a>, property: ObjectProperty) -> Option<St
         },
         PropertyKeyData::Expr(expr) => value_to_property_key(Value::of(ast, expr)?),
         _ => None,
+    }
+}
+
+/// Whether wrapping `expr` in unary `+` would require parentheses that `expr`
+/// did not need as an operand of `outer` (for example `a + b - 0` vs `+(a + b)`).
+fn unary_adds_parens_over_binary(
+    ast: &Ast<'_>,
+    expr: Expr,
+    outer: BinaryOperator,
+    is_left: bool,
+) -> bool {
+    let ExprData::BinaryExpression(inner) = ast.expr_data(skip_parentheses(ast, expr)) else {
+        return false;
+    };
+    let inner_op = inner.operator(ast);
+    match outer {
+        BinaryOperator::Subtract if is_left => matches!(
+            inner_op,
+            BinaryOperator::Add
+                | BinaryOperator::Subtract
+                | BinaryOperator::Multiply
+                | BinaryOperator::Divide
+                | BinaryOperator::Modulo
+                | BinaryOperator::Exponent
+        ),
+        BinaryOperator::Multiply | BinaryOperator::Divide if is_left => matches!(
+            inner_op,
+            BinaryOperator::Multiply
+                | BinaryOperator::Divide
+                | BinaryOperator::Modulo
+                | BinaryOperator::Exponent
+        ),
+        BinaryOperator::Multiply if !is_left => inner_op == BinaryOperator::Exponent,
+        _ => false,
     }
 }
 
@@ -8546,6 +8706,49 @@ mod tests {
         let input = "function f(value){return { n: value, value };}";
         let output = minify_stable(input, &mangle_only);
         assert_eq!(output, "function f(n){return{n:n,value:n}}");
+    }
+    #[test]
+    fn numeric_and_string_identities() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(x){return x*1}", &no_mangle);
+        assert_eq!(output, "function f(x){return+x}");
+
+        let output = minify_stable("function f(x){return 1*x}", &no_mangle);
+        assert_eq!(output, "function f(x){return+x}");
+
+        let output = minify_stable("function f(x){return x/1}", &no_mangle);
+        assert_eq!(output, "function f(x){return+x}");
+
+        let output = minify_stable("function f(x){return x-0}", &no_mangle);
+        assert_eq!(output, "function f(x){return+x}");
+
+        let output = minify_stable("function f(x){return (x|0)*1}", &no_mangle);
+        assert_eq!(output, "function f(x){return x|0}");
+
+        let output = minify_stable("function f(x){return +(x|0)}", &no_mangle);
+        assert_eq!(output, "function f(x){return x|0}");
+
+        let output = minify_stable("function f(x){return +(+x)}", &no_mangle);
+        assert_eq!(output, "function f(x){return+x}");
+
+        let output = minify_stable("function f(a,b){return a+b-0}", &no_mangle);
+        assert_eq!(output, "function f(a,b){return a+b-0}");
+
+        let output = minify_stable("function f(x){return (x|0)*-1}", &no_mangle);
+        assert_eq!(output, "function f(x){return-(x|0)}");
+
+        let output = minify_stable("function f(x){return x*-1}", &no_mangle);
+        assert_eq!(output, "function f(x){return x*-1}");
+
+        let output = minify_stable("function f(x){return ''+typeof x}", &no_mangle);
+        assert_eq!(output, "function f(x){return typeof x}");
+
+        let output = minify_stable("function f(x){return `${x}`+''}", &no_mangle);
+        assert_eq!(output, "function f(x){return`${x}`}");
+
+        let output = minify_stable("function f(x){return ''+x}", &no_mangle);
+        assert_eq!(output, "function f(x){return\"\"+x}");
     }
 
     #[test]
