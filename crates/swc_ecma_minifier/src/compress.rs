@@ -8592,28 +8592,20 @@ mod tests {
         let output = minify_stable("function f(a,b,c){return a??(b??c)}", &no_mangle);
         assert_eq!(output, "function f(a,b,c){return a??b??c}");
 
-        let output = minify_stable(
-            "function f(x){return typeof x==='undefined'||x===null}",
-            &no_mangle,
-        );
+        let input = "function f(x){return typeof x==='undefined'||x===null}";
+        let output = minify_stable(input, &no_mangle);
         assert_eq!(output, "function f(x){return x==null}");
 
-        let output = minify_stable(
-            "function f(x){return x!==null&&typeof x!=='undefined'}",
-            &no_mangle,
-        );
+        let input = "function f(x){return x!==null&&typeof x!=='undefined'}";
+        let output = minify_stable(input, &no_mangle);
         assert_eq!(output, "function f(x){return x!=null}");
 
-        let output = minify_stable(
-            "function f(a,x){return a||typeof x==='undefined'||x===null}",
-            &no_mangle,
-        );
+        let input = "function f(a,x){return a||typeof x==='undefined'||x===null}";
+        let output = minify_stable(input, &no_mangle);
         assert_eq!(output, "function f(a,x){return a||x==null}");
 
-        let output = minify_stable(
-            "function f(){return typeof g==='undefined'||g===null}",
-            &no_mangle,
-        );
+        let input = "function f(){return typeof g==='undefined'||g===null}";
+        let output = minify_stable(input, &no_mangle);
         assert_eq!(output, "function f(){return\"u\"<typeof g||g===null}");
     }
 }
