@@ -947,8 +947,12 @@ impl<'ast> TraverseMut<'ast> for Substitute<'_> {
         node: ObjectProperty,
         ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<ObjectProperty> {
-        // `{ a }` becomes `{ a: 1 }`.
-        super::expand_shorthand(ctx.ast, node);
+        // `{ a }` becomes `{ a: 1 }`, and `{ ["a"]: a }` becomes `{ a }`.
+        let ast = &mut *ctx.ast;
+        if self.compressor.options.properties {
+            super::properties::object_property(ast, node);
+        }
+        super::update_shorthand(ast, node, self.compressor.options.target >= 2015);
         TraverseAction::Continue
     }
 
