@@ -125,15 +125,19 @@ pub(super) fn var_statement(
     ast.stmt_decl_variable_declaration(span, VariableKind::Var, declarators, false)
 }
 
-/// Whether `statement` declares a block-scoped name. Function declarations
-/// count: in a block they are block-scoped. So do labeled function
-/// declarations, which also cannot be the body of an `if` or a loop.
+/// Whether `statement` declares a block-scoped name or cannot appear in a
+/// single-statement context. Function declarations count (in a block they are
+/// block-scoped), as do labeled function declarations and module declarations.
 pub(super) fn is_lexical(ast: &Ast<'_>, statement: Stmt) -> bool {
     match ast.stmt_data(statement) {
         StmtData::Declaration(declaration) => {
             !matches!(ast.decl_data(declaration), DeclData::VariableDeclaration(declaration)
                 if declaration.kind(ast) == VariableKind::Var)
         }
+        StmtData::ImportDeclaration(_)
+        | StmtData::ExportNamedDeclaration(_)
+        | StmtData::ExportDefaultDeclaration(_)
+        | StmtData::ExportAllDeclaration(_) => true,
         StmtData::LabeledStatement(statement) => is_lexical(ast, statement.body(ast)),
         _ => false,
     }
