@@ -1,1 +1,1 @@
-function f(){return 2}a(),(()=>{a()})(),(()=>{b()})();
+function f(){return 2}a(),a(),b();

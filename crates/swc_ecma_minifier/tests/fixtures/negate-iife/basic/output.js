@@ -1,1 +1,1 @@
-(()=>{a()})(),function(){b()}.call(c),(()=>{d()})(),x=1;
+void a(),function(){b()}.call(c),void d(),x=1;
