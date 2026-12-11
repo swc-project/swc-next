@@ -96,10 +96,7 @@ impl Compressor {
         node: Expr,
         call: CallExpression,
     ) -> Option<Expr> {
-        if !self.options.pristine_globals
-            || !self.candidates.has_math_reads
-            || call.optional(ast)
-        {
+        if !self.options.pristine_globals || !self.candidates.has_math_reads || call.optional(ast) {
             return None;
         }
         let ExprData::MemberExpression(member) =
