@@ -24,10 +24,13 @@ impl Extent {
     }
 }
 
-/// The extents of the nodes of a tree, by node. Numbers start at 1, so a
-/// node that the numbering did not visit, such as a node that a transform
-/// detached, has the empty extent at 0: no other extent holds it, and it
-/// comes before all code.
+/// The extents of the queried nodes of a tree, by node. Numbers start at 1, so
+/// a node that the numbering did not visit, such as a node that a transform
+/// detached, has the empty extent at 0: no other extent holds it, and it comes
+/// before all code.
+///
+/// Only nodes whose extents are queried are written into `extents`, each in a
+/// single write (on visit for leaf nodes, and on exit for container nodes).
 #[derive(Default)]
 pub(super) struct TreeOrder {
     extents: Vec<Extent>,
@@ -43,39 +46,43 @@ impl TreeOrder {
         }
     }
 
-    /// Numbers `node`, which the walk enters before its descendants.
+    /// Allocates the next pre-order number without writing to `extents`.
     #[inline]
-    pub(super) fn enter(&mut self, node: NodeId) {
+    pub(super) fn tick(&mut self) -> u32 {
         self.last += 1;
-        let start = self.last;
-        if let Some(slot) = self.extents.get_mut(node.index()) {
-            slot.start = start;
-        }
-    }
-
-    /// Ends the extent of `node`, which the walk leaves after its
-    /// descendants.
-    #[inline]
-    pub(super) fn leave(&mut self, node: NodeId) {
-        let end = self.last + 1;
-        if let Some(slot) = self.extents.get_mut(node.index()) {
-            slot.end = end;
-        }
-    }
-
-    /// The extent of `node` during its exit hook, after all descendants have
-    /// been numbered and before `leave` writes `end`.
-    #[inline]
-    pub(super) fn current_extent(&self, node: NodeId) -> Extent {
-        Extent {
-            start: self.extent(node).start,
-            end: self.last + 1,
-        }
-    }
-
-    #[inline]
-    pub(super) fn last(&self) -> u32 {
         self.last
+    }
+
+    /// One past the last pre-order number given.
+    #[inline]
+    pub(super) fn end(&self) -> u32 {
+        self.last + 1
+    }
+
+    /// Numbers a leaf `node` with no numbered descendants in a single write.
+    #[inline]
+    pub(super) fn leaf(&mut self, node: NodeId) {
+        let start = self.tick();
+        if let Some(slot) = self.extents.get_mut(node.index()) {
+            *slot = Extent {
+                start,
+                end: start + 1,
+            };
+        }
+    }
+
+    /// Records and returns the completed extent of a container `node` entered
+    /// at `start` (from [`Self::tick`]) after its descendants have been walked.
+    #[inline]
+    pub(super) fn finish(&mut self, node: NodeId, start: u32) -> Extent {
+        let extent = Extent {
+            start,
+            end: self.last + 1,
+        };
+        if let Some(slot) = self.extents.get_mut(node.index()) {
+            *slot = extent;
+        }
+        extent
     }
 
     #[inline]

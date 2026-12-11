@@ -296,7 +296,7 @@ impl Candidates {
             || !options.keep_fargs;
         let track_globals = options.collapse_vars && options.pristine_globals && dynamic.is_empty();
         let (mut declarations, order) = if positions {
-            Declarations::scan(ast, options.dead_code, track_globals)
+            Declarations::scan(ast, &semantic, options, track_globals)
         } else {
             Default::default()
         };
@@ -688,7 +688,7 @@ impl Candidates {
                     && semantic
                         .declarations(symbol)
                         .next()
-                        .and_then(|decl| declarations.statement(decl.node))
+                        .and_then(|decl| declarations.statement(symbol, decl.node))
                         .is_some_and(|decl| decl.kind == VariableKind::Var)
             };
             for &node in &declarations.branches {

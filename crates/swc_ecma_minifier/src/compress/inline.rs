@@ -850,13 +850,10 @@ fn may_name_function(
     }
     let declaration = semantic.declaration(symbol_data.declaration);
     let matches_init = if flags.contains(SymbolFlags::FUNCTION) {
-        declarations
-            .functions
-            .get(&declaration.node)
-            .is_some_and(Option::is_some)
+        declarations.function(symbol, declaration.node).is_some()
     } else {
         declarations
-            .statement(declaration.node)
+            .statement(symbol, declaration.node)
             .and_then(|declarator| declarator.init)
             .is_some_and(|init| {
                 matches!(
@@ -1324,10 +1321,7 @@ fn function_of(
             return Err(Found::Never);
         }
         let function = declarations
-            .functions
-            .get(&declaration.node)
-            .copied()
-            .flatten()
+            .function(symbol, declaration.node)
             .ok_or(Found::Never)?;
         // A function in a block can also bind a name in the function scope.
         // The name of a function that is the body of an `if` is declared in
@@ -1340,7 +1334,7 @@ fn function_of(
         return Ok((Expr::Function(function), None, None));
     }
     let declarator = declarations
-        .statement(declaration.node)
+        .statement(symbol, declaration.node)
         .ok_or(Found::Never)?;
     let init = declarator.init.ok_or(Found::Never)?;
     // An anonymous function takes its name from the binding, which it loses
