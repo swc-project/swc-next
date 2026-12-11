@@ -431,18 +431,21 @@ impl Candidates {
             {
                 continue;
             }
-            if let Some(collapse) = &mut collapse {
+            let uses = semantic.uses(entry.id);
+            if !uses.is_empty()
+                && let Some(collapse) = &mut collapse
+            {
                 collapse.symbol(
                     ast,
                     &semantic,
                     &scope_info,
                     &mut starts,
                     entry.id,
+                    entry.symbol.name,
                     flags,
                     declaration,
                 );
             }
-            let uses = semantic.uses(entry.id);
             if options.unused
                 && (!options.keep_fn_names && flags.contains(SymbolFlags::FUNCTION_EXPRESSION)
                     || !options.keep_class_names && flags.contains(SymbolFlags::CLASS_EXPRESSION))
@@ -566,8 +569,6 @@ impl Candidates {
             if let Some(collapse) = &mut collapse {
                 collapse.reference(
                     ast,
-                    &order,
-                    &scope_info,
                     &dynamic,
                     &mut candidates.collapse,
                     reference,
@@ -698,8 +699,11 @@ impl Candidates {
         if let Some(collapse) = collapse {
             collapse.finish(
                 &semantic,
+                &order,
+                &scope_info,
                 &dynamic,
                 &own_arguments,
+                node_count,
                 declarations.patched_globals,
                 &declarations.safe_global_reads,
                 &mut candidates.collapse,
@@ -977,6 +981,14 @@ pub(super) fn compress(
     } else {
         Vec::new()
     };
+    let root_flags = if matches!(
+        ast.source_type(),
+        SourceType::Module | SourceType::Unambiguous
+    ) {
+        FUNCTION_CAN_SUSPEND
+    } else {
+        0
+    };
     let mut compressor = Compressor {
         options,
         candidates,
@@ -995,13 +1007,14 @@ pub(super) fn compress(
         unnamed: IdSet::default(),
         statement_list: StatementList::default(),
         collapse_buffers: collapse::Buffers::default(),
+        collapse_seq_buffers: collapse::Buffers::default(),
         collapse_pure: collapse::PureReads::default(),
         collapse_depth: 0,
         pure_calls: IdSet::default(),
         effects: Cell::default(),
         function_tail: Vec::new(),
         contexts,
-        async_generators: Vec::new(),
+        function_flags: vec![root_flags],
         removed_reads: RefCell::default(),
         bindings: Vec::new(),
         var_scopes: vec![None],
@@ -1013,6 +1026,11 @@ pub(super) fn compress(
     let _ = program.traverse_mut_with(&mut compressor, &mut TraverseMutCtx::new(ast, ()));
     inline::drop_stale_annotations(ast);
 }
+
+/// Bit in `Compressor::function_flags`: innermost open function is an async generator.
+const FUNCTION_ASYNC_GENERATOR: u8 = 1;
+/// Bit in `Compressor::function_flags`: current context can contain `await` or `yield`.
+const FUNCTION_CAN_SUSPEND: u8 = 2;
 
 /// Compression and mangling hooks for one traversal.
 ///
@@ -1060,6 +1078,8 @@ struct Compressor {
     statement_list: StatementList,
     /// Buffers of `collapse_list`.
     collapse_buffers: collapse::Buffers,
+    /// Buffers of `collapse_sequence`.
+    collapse_seq_buffers: collapse::Buffers,
     /// The values that the current `collapse_vars` walk for several reads
     /// moves.
     collapse_pure: collapse::PureReads,
@@ -1076,9 +1096,9 @@ struct Compressor {
     /// node id; an entry is set when the parent is entered and cleared when
     /// the expression is left.
     contexts: Vec<booleans::Flags>,
-    /// Whether each open function is an async generator; see
-    /// `async_generator`.
-    async_generators: Vec<bool>,
+    /// Flags for the program root and each open function or static block
+    /// (`FUNCTION_ASYNC_GENERATOR`, `FUNCTION_CAN_SUSPEND`).
+    function_flags: Vec<u8>,
     /// Repeated reads of local bindings that the conditionals rewrite
     /// removed, for `collapse_vars`; see `Collapse::pairs`.
     removed_reads: RefCell<booleans::RemovedReads>,
@@ -3043,8 +3063,20 @@ impl Compressor {
     /// `return;` and the end of its body do not await, so a rewrite that
     /// adds or removes a `return` of `undefined` changes when the code after
     /// it runs.
+    #[inline]
     fn async_generator(&self) -> bool {
-        self.async_generators.last() == Some(&true)
+        self.function_flags
+            .last()
+            .is_some_and(|&flags| flags & FUNCTION_ASYNC_GENERATOR != 0)
+    }
+
+    /// Whether expressions in the current execution context can suspend with
+    /// `await` or `yield` outside nested functions.
+    #[inline]
+    pub(super) fn can_suspend(&self) -> bool {
+        self.function_flags
+            .last()
+            .is_some_and(|&flags| flags & FUNCTION_CAN_SUSPEND != 0)
     }
 
     /// Compresses a block that `exit_block_statement` left to the node that
@@ -3939,8 +3971,16 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             parameters::trim(ctx.ast, node.params(ctx.ast), kept);
         }
         self.enter_function_scope(true);
-        self.async_generators
-            .push(node.r#async(ctx.ast) && node.generator(ctx.ast));
+        let is_async = node.r#async(ctx.ast);
+        let is_generator = node.generator(ctx.ast);
+        let mut flags = 0;
+        if is_async && is_generator {
+            flags |= FUNCTION_ASYNC_GENERATOR;
+        }
+        if is_async || is_generator {
+            flags |= FUNCTION_CAN_SUSPEND;
+        }
+        self.function_flags.push(flags);
         TraverseAction::Continue
     }
 
@@ -3950,7 +3990,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         _ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<Function> {
         self.exit_function_scope();
-        self.async_generators.pop();
+        self.function_flags.pop();
         TraverseAction::Continue
     }
 
@@ -3965,7 +4005,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             parameters::trim(ctx.ast, node.params(ctx.ast), kept);
         }
         self.enter_function_scope(true);
-        self.async_generators.push(false);
+        self.function_flags.push(if node.r#async(ctx.ast) {
+            FUNCTION_CAN_SUSPEND
+        } else {
+            0
+        });
         TraverseAction::Continue
     }
 
@@ -3978,7 +4022,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             concise_arrow_body(ctx.ast, node);
         }
         self.exit_function_scope();
-        self.async_generators.pop();
+        self.function_flags.pop();
         TraverseAction::Continue
     }
 
@@ -4024,6 +4068,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
         _ctx: &mut TraverseMutCtx<'_, 'ast>,
     ) -> TraverseAction<StaticBlock> {
         self.enter_function_scope(false);
+        self.function_flags.push(0);
         TraverseAction::Continue
     }
 
@@ -4037,6 +4082,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             node.set_body(ast, body);
         }
         self.exit_function_scope();
+        self.function_flags.pop();
         TraverseAction::Continue
     }
 

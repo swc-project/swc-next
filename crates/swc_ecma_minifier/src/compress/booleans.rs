@@ -38,9 +38,9 @@ pub(super) const TRUTHY: Flags = 1;
 /// The value is not used.
 pub(super) const UNUSED: Flags = 2;
 /// A truthiness position where `a || b` needs parentheses.
-const AND_OPERAND: Flags = 4;
+pub(super) const AND_OPERAND: Flags = 4;
 /// The operand of `!`.
-const NEGATED: Flags = 8;
+pub(super) const NEGATED: Flags = 8;
 
 /// How the value of an expression is used.
 #[derive(Clone, Copy, Default)]
