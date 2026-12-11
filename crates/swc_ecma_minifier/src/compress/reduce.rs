@@ -580,6 +580,9 @@ pub(super) struct Declarations {
     /// `collapse::Builder` (an unwritten member object, a call or `new`
     /// callee, a `typeof` operand, or a binary operand).
     pub(super) safe_global_reads: IdSet<NodeId>,
+    /// Equality binary expressions (`==`, `!=`, `===`, `!==`) with at least
+    /// one identifier or parenthesized operand, used by `collect_compared_reads`.
+    equality_comparisons: Vec<BinaryExpression>,
 }
 
 /// An assignment whose right-hand side survives removal of its target.
@@ -618,6 +621,7 @@ const SCAN_PURE: u16 = 1 << 9;
 const SCAN_TRACK_GLOBALS: u16 = 1 << 10;
 const SCAN_LOOPS: u16 = 1 << 11;
 const SCAN_RETURN_GUARDS: u16 = 1 << 12;
+const SCAN_EQUALITY_COMPARISONS: u16 = 1 << 13;
 
 /// Walks the tree for `Declarations::scan`.
 struct Scan<'a, 'b> {
@@ -722,35 +726,6 @@ impl Scan<'_, '_> {
     }
 
     /// Records `String.prototype`, whose methods the program may replace.
-    #[inline]
-    fn track_string_prototype(&mut self, member: MemberExpression) {
-        let ast = self.ast;
-        if super::calls::property_name(ast, member) == Some("prototype")
-            && let ExprData::IdentifierReference(object) =
-                ast.expr_data(unwrap_parens(ast, member.object(ast)))
-            && ast.get_utf8(object.name(ast)) == "String"
-        {
-            self.declarations.patched_globals |= 1 << super::collapse::STRING_INDEX;
-        }
-    }
-
-    /// Treats `globalThis.Math` as a write to `Math` unless it only names the
-    /// object of another member, as the `Math` namespace is otherwise stored
-    /// or passed on and can be modified through that alias.
-    #[inline]
-    fn track_math_namespace(&mut self, member: MemberExpression) {
-        let ast = self.ast;
-        if self.math_object != Some(member.node_id())
-            && super::calls::property_name(ast, member) == Some("Math")
-        {
-            self.declarations.patched_globals |= 1 << super::collapse::MATH_INDEX;
-        }
-        self.math_object = match ast.expr_data(unwrap_parens(ast, member.object(ast))) {
-            ExprData::MemberExpression(object) => Some(object.node_id()),
-            _ => None,
-        };
-    }
-
     #[inline]
     fn visit_safe_global_expr(&mut self, expr: Expr) {
         let ast = self.ast;
@@ -1514,13 +1489,73 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
 
     fn visit_member_expression(&mut self, member: MemberExpression) {
         let ast = self.ast;
-        if self.flag(SCAN_TRACK_GLOBALS) {
-            self.track_math_namespace(member);
-            self.track_string_prototype(member);
-        }
-        self.visit_safe_global_expr(member.object(ast));
+        let object = member.object(ast);
         let property = member.property(ast);
-        if ast.node_kind(property.node_id()) != NodeKind::IdentifierName {
+        let prop_data = ast.property_key_data(property);
+        if self.flag(SCAN_TRACK_GLOBALS) {
+            let patched = self.declarations.patched_globals;
+            let check_math = patched & (1 << super::collapse::MATH_INDEX) == 0;
+            let check_string = patched & (1 << super::collapse::STRING_INDEX) == 0;
+            if check_math || check_string {
+                let mut check_string_proto = false;
+                match prop_data {
+                    PropertyKeyData::IdentifierName(name) => {
+                        let sym = name.name(ast);
+                        let len = sym.len();
+                        if check_math
+                            && len == 4
+                            && self.math_object != Some(member.node_id())
+                            && ast.get_utf8(sym) == "Math"
+                        {
+                            self.declarations.patched_globals |= 1 << super::collapse::MATH_INDEX;
+                        } else if check_string && len == 9 && ast.get_utf8(sym) == "prototype" {
+                            check_string_proto = true;
+                        }
+                    }
+                    PropertyKeyData::Expr(key) => {
+                        if let ExprData::StringLiteral(literal) = ast.expr_data(key) {
+                            let val = literal.value(ast);
+                            let len = val.len();
+                            if check_math
+                                && len == 4
+                                && self.math_object != Some(member.node_id())
+                                && ast.get_wtf8(val).as_bytes() == b"Math"
+                            {
+                                self.declarations.patched_globals |=
+                                    1 << super::collapse::MATH_INDEX;
+                            } else if check_string
+                                && len == 9
+                                && ast.get_wtf8(val).as_bytes() == b"prototype"
+                            {
+                                check_string_proto = true;
+                            }
+                        }
+                    }
+                }
+                if check_string_proto
+                    && let ExprData::IdentifierReference(obj) =
+                        ast.expr_data(unwrap_parens(ast, object))
+                    && obj.name(ast).len() == 6
+                    && ast.get_utf8(obj.name(ast)) == "String"
+                {
+                    self.declarations.patched_globals |= 1 << super::collapse::STRING_INDEX;
+                }
+                if check_math {
+                    self.math_object = match ast.expr_data(object) {
+                        ExprData::MemberExpression(obj) => Some(obj.node_id()),
+                        ExprData::ParenthesizedExpression(_) => {
+                            match ast.expr_data(unwrap_parens(ast, object)) {
+                                ExprData::MemberExpression(obj) => Some(obj.node_id()),
+                                _ => None,
+                            }
+                        }
+                        _ => None,
+                    };
+                }
+            }
+        }
+        self.visit_safe_global_expr(object);
+        if !matches!(prop_data, PropertyKeyData::IdentifierName(_)) {
             property.visit_with(self);
         }
     }
@@ -1533,8 +1568,28 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
 
     fn visit_binary_expression(&mut self, binary: BinaryExpression) {
         let ast = self.ast;
-        self.visit_safe_global_expr(binary.left(ast));
-        self.visit_safe_global_expr(binary.right(ast));
+        let left = binary.left(ast);
+        let right = binary.right(ast);
+        self.visit_safe_global_expr(left);
+        self.visit_safe_global_expr(right);
+        if self.flag(SCAN_EQUALITY_COMPARISONS)
+            && matches!(
+                binary.operator(ast),
+                BinaryOperator::Equal
+                    | BinaryOperator::NotEqual
+                    | BinaryOperator::StrictEqual
+                    | BinaryOperator::StrictNotEqual
+            )
+            && (matches!(
+                ast.node_kind(left.node_id()),
+                NodeKind::IdentifierReference | NodeKind::ParenthesizedExpression
+            ) || matches!(
+                ast.node_kind(right.node_id()),
+                NodeKind::IdentifierReference | NodeKind::ParenthesizedExpression
+            ))
+        {
+            self.declarations.equality_comparisons.push(binary);
+        }
     }
 
     fn visit_return_statement(&mut self, statement: ReturnStatement) {
@@ -1725,7 +1780,10 @@ impl Declarations {
             }
         }
         let node_count = ast.node_count();
-        let mut declarations = Self::default();
+        let mut declarations = Self {
+            symbol_decls: vec![DECL_EMPTY; semantic.iter_symbols().size_hint().0],
+            ..Self::default()
+        };
         if track_globals {
             declarations.safe_global_reads = IdSet::with_capacity(node_count);
         }
@@ -1774,6 +1832,9 @@ impl Declarations {
         }
         if track_globals {
             flags |= SCAN_TRACK_GLOBALS;
+        }
+        if options.reduce_vars && options.evaluate {
+            flags |= SCAN_EQUALITY_COMPARISONS;
         }
         let mut scan = Scan {
             ast,
@@ -3529,10 +3590,12 @@ impl Reduction {
             }
             // `arguments` can also name the arguments object, and a value
             // in place of `__proto__` in `{ __proto__ }` sets the prototype.
-            if matches!(
-                ast.get_wtf8(entry.symbol.name).as_bytes(),
-                b"arguments" | b"__proto__"
-            ) {
+            if entry.symbol.name.len() == 9
+                && matches!(
+                    ast.get_wtf8(entry.symbol.name).as_bytes(),
+                    b"arguments" | b"__proto__"
+                )
+            {
                 continue;
             }
             let mut iter = semantic.declarations(entry.id);
@@ -3545,15 +3608,21 @@ impl Reduction {
             let Some(init) = declarator.init else {
                 continue;
             };
+            let mut is_nested = false;
             for read in std::iter::once(read).chain(second) {
                 let reference = semantic.reference(read);
                 if in_nested_code(semantic, reference.scope, declaration.scope) {
                     self.nested_collapse_reads.insert(reference.node);
+                    is_nested = true;
                 }
             }
+            // A read in a function or a class is not a target. Such a
+            // declarator stays and stops the earlier values that can call
+            // the function, which would see the binding initialized.
             // A function that moves to its use leaves its declarator, and a
             // binding that keeps a function from moving stays.
-            if self.moved.declarators.contains(declaration.node)
+            if is_nested
+                || self.moved.declarators.contains(declaration.node)
                 || self.moved.blockers.contains(declaration.node)
             {
                 continue;
@@ -3565,15 +3634,6 @@ impl Reduction {
                 }
                 _ => false,
             };
-            // A read in a function or a class is not a target. Such a
-            // declarator stays and stops the earlier values that can call
-            // the function, which would see the binding initialized.
-            let nested = |read: ReferenceId| {
-                in_nested_code(semantic, semantic.reference(read).scope, declaration.scope)
-            };
-            if nested(read) || second.is_some_and(nested) {
-                continue;
-            }
             let movable = |read: ReferenceId| {
                 let reference = semantic.reference(read);
                 (reference.resolution() == NameResolution::Resolved(entry.id)
@@ -4460,6 +4520,9 @@ impl Reduction {
         remaining: impl Iterator<Item = &'a InlineCandidate>,
     ) {
         self.compared_reads_computed = true;
+        if declarations.equality_comparisons.is_empty() {
+            return;
+        }
         let semantic = context.semantic;
         let mut candidate_reads = IdSet::default();
         let mut any_reads = false;
@@ -4482,24 +4545,7 @@ impl Reduction {
         if !any_reads {
             return;
         }
-        for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
-            if kind != NodeKind::BinaryExpression {
-                continue;
-            }
-            let NodeKindData::BinaryExpression(binary) = ast.kind_data(NodeId::from_usize(index))
-            else {
-                unreachable!();
-            };
-            let operator = binary.operator(ast);
-            if !matches!(
-                operator,
-                BinaryOperator::Equal
-                    | BinaryOperator::NotEqual
-                    | BinaryOperator::StrictEqual
-                    | BinaryOperator::StrictNotEqual
-            ) {
-                continue;
-            }
+        for &binary in &declarations.equality_comparisons {
             let left_raw = binary.left(ast);
             let right_raw = binary.right(ast);
             let left_id = left_raw.node_id();
@@ -4511,6 +4557,7 @@ impl Reduction {
             if !left_may && !right_may {
                 continue;
             }
+            let operator = binary.operator(ast);
             let (left, right) = (
                 skip_parentheses(ast, left_raw),
                 skip_parentheses(ast, right_raw),
