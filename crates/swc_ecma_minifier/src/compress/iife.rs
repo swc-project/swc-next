@@ -495,7 +495,7 @@ impl Compressor {
             ast.expr_data(callee),
             ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
         ) || self.candidates.inline.kept.contains(call.node_id())
-            || super::inline::noinline(ast, ast.span(call.node_id()).start)
+            || super::inline::noinline(ast, ast.span(call.node_id()))
         {
             return None;
         }

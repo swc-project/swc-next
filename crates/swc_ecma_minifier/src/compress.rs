@@ -3936,13 +3936,13 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                     None
                 }
             }
-            ExprData::Function(_)
-            | ExprData::Class(_)
-            | ExprData::ArrowFunctionExpression(_)
-            | ExprData::ParenthesizedExpression(_) => {
+            ExprData::Function(_) | ExprData::Class(_) | ExprData::ArrowFunctionExpression(_) => {
                 return self
                     .keep_unnamed_data(ast, node, data, None)
                     .map_or(TraverseAction::Continue, TraverseAction::ReplaceSkip);
+            }
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                return TraverseAction::ReplaceSkip(parenthesized.expression(ast));
             }
             _ => return TraverseAction::Continue,
         };
@@ -4340,6 +4340,71 @@ mod tests {
         assert!(output.contains("f(local)"));
     }
 
+    fn minify_preserving_parens(source: &str, compress: CompressOptions) -> String {
+        let allocator = Allocator::new();
+        let parser = Options {
+            preserve_parens: true,
+            ..Options::default()
+        };
+        let result = Parser::init(&allocator, source, parser, NoTokenParserConfig).parse();
+        assert!(result.diagnostics.is_empty());
+        let mut ast = result.ast;
+        let options = MinifierOptions {
+            compress: Some(compress),
+            mangle: None,
+        };
+        Minifier::minify(&mut ast, options);
+        let generator = GeneratorOptions {
+            minify: true,
+            ..GeneratorOptions::default()
+        };
+        generate(&ast, generator).code
+    }
+
+    #[test]
+    fn parenthesized_expressions() {
+        let default = CompressOptions::default();
+        let keep_effects = CompressOptions {
+            side_effects: false,
+            ..CompressOptions::default()
+        };
+        let no_eval = CompressOptions {
+            evaluate: false,
+            ..CompressOptions::default()
+        };
+
+        let output = minify_preserving_parens(
+            "function f(x){if(x&(8|16))return x&(1<<9)}",
+            default.clone(),
+        );
+        assert_eq!(output, "function f(x){if(x&24)return x&512}");
+        assert_eq!(minify_preserving_parens(&output, default.clone()), output);
+
+        let output = minify_preserving_parens("function f(a,b,c){return(a+b)*c}", default.clone());
+        assert_eq!(output, "function f(a,b,c){return(a+b)*c}");
+
+        let output = minify_preserving_parens("function f(a){return(a?.b).c}", default.clone());
+        assert_eq!(output, "function f(a){return(a?.b).c}");
+
+        let output = minify_preserving_parens("({a:1});", keep_effects.clone());
+        assert_eq!(output, "({a:1});");
+
+        let output = minify_preserving_parens("(\"use strict\");", keep_effects.clone());
+        assert_eq!(output, "(\"use strict\");");
+
+        let output = minify_preserving_parens("function f(){(\"use strict\");}", keep_effects);
+        assert_eq!(output, "function f(){(\"use strict\")}");
+
+        let output = minify_preserving_parens("function f(a){return(-a)**2}", default.clone());
+        assert_eq!(output, "function f(a){return(-a)**2}");
+
+        let output = minify_preserving_parens("function f(){return(-1)**2}", no_eval);
+        assert_eq!(output, "function f(){return(-1)**2}");
+
+        let output = minify_preserving_parens("export const f=()=>({a:1});", default);
+        assert_eq!(output, "export const f=()=>({a:1});");
+    }
+
     #[test]
     fn pure_annotations() {
         let output = minify_with_comments("function f(g){var a=/*#__PURE__*/g.h(1);return 1}");
@@ -4361,7 +4426,11 @@ mod tests {
         assert!(output.contains("return/* #__PURE__ */ "), "{output}");
 
         let output = minify_with_comments("function f(g){return /*#__PURE__*/(g())}");
-        assert!(output.contains("(/* #__PURE__ */ _())"), "{output}");
+        assert!(output.contains("return/* #__PURE__ */ _()"), "{output}");
+
+        let output =
+            minify_with_comments("function f(){var a=/*#__PURE__*/(function(){g()})();return 1}");
+        assert!(output.ends_with("{return 1}"), "{output}");
 
         let output = minify_with_comments("function f(g){var a=/*#__PURE__*/(g(h()));return 1}");
         assert!(output.ends_with("{return h(),1}"), "{output}");
@@ -4467,7 +4536,22 @@ mod tests {
         let output = minify_with_comments("function f(){function g(){h()}/*@__NOINLINE__*/(g)()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()}/*@__NOINLINE__*/(n)()}"
+            "function f(){function n(){h()}/*@__NOINLINE__*/n()}"
+        );
+
+        let output =
+            minify_with_comments("function f(){function g(){h()}/* #__NOINLINE__ */(g())}");
+        assert_eq!(
+            output,
+            "function f(){function n(){h()}/* #__NOINLINE__ */n()}"
+        );
+
+        let output = minify_with_comments(
+            "function f(){function g(){return 1}return/* #__NOINLINE__ */(g())}",
+        );
+        assert_eq!(
+            output,
+            "function f(){function n(){return 1}return/* #__NOINLINE__ */n()}"
         );
 
         let output =

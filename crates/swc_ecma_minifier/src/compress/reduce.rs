@@ -673,7 +673,7 @@ impl Scan<'_, '_> {
         let callee_id = callee.node_id();
         match ast.node_kind(callee_id) {
             NodeKind::IdentifierReference => {
-                if self.flag(SCAN_NOINLINE) && noinline(ast, ast.span(node).start) {
+                if self.flag(SCAN_NOINLINE) && noinline(ast, ast.span(node)) {
                     self.declarations.noinline.insert(callee_id);
                 }
                 if self.flag(SCAN_TRACK_GLOBALS) {
@@ -1197,7 +1197,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
             self.order.leaf(callee_id);
             call.arguments(ast).visit_with(self);
             let node = call.node_id();
-            if self.flag(SCAN_NOINLINE) && noinline(ast, ast.span(node).start) {
+            if self.flag(SCAN_NOINLINE) && noinline(ast, ast.span(node)) {
                 self.declarations.noinline.insert(callee_id);
             }
             if self.flag(SCAN_TRACK_GLOBALS) {
@@ -3603,7 +3603,7 @@ impl Reduction {
             }
             _ => return None,
         };
-        if !ast.comments().is_empty() && noinline(ast, ast.span(call.node_id()).start) {
+        if !ast.comments().is_empty() && noinline(ast, ast.span(call.node_id())) {
             return None;
         }
         if params.rest(ast).is_some() {
