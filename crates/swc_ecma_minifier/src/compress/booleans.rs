@@ -38,7 +38,7 @@ pub(super) const TRUTHY: Flags = 1 << 0;
 /// The value is not used.
 pub(super) const UNUSED: Flags = 1 << 1;
 /// A truthiness position where `a || b` needs parentheses.
-const AND_OPERAND: Flags = 1 << 2;
+pub(super) const AND_OPERAND: Flags = 1 << 2;
 /// The operand of `!`.
 pub(super) const NEGATED: Flags = 1 << 3;
 /// Mask for the lower 4 context bits.

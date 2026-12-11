@@ -39,7 +39,7 @@ pub unsafe fn parse_sync(
     source: swc_next_bridge::NativeBytes<'_>,
     source_utf16_len: u32,
     options: u32,
-) -> napi::Result<napi::bindgen_prelude::Buffer> {
+) -> napi::Result<swc_next_bridge::RawBuffer> {
     unsafe {
         swc_next::js::parser::bridge::parse_to_node_buffer(&env, &source, source_utf16_len, options)
     }

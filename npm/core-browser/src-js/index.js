@@ -7,7 +7,7 @@ import {
   generateSync as __generateSync,
   transformSync as __transformSync,
 } from "./swc-next-core.browser.mjs";
-import { decode } from "@swc-next/protocol/ast/decode";
+import { decode, hasDiagnostics } from "@swc-next/protocol/ast/decode";
 import { encodeParserConfig } from "@swc-next/protocol/parser";
 import { encode } from "@swc-next/protocol/ast/encode";
 import { encodeGeneratorConfig } from "@swc-next/protocol/generator";
@@ -21,12 +21,10 @@ export {
 export function parseSync(source, options) {
   const parserConfig = encodeParserConfig(options);
   const buffer = __parseSync(encodeSource(source), source.length, parserConfig);
-  const result = decode(buffer, source);
-  if (!options?.errorRecovery) {
-    const diagnostics = result.diagnostics;
-    if (diagnostics.length) throw diagnostics[0];
+  if (!options?.errorRecovery && hasDiagnostics(buffer)) {
+    throw decode(buffer, source).diagnostics[0];
   }
-  return result;
+  return decode(buffer, source);
 }
 
 export function generateSync(program, options) {

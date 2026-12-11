@@ -16,77 +16,93 @@ const utf8Slice = typeof Buffer !== "undefined" &&
       };
     })();
 const fromCharCode = String.fromCharCode;
+const ASCII_CHARS = Array(128);
+for (let code = 0; code < 128; code++) {
+  ASCII_CHARS[code] = fromCharCode(code);
+}
 const shortStringChars = Array(65);
 for (let length = 0; length <= 64; length++) {
   shortStringChars[length] = Array(length).fill(0);
 }
 
-const ENUMS = Object.freeze([
-  ["js", "ts", "jsx", "tsx", "dts"], // Lang
-  ["module", "script", "commonjs", "unambiguous"], // SourceType
-  ["constructor", "method", "get", "set"], // MethodDefinitionKind
-  ["ClassDeclaration", "ClassExpression"], // ClassType
-  ["==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "**", "|", "^", "&", "<<", ">>", ">>>", "in", "instanceof"], // BinaryOperator
-  ["&&", "||", "??"], // LogicalOperator
-  ["-", "+", "!", "~", "typeof", "void", "delete"], // UnaryOperator
-  ["++", "--"], // UpdateOperator
-  ["=", "+=", "-=", "*=", "/=", "%=", "**=", "<<=", ">>=", ">>>=", "|=", "^=", "&=", "||=", "&&=", "??="], // AssignmentOperator
-  ["var", "let", "const", "using", "await using"], // VariableKind
-  ["FunctionDeclaration", "FunctionExpression"], // FunctionType
-  ["formal", "unique", "arrow", "signature"], // FormalParameterKind
-  ["init", "get", "set"], // PropertyKind
-  ["source", "defer"], // ImportPhase
+const ENUM_0 = ["js", "ts", "jsx", "tsx", "dts"]; // Lang
+const ENUM_1 = ["module", "script", "commonjs", "unambiguous"]; // SourceType
+const ENUM_2 = ["constructor", "method", "get", "set"]; // MethodDefinitionKind
+const ENUM_3 = ["ClassDeclaration", "ClassExpression"]; // ClassType
+const ENUM_4 = ["==", "!=", "===", "!==", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", "**", "|", "^", "&", "<<", ">>", ">>>", "in", "instanceof"]; // BinaryOperator
+const ENUM_5 = ["&&", "||", "??"]; // LogicalOperator
+const ENUM_6 = ["-", "+", "!", "~", "typeof", "void", "delete"]; // UnaryOperator
+const ENUM_7 = ["++", "--"]; // UpdateOperator
+const ENUM_8 = ["=", "+=", "-=", "*=", "/=", "%=", "**=", "<<=", ">>=", ">>>=", "|=", "^=", "&=", "||=", "&&=", "??="]; // AssignmentOperator
+const ENUM_9 = ["var", "let", "const", "using", "await using"]; // VariableKind
+const ENUM_10 = ["FunctionDeclaration", "FunctionExpression"]; // FunctionType
+const ENUM_11 = ["formal", "unique", "arrow", "signature"]; // FormalParameterKind
+const ENUM_12 = ["init", "get", "set"]; // PropertyKind
+const ENUM_13 = ["source", "defer"]; // ImportPhase
+const HOT_KIND_MAP = new Uint8Array([0,0,2,3,4,0,5,6,0,7,8,1,0,1,1,1,0,0,0,0,9,10,11,12,13,14,15,16,17,18,0,0,0,0,0,0,0,0,0,0,19,20,0,0,0,0,0,0,0,21,22,0,23,24,25,0,0,0,0,0,0,26,27,28,29,30,31,0,32,33,34,0,35,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,36,37,38,0,0,0,39,0,0,40,0,41,0,42,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]);
 
-]);
-
-function decodePool(bytes) {
-  const length = bytes.length;
+function decodePool(poolBytes) {
+  const length = poolBytes.length;
   if (length <= 64) {
     const chars = shortStringChars[length];
     let i = 0;
     for (; i < length; i++) {
-      const byte = bytes[i];
+      const byte = poolBytes[i];
       if (byte >= 0x80) break;
       chars[i] = byte;
     }
     if (i === length) return fromCharCode.apply(null, chars);
   }
   let hasSurrogate = false;
-  for (const byte of bytes) {
+  for (const byte of poolBytes) {
     if (byte === 0xed) {
       hasSurrogate = true;
       break;
     }
   }
-  if (!hasSurrogate) return utf8Slice.call(bytes, 0, length);
+  if (!hasSurrogate) return utf8Slice.call(poolBytes, 0, length);
 
   let result = "";
-  for (let i = 0; i < bytes.length;) {
-    const first = bytes[i];
+  for (let i = 0; i < poolBytes.length;) {
+    const first = poolBytes[i];
     if (first < 0x80) {
       result += String.fromCharCode(first);
       i++;
     } else if (first < 0xe0) {
-      result += String.fromCharCode(((first & 0x1f) << 6) | (bytes[i + 1] & 0x3f));
+      result += String.fromCharCode(((first & 0x1f) << 6) | (poolBytes[i + 1] & 0x3f));
       i += 2;
     } else if (first < 0xf0) {
       result += String.fromCharCode(
         ((first & 0x0f) << 12) |
-        ((bytes[i + 1] & 0x3f) << 6) |
-        (bytes[i + 2] & 0x3f),
+        ((poolBytes[i + 1] & 0x3f) << 6) |
+        (poolBytes[i + 2] & 0x3f),
       );
       i += 3;
     } else {
       result += String.fromCodePoint(
         ((first & 0x07) << 18) |
-        ((bytes[i + 1] & 0x3f) << 12) |
-        ((bytes[i + 2] & 0x3f) << 6) |
-        (bytes[i + 3] & 0x3f),
+        ((poolBytes[i + 1] & 0x3f) << 12) |
+        ((poolBytes[i + 2] & 0x3f) << 6) |
+        (poolBytes[i + 3] & 0x3f),
       );
       i += 4;
     }
   }
   return result;
+}
+
+const _f64I32 = new Int32Array(2);
+const _f64 = new Float64Array(_f64I32.buffer);
+
+function readF64(i32, i32Index) {
+  if (NATIVE_LITTLE_ENDIAN) {
+    _f64I32[0] = i32[i32Index];
+    _f64I32[1] = i32[i32Index + 1];
+  } else {
+    _f64I32[1] = i32[i32Index];
+    _f64I32[0] = i32[i32Index + 1];
+  }
+  return _f64[0];
 }
 
 function copyLittleEndianI32(view) {
@@ -96,91 +112,1191 @@ function copyLittleEndianI32(view) {
   }
   return i32;
 }
-export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, source, options) {
 
-  const sourceBytes = options?.sourceBytes;
-  const parameterSpans = options?.metadata?.parameterSpans;
-  const pureCalls = options?.metadata?.pureCalls;
+// Active cursor state populated synchronously during decodeProgram() and cleared
+// to empty TypedArrays on exit so V8 keeps invariant TypedArray/String slot maps.
+const EMPTY_U8 = new Uint8Array(0);
+const EMPTY_I32 = new Int32Array(0);
+let bytes = EMPTY_U8;
+let _i32 = EMPTY_I32;
+let source = "";
+let sourceBytes;
+let parameterSpans;
+let pureCalls;
+let sourceLength = 0;
+let kinds = 0;
+let nodeFlags = 0;
+let payloadsI32 = 0;
+let extraI32 = 0;
+let strings = 0;
+let sourceType = "module";
+
+const str = (start, end) => start === end
+  ? ""
+  : start < sourceLength
+    ? decodePool(sourceBytes.subarray(start, end))
+    : decodePool(bytes.subarray(
+        strings + start - sourceLength,
+        strings + end - sourceLength,
+      ));
+const sliceSource = (start, end) => {
+  if (end - start === 1) {
+    const code = source.charCodeAt(start);
+    if (code < 128) return ASCII_CHARS[code];
+  }
+  return source.slice(start, end);
+};
+const optionalEnum = (table, value) =>
+  value === 0xff ? null : table[value];
+const optionalNode = index => index === NULL ? null : node(index);
+const nodeArray = (start, end) => {
+  const len = end - start;
+  if (len === 0) return [];
+  const result = new Array(len);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    result[i] = node(_i32[base + i]);
+  }
+  return result;
+};
+const nodeArrayHoles = (start, end) => {
+  const len = end - start;
+  if (len === 0) return [];
+  const result = new Array(len);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    const index = _i32[base + i];
+    result[i] = index === NULL ? null : node(index);
+  }
+  return result;
+};
+const nodeArrayPair = (firstStart, firstEnd, secondStart, secondEnd) => {
+  if (firstStart === firstEnd) return nodeArray(secondStart, secondEnd);
+  const result = new Array(firstEnd - firstStart + secondEnd - secondStart);
+  let out = 0;
+  for (let i = firstStart; i < firstEnd; i++) {
+    result[out++] = node(_i32[extraI32 + i]);
+  }
+  for (let i = secondStart; i < secondEnd; i++) {
+    result[out++] = node(_i32[extraI32 + i]);
+  }
+  return result;
+};
+const nodeArrayRest = (start, end, restIndex) => {
+  const len = end - start;
+  const total = len + (restIndex === NULL ? 0 : 1);
+  if (total === 0) return [];
+  const result = new Array(total);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    result[i] = node(_i32[base + i]);
+  }
+  if (restIndex !== NULL) result[len] = node(restIndex);
+  return result;
+};
+const nodeArrayHolesRest = (start, end, restIndex) => {
+  const len = end - start;
+  const total = len + (restIndex === NULL ? 0 : 1);
+  if (total === 0) return [];
+  const result = new Array(total);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    const index = _i32[base + i];
+    result[i] = index === NULL ? null : node(index);
+  }
+  if (restIndex !== NULL) result[len] = node(restIndex);
+  return result;
+};
+function formalParameter(index) {
+  const spanI32 = 10 + (index << 1);
+  const end = _i32[spanI32 + 1];
+  const payloadI32 = payloadsI32 + (index << 1);
+  let result, extraId;
+      extraId = _i32[payloadI32 + 1];
+      const f_pattern = node(_i32[payloadI32]);
+      const f_initializer = optionalNode(_i32[extraI32 + extraId + 3]);
+      const left = f_pattern;
+      if (f_initializer === null) {
+        result = left;
+        result.end = end;
+      } else {
+        result = { type: "AssignmentPattern", start: left.start, end, left, right: f_initializer };
+      }
+  return result;
+}
+function recordParameterSpan(params, index) {
+  const spanI32 = 10 + (index << 1);
+  const start = _i32[spanI32];
+  const end = _i32[spanI32 + 1];
+  if (start !== 0 || end !== 0) parameterSpans.set(params, [start, end]);
+}
+
+const formalParameters = index => {
+  const payloadI32 = payloadsI32 + (index << 1);
+  const restIndex = _i32[payloadI32];
+  const extraId = _i32[payloadI32 + 1];
+  const start = _i32[extraI32 + extraId];
+  const end = _i32[extraI32 + extraId + 1];
+  const len = end - start;
+  const total = len + (restIndex === NULL ? 0 : 1);
+  if (total === 0) {
+    const empty = [];
+    if (parameterSpans !== undefined) recordParameterSpan(empty, index);
+    return empty;
+  }
+  const result = new Array(total);
+  const base = extraI32 + start;
+  for (let i = 0; i < len; i++) {
+    result[i] = formalParameter(_i32[base + i]);
+  }
+  if (restIndex !== NULL) result[len] = node(restIndex);
+  if (parameterSpans !== undefined) recordParameterSpan(result, index);
+  return result;
+};
+
+const nodeHot = (/* @swc-next-pife-start */ function nodeHot(index) {
+  const spanI32 = 10 + (index << 1);
+  const start = _i32[spanI32];
+  const end = _i32[spanI32 + 1];
+  const payloadI32 = payloadsI32 + (index << 1);
+  let result, extraId, s, e;
+  switch (HOT_KIND_MAP[bytes[kinds + index]]) {
+    case 2: {
+      result = { type: "ThisExpression", start, end,
+      };
+      break;
+    }
+    case 3: {
+      extraId = _i32[payloadI32 + 1];
+      const f_value = ((s = _i32[extraI32 + extraId]) === (e = _i32[extraI32 + extraId + 1]) ? "" : sourceBytes === undefined && s < sourceLength ? sliceSource(start + 1, end - 1) : str(s, e));
+      const f_raw = (sourceBytes === undefined ? source.slice(start, end) : ((s = _i32[extraI32 + extraId + 2]) === (e = _i32[extraI32 + extraId + 2 + 1]) ? JSON.stringify(f_value) : str(s, e)));
+      result = { type: "Literal", start, end, value: f_value, raw: f_raw };
+      break;
+    }
+    case 4: {
+      extraId = _i32[payloadI32 + 1];
+      const f_value = readF64(_i32, extraI32 + extraId);
+      const f_raw = (sourceBytes === undefined ? sliceSource(start, end) : ((s = _i32[extraI32 + extraId + 2]) === NULL || s === (e = _i32[extraI32 + extraId + 2 + 1]) ? String(f_value) : str(s, e)));
+      result = { type: "Literal", start, end, value: f_value, raw: f_raw };
+      break;
+    }
+    case 5: {
+      const f_value = (bytes[nodeFlags + index] & 1) !== 0;
+      result = {
+        type: "Literal", start, end,
+        value: f_value, raw: f_value ? "true" : "false",
+      };
+      break;
+    }
+    case 6: {
+      result = { type: "Literal", start, end, value: null, raw: "null" };
+      break;
+    }
+    case 7: {
+      extraId = _i32[payloadI32 + 1];
+      const f_quasis = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
+      const f_expressions = nodeArray(_i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 2 + 1]);
+      result = { type: "TemplateLiteral", start, end,
+        quasis: f_quasis,
+        expressions: f_expressions,
+      };
+      break;
+    }
+    case 8: {
+      extraId = _i32[payloadI32 + 1];
+      const f_tail = (bytes[nodeFlags + index] & 1) !== 0;
+      const f_isCookedUndefined = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
+      let raw, cooked;
+      if (sourceBytes === undefined) {
+        const rawSlice = source.slice(start, end);
+        raw = rawSlice.indexOf("\r") === -1 ? rawSlice : rawSlice.replace(/\r\n?/g, "\n");
+        cooked = f_isCookedUndefined ? null : ((s = _i32[extraI32 + extraId]) === (e = _i32[extraI32 + extraId + 1]) ? "" : s < sourceLength ? rawSlice : str(s, e));
+      } else {
+        raw = str(_i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 2 + 1]);
+        cooked = f_isCookedUndefined ? null : str(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
+      }
+      const value = { raw, cooked };
+      result = { type: "TemplateElement", start, end, value, tail: f_tail };
+      break;
+    }
+    case 1: {
+      const f_name = (sourceBytes === undefined && (s = _i32[payloadI32]) < sourceLength ? sliceSource(start, end) : str(_i32[payloadI32], _i32[payloadI32 + 1]));
+      result = { type: "Identifier", start, end,
+        name: f_name,
+      };
+      break;
+    }
+    case 9: {
+      const f_key = nodeHot(_i32[payloadI32]);
+      const f_value = nodeHot(_i32[payloadI32 + 1]);
+      const f_shorthand = (bytes[nodeFlags + index] & 1) !== 0;
+      const f_computed = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
+      result = {
+        type: "Property", start, end, kind: "init",
+        key: f_key, value: f_value,
+        method: false, shorthand: f_shorthand, computed: f_computed,
+      };
+      break;
+    }
+    case 10: {
+      const f_left = nodeHot(_i32[payloadI32]);
+      const f_right = nodeHot(_i32[payloadI32 + 1]);
+      const f_operator = ENUM_4[(bytes[nodeFlags + index] & 31)];
+      result = { type: "BinaryExpression", start, end,
+        left: f_left,
+        right: f_right,
+        operator: f_operator,
+      };
+      break;
+    }
+    case 11: {
+      const f_left = nodeHot(_i32[payloadI32]);
+      const f_right = nodeHot(_i32[payloadI32 + 1]);
+      const f_operator = ENUM_5[(bytes[nodeFlags + index] & 3)];
+      result = { type: "LogicalExpression", start, end,
+        left: f_left,
+        right: f_right,
+        operator: f_operator,
+      };
+      break;
+    }
+    case 12: {
+      extraId = _i32[payloadI32 + 1];
+      const f_test = nodeHot(_i32[payloadI32]);
+      const f_consequent = nodeHot(_i32[extraI32 + extraId]);
+      const f_alternate = nodeHot(_i32[extraI32 + extraId + 1]);
+      result = { type: "ConditionalExpression", start, end,
+        test: f_test,
+        consequent: f_consequent,
+        alternate: f_alternate,
+      };
+      break;
+    }
+    case 13: {
+      const f_argument = nodeHot(_i32[payloadI32]);
+      const f_operator = ENUM_6[(bytes[nodeFlags + index] & 7)];
+      result = {
+        type: "UnaryExpression", start, end,
+        operator: f_operator, prefix: true, argument: f_argument,
+      };
+      break;
+    }
+    case 14: {
+      const f_argument = nodeHot(_i32[payloadI32]);
+      const f_operator = ENUM_7[(bytes[nodeFlags + index] & 1)];
+      const f_prefix = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
+      result = { type: "UpdateExpression", start, end,
+        argument: f_argument,
+        operator: f_operator,
+        prefix: f_prefix,
+      };
+      break;
+    }
+    case 15: {
+      const f_left = nodeHot(_i32[payloadI32]);
+      const f_right = nodeHot(_i32[payloadI32 + 1]);
+      const f_operator = ENUM_8[(bytes[nodeFlags + index] & 15)];
+      result = { type: "AssignmentExpression", start, end,
+        left: f_left,
+        right: f_right,
+        operator: f_operator,
+      };
+      break;
+    }
+    case 16: {
+      const f_kind = ENUM_9[(bytes[nodeFlags + index] & 7)];
+      const f_declarations = nodeArray(_i32[payloadI32], _i32[payloadI32 + 1]);
+      result = { type: "VariableDeclaration", start, end,
+        kind: f_kind,
+        declarations: f_declarations,
+      };
+      break;
+    }
+    case 17: {
+      extraId = _i32[payloadI32 + 1];
+      const f_id = nodeHot(_i32[payloadI32]);
+      const f_init = optionalNode(_i32[extraI32 + extraId + 1]);
+      result = { type: "VariableDeclarator", start, end, id: f_id, init: f_init };
+      break;
+    }
+    case 18: {
+      extraId = _i32[payloadI32 + 1];
+      const f_test = nodeHot(_i32[payloadI32]);
+      const f_consequent = nodeHot(_i32[extraI32 + extraId]);
+      const f_alternate = optionalNode(_i32[extraI32 + extraId + 1]);
+      result = { type: "IfStatement", start, end,
+        test: f_test,
+        consequent: f_consequent,
+        alternate: f_alternate,
+      };
+      break;
+    }
+    case 19: {
+      const f_expression = nodeHot(_i32[payloadI32]);
+      result = { type: "ExpressionStatement", start, end,
+        expression: f_expression,
+      };
+      break;
+    }
+    case 20: {
+      const f_argument = optionalNode(_i32[payloadI32]);
+      result = { type: "ReturnStatement", start, end,
+        argument: f_argument,
+      };
+      break;
+    }
+    case 21: {
+      extraId = _i32[payloadI32 + 1];
+      const f_decorators = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
+      const f_key = nodeHot(_i32[extraI32 + extraId + 2]);
+      const f_value = nodeHot(_i32[extraI32 + extraId + 3]);
+      const f_kind = ENUM_2[(bytes[nodeFlags + index] & 3)];
+      const f_computed = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
+      const f_static = ((bytes[nodeFlags + index] >> 3) & 1) !== 0;
+      result = {
+        type: "MethodDefinition",
+        start, end,
+        decorators: f_decorators,
+        key: f_key,
+        value: f_value,
+        kind: f_kind,
+        computed: f_computed,
+        static: f_static,
+      };
+      break;
+    }
+    case 22: {
+      extraId = _i32[payloadI32 + 1];
+      const f_decorators = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
+      const f_key = nodeHot(_i32[extraI32 + extraId + 2]);
+      const f_value = optionalNode(_i32[extraI32 + extraId + 4]);
+      const f_computed = (bytes[nodeFlags + index] & 1) !== 0;
+      const f_static = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
+      const f_accessor = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
+      const accessor = f_accessor;
+      result = {
+        type: accessor ? "AccessorProperty" : "PropertyDefinition",
+        start, end,
+        decorators: f_decorators,
+        key: f_key,
+        value: f_value,
+        computed: f_computed,
+        static: f_static,
+      };
+      break;
+    }
+    case 23: {
+      extraId = _i32[payloadI32 + 1];
+      const f_functionType = ENUM_10[(bytes[nodeFlags + index] & 1)];
+      const f_id = optionalNode(_i32[payloadI32]);
+      const f_body = nodeHot(_i32[extraI32 + extraId + 4]);
+      const f_generator = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
+      const f_async = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
+      const params = formalParameters(_i32[extraI32 + extraId + 2]);
+      result = {
+        type: f_functionType, start, end,
+        id: f_id,
+        generator: f_generator,
+        async: f_async,
+        params,
+        body: f_body,
+        expression: false,
+      };
+      break;
+    }
+    case 24: {
+      extraId = _i32[payloadI32 + 1];
+      const body = nodeArrayPair(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1], _i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 2 + 1]);
+      result = { type: "BlockStatement", start, end, body };
+      break;
+    }
+    case 25: {
+      const f_body = nodeArray(_i32[payloadI32], _i32[payloadI32 + 1]);
+      result = { type: "BlockStatement", start, end,
+        body: f_body,
+      };
+      break;
+    }
+    case 26: {
+      const f_elements = nodeArrayHoles(_i32[payloadI32], _i32[payloadI32 + 1]);
+      result = { type: "ArrayExpression", start, end,
+        elements: f_elements,
+      };
+      break;
+    }
+    case 27: {
+      const f_properties = nodeArray(_i32[payloadI32], _i32[payloadI32 + 1]);
+      result = { type: "ObjectExpression", start, end,
+        properties: f_properties,
+      };
+      break;
+    }
+    case 28: {
+      const f_argument = nodeHot(_i32[payloadI32]);
+      result = { type: "SpreadElement", start, end,
+        argument: f_argument,
+      };
+      break;
+    }
+    case 29: {
+      const f_key = nodeHot(_i32[payloadI32]);
+      const f_value = nodeHot(_i32[payloadI32 + 1]);
+      const f_kind = ENUM_12[(bytes[nodeFlags + index] & 3)];
+      const f_method = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
+      const f_shorthand = ((bytes[nodeFlags + index] >> 3) & 1) !== 0;
+      const f_computed = ((bytes[nodeFlags + index] >> 4) & 1) !== 0;
+      result = { type: "Property", start, end,
+        key: f_key,
+        value: f_value,
+        kind: f_kind,
+        method: f_method,
+        shorthand: f_shorthand,
+        computed: f_computed,
+      };
+      break;
+    }
+    case 30: {
+      const f_expression = nodeHot(_i32[payloadI32]);
+      result = { type: "ParenthesizedExpression", start, end,
+        expression: f_expression,
+      };
+      break;
+    }
+    case 31: {
+      extraId = _i32[payloadI32 + 1];
+      const f_expression = (bytes[nodeFlags + index] & 1) !== 0;
+      const f_async = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
+      const f_body = nodeHot(_i32[extraI32 + extraId + 2]);
+      const params = formalParameters(_i32[extraI32 + extraId]);
+      result = {
+        type: "ArrowFunctionExpression", start, end,
+        id: null, generator: false, async: f_async,
+        params,
+        body: f_body, expression: f_expression,
+      };
+      break;
+    }
+    case 32: {
+      const f_object = nodeHot(_i32[payloadI32]);
+      const f_property = nodeHot(_i32[payloadI32 + 1]);
+      const f_computed = (bytes[nodeFlags + index] & 1) !== 0;
+      const f_optional = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
+      result = { type: "MemberExpression", start, end,
+        object: f_object,
+        property: f_property,
+        computed: f_computed,
+        optional: f_optional,
+      };
+      break;
+    }
+    case 33: {
+      extraId = _i32[payloadI32 + 1];
+      const f_callee = nodeHot(_i32[payloadI32]);
+      const f_arguments = nodeArray(_i32[extraI32 + extraId + 1], _i32[extraI32 + extraId + 1 + 1]);
+      const f_optional = (bytes[nodeFlags + index] & 1) !== 0;
+      result = { type: "CallExpression", start, end,
+        callee: f_callee,
+        arguments: f_arguments,
+        optional: f_optional,
+      };
+      if (pureCalls !== undefined && ((bytes[nodeFlags + index] >> 1) & 1) !== 0) pureCalls.add(result);
+      break;
+    }
+    case 34: {
+      const f_expression = nodeHot(_i32[payloadI32]);
+      result = { type: "ChainExpression", start, end,
+        expression: f_expression,
+      };
+      break;
+    }
+    case 35: {
+      extraId = _i32[payloadI32 + 1];
+      const f_callee = nodeHot(_i32[payloadI32]);
+      const f_arguments = nodeArray(_i32[extraI32 + extraId + 1], _i32[extraI32 + extraId + 1 + 1]);
+      result = { type: "NewExpression", start, end,
+        callee: f_callee,
+        arguments: f_arguments,
+      };
+      break;
+    }
+    case 36: {
+      extraId = _i32[payloadI32 + 1];
+      const f_openingElement = nodeHot(_i32[payloadI32]);
+      const f_children = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
+      const f_closingElement = optionalNode(_i32[extraI32 + extraId + 2]);
+      result = { type: "JSXElement", start, end,
+        openingElement: f_openingElement,
+        children: f_children,
+        closingElement: f_closingElement,
+      };
+      break;
+    }
+    case 37: {
+      extraId = _i32[payloadI32 + 1];
+      const f_name = nodeHot(_i32[payloadI32]);
+      const f_attributes = nodeArray(_i32[extraI32 + extraId + 1], _i32[extraI32 + extraId + 1 + 1]);
+      const f_selfClosing = (bytes[nodeFlags + index] & 1) !== 0;
+      result = { type: "JSXOpeningElement", start, end,
+        name: f_name,
+        attributes: f_attributes,
+        selfClosing: f_selfClosing,
+      };
+      break;
+    }
+    case 38: {
+      const f_name = nodeHot(_i32[payloadI32]);
+      result = { type: "JSXClosingElement", start, end,
+        name: f_name,
+      };
+      break;
+    }
+    case 39: {
+      const f_name = (sourceBytes === undefined && (s = _i32[payloadI32]) < sourceLength ? sliceSource(start, end) : str(_i32[payloadI32], _i32[payloadI32 + 1]));
+      result = { type: "JSXIdentifier", start, end,
+        name: f_name,
+      };
+      break;
+    }
+    case 40: {
+      const f_name = nodeHot(_i32[payloadI32]);
+      const f_value = optionalNode(_i32[payloadI32 + 1]);
+      result = { type: "JSXAttribute", start, end,
+        name: f_name,
+        value: f_value,
+      };
+      break;
+    }
+    case 41: {
+      const f_expression = nodeHot(_i32[payloadI32]);
+      result = { type: "JSXExpressionContainer", start, end,
+        expression: f_expression,
+      };
+      break;
+    }
+    case 42: {
+      const valueStart = _i32[payloadI32];
+      const valueEnd = _i32[payloadI32 + 1];
+      let raw, value;
+      if (sourceBytes === undefined) {
+        raw = source.slice(start, end);
+        value = valueStart === valueEnd ? "" : valueStart < sourceLength ? raw : str(valueStart, valueEnd);
+      } else {
+        value = str(valueStart, valueEnd);
+        raw = value;
+      }
+      result = { type: "JSXText", start, end, value, raw };
+      break;
+    }
+    default:
+      return nodeCold(index);
+  }
+  return result;
+} /* @swc-next-pife-end */);
+
+const nodeCold = (/* @swc-next-pife-start */ function nodeCold(index) {
+  const spanI32 = 10 + (index << 1);
+  const start = _i32[spanI32];
+  const end = _i32[spanI32 + 1];
+  const payloadI32 = payloadsI32 + (index << 1);
+  let result, extraId, s, e;
+  switch (bytes[kinds + index]) {
+    case 0: {
+      extraId = _i32[payloadI32 + 1];
+      const f_hashbang = optionalNode(_i32[payloadI32]);
+      const body = nodeArrayPair(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1], _i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 2 + 1]);
+      result = { type: "Program", start, end, sourceType, hashbang: f_hashbang, body };
+      break;
+    }
+    case 1: {
+      result = { type: "Super", start, end,
+      };
+      break;
+    }
+    case 5: {
+      const f_raw = (sourceBytes === undefined ? source.slice(start, end - 1) : str(_i32[payloadI32], _i32[payloadI32 + 1]));
+      const value = BigInt(f_raw.replaceAll("_", ""));
+      const raw = sourceBytes === undefined ? source.slice(start, end) : f_raw + "n";
+      const bigint = value.toString();
+      result = { type: "Literal", start, end, value, raw, bigint };
+      break;
+    }
+    case 8: {
+      const separator = sourceBytes === undefined ? source.lastIndexOf("/", end - 1) : 0;
+      extraId = _i32[payloadI32 + 1];
+      const f_pattern = (sourceBytes === undefined ? source.slice(start + 1, separator) : str(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]));
+      const f_flags = (sourceBytes === undefined ? source.slice(separator + 1, end) : str(_i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 2 + 1]));
+      let value = null;
+      try {
+        value = new RegExp(f_pattern, f_flags);
+      } catch {}
+      const raw = sourceBytes === undefined ? source.slice(start, end) : "/" + f_pattern + "/" + f_flags;
+      const flags = [...f_flags].sort().join("");
+      const regex = { pattern: f_pattern, flags };
+      result = {
+        type: "Literal", start, end, value,
+        raw,
+        regex,
+      };
+      break;
+    }
+    case 12: {
+      const f_name = (sourceBytes === undefined && (s = _i32[payloadI32]) < sourceLength ? sliceSource(start + 1, end) : str(_i32[payloadI32], _i32[payloadI32 + 1]));
+      result = { type: "PrivateIdentifier", start, end,
+        name: f_name,
+      };
+      break;
+    }
+    case 16: {
+      const f_left = node(_i32[payloadI32]);
+      const f_right = node(_i32[payloadI32 + 1]);
+      result = { type: "AssignmentPattern", start, end,
+        left: f_left,
+        right: f_right,
+      };
+      break;
+    }
+    case 17: {
+      const f_argument = node(_i32[payloadI32]);
+      result = { type: "RestElement", start, end,
+        argument: f_argument,
+      };
+      break;
+    }
+    case 18: {
+      extraId = _i32[payloadI32 + 1];
+      const elements = nodeArrayHolesRest(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1], _i32[payloadI32]);
+      result = { type: "ArrayPattern", start, end, elements };
+      break;
+    }
+    case 19: {
+      extraId = _i32[payloadI32 + 1];
+      const properties = nodeArrayRest(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1], _i32[payloadI32]);
+      result = { type: "ObjectPattern", start, end, properties };
+      break;
+    }
+    case 30: {
+      extraId = _i32[payloadI32 + 1];
+      const f_discriminant = node(_i32[payloadI32]);
+      const f_cases = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
+      result = { type: "SwitchStatement", start, end,
+        discriminant: f_discriminant,
+        cases: f_cases,
+      };
+      break;
+    }
+    case 31: {
+      extraId = _i32[payloadI32 + 1];
+      const f_test = optionalNode(_i32[payloadI32]);
+      const f_consequent = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
+      result = { type: "SwitchCase", start, end,
+        test: f_test,
+        consequent: f_consequent,
+      };
+      break;
+    }
+    case 32: {
+      extraId = _i32[payloadI32 + 1];
+      const f_init = optionalNode(_i32[payloadI32]);
+      const f_test = optionalNode(_i32[extraI32 + extraId]);
+      const f_update = optionalNode(_i32[extraI32 + extraId + 1]);
+      const f_body = node(_i32[extraI32 + extraId + 2]);
+      result = { type: "ForStatement", start, end,
+        init: f_init,
+        test: f_test,
+        update: f_update,
+        body: f_body,
+      };
+      break;
+    }
+    case 33: {
+      extraId = _i32[payloadI32 + 1];
+      const f_left = node(_i32[payloadI32]);
+      const f_right = node(_i32[extraI32 + extraId]);
+      const f_body = node(_i32[extraI32 + extraId + 1]);
+      result = { type: "ForInStatement", start, end,
+        left: f_left,
+        right: f_right,
+        body: f_body,
+      };
+      break;
+    }
+    case 34: {
+      extraId = _i32[payloadI32 + 1];
+      const f_left = node(_i32[payloadI32]);
+      const f_right = node(_i32[extraI32 + extraId]);
+      const f_body = node(_i32[extraI32 + extraId + 1]);
+      const f_await = (bytes[nodeFlags + index] & 1) !== 0;
+      result = { type: "ForOfStatement", start, end,
+        left: f_left,
+        right: f_right,
+        body: f_body,
+        await: f_await,
+      };
+      break;
+    }
+    case 35: {
+      extraId = _i32[payloadI32 + 1];
+      const f_block = node(_i32[payloadI32]);
+      const f_handler = optionalNode(_i32[extraI32 + extraId]);
+      const f_finalizer = optionalNode(_i32[extraI32 + extraId + 1]);
+      result = { type: "TryStatement", start, end,
+        block: f_block,
+        handler: f_handler,
+        finalizer: f_finalizer,
+      };
+      break;
+    }
+    case 36: {
+      extraId = _i32[payloadI32 + 1];
+      const f_param = optionalNode(_i32[payloadI32]);
+      const f_body = node(_i32[extraI32 + extraId + 1]);
+      result = { type: "CatchClause", start, end, param: f_param, body: f_body };
+      break;
+    }
+    case 37: {
+      const f_label = optionalNode(_i32[payloadI32]);
+      result = { type: "BreakStatement", start, end,
+        label: f_label,
+      };
+      break;
+    }
+    case 38: {
+      const f_label = optionalNode(_i32[payloadI32]);
+      result = { type: "ContinueStatement", start, end,
+        label: f_label,
+      };
+      break;
+    }
+    case 39: {
+      const f_label = node(_i32[payloadI32]);
+      const f_body = node(_i32[payloadI32 + 1]);
+      result = { type: "LabeledStatement", start, end,
+        label: f_label,
+        body: f_body,
+      };
+      break;
+    }
+    case 42: {
+      const f_argument = node(_i32[payloadI32]);
+      result = { type: "ThrowStatement", start, end,
+        argument: f_argument,
+      };
+      break;
+    }
+    case 43: {
+      result = { type: "DebuggerStatement", start, end,
+      };
+      break;
+    }
+    case 44: {
+      result = { type: "EmptyStatement", start, end,
+      };
+      break;
+    }
+    case 45: {
+      extraId = _i32[payloadI32 + 1];
+      const f_expression = node(_i32[payloadI32]);
+      const f_value = ((s = _i32[extraI32 + extraId]) === (e = _i32[extraI32 + extraId + 1]) ? "" : sourceBytes === undefined && s < sourceLength ? sliceSource(f_expression.start + 1, f_expression.end - 1) : str(s, e));
+      result = {
+        type: "ExpressionStatement", start, end,
+        expression: f_expression, directive: f_value,
+      };
+      break;
+    }
+    case 46: {
+      const f_expression = node(_i32[payloadI32]);
+      result = { type: "Decorator", start, end,
+        expression: f_expression,
+      };
+      break;
+    }
+    case 47: {
+      extraId = _i32[payloadI32 + 1];
+      const f_classType = ENUM_3[(bytes[nodeFlags + index] & 1)];
+      const f_decorators = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
+      const f_id = optionalNode(_i32[payloadI32]);
+      const f_superClass = optionalNode(_i32[extraI32 + extraId + 3]);
+      const f_body = node(_i32[extraI32 + extraId + 7]);
+      result = {
+        type: f_classType, start, end,
+        decorators: f_decorators,
+        id: f_id,
+        superClass: f_superClass,
+        body: f_body,
+      };
+      break;
+    }
+    case 48: {
+      const f_body = nodeArray(_i32[payloadI32], _i32[payloadI32 + 1]);
+      result = { type: "ClassBody", start, end,
+        body: f_body,
+      };
+      break;
+    }
+    case 51: {
+      const f_body = nodeArray(_i32[payloadI32], _i32[payloadI32 + 1]);
+      result = { type: "StaticBlock", start, end,
+        body: f_body,
+      };
+      break;
+    }
+    case 55: {
+      const f_test = node(_i32[payloadI32]);
+      const f_body = node(_i32[payloadI32 + 1]);
+      result = { type: "WhileStatement", start, end,
+        test: f_test,
+        body: f_body,
+      };
+      break;
+    }
+    case 56: {
+      const f_body = node(_i32[payloadI32]);
+      const f_test = node(_i32[payloadI32 + 1]);
+      result = { type: "DoWhileStatement", start, end,
+        body: f_body,
+        test: f_test,
+      };
+      break;
+    }
+    case 57: {
+      const f_object = node(_i32[payloadI32]);
+      const f_body = node(_i32[payloadI32 + 1]);
+      result = { type: "WithStatement", start, end,
+        object: f_object,
+        body: f_body,
+      };
+      break;
+    }
+    case 58: {
+      result = { params: formalParameters(index) };
+      break;
+    }
+    case 59: {
+      extraId = _i32[payloadI32 + 1];
+      const f_pattern = node(_i32[payloadI32]);
+      const f_initializer = optionalNode(_i32[extraI32 + extraId + 3]);
+      const left = f_pattern;
+      if (f_initializer === null) {
+        result = left;
+        result.end = end;
+      } else {
+        result = { type: "AssignmentPattern", start: left.start, end, left, right: f_initializer };
+      }
+      break;
+    }
+    case 60: {
+      const f_argument = node(_i32[payloadI32]);
+      result = { type: "RestElement", start, end, argument: f_argument };
+      break;
+    }
+    case 67: {
+      const f_expressions = nodeArray(_i32[payloadI32], _i32[payloadI32 + 1]);
+      result = { type: "SequenceExpression", start, end,
+        expressions: f_expressions,
+      };
+      break;
+    }
+    case 71: {
+      extraId = _i32[payloadI32 + 1];
+      const f_tag = node(_i32[payloadI32]);
+      const f_quasi = node(_i32[extraI32 + extraId + 1]);
+      result = { type: "TaggedTemplateExpression", start, end,
+        tag: f_tag,
+        quasi: f_quasi,
+      };
+      break;
+    }
+    case 73: {
+      const f_argument = node(_i32[payloadI32]);
+      result = { type: "AwaitExpression", start, end,
+        argument: f_argument,
+      };
+      break;
+    }
+    case 74: {
+      const f_argument = optionalNode(_i32[payloadI32]);
+      const f_delegate = (bytes[nodeFlags + index] & 1) !== 0;
+      result = { type: "YieldExpression", start, end,
+        argument: f_argument,
+        delegate: f_delegate,
+      };
+      break;
+    }
+    case 75: {
+      const f_meta = node(_i32[payloadI32]);
+      const f_property = node(_i32[payloadI32 + 1]);
+      result = { type: "MetaProperty", start, end,
+        meta: f_meta,
+        property: f_property,
+      };
+      break;
+    }
+    case 76: {
+      extraId = _i32[payloadI32 + 1];
+      const f_source = node(_i32[payloadI32]);
+      const f_options = optionalNode(_i32[extraI32 + extraId]);
+      const f_phase = optionalEnum(ENUM_13, bytes[(extraI32 + extraId + 1) << 2]);
+      result = { type: "ImportExpression", start, end,
+        source: f_source,
+        options: f_options,
+        phase: f_phase,
+      };
+      break;
+    }
+    case 77: {
+      extraId = _i32[payloadI32 + 1];
+      const f_specifiers = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
+      const f_source = node(_i32[payloadI32]);
+      const f_attributes = nodeArray(_i32[extraI32 + extraId + 2], _i32[extraI32 + extraId + 2 + 1]);
+      const f_phase = optionalEnum(ENUM_13, bytes[(extraI32 + extraId + 4) << 2]);
+      result = { type: "ImportDeclaration", start, end,
+        specifiers: f_specifiers,
+        source: f_source,
+        attributes: f_attributes,
+        phase: f_phase,
+      };
+      break;
+    }
+    case 78: {
+      const f_imported = node(_i32[payloadI32]);
+      const f_local = node(_i32[payloadI32 + 1]);
+      result = { type: "ImportSpecifier", start, end,
+        imported: f_imported,
+        local: f_local,
+      };
+      break;
+    }
+    case 79: {
+      const f_local = node(_i32[payloadI32]);
+      result = { type: "ImportDefaultSpecifier", start, end,
+        local: f_local,
+      };
+      break;
+    }
+    case 80: {
+      const f_local = node(_i32[payloadI32]);
+      result = { type: "ImportNamespaceSpecifier", start, end,
+        local: f_local,
+      };
+      break;
+    }
+    case 81: {
+      const f_key = node(_i32[payloadI32]);
+      const f_value = node(_i32[payloadI32 + 1]);
+      result = { type: "ImportAttribute", start, end,
+        key: f_key,
+        value: f_value,
+      };
+      break;
+    }
+    case 82: {
+      extraId = _i32[payloadI32 + 1];
+      const f_declaration = optionalNode(_i32[payloadI32]);
+      const f_specifiers = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
+      const f_source = optionalNode(_i32[extraI32 + extraId + 2]);
+      const f_attributes = nodeArray(_i32[extraI32 + extraId + 3], _i32[extraI32 + extraId + 3 + 1]);
+      result = { type: "ExportNamedDeclaration", start, end,
+        declaration: f_declaration,
+        specifiers: f_specifiers,
+        source: f_source,
+        attributes: f_attributes,
+      };
+      break;
+    }
+    case 83: {
+      const f_declaration = node(_i32[payloadI32]);
+      result = { type: "ExportDefaultDeclaration", start, end,
+        declaration: f_declaration,
+      };
+      break;
+    }
+    case 84: {
+      extraId = _i32[payloadI32 + 1];
+      const f_exported = optionalNode(_i32[payloadI32]);
+      const f_source = node(_i32[extraI32 + extraId]);
+      const f_attributes = nodeArray(_i32[extraI32 + extraId + 1], _i32[extraI32 + extraId + 1 + 1]);
+      result = { type: "ExportAllDeclaration", start, end,
+        exported: f_exported,
+        source: f_source,
+        attributes: f_attributes,
+      };
+      break;
+    }
+    case 85: {
+      const f_local = node(_i32[payloadI32]);
+      const f_exported = node(_i32[payloadI32 + 1]);
+      result = { type: "ExportSpecifier", start, end,
+        local: f_local,
+        exported: f_exported,
+      };
+      break;
+    }
+    case 86: {
+      const f_value = ((s = _i32[payloadI32]) === (e = _i32[payloadI32 + 1]) ? "" : sourceBytes === undefined && s < sourceLength ? sliceSource(start + 2, end) : str(s, e));
+      result = { type: "Hashbang", start, end,
+        value: f_value,
+      };
+      break;
+    }
+    case 164: {
+      extraId = _i32[payloadI32 + 1];
+      const f_openingFragment = node(_i32[payloadI32]);
+      const f_children = nodeArray(_i32[extraI32 + extraId], _i32[extraI32 + extraId + 1]);
+      const f_closingFragment = node(_i32[extraI32 + extraId + 2]);
+      result = { type: "JSXFragment", start, end,
+        openingFragment: f_openingFragment,
+        children: f_children,
+        closingFragment: f_closingFragment,
+      };
+      break;
+    }
+    case 165: {
+      result = { type: "JSXOpeningFragment", start, end,
+      };
+      break;
+    }
+    case 166: {
+      result = { type: "JSXClosingFragment", start, end,
+      };
+      break;
+    }
+    case 168: {
+      const f_namespace = node(_i32[payloadI32]);
+      const f_name = node(_i32[payloadI32 + 1]);
+      result = { type: "JSXNamespacedName", start, end,
+        namespace: f_namespace,
+        name: f_name,
+      };
+      break;
+    }
+    case 169: {
+      const f_object = node(_i32[payloadI32]);
+      const f_property = node(_i32[payloadI32 + 1]);
+      result = { type: "JSXMemberExpression", start, end,
+        object: f_object,
+        property: f_property,
+      };
+      break;
+    }
+    case 171: {
+      const f_argument = node(_i32[payloadI32]);
+      result = { type: "JSXSpreadAttribute", start, end,
+        argument: f_argument,
+      };
+      break;
+    }
+    case 173: {
+      result = { type: "JSXEmptyExpression", start, end,
+      };
+      break;
+    }
+    case 175: {
+      const f_expression = node(_i32[payloadI32]);
+      result = { type: "JSXSpreadChild", start, end,
+        expression: f_expression,
+      };
+      break;
+    }
+    default: {
+      const kind = bytes[kinds + index];
+      if (HOT_KIND_MAP[kind] !== 0) return nodeHot(index);
+      throw (unknownAstError = new RangeError(`Unknown AST node kind ${kind}`));
+    }
+  }
+  return result;
+} /* @swc-next-pife-end */);
+
+let node = nodeHot;
+let unknownAstError = null;
+
+export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, src, options) {
+  const srcBytes = options?.sourceBytes;
+  const paramSpans = options?.metadata?.parameterSpans;
+  const pureCallSet = options?.metadata?.pureCalls;
   const arrayBuffer = buffer instanceof ArrayBuffer ? buffer : buffer.buffer;
   const byteOffset = buffer.byteOffset ?? 0;
   const byteLength = buffer.byteLength;
   if (byteLength > 0x7fffffff) {
     throw new RangeError("AST buffer exceeds signed 32-bit range");
   }
-  const bytes = new Uint8Array(arrayBuffer, byteOffset, byteLength);
-  const _dv = new DataView(arrayBuffer, byteOffset, byteLength);
-  const _i32 = NATIVE_LITTLE_ENDIAN && (byteOffset & 3) === 0
+  const b = new Uint8Array(arrayBuffer, byteOffset, byteLength);
+  const i32 = NATIVE_LITTLE_ENDIAN && (byteOffset & 3) === 0
     ? new Int32Array(arrayBuffer, byteOffset, byteLength >> 2)
-    : copyLittleEndianI32(_dv);
-  const nodeCount = _i32[0];
-  const extraCount = _i32[1];
-  const stringPoolLength = _dv.getUint32(8, true);
-  const sourceLength = _dv.getUint32(12, true);
-  if (sourceLength + stringPoolLength > 0x7fffffff) {
+    : copyLittleEndianI32(new DataView(arrayBuffer, byteOffset, byteLength));
+  const nodeCount = i32[0];
+  const extraCount = i32[1];
+  const stringPoolLength = i32[2] >>> 0;
+  const srcLen = i32[3] >>> 0;
+  if (srcLen + stringPoolLength > 0x7fffffff) {
     throw new RangeError("AST string offsets exceed signed 32-bit range");
   }
-  const commentCount = _i32[4];
-  const diagnosticCount = _i32[6];
-  const programIndex = _i32[7];
-  const flags = _i32[8];
+  const commentCount = i32[4];
+  const diagnosticCount = i32[6];
+  const programIndex = i32[7];
+  const flags = i32[8];
 
-  const spans = HEADER_SIZE;
-  const kinds = spans + nodeCount * 8;
-  const nodeFlags = kinds + nodeCount;
-  const payloads = (nodeFlags + nodeCount + 7) & ~7;
-  const extra = payloads + nodeCount * 8;
-  const strings = extra + extraCount * 4;
-  const comments = strings + ((stringPoolLength + 3) & ~3);
-  const diagnostics = comments + commentCount * 16;
-  const str = (start, end) => start === end
-    ? ""
-    : start < sourceLength
-      ? decodePool(sourceBytes.subarray(start, end))
-      : decodePool(bytes.subarray(
-          strings + start - sourceLength,
-          strings + end - sourceLength,
-        ));
-  const enumValue = (index, value) => {
-    const values = ENUMS[index];
-    return values !== undefined && value < values.length ? values[value] : value;
-  };
-  const sourceType = enumValue(1, flags & 3);
-  const optionalEnum = (index, value) =>
-    value === 0xff ? null : enumValue(index, value);
-  const optionalNode = index => index === NULL ? null : node(index);
-  const nodeArray = (start, end, holes) => {
-    const result = new Array(end - start);
-    for (let i = start; i < end; i++) {
-      const index = _i32[(extra >> 2) + i];
-      result[i - start] = holes && index === NULL ? null : node(index);
+  const kOff = HEADER_SIZE + nodeCount * 8;
+  const nfOff = kOff + nodeCount;
+  const pOff = (nfOff + nodeCount + 7) & ~7;
+  const pI32 = pOff >> 2;
+  const eOff = pOff + nodeCount * 8;
+  const eI32 = eOff >> 2;
+  const sOff = eOff + extraCount * 4;
+  const cOff = sOff + ((stringPoolLength + 3) & ~3);
+  const dOff = cOff + commentCount * 16;
+  const st = ENUM_1[flags & 3];
+
+  const decodeProgram = () => {
+    bytes = b;
+    _i32 = i32;
+    source = src;
+    sourceBytes = srcBytes;
+    parameterSpans = paramSpans;
+    pureCalls = pureCallSet;
+    sourceLength = srcLen;
+    kinds = kOff;
+    nodeFlags = nfOff;
+    payloadsI32 = pI32;
+    extraI32 = eI32;
+    strings = sOff;
+    sourceType = st;
+    try {
+      return nodeCold(programIndex);
+    } catch (error) {
+      const isUnknownAst = error === unknownAstError;
+      unknownAstError = null;
+      if (!(error instanceof RangeError) || isUnknownAst) {
+        throw error;
+      }
+      node = nodeCold;
+      try {
+        return nodeCold(programIndex);
+      } finally {
+        node = nodeHot;
+      }
+    } finally {
+      bytes = EMPTY_U8;
+      _i32 = EMPTY_I32;
+      source = "";
+      sourceBytes = undefined;
+      parameterSpans = undefined;
+      pureCalls = undefined;
     }
-    return result;
-  };
-  const nodeArrayPair = (firstStart, firstEnd, secondStart, secondEnd) => {
-    const result = new Array(firstEnd - firstStart + secondEnd - secondStart);
-    let out = 0;
-    for (let i = firstStart; i < firstEnd; i++) {
-      result[out++] = node(_i32[(extra >> 2) + i]);
-    }
-    for (let i = secondStart; i < secondEnd; i++) {
-      result[out++] = node(_i32[(extra >> 2) + i]);
-    }
-    return result;
   };
 
   const decodeComments = commentCount === 0 ? emptyRecords : () => {
     const result = new Array(commentCount);
     for (let index = 0; index < commentCount; index++) {
-      const offset = comments + index * 16;
-      const start = _i32[offset >> 2];
-      const end = _i32[(offset >> 2) + 1];
-      const first = source.charCodeAt(start);
-      const kind = source.charCodeAt(start + 1) === 0x2a ? 1 : 0;
+      const offsetI32 = (cOff + index * 16) >> 2;
+      const start = i32[offsetI32];
+      const end = i32[offsetI32 + 1];
+      const first = src.charCodeAt(start);
+      const kind = src.charCodeAt(start + 1) === 0x2a ? 1 : 0;
       const valueStart = start + (first === 0x3c ? 4 : first === 0x2d ? 3 : 2);
       const valueEnd = end - (kind === 1 ? 2 : 0);
       result[index] = {
         type: kind === 1 ? "Block" : "Line",
-        value: source.slice(valueStart, valueEnd),
+        value: src.slice(valueStart, valueEnd),
         start,
         end,
       };
@@ -189,16 +1305,17 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, so
   };
 
   const decodeDiagnostics = diagnosticCount === 0 ? emptyRecords : () => {
-    let offset = diagnostics;
-    const readU8 = () => bytes[offset++];
+    const dv = new DataView(arrayBuffer, byteOffset, byteLength);
+    let offset = dOff;
+    const readU8 = () => b[offset++];
     const readU32 = () => {
-      const value = _dv.getUint32(offset, true);
+      const value = dv.getUint32(offset, true);
       offset += 4;
       return value;
     };
     const readDiagnosticString = () => {
       const length = readU32();
-      const value = utf8Slice.call(bytes, offset, offset + length);
+      const value = utf8Slice.call(b, offset, offset + length);
       offset += length;
       return value;
     };
@@ -228,828 +1345,5 @@ export const decodeJs = (/* @swc-next-pife-start */ function decodeJs(buffer, so
     return result;
   };
 
-  // Each reference is decoded into a fresh value, so parents can finish their
-  // owned children in place before exposing the result.
-  const node = (/* @swc-next-pife-start */ function node(index) {
-    const span = spans + index * 8;
-    const start = _i32[span >> 2];
-    const end = _i32[(span >> 2) + 1];
-    const payload = payloads + index * 8;
-    let result, extraId;
-    switch (bytes[kinds + index]) {
-      case 0: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_hashbang = optionalNode(_i32[(payload + 0) >> 2]);
-        const body = nodeArrayPair(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], _i32[(extra + (extraId + 2) * 4) >> 2], _i32[(extra + (extraId + 2) * 4 + 4) >> 2]);
-        result = { type: "Program", start, end, sourceType, hashbang: f_hashbang, body };
-        break;
-      }
-      case 1: {
-        result = { type: "Super", start, end,
-        };
-        break;
-      }
-      case 2: {
-        result = { type: "ThisExpression", start, end,
-        };
-        break;
-      }
-      case 3: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_value = _i32[(extra + (extraId + 0) * 4) >> 2] === _i32[(extra + (extraId + 0) * 4 + 4) >> 2] ? "" : sourceBytes === undefined && _i32[(extra + (extraId + 0) * 4) >> 2] < sourceLength ? source.slice(start + 1, end - 1) : str(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2]);
-        const f_raw = sourceBytes === undefined ? source.slice(start, end) : (_i32[(extra + (extraId + 2) * 4) >> 2] === _i32[(extra + (extraId + 2) * 4 + 4) >> 2] ? JSON.stringify(f_value) : str(_i32[(extra + (extraId + 2) * 4) >> 2], _i32[(extra + (extraId + 2) * 4 + 4) >> 2]));
-        result = { type: "Literal", start, end, value: f_value, raw: f_raw };
-        break;
-      }
-      case 4: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_value = _dv.getFloat64(extra + (extraId + 0) * 4, true);
-        const f_raw = sourceBytes === undefined ? source.slice(start, end) : (_i32[(extra + (extraId + 2) * 4) >> 2] === NULL || _i32[(extra + (extraId + 2) * 4) >> 2] === _i32[(extra + (extraId + 2) * 4 + 4) >> 2] ? String(f_value) : str(_i32[(extra + (extraId + 2) * 4) >> 2], _i32[(extra + (extraId + 2) * 4 + 4) >> 2]));
-        const value = f_value;
-        result = { type: "Literal", start, end, value, raw: f_raw };
-        break;
-      }
-      case 5: {
-        const f_raw = sourceBytes === undefined ? source.slice(start, end - 1) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]);
-        const value = BigInt(f_raw.replaceAll("_", ""));
-        result = { type: "Literal", start, end, value, raw: sourceBytes === undefined ? source.slice(start, end) : f_raw + "n", bigint: value.toString() };
-        break;
-      }
-      case 6: {
-        const f_value = (bytes[nodeFlags + index] & 1) !== 0;
-        result = {
-          type: "Literal", start, end,
-          value: f_value, raw: f_value ? "true" : "false",
-        };
-        break;
-      }
-      case 7: {
-        result = { type: "Literal", start, end, value: null, raw: "null" };
-        break;
-      }
-      case 8: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_pattern = sourceBytes === undefined ? source.slice(start + 1, source.lastIndexOf("/", end - 1)) : str(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2]);
-        const f_flags = sourceBytes === undefined ? source.slice(source.lastIndexOf("/", end - 1) + 1, end) : str(_i32[(extra + (extraId + 2) * 4) >> 2], _i32[(extra + (extraId + 2) * 4 + 4) >> 2]);
-        let value = null;
-        try {
-          value = new RegExp(f_pattern, f_flags);
-        } catch {}
-        result = {
-          type: "Literal", start, end, value,
-          raw: sourceBytes === undefined ? source.slice(start, end) : "/" + f_pattern + "/" + f_flags,
-          regex: { pattern: f_pattern, flags: [...f_flags].sort().join("") },
-        };
-        break;
-      }
-      case 9: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "TemplateLiteral", start, end,
-          quasis: nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false),
-          expressions: nodeArray(_i32[(extra + (extraId + 2) * 4) >> 2], _i32[(extra + (extraId + 2) * 4 + 4) >> 2], false),
-        };
-        break;
-      }
-      case 10: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_cooked = _i32[(extra + (extraId + 0) * 4) >> 2] === _i32[(extra + (extraId + 0) * 4 + 4) >> 2] ? "" : sourceBytes === undefined && _i32[(extra + (extraId + 0) * 4) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2]);
-        const f_raw = sourceBytes === undefined ? source.slice(start, end).replace(/\r\n?/g, "\n") : str(_i32[(extra + (extraId + 2) * 4) >> 2], _i32[(extra + (extraId + 2) * 4 + 4) >> 2]);
-        const f_tail = (bytes[nodeFlags + index] & 1) !== 0;
-        const f_isCookedUndefined = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
-        result = { type: "TemplateElement", start, end, value: { raw: f_raw, cooked: f_isCookedUndefined ? null : f_cooked }, tail: f_tail };
-        break;
-      }
-      case 11: {
-        result = { type: "Identifier", start, end,
-          name: sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
-        };
-        break;
-      }
-      case 12: {
-        result = { type: "PrivateIdentifier", start, end,
-          name: sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start + 1, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
-        };
-        break;
-      }
-      case 13: {
-        result = { type: "Identifier", start, end,
-          name: sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
-        };
-        break;
-      }
-      case 14: {
-        result = { type: "Identifier", start, end,
-          name: sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
-        };
-        break;
-      }
-      case 15: {
-        result = { type: "Identifier", start, end,
-          name: sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
-        };
-        break;
-      }
-      case 16: {
-        result = { type: "AssignmentPattern", start, end,
-          left: node(_i32[(payload + 0) >> 2]),
-          right: node(_i32[(payload + 4) >> 2]),
-        };
-        break;
-      }
-      case 17: {
-        result = { type: "RestElement", start, end,
-          argument: node(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 18: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_elements = nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], true);
-        const f_rest = optionalNode(_i32[(payload + 0) >> 2]);
-        if (f_rest !== null) f_elements.push(f_rest);
-        result = { type: "ArrayPattern", start, end, elements: f_elements };
-        break;
-      }
-      case 19: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_properties = nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false);
-        const f_rest = optionalNode(_i32[(payload + 0) >> 2]);
-        if (f_rest !== null) f_properties.push(f_rest);
-        result = { type: "ObjectPattern", start, end, properties: f_properties };
-        break;
-      }
-      case 20: {
-        const f_key = node(_i32[(payload + 0) >> 2]);
-        const f_value = node(_i32[(payload + 4) >> 2]);
-        const f_shorthand = (bytes[nodeFlags + index] & 1) !== 0;
-        const f_computed = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
-        result = {
-          type: "Property", start, end, kind: "init",
-          key: f_key, value: f_value,
-          method: false, shorthand: f_shorthand, computed: f_computed,
-        };
-        break;
-      }
-      case 21: {
-        result = { type: "BinaryExpression", start, end,
-          left: node(_i32[(payload + 0) >> 2]),
-          right: node(_i32[(payload + 4) >> 2]),
-          operator: enumValue(4, (bytes[nodeFlags + index] & 31)),
-        };
-        break;
-      }
-      case 22: {
-        result = { type: "LogicalExpression", start, end,
-          left: node(_i32[(payload + 0) >> 2]),
-          right: node(_i32[(payload + 4) >> 2]),
-          operator: enumValue(5, (bytes[nodeFlags + index] & 3)),
-        };
-        break;
-      }
-      case 23: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "ConditionalExpression", start, end,
-          test: node(_i32[(payload + 0) >> 2]),
-          consequent: node(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          alternate: node(_i32[(extra + (extraId + 1) * 4) >> 2]),
-        };
-        break;
-      }
-      case 24: {
-        const f_argument = node(_i32[(payload + 0) >> 2]);
-        const f_operator = enumValue(6, (bytes[nodeFlags + index] & 7));
-        result = {
-          type: "UnaryExpression", start, end,
-          operator: f_operator, prefix: true, argument: f_argument,
-        };
-        break;
-      }
-      case 25: {
-        result = { type: "UpdateExpression", start, end,
-          argument: node(_i32[(payload + 0) >> 2]),
-          operator: enumValue(7, (bytes[nodeFlags + index] & 1)),
-          prefix: ((bytes[nodeFlags + index] >> 1) & 1) !== 0,
-        };
-        break;
-      }
-      case 26: {
-        result = { type: "AssignmentExpression", start, end,
-          left: node(_i32[(payload + 0) >> 2]),
-          right: node(_i32[(payload + 4) >> 2]),
-          operator: enumValue(8, (bytes[nodeFlags + index] & 15)),
-        };
-        break;
-      }
-      case 27: {
-        result = { type: "VariableDeclaration", start, end,
-          kind: enumValue(9, (bytes[nodeFlags + index] & 7)),
-          declarations: nodeArray(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2], false),
-        };
-        break;
-      }
-      case 28: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_id = node(_i32[(payload + 0) >> 2]);
-        const f_init = optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]);
-        result = { type: "VariableDeclarator", start, end, id: f_id, init: f_init };
-        break;
-      }
-      case 29: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "IfStatement", start, end,
-          test: node(_i32[(payload + 0) >> 2]),
-          consequent: node(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          alternate: optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]),
-        };
-        break;
-      }
-      case 30: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "SwitchStatement", start, end,
-          discriminant: node(_i32[(payload + 0) >> 2]),
-          cases: nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false),
-        };
-        break;
-      }
-      case 31: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "SwitchCase", start, end,
-          test: optionalNode(_i32[(payload + 0) >> 2]),
-          consequent: nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false),
-        };
-        break;
-      }
-      case 32: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "ForStatement", start, end,
-          init: optionalNode(_i32[(payload + 0) >> 2]),
-          test: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          update: optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]),
-          body: node(_i32[(extra + (extraId + 2) * 4) >> 2]),
-        };
-        break;
-      }
-      case 33: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "ForInStatement", start, end,
-          left: node(_i32[(payload + 0) >> 2]),
-          right: node(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          body: node(_i32[(extra + (extraId + 1) * 4) >> 2]),
-        };
-        break;
-      }
-      case 34: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "ForOfStatement", start, end,
-          left: node(_i32[(payload + 0) >> 2]),
-          right: node(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          body: node(_i32[(extra + (extraId + 1) * 4) >> 2]),
-          await: (bytes[nodeFlags + index] & 1) !== 0,
-        };
-        break;
-      }
-      case 35: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "TryStatement", start, end,
-          block: node(_i32[(payload + 0) >> 2]),
-          handler: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          finalizer: optionalNode(_i32[(extra + (extraId + 1) * 4) >> 2]),
-        };
-        break;
-      }
-      case 36: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_param = optionalNode(_i32[(payload + 0) >> 2]);
-        const f_body = node(_i32[(extra + (extraId + 1) * 4) >> 2]);
-        result = { type: "CatchClause", start, end, param: f_param, body: f_body };
-        break;
-      }
-      case 37: {
-        result = { type: "BreakStatement", start, end,
-          label: optionalNode(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 38: {
-        result = { type: "ContinueStatement", start, end,
-          label: optionalNode(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 39: {
-        result = { type: "LabeledStatement", start, end,
-          label: node(_i32[(payload + 0) >> 2]),
-          body: node(_i32[(payload + 4) >> 2]),
-        };
-        break;
-      }
-      case 40: {
-        result = { type: "ExpressionStatement", start, end,
-          expression: node(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 41: {
-        result = { type: "ReturnStatement", start, end,
-          argument: optionalNode(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 42: {
-        result = { type: "ThrowStatement", start, end,
-          argument: node(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 43: {
-        result = { type: "DebuggerStatement", start, end,
-        };
-        break;
-      }
-      case 44: {
-        result = { type: "EmptyStatement", start, end,
-        };
-        break;
-      }
-      case 45: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_expression = node(_i32[(payload + 0) >> 2]);
-        const f_value = _i32[(extra + (extraId + 0) * 4) >> 2] === _i32[(extra + (extraId + 0) * 4 + 4) >> 2] ? "" : sourceBytes === undefined && _i32[(extra + (extraId + 0) * 4) >> 2] < sourceLength ? source.slice(f_expression.start + 1, f_expression.end - 1) : str(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2]);
-        result = {
-          type: "ExpressionStatement", start, end,
-          expression: f_expression, directive: f_value,
-        };
-        break;
-      }
-      case 46: {
-        result = { type: "Decorator", start, end,
-          expression: node(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 47: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_classType = enumValue(3, (bytes[nodeFlags + index] & 1));
-        const f_decorators = nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false);
-        const f_id = optionalNode(_i32[(payload + 0) >> 2]);
-        const f_superClass = optionalNode(_i32[(extra + (extraId + 3) * 4) >> 2]);
-        const f_body = node(_i32[(extra + (extraId + 7) * 4) >> 2]);
-        result = {
-          type: f_classType, start, end,
-          decorators: f_decorators,
-          id: f_id,
-          superClass: f_superClass,
-          body: f_body,
-        };
-        break;
-      }
-      case 48: {
-        result = { type: "ClassBody", start, end,
-          body: nodeArray(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2], false),
-        };
-        break;
-      }
-      case 49: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_decorators = nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false);
-        const f_key = node(_i32[(extra + (extraId + 2) * 4) >> 2]);
-        const f_value = node(_i32[(extra + (extraId + 3) * 4) >> 2]);
-        const f_kind = enumValue(2, (bytes[nodeFlags + index] & 3));
-        const f_computed = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
-        const f_static = ((bytes[nodeFlags + index] >> 3) & 1) !== 0;
-        result = {
-          type: "MethodDefinition",
-          start, end,
-          decorators: f_decorators,
-          key: f_key,
-          value: f_value,
-          kind: f_kind,
-          computed: f_computed,
-          static: f_static,
-        };
-        break;
-      }
-      case 50: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_decorators = nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false);
-        const f_key = node(_i32[(extra + (extraId + 2) * 4) >> 2]);
-        const f_value = optionalNode(_i32[(extra + (extraId + 4) * 4) >> 2]);
-        const f_computed = (bytes[nodeFlags + index] & 1) !== 0;
-        const f_static = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
-        const f_accessor = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
-        const accessor = f_accessor;
-        result = {
-          type: accessor ? "AccessorProperty" : "PropertyDefinition",
-          start, end,
-          decorators: f_decorators,
-          key: f_key,
-          value: f_value,
-          computed: f_computed,
-          static: f_static,
-        };
-        break;
-      }
-      case 51: {
-        result = { type: "StaticBlock", start, end,
-          body: nodeArray(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2], false),
-        };
-        break;
-      }
-      case 52: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_functionType = enumValue(10, (bytes[nodeFlags + index] & 1));
-        const f_id = optionalNode(_i32[(payload + 0) >> 2]);
-        const f_params = node(_i32[(extra + (extraId + 2) * 4) >> 2]);
-        const f_body = node(_i32[(extra + (extraId + 4) * 4) >> 2]);
-        const f_generator = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
-        const f_async = ((bytes[nodeFlags + index] >> 2) & 1) !== 0;
-        result = {
-          type: f_functionType, start, end,
-          id: f_id,
-          generator: f_generator,
-          async: f_async,
-          params: f_params.params,
-          body: f_body,
-          expression: false,
-        };
-        break;
-      }
-      case 53: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "BlockStatement", start, end, body: nodeArrayPair(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], _i32[(extra + (extraId + 2) * 4) >> 2], _i32[(extra + (extraId + 2) * 4 + 4) >> 2]) };
-        break;
-      }
-      case 54: {
-        result = { type: "BlockStatement", start, end,
-          body: nodeArray(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2], false),
-        };
-        break;
-      }
-      case 55: {
-        result = { type: "WhileStatement", start, end,
-          test: node(_i32[(payload + 0) >> 2]),
-          body: node(_i32[(payload + 4) >> 2]),
-        };
-        break;
-      }
-      case 56: {
-        result = { type: "DoWhileStatement", start, end,
-          body: node(_i32[(payload + 0) >> 2]),
-          test: node(_i32[(payload + 4) >> 2]),
-        };
-        break;
-      }
-      case 57: {
-        result = { type: "WithStatement", start, end,
-          object: node(_i32[(payload + 0) >> 2]),
-          body: node(_i32[(payload + 4) >> 2]),
-        };
-        break;
-      }
-      case 58: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_items = nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false);
-        const f_rest = optionalNode(_i32[(payload + 0) >> 2]);
-        if (f_rest !== null) f_items.push(f_rest);
-        if (parameterSpans !== undefined && (start !== 0 || end !== 0)) {
-          parameterSpans.set(f_items, [start, end]);
-        }
-        result = { params: f_items };
-        break;
-      }
-      case 59: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_pattern = node(_i32[(payload + 0) >> 2]);
-        const f_initializer = optionalNode(_i32[(extra + (extraId + 3) * 4) >> 2]);
-        const left = f_pattern;
-        if (f_initializer === null) {
-          result = left;
-          result.end = end;
-        } else {
-          result = { type: "AssignmentPattern", start: left.start, end, left, right: f_initializer };
-        }
-        break;
-      }
-      case 60: {
-        const f_argument = node(_i32[(payload + 0) >> 2]);
-        result = { type: "RestElement", start, end, argument: f_argument };
-        break;
-      }
-      case 61: {
-        result = { type: "ArrayExpression", start, end,
-          elements: nodeArray(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2], true),
-        };
-        break;
-      }
-      case 62: {
-        result = { type: "ObjectExpression", start, end,
-          properties: nodeArray(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2], false),
-        };
-        break;
-      }
-      case 63: {
-        result = { type: "SpreadElement", start, end,
-          argument: node(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 64: {
-        result = { type: "Property", start, end,
-          key: node(_i32[(payload + 0) >> 2]),
-          value: node(_i32[(payload + 4) >> 2]),
-          kind: enumValue(12, (bytes[nodeFlags + index] & 3)),
-          method: ((bytes[nodeFlags + index] >> 2) & 1) !== 0,
-          shorthand: ((bytes[nodeFlags + index] >> 3) & 1) !== 0,
-          computed: ((bytes[nodeFlags + index] >> 4) & 1) !== 0,
-        };
-        break;
-      }
-      case 65: {
-        result = { type: "ParenthesizedExpression", start, end,
-          expression: node(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 66: {
-        extraId = _i32[(payload + 4) >> 2];
-        const f_expression = (bytes[nodeFlags + index] & 1) !== 0;
-        const f_async = ((bytes[nodeFlags + index] >> 1) & 1) !== 0;
-        const f_params = node(_i32[(extra + (extraId + 0) * 4) >> 2]);
-        const f_body = node(_i32[(extra + (extraId + 2) * 4) >> 2]);
-        result = {
-          type: "ArrowFunctionExpression", start, end,
-          id: null, generator: false, async: f_async,
-          params: f_params.params,
-          body: f_body, expression: f_expression,
-        };
-        break;
-      }
-      case 67: {
-        result = { type: "SequenceExpression", start, end,
-          expressions: nodeArray(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2], false),
-        };
-        break;
-      }
-      case 68: {
-        result = { type: "MemberExpression", start, end,
-          object: node(_i32[(payload + 0) >> 2]),
-          property: node(_i32[(payload + 4) >> 2]),
-          computed: (bytes[nodeFlags + index] & 1) !== 0,
-          optional: ((bytes[nodeFlags + index] >> 1) & 1) !== 0,
-        };
-        break;
-      }
-      case 69: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "CallExpression", start, end,
-          callee: node(_i32[(payload + 0) >> 2]),
-          arguments: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
-          optional: (bytes[nodeFlags + index] & 1) !== 0,
-        };
-        if (pureCalls !== undefined && ((bytes[nodeFlags + index] >> 1) & 1) !== 0) pureCalls.add(result);
-        break;
-      }
-      case 70: {
-        result = { type: "ChainExpression", start, end,
-          expression: node(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 71: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "TaggedTemplateExpression", start, end,
-          tag: node(_i32[(payload + 0) >> 2]),
-          quasi: node(_i32[(extra + (extraId + 1) * 4) >> 2]),
-        };
-        break;
-      }
-      case 72: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "NewExpression", start, end,
-          callee: node(_i32[(payload + 0) >> 2]),
-          arguments: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
-        };
-        break;
-      }
-      case 73: {
-        result = { type: "AwaitExpression", start, end,
-          argument: node(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 74: {
-        result = { type: "YieldExpression", start, end,
-          argument: optionalNode(_i32[(payload + 0) >> 2]),
-          delegate: (bytes[nodeFlags + index] & 1) !== 0,
-        };
-        break;
-      }
-      case 75: {
-        result = { type: "MetaProperty", start, end,
-          meta: node(_i32[(payload + 0) >> 2]),
-          property: node(_i32[(payload + 4) >> 2]),
-        };
-        break;
-      }
-      case 76: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "ImportExpression", start, end,
-          source: node(_i32[(payload + 0) >> 2]),
-          options: optionalNode(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          phase: optionalEnum(13, _dv.getUint8(extra + (extraId + 1) * 4)),
-        };
-        break;
-      }
-      case 77: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "ImportDeclaration", start, end,
-          specifiers: nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false),
-          source: node(_i32[(payload + 0) >> 2]),
-          attributes: nodeArray(_i32[(extra + (extraId + 2) * 4) >> 2], _i32[(extra + (extraId + 2) * 4 + 4) >> 2], false),
-          phase: optionalEnum(13, _dv.getUint8(extra + (extraId + 4) * 4)),
-        };
-        break;
-      }
-      case 78: {
-        result = { type: "ImportSpecifier", start, end,
-          imported: node(_i32[(payload + 0) >> 2]),
-          local: node(_i32[(payload + 4) >> 2]),
-        };
-        break;
-      }
-      case 79: {
-        result = { type: "ImportDefaultSpecifier", start, end,
-          local: node(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 80: {
-        result = { type: "ImportNamespaceSpecifier", start, end,
-          local: node(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 81: {
-        result = { type: "ImportAttribute", start, end,
-          key: node(_i32[(payload + 0) >> 2]),
-          value: node(_i32[(payload + 4) >> 2]),
-        };
-        break;
-      }
-      case 82: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "ExportNamedDeclaration", start, end,
-          declaration: optionalNode(_i32[(payload + 0) >> 2]),
-          specifiers: nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false),
-          source: optionalNode(_i32[(extra + (extraId + 2) * 4) >> 2]),
-          attributes: nodeArray(_i32[(extra + (extraId + 3) * 4) >> 2], _i32[(extra + (extraId + 3) * 4 + 4) >> 2], false),
-        };
-        break;
-      }
-      case 83: {
-        result = { type: "ExportDefaultDeclaration", start, end,
-          declaration: node(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 84: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "ExportAllDeclaration", start, end,
-          exported: optionalNode(_i32[(payload + 0) >> 2]),
-          source: node(_i32[(extra + (extraId + 0) * 4) >> 2]),
-          attributes: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
-        };
-        break;
-      }
-      case 85: {
-        result = { type: "ExportSpecifier", start, end,
-          local: node(_i32[(payload + 0) >> 2]),
-          exported: node(_i32[(payload + 4) >> 2]),
-        };
-        break;
-      }
-      case 86: {
-        result = { type: "Hashbang", start, end,
-          value: _i32[(payload + 0) >> 2] === _i32[(payload + 0 + 4) >> 2] ? "" : sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start + 2, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
-        };
-        break;
-      }
-      case 161: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "JSXElement", start, end,
-          openingElement: node(_i32[(payload + 0) >> 2]),
-          children: nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false),
-          closingElement: optionalNode(_i32[(extra + (extraId + 2) * 4) >> 2]),
-        };
-        break;
-      }
-      case 162: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "JSXOpeningElement", start, end,
-          name: node(_i32[(payload + 0) >> 2]),
-          attributes: nodeArray(_i32[(extra + (extraId + 1) * 4) >> 2], _i32[(extra + (extraId + 1) * 4 + 4) >> 2], false),
-          selfClosing: (bytes[nodeFlags + index] & 1) !== 0,
-        };
-        break;
-      }
-      case 163: {
-        result = { type: "JSXClosingElement", start, end,
-          name: node(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 164: {
-        extraId = _i32[(payload + 4) >> 2];
-        result = { type: "JSXFragment", start, end,
-          openingFragment: node(_i32[(payload + 0) >> 2]),
-          children: nodeArray(_i32[(extra + (extraId + 0) * 4) >> 2], _i32[(extra + (extraId + 0) * 4 + 4) >> 2], false),
-          closingFragment: node(_i32[(extra + (extraId + 2) * 4) >> 2]),
-        };
-        break;
-      }
-      case 165: {
-        result = { type: "JSXOpeningFragment", start, end,
-        };
-        break;
-      }
-      case 166: {
-        result = { type: "JSXClosingFragment", start, end,
-        };
-        break;
-      }
-      case 167: {
-        result = { type: "JSXIdentifier", start, end,
-          name: sourceBytes === undefined && _i32[(payload + 0) >> 2] < sourceLength ? source.slice(start, end) : str(_i32[(payload + 0) >> 2], _i32[(payload + 0 + 4) >> 2]),
-        };
-        break;
-      }
-      case 168: {
-        result = { type: "JSXNamespacedName", start, end,
-          namespace: node(_i32[(payload + 0) >> 2]),
-          name: node(_i32[(payload + 4) >> 2]),
-        };
-        break;
-      }
-      case 169: {
-        result = { type: "JSXMemberExpression", start, end,
-          object: node(_i32[(payload + 0) >> 2]),
-          property: node(_i32[(payload + 4) >> 2]),
-        };
-        break;
-      }
-      case 170: {
-        result = { type: "JSXAttribute", start, end,
-          name: node(_i32[(payload + 0) >> 2]),
-          value: optionalNode(_i32[(payload + 4) >> 2]),
-        };
-        break;
-      }
-      case 171: {
-        result = { type: "JSXSpreadAttribute", start, end,
-          argument: node(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 172: {
-        result = { type: "JSXExpressionContainer", start, end,
-          expression: node(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      case 173: {
-        result = { type: "JSXEmptyExpression", start, end,
-        };
-        break;
-      }
-      case 174: {
-        const valueStart = _i32[(payload + 0) >> 2];
-        const valueEnd = _i32[(payload + 0 + 4) >> 2];
-        let raw, value;
-        if (sourceBytes === undefined) {
-          raw = source.slice(start, end);
-          value = valueStart === valueEnd ? "" : valueStart < sourceLength ? raw : str(valueStart, valueEnd);
-        } else {
-          value = str(valueStart, valueEnd);
-          raw = value;
-        }
-        result = { type: "JSXText", start, end, value, raw };
-        break;
-      }
-      case 175: {
-        result = { type: "JSXSpreadChild", start, end,
-          expression: node(_i32[(payload + 0) >> 2]),
-        };
-        break;
-      }
-      default:
-        throw new RangeError(`Unknown AST node kind ${bytes[kinds + index]}`);
-    }
-    return result;
-  } /* @swc-next-pife-end */);
-  const decodeProgram = () => node(programIndex);
-  return createDecodeResult({
-    program: decodeProgram,
-    comments: decodeComments,
-    diagnostics: decodeDiagnostics,
-  });
+  return createDecodeResult(decodeProgram, decodeComments, decodeDiagnostics);
 } /* @swc-next-pife-end */);

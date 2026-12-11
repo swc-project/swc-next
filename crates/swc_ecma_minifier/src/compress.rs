@@ -457,18 +457,21 @@ impl Candidates {
             {
                 continue;
             }
-            if let Some(collapse) = &mut collapse {
+            let uses = semantic.uses(entry.id);
+            if !uses.is_empty()
+                && let Some(collapse) = &mut collapse
+            {
                 collapse.symbol(
                     ast,
                     &semantic,
                     &scope_info,
                     &mut starts,
                     entry.id,
+                    entry.symbol.name,
                     flags,
                     declaration,
                 );
             }
-            let uses = semantic.uses(entry.id);
             if options.unused
                 && (!options.keep_fn_names && flags.contains(SymbolFlags::FUNCTION_EXPRESSION)
                     || !options.keep_class_names && flags.contains(SymbolFlags::CLASS_EXPRESSION))
@@ -607,8 +610,6 @@ impl Candidates {
             if let Some(collapse) = &mut collapse {
                 collapse.reference(
                     ast,
-                    &order,
-                    &scope_info,
                     &dynamic,
                     &mut candidates.collapse,
                     reference,
@@ -772,8 +773,11 @@ impl Candidates {
         if let Some(collapse) = collapse {
             collapse.finish(
                 &semantic,
+                &order,
+                &scope_info,
                 &dynamic,
                 &own_arguments,
+                node_count,
                 declarations.patched_globals,
                 &declarations.safe_global_reads,
                 &mut candidates.collapse,
@@ -1058,6 +1062,14 @@ pub(super) fn compress(
     } else {
         Vec::new()
     };
+    let root_flags = if matches!(
+        ast.source_type(),
+        SourceType::Module | SourceType::Unambiguous
+    ) {
+        FUNCTION_CAN_SUSPEND
+    } else {
+        0
+    };
     let mut compressor = Compressor {
         options,
         candidates,
@@ -1070,13 +1082,14 @@ pub(super) fn compress(
         unnamed: IdSet::default(),
         statement_list: StatementList::default(),
         collapse_buffers: collapse::Buffers::default(),
+        collapse_seq_buffers: collapse::Buffers::default(),
         collapse_pure: collapse::PureReads::default(),
         collapse_depth: 0,
         pure_calls: IdSet::default(),
         effects: Cell::default(),
         function_tail: Vec::new(),
         node_flags,
-        async_generator: false,
+        function_flags: root_flags,
         derived_this: false,
         removed_reads: RefCell::default(),
         bindings: Vec::new(),
@@ -1089,6 +1102,11 @@ pub(super) fn compress(
     compressor.walk_program(ast, program);
     inline::drop_stale_annotations(ast);
 }
+
+/// Bit in `Compressor::function_flags`: innermost open function is an async generator.
+const FUNCTION_ASYNC_GENERATOR: u8 = 1;
+/// Bit in `Compressor::function_flags`: current context can contain `await` or `yield`.
+const FUNCTION_CAN_SUSPEND: u8 = 2;
 
 /// Compression and mangling state for one direct bottom-up traversal.
 ///
@@ -1116,6 +1134,8 @@ struct Compressor {
     statement_list: StatementList,
     /// Buffers of `collapse_list`.
     collapse_buffers: collapse::Buffers,
+    /// Buffers of `collapse_sequence`.
+    collapse_seq_buffers: collapse::Buffers,
     /// The values that the current `collapse_vars` walk for several reads
     /// moves.
     collapse_pure: collapse::PureReads,
@@ -1136,9 +1156,9 @@ struct Compressor {
     /// - bit `6`: `TYPEOF_MEMBER`
     /// - bit `7`: `NAMING_POSITION`
     node_flags: Vec<booleans::Flags>,
-    /// Whether the innermost open function is an async generator; see
-    /// `async_generator`.
-    async_generator: bool,
+    /// Flags for the current execution context (program root, open function,
+    /// or static block): `FUNCTION_ASYNC_GENERATOR`, `FUNCTION_CAN_SUSPEND`.
+    function_flags: u8,
     /// Whether the innermost open non-arrow function is a derived class
     /// constructor (where `this` may be uninitialized before `super()`).
     derived_this: bool,
@@ -3270,7 +3290,14 @@ impl Compressor {
     /// it runs.
     #[inline(always)]
     fn async_generator(&self) -> bool {
-        self.async_generator
+        self.function_flags & FUNCTION_ASYNC_GENERATOR != 0
+    }
+
+    /// Whether expressions in the current execution context can suspend with
+    /// `await` or `yield` outside nested functions.
+    #[inline(always)]
+    pub(super) fn can_suspend(&self) -> bool {
+        self.function_flags & FUNCTION_CAN_SUSPEND != 0
     }
 
     /// Whether `this` is guaranteed to be initialized in the current function
@@ -4490,8 +4517,17 @@ impl Compressor {
             parameters::trim(ast, node.params(ast), kept);
         }
         let hoisted_start = self.enter_function_scope(true);
-        let prev_async_generator = self.async_generator;
-        self.async_generator = node.r#async(ast) && node.generator(ast);
+        let prev_function_flags = self.function_flags;
+        let is_async = node.r#async(ast);
+        let is_generator = node.generator(ast);
+        let mut flags = 0;
+        if is_async && is_generator {
+            flags |= FUNCTION_ASYNC_GENERATOR;
+        }
+        if is_async || is_generator {
+            flags |= FUNCTION_CAN_SUSPEND;
+        }
+        self.function_flags = flags;
         let prev_derived_this = self.derived_this;
         self.derived_this = is_derived_ctor;
         if let Some(id) = node.id(ast) {
@@ -4500,7 +4536,7 @@ impl Compressor {
         self.walk_formal_parameters(ast, node.params(ast));
         self.walk_function_body(ast, node.body(ast));
         self.exit_function_scope(hoisted_start);
-        self.async_generator = prev_async_generator;
+        self.function_flags = prev_function_flags;
         self.derived_this = prev_derived_this;
     }
 
@@ -4578,11 +4614,14 @@ impl Compressor {
                 }
                 ClassElementData::StaticBlock(block) => {
                     let hoisted_start = self.enter_function_scope(false);
+                    let prev_function_flags = self.function_flags;
+                    self.function_flags = 0;
                     self.walk_stmt_list(ast, block.body(ast));
                     if let Some(body) = self.compress_scope_list(ast, block.body(ast)) {
                         block.set_body(ast, body);
                     }
                     self.exit_function_scope(hoisted_start);
+                    self.function_flags = prev_function_flags;
                 }
                 ClassElementData::TsMethodDefinition(method) => {
                     let decorators = method.decorators(ast);
@@ -5485,8 +5524,12 @@ impl Compressor {
             parameters::trim(ast, arrow.params(ast), kept);
         }
         let hoisted_start = self.enter_function_scope(true);
-        let prev_async_generator = self.async_generator;
-        self.async_generator = false;
+        let prev_function_flags = self.function_flags;
+        self.function_flags = if arrow.r#async(ast) {
+            FUNCTION_CAN_SUSPEND
+        } else {
+            0
+        };
         self.walk_formal_parameters(ast, arrow.params(ast));
         match ast.arrow_function_body_data(arrow.body(ast)) {
             ArrowFunctionBodyData::FunctionBody(body) => {
@@ -5502,7 +5545,7 @@ impl Compressor {
             concise_arrow_body(ast, arrow);
         }
         self.exit_function_scope(hoisted_start);
-        self.async_generator = prev_async_generator;
+        self.function_flags = prev_function_flags;
         self.keep_unnamed_data(ast, node, ExprData::ArrowFunctionExpression(arrow), None)
     }
 
