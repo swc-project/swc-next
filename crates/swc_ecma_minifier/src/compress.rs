@@ -290,6 +290,9 @@ struct Candidates {
     /// Whether the program mentions `String.prototype`, so that the string
     /// methods may not be the built-in ones.
     string_prototype_used: bool,
+    /// Whether static methods on the global `Number` object (such as
+    /// `Number.isNaN`) are unshadowed and unpatched.
+    number_static_safe: bool,
     /// Whether the program mentions `Array.prototype`, so that array methods
     /// may not be the built-in ones.
     array_prototype_used: bool,
@@ -798,11 +801,19 @@ impl Candidates {
                 candidates.kept_consts.insert(declaration.node);
             }
         }
+        let mut number_static_safe =
+            dynamic.is_empty() && written_constructors & (1u32 << builtins::NUMBER) == 0;
         for (node, index) in constructor_reads {
             if written_constructors & (1u32 << index) == 0 {
                 candidates.constructors.insert(node);
+                if usize::from(index) == builtins::NUMBER
+                    && !declarations.safe_global_reads.contains(node)
+                {
+                    number_static_safe = false;
+                }
             }
         }
+        candidates.number_static_safe = number_static_safe;
         for (symbol, function) in immutable_params {
             if own_arguments.contains(function) {
                 candidates.immutable_bindings.remove(symbol);
@@ -5337,6 +5348,16 @@ impl Compressor {
                                     )
                                 {
                                     self.compress_array_join(ast, node, call)
+                                } else {
+                                    None
+                                }
+                            })
+                            .or_else(|| {
+                                if self.options.evaluate
+                                    && self.options.target >= 2015
+                                    && self.candidates.number_static_safe
+                                {
+                                    self.compress_number_static_call(ast, node, call, member)
                                 } else {
                                     None
                                 }
