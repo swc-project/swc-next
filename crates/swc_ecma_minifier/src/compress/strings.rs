@@ -1348,6 +1348,13 @@ mod tests {
             "function f(){return\"abc\".charAt(0)}String.prototype.charAt=g;"
         );
 
+        let input = "globalThis.String.prototype.charAt=g;function f(){return'abc'.charAt(0)}";
+        let output = minify(input);
+        assert_eq!(
+            output,
+            "function f(){return\"abc\".charAt(0)}globalThis.String.prototype.charAt=g;"
+        );
+
         assert_eq!(
             minify("function f(){return'abc'.charAt(0)}"),
             "function f(){return\"a\"}"
@@ -1541,6 +1548,20 @@ mod tests {
         assert_eq!(
             minify("Array.prototype.join=g;function f(){return['a','b'].join('-')}"),
             "function f(){return[\"a\",\"b\"].join(\"-\")}Array.prototype.join=g;"
+        );
+
+        let input = "globalThis.Array.prototype.join=()=>'x';console.log(['a','b'].join('-'))";
+        let output = minify(input);
+        assert_eq!(
+            output,
+            "globalThis.Array.prototype.join=()=>\"x\",console.log([\"a\",\"b\"].join(\"-\"));"
+        );
+
+        let input = "window['Array']['prototype'].join=g;function f(){return['a','b'].join('-')}";
+        let output = minify(input);
+        assert_eq!(
+            output,
+            "function f(){return[\"a\",\"b\"].join(\"-\")}window.Array.prototype.join=g;"
         );
 
         let input = "function f(){eval('');return['a','b'].join('-')}Array.prototype.join=g";

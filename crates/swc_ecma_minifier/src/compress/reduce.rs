@@ -721,20 +721,23 @@ impl Scan<'_, '_> {
         })
     }
 
-    /// Records `String.prototype` and `Array.prototype`, whose methods the
-    /// program may replace.
+    /// Records `String.prototype` and `Array.prototype` (including
+    /// namespace-qualified accesses such as `globalThis.Array.prototype`),
+    /// whose methods the program may replace.
     #[inline]
     fn track_prototype_access(&mut self, member: MemberExpression) {
         let ast = self.ast;
-        if super::calls::property_name(ast, member) == Some("prototype")
-            && let ExprData::IdentifierReference(object) =
-                ast.expr_data(unwrap_parens(ast, member.object(ast)))
-        {
-            match ast.get_utf8(object.name(ast)) {
-                "String" => {
+        if super::calls::property_name(ast, member) == Some("prototype") {
+            let name = match ast.expr_data(unwrap_parens(ast, member.object(ast))) {
+                ExprData::IdentifierReference(object) => Some(ast.get_utf8(object.name(ast))),
+                ExprData::MemberExpression(object) => super::calls::property_name(ast, object),
+                _ => None,
+            };
+            match name {
+                Some("String") => {
                     self.declarations.patched_globals |= 1 << super::collapse::STRING_INDEX;
                 }
-                "Array" => {
+                Some("Array") => {
                     self.declarations.patched_globals |= 1 << super::collapse::ARRAY_INDEX;
                 }
                 _ => {}
