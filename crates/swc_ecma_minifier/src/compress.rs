@@ -8577,10 +8577,8 @@ mod tests {
     fn throw_conditionals_tail_void_and_computed_member_ternary() {
         let no_mangle = no_mangle();
 
-        let output = minify_stable(
-            "function f(a){if(a)throw Error('a');else throw Error('b')}",
-            &no_mangle,
-        );
+        let input = "function f(a){if(a)throw Error('a');else throw Error('b')}";
+        let output = minify_stable(input, &no_mangle);
         assert_eq!(output, "function f(a){throw a?Error(\"a\"):Error(\"b\")}");
 
         let output = minify_stable("function f(a){if(a)throw x;throw y}", &no_mangle);
@@ -8592,28 +8590,22 @@ mod tests {
         let output = minify_stable("async function* f(){return void side()}", &no_mangle);
         assert_eq!(output, "async function*f(){return void side()}");
 
-        let output = minify_stable(
-            "function f(c,i,j){const x=get();return c?x[i]:x[j]}",
-            &no_mangle,
-        );
+        let input = "function f(c,i,j){const x=get();return c?x[i]:x[j]}";
+        let output = minify_stable(input, &no_mangle);
         assert_eq!(output, "function f(c,i,j){return get()[c?i:j]}");
 
         let output = minify_stable("function f(c,i,j){return c?this[i]:this[j]}", &no_mangle);
         assert_eq!(output, "function f(c,i,j){return this[c?i:j]}");
 
-        let output = minify_stable(
-            "function f(c,i,j){const x=get();return (c?x[i]:x[j])()}",
-            &no_mangle,
-        );
+        let input = "function f(c,i,j){const x=get();return (c?x[i]:x[j])()}";
+        let output = minify_stable(input, &no_mangle);
         assert_eq!(
             output,
             "function f(c,i,j){let x=get();return(c?x[i]:x[j])()}"
         );
 
-        let output = minify_stable(
-            "function f(c,i,j){const x=get();return delete (c?x[i]:x[j])}",
-            &no_mangle,
-        );
+        let input = "function f(c,i,j){const x=get();return delete (c?x[i]:x[j])}";
+        let output = minify_stable(input, &no_mangle);
         assert_eq!(
             output,
             "function f(c,i,j){let x=get();return delete(c?x[i]:x[j])}"
