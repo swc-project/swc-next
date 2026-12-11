@@ -17,9 +17,10 @@
 
 use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
-    AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast, ConditionalExpression, Expr,
-    ExprData, GetSpan, LogicalOperator, MemberExpression, NodeId, PropertyKey, PropertyKeyData,
-    SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, UnaryOperator,
+    Argument, ArgumentData, AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast,
+    BinaryOperator, CallExpression, ConditionalExpression, Expr, ExprData, GetSpan,
+    LogicalOperator, MemberExpression, NewExpression, NodeId, PropertyKey, PropertyKeyData,
+    SetSpan, SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, UnaryOperator,
 };
 
 use super::{
@@ -29,7 +30,9 @@ use super::{
         negation_shortens, parenthesized_in, same_read, test_parenthesized, to_boolean,
     },
     effects::may_have_side_effects,
-    equiv, statements, undefined,
+    equiv, statements,
+    types::primitive_type,
+    undefined,
     value::{Value, skip_parentheses},
 };
 
@@ -185,6 +188,7 @@ impl Compressor {
             sequences: self.options.sequences,
             local_references: &self.candidates.local_references,
             stable_bases: &self.candidates.stable_bases,
+            two_use_functions: &self.candidates.two_use_functions,
             this_stable: self.this_stable(),
             removed_reads: &self.removed_reads,
             single_writes: &self.candidates.collapse.single_writes,
@@ -446,10 +450,13 @@ fn simplify(
     if let Some(expr) = hoist_assignment(ast, branches, span, [test, consequent, alternate]) {
         return Some(expr);
     }
-    if can_make_reference
-        && let Some(expr) =
-            factor_computed_member(ast, branches, span, [test, consequent, alternate])
-    {
+    if let Some(expr) = factor_common_wrapper(
+        ast,
+        branches,
+        span,
+        [test, consequent, alternate],
+        can_make_reference,
+    ) {
         return Some(expr);
     }
     if branches.sequences
@@ -630,52 +637,356 @@ fn merge_conditional(
     )
 }
 
-/// Factors a common stable base object out of computed member accesses across
-/// conditional branches: `c ? x[i] : x[j]` -> `x[c ? i : j]`.
-fn factor_computed_member(
+/// Factors common member, call, or `new` wrappers out of conditional branches:
+/// - `c ? x[i] : x[j]` -> `x[c ? i : j]`
+/// - `c ? a.prop : b.prop` -> `(c ? a : b).prop` (when `prop.len() >= 2`)
+/// - `c ? a[k] : b[k]` -> `(c ? a : b)[k]` (for identical primitive constants `k`)
+/// - `c ? f(a) : f(b)` / `c ? new F(a) : new F(b)` -> `f(c ? a : b)` / `new F(c ? a : b)`
+/// - `c ? a.m(x) : b.m(x)` -> `(c ? a : b).m(x)`
+fn factor_common_wrapper(
     ast: &mut Ast<'_>,
     branches: Branches<'_>,
     span: Span,
     [test, consequent, alternate]: [Expr; 3],
+    can_make_reference: bool,
 ) -> Option<Expr> {
-    let (ExprData::MemberExpression(left), ExprData::MemberExpression(right)) = (
-        ast.expr_data(skip_parentheses(ast, consequent)),
-        ast.expr_data(skip_parentheses(ast, alternate)),
-    ) else {
-        return None;
-    };
-    if !left.computed(ast) || !right.computed(ast) || left.optional(ast) || right.optional(ast) {
+    let left_expr = skip_parentheses(ast, consequent);
+    let right_expr = skip_parentheses(ast, alternate);
+    match (ast.expr_data(left_expr), ast.expr_data(right_expr)) {
+        (ExprData::MemberExpression(left), ExprData::MemberExpression(right))
+            if can_make_reference =>
+        {
+            factor_member(ast, branches, span, test, left, right)
+        }
+        (ExprData::CallExpression(left), ExprData::CallExpression(right)) => {
+            factor_call(ast, branches, span, test, left, right)
+        }
+        (ExprData::NewExpression(left), ExprData::NewExpression(right)) => {
+            factor_new(ast, branches, span, test, left, right)
+        }
+        _ => None,
+    }
+}
+
+/// Factors either a common stable base object (`c ? x[i] : x[j]` -> `x[c ? i : j]`)
+/// or a common static property (`c ? a.prop : b.prop` -> `(c ? a : b).prop`)
+/// across conditional member accesses.
+fn factor_member(
+    ast: &mut Ast<'_>,
+    branches: Branches<'_>,
+    span: Span,
+    test: Expr,
+    left: MemberExpression,
+    right: MemberExpression,
+) -> Option<Expr> {
+    if left.optional(ast) || right.optional(ast) {
         return None;
     }
-    let (PropertyKeyData::Expr(left_key), PropertyKeyData::Expr(right_key)) = (
+    let left_computed = left.computed(ast);
+    if left_computed != right.computed(ast) {
+        return None;
+    }
+    let left_obj = skip_parentheses(ast, left.object(ast));
+    let right_obj = skip_parentheses(ast, right.object(ast));
+    if left_computed {
+        let (PropertyKeyData::Expr(left_key), PropertyKeyData::Expr(right_key)) = (
+            ast.property_key_data(left.property(ast)),
+            ast.property_key_data(right.property(ast)),
+        ) else {
+            return None;
+        };
+        // First try `c ? x[i] : x[j]` -> `x[c ? i : j]`.
+        let same_stable_base = match (ast.expr_data(left_obj), ast.expr_data(right_obj)) {
+            (ExprData::ThisExpression(_), ExprData::ThisExpression(_)) if branches.this_stable => {
+                Some(None)
+            }
+            (ExprData::IdentifierReference(_), ExprData::IdentifierReference(_))
+                if branches.stable_bases.contains(left_obj.node_id())
+                    && same_read(ast, branches.local_references, left_obj, right_obj) =>
+            {
+                Some(Some(right_obj.node_id()))
+            }
+            _ => None,
+        };
+        if let Some(removed_base) = same_stable_base {
+            if let Some(removed) = removed_base {
+                branches.removed_reads.borrow_mut().push(removed);
+            }
+            let index = conditional(ast, branches, span, test, left_key, right_key, false);
+            return Some(Expr::MemberExpression(ast.member_expression(
+                span,
+                left_obj,
+                PropertyKey::Expr(index),
+                true,
+                false,
+            )));
+        }
+        // Otherwise try `c ? a[k] : b[k]` -> `(c ? a : b)[k]` for identical constants `k`.
+        if matches!(ast.expr_data(left_obj), ExprData::Super(_))
+            || matches!(ast.expr_data(right_obj), ExprData::Super(_))
+        {
+            return None;
+        }
+        if same_constant(ast, left_key, right_key) {
+            let object = conditional(ast, branches, span, test, left_obj, right_obj, false);
+            return Some(Expr::MemberExpression(ast.member_expression(
+                span,
+                object,
+                PropertyKey::Expr(left_key),
+                true,
+                false,
+            )));
+        }
+        return None;
+    }
+
+    // Non-computed: `c ? a.prop : b.prop` -> `(c ? a : b).prop` when `prop.len() >= 2`.
+    if matches!(ast.expr_data(left_obj), ExprData::Super(_))
+        || matches!(ast.expr_data(right_obj), ExprData::Super(_))
+    {
+        return None;
+    }
+    let (PropertyKeyData::IdentifierName(left_name), PropertyKeyData::IdentifierName(right_name)) = (
         ast.property_key_data(left.property(ast)),
         ast.property_key_data(right.property(ast)),
     ) else {
         return None;
     };
-    let left_obj = skip_parentheses(ast, left.object(ast));
-    let right_obj = skip_parentheses(ast, right.object(ast));
-    let removed_base = match (ast.expr_data(left_obj), ast.expr_data(right_obj)) {
-        (ExprData::ThisExpression(_), ExprData::ThisExpression(_)) if branches.this_stable => None,
-        (ExprData::IdentifierReference(_), ExprData::IdentifierReference(_))
-            if branches.stable_bases.contains(left_obj.node_id())
-                && same_read(ast, branches.local_references, left_obj, right_obj) =>
-        {
-            Some(right_obj.node_id())
-        }
-        _ => return None,
-    };
-    if let Some(removed) = removed_base {
-        branches.removed_reads.borrow_mut().push(removed);
+    let name = ast.get_utf8(left_name.name(ast));
+    if name.len() < 2 || name != ast.get_utf8(right_name.name(ast)) {
+        return None;
     }
-    let index = conditional(ast, branches, span, test, left_key, right_key, false);
+    let object = conditional(ast, branches, span, test, left_obj, right_obj, false);
     Some(Expr::MemberExpression(ast.member_expression(
         span,
-        left_obj,
-        PropertyKey::Expr(index),
-        true,
+        object,
+        left.property(ast),
+        false,
         false,
     )))
+}
+
+/// Whether `expr` can be evaluated before `test` without throwing, running
+/// user code, or observing mutations made by `test`.
+fn is_reorder_safe_before_test(ast: &Ast<'_>, branches: Branches<'_>, expr: Expr) -> bool {
+    let expr = skip_parentheses(ast, expr);
+    if Value::of(ast, expr).is_some() {
+        return true;
+    }
+    match ast.expr_data(expr) {
+        ExprData::ThisExpression(_) => branches.this_stable,
+        ExprData::IdentifierReference(_) => branches.stable_bases.contains(expr.node_id()),
+        _ => false,
+    }
+}
+
+/// Finds the single argument index where `left_args` and `right_args` differ,
+/// requiring equal arity, no spread arguments, reorder-safe prefix arguments,
+/// and structurally equivalent remaining arguments.
+fn single_diff_arg(
+    ast: &Ast<'_>,
+    branches: Branches<'_>,
+    left_args: SubRange<Argument>,
+    right_args: SubRange<Argument>,
+) -> Option<(Vec<Expr>, Vec<Expr>, usize)> {
+    let len = left_args.len();
+    if len == 0 || len != right_args.len() {
+        return None;
+    }
+    let mut left_exprs = Vec::with_capacity(len);
+    let mut right_exprs = Vec::with_capacity(len);
+    for (l_id, r_id) in left_args.iter().zip(right_args.iter()) {
+        let (ArgumentData::Expr(l), ArgumentData::Expr(r)) = (
+            ast.argument_data(ast.get_node_in_sub_range(l_id)),
+            ast.argument_data(ast.get_node_in_sub_range(r_id)),
+        ) else {
+            return None;
+        };
+        left_exprs.push(l);
+        right_exprs.push(r);
+    }
+    let mut diff_idx = None;
+    let mut budget = equiv::MAX_NODES;
+    for i in 0..len {
+        if !equiv::expr_eq_budget(ast, left_exprs[i], right_exprs[i], &mut budget) {
+            if diff_idx.is_some() {
+                return None;
+            }
+            diff_idx = Some(i);
+        }
+    }
+    let diff_idx = diff_idx?;
+    for &prefix_arg in &left_exprs[..diff_idx] {
+        if !is_reorder_safe_before_test(ast, branches, prefix_arg) {
+            return None;
+        }
+    }
+    Some((left_exprs, right_exprs, diff_idx))
+}
+
+/// Factors common calls across conditional branches:
+/// - `c ? f(a) : f(b)` (or multi-arg differing at one index) -> `f(c ? a : b)`
+///   when `f` is a stable local binding (and not `eval`),
+/// - `c ? a.m(x...) : b.m(x...)` -> `(c ? a : b).m(x...)` when all arguments
+///   match structurally.
+fn factor_call(
+    ast: &mut Ast<'_>,
+    branches: Branches<'_>,
+    span: Span,
+    test: Expr,
+    left: CallExpression,
+    right: CallExpression,
+) -> Option<Expr> {
+    if left.optional(ast)
+        || right.optional(ast)
+        || left.type_arguments(ast).is_some()
+        || right.type_arguments(ast).is_some()
+    {
+        return None;
+    }
+    let left_callee = skip_parentheses(ast, left.callee(ast));
+    let right_callee = skip_parentheses(ast, right.callee(ast));
+    match (ast.expr_data(left_callee), ast.expr_data(right_callee)) {
+        (ExprData::IdentifierReference(ident), ExprData::IdentifierReference(_))
+            if branches.stable_bases.contains(left_callee.node_id())
+                && !branches.two_use_functions.contains(left_callee.node_id())
+                && ast.get_utf8(ident.name(ast)) != "eval"
+                && same_read(ast, branches.local_references, left_callee, right_callee) =>
+        {
+            let (mut left_exprs, right_exprs, diff_idx) =
+                single_diff_arg(ast, branches, left.arguments(ast), right.arguments(ast))?;
+            {
+                let mut removed = branches.removed_reads.borrow_mut();
+                removed.push(right_callee.node_id());
+                for (i, &arg) in right_exprs.iter().enumerate() {
+                    if i != diff_idx {
+                        equiv::record_removed_expr_reads(
+                            ast,
+                            arg,
+                            branches.local_references,
+                            &mut removed,
+                        );
+                    }
+                }
+            }
+            left_exprs[diff_idx] = conditional(
+                ast,
+                branches,
+                span,
+                test,
+                left_exprs[diff_idx],
+                right_exprs[diff_idx],
+                false,
+            );
+            let args = ast.add_sub_range(left_exprs.into_iter().map(Argument::Expr));
+            left.set_arguments(ast, args);
+            left.set_span(ast, span);
+            Some(Expr::CallExpression(left))
+        }
+        (ExprData::MemberExpression(lm), ExprData::MemberExpression(rm)) => {
+            if lm.optional(ast) || rm.optional(ast) || lm.computed(ast) || rm.computed(ast) {
+                return None;
+            }
+            let (PropertyKeyData::IdentifierName(ln), PropertyKeyData::IdentifierName(rn)) = (
+                ast.property_key_data(lm.property(ast)),
+                ast.property_key_data(rm.property(ast)),
+            ) else {
+                return None;
+            };
+            if ast.get_utf8(ln.name(ast)) != ast.get_utf8(rn.name(ast)) {
+                return None;
+            }
+            let left_obj = skip_parentheses(ast, lm.object(ast));
+            let right_obj = skip_parentheses(ast, rm.object(ast));
+            if matches!(ast.expr_data(left_obj), ExprData::Super(_))
+                || matches!(ast.expr_data(right_obj), ExprData::Super(_))
+            {
+                return None;
+            }
+            let left_args = left.arguments(ast);
+            let right_args = right.arguments(ast);
+            if left_args.len() != right_args.len() {
+                return None;
+            }
+            let mut right_exprs = Vec::with_capacity(right_args.len());
+            let mut budget = equiv::MAX_NODES;
+            for (l_id, r_id) in left_args.iter().zip(right_args.iter()) {
+                let (ArgumentData::Expr(l), ArgumentData::Expr(r)) = (
+                    ast.argument_data(ast.get_node_in_sub_range(l_id)),
+                    ast.argument_data(ast.get_node_in_sub_range(r_id)),
+                ) else {
+                    return None;
+                };
+                if !equiv::expr_eq_budget(ast, l, r, &mut budget) {
+                    return None;
+                }
+                right_exprs.push(r);
+            }
+            {
+                let mut removed = branches.removed_reads.borrow_mut();
+                for arg in right_exprs {
+                    equiv::record_removed_expr_reads(
+                        ast,
+                        arg,
+                        branches.local_references,
+                        &mut removed,
+                    );
+                }
+            }
+            let object = conditional(ast, branches, span, test, left_obj, right_obj, false);
+            lm.set_object(ast, object);
+            left.set_span(ast, span);
+            Some(Expr::CallExpression(left))
+        }
+        _ => None,
+    }
+}
+
+/// Factors common `new` calls on a stable local constructor across conditional
+/// branches: `c ? new F(a) : new F(b)` -> `new F(c ? a : b)`.
+fn factor_new(
+    ast: &mut Ast<'_>,
+    branches: Branches<'_>,
+    span: Span,
+    test: Expr,
+    left: NewExpression,
+    right: NewExpression,
+) -> Option<Expr> {
+    if left.type_arguments(ast).is_some() || right.type_arguments(ast).is_some() {
+        return None;
+    }
+    let left_callee = skip_parentheses(ast, left.callee(ast));
+    let right_callee = skip_parentheses(ast, right.callee(ast));
+    if !branches.stable_bases.contains(left_callee.node_id())
+        || branches.two_use_functions.contains(left_callee.node_id())
+        || !same_read(ast, branches.local_references, left_callee, right_callee)
+    {
+        return None;
+    }
+    let (mut left_exprs, right_exprs, diff_idx) =
+        single_diff_arg(ast, branches, left.arguments(ast), right.arguments(ast))?;
+    {
+        let mut removed = branches.removed_reads.borrow_mut();
+        removed.push(right_callee.node_id());
+        for (i, &arg) in right_exprs.iter().enumerate() {
+            if i != diff_idx {
+                equiv::record_removed_expr_reads(ast, arg, branches.local_references, &mut removed);
+            }
+        }
+    }
+    left_exprs[diff_idx] = conditional(
+        ast,
+        branches,
+        span,
+        test,
+        left_exprs[diff_idx],
+        right_exprs[diff_idx],
+        false,
+    );
+    let args = ast.add_sub_range(left_exprs.into_iter().map(Argument::Expr));
+    left.set_arguments(ast, args);
+    left.set_span(ast, span);
+    Some(Expr::NewExpression(left))
 }
 
 /// Factors common trailing sequence items out of conditional branches:
@@ -800,10 +1111,7 @@ fn hoist_assignment(
     ) {
         (Some((a, left_ref)), Some((b, right_ref))) if a == b => {
             if operator != AssignmentOperator::Assign
-                && may_have_side_effects(ast, test)
-                && !branches
-                    .local_references
-                    .contains(skip_parentheses(ast, test).node_id())
+                && !is_effect_free_test(ast, branches, test, 0)
             {
                 return None;
             }
@@ -924,6 +1232,59 @@ fn static_member_key<'a>(ast: &Ast<'a>, member: MemberExpression) -> Option<Stat
         }
         ExprData::NumericLiteral(literal) => Some(StaticKey::Number(literal.value(ast).to_bits())),
         _ => None,
+    }
+}
+
+/// Whether `test` cannot mutate local bindings or invoke user code while
+/// evaluating, so reading a compound assignment target before `test` is sound.
+fn is_effect_free_test(ast: &Ast<'_>, branches: Branches<'_>, expr: Expr, depth: u32) -> bool {
+    if depth >= 16 {
+        return false;
+    }
+    let expr = skip_parentheses(ast, expr);
+    if Value::of(ast, expr).is_some() {
+        return true;
+    }
+    match ast.expr_data(expr) {
+        ExprData::ThisExpression(_) => branches.this_stable,
+        ExprData::IdentifierReference(_) => branches.local_references.contains(expr.node_id()),
+        ExprData::UnaryExpression(unary) => match unary.operator(ast) {
+            UnaryOperator::LogicalNot | UnaryOperator::Typeof | UnaryOperator::Void => {
+                is_effect_free_test(ast, branches, unary.argument(ast), depth + 1)
+            }
+            _ => false,
+        },
+        ExprData::BinaryExpression(binary) => {
+            let (left, right) = (binary.left(ast), binary.right(ast));
+            let op = binary.operator(ast);
+            let safe_op = match op {
+                BinaryOperator::StrictEqual | BinaryOperator::StrictNotEqual => true,
+                BinaryOperator::Equal | BinaryOperator::NotEqual => {
+                    matches!(
+                        Value::of(ast, left),
+                        Some(Value::Null | Value::Undefined)
+                    ) || matches!(
+                        Value::of(ast, right),
+                        Some(Value::Null | Value::Undefined)
+                    ) || (primitive_type(ast, left).is_some()
+                        && primitive_type(ast, right).is_some())
+                }
+                _ => false,
+            };
+            safe_op
+                && is_effect_free_test(ast, branches, left, depth + 1)
+                && is_effect_free_test(ast, branches, right, depth + 1)
+        }
+        ExprData::LogicalExpression(logical) => {
+            is_effect_free_test(ast, branches, logical.left(ast), depth + 1)
+                && is_effect_free_test(ast, branches, logical.right(ast), depth + 1)
+        }
+        ExprData::ConditionalExpression(cond) => {
+            is_effect_free_test(ast, branches, cond.test(ast), depth + 1)
+                && is_effect_free_test(ast, branches, cond.consequent(ast), depth + 1)
+                && is_effect_free_test(ast, branches, cond.alternate(ast), depth + 1)
+        }
+        _ => !may_have_side_effects(ast, expr),
     }
 }
 

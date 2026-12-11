@@ -319,6 +319,8 @@ struct Candidates {
     /// Local identifier references whose binding is initialized and never
     /// reassigned, safe as a hoisted member assignment base.
     stable_bases: IdSet<NodeId>,
+    /// References to movable local functions with exactly two live uses.
+    two_use_functions: IdSet<NodeId>,
     /// Reads in `globals` or `inlined`, which most reads are not.
     replaced: IdSet<NodeId>,
     /// Bindings of `const` declarations that cannot become `let`.
@@ -935,6 +937,19 @@ impl Candidates {
             order: &order,
         };
         let mut reduction = Reduction::build(ast, &context, &mut declarations);
+        if options.conditionals && options.reduce_funcs {
+            for symbol in reduction.moved.pending_symbols() {
+                let mut uses = reduction.live_uses(&semantic, symbol);
+                if let (Some(a), Some(b), None) = (uses.next(), uses.next(), uses.next()) {
+                    candidates
+                        .two_use_functions
+                        .insert(semantic.reference(a).node);
+                    candidates
+                        .two_use_functions
+                        .insert(semantic.reference(b).node);
+                }
+            }
+        }
         for (name, node) in unused_lexical {
             if !reduction.blocks_function(ast, name) {
                 candidates.unused.insert(node);
@@ -3253,6 +3268,7 @@ impl Compressor {
             sequences: self.options.sequences,
             local_references: &self.candidates.local_references,
             stable_bases: &self.candidates.stable_bases,
+            two_use_functions: &self.candidates.two_use_functions,
             this_stable,
             removed_reads: &self.removed_reads,
             single_writes: &self.candidates.collapse.single_writes,
@@ -9138,5 +9154,78 @@ mod tests {
             &typeofs_only,
         );
         assert_eq!(output, "function f(){var x;return x===void 0}");
+    }
+    #[test]
+    fn conditional_wrapper_factoring() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(c,a,b){return c?a.length:b.length}", &no_mangle);
+        assert_eq!(output, "function f(c,a,b){return(c?a:b).length}");
+
+        let output = minify_stable("function f(c,a,b){return c?a.x:b.x}", &no_mangle);
+        assert_eq!(output, "function f(c,a,b){return c?a.x:b.x}");
+
+        let output = minify_stable("function f(c,a,b){return c?a[0]:b[0]}", &no_mangle);
+        assert_eq!(output, "function f(c,a,b){return(c?a:b)[0]}");
+
+        let output = minify_stable("function f(c,a,b){return(c?a.fn:b.fn)()}", &no_mangle);
+        assert_eq!(output, "function f(c,a,b){return(c?a.fn:b.fn)()}");
+
+        let output = minify_stable("function f(c,a,b){return delete(c?a.foo:b.foo)}", &no_mangle);
+        assert_eq!(output, "function f(c,a,b){return delete(c?a.foo:b.foo)}");
+
+        let output = minify_stable(
+            "class B extends A{m(c,b){return c?super.foo:b.foo}}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "class B extends A{m(c,b){return c?super.foo:b.foo}}"
+        );
+
+        let output = minify_stable(
+            "function f(c,a,b){function g(x){return x}return c?g(a):g(b)}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c,a,b){return c?a:b}");
+
+        let output = minify_stable("function f(c,g,a,b){return c?g(a):g(b)}", &no_mangle);
+        assert_eq!(output, "function f(c,g,a,b){return g(c?a:b)}");
+
+        let output = minify_stable("function f(c,g,x,a,b){return c?g(x,a):g(x,b)}", &no_mangle);
+        assert_eq!(output, "function f(c,g,x,a,b){return g(x,c?a:b)}");
+
+        let output = minify_stable("function f(c,g,a,b){return c?g(h(),a):g(h(),b)}", &no_mangle);
+        assert_eq!(output, "function f(c,g,a,b){return c?g(h(),a):g(h(),b)}");
+
+        let output = minify_stable("function f(c,g,a,b){return c?g(a,h()):g(b,h())}", &no_mangle);
+        assert_eq!(output, "function f(c,g,a,b){return g(c?a:b,h())}");
+
+        let output = minify_stable("function f(c,a,b){return c?u(a):u(b)}", &no_mangle);
+        assert_eq!(output, "function f(c,a,b){return c?u(a):u(b)}");
+
+        let output = minify_stable(
+            "function f(c,a,b,x,y){return c?a.run(x,y):b.run(x,y)}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c,a,b,x,y){return(c?a:b).run(x,y)}");
+
+        let output = minify_stable(
+            "function f(c,F,a,b){return c?new F(a):new F(b)}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c,F,a,b){return new F(c?a:b)}");
+
+        let output = minify_stable(
+            "function f(r,e){r===1?e+='a':e+='b';return e}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(r,e){return e+=r===1?\"a\":\"b\"}");
+
+        let output = minify_stable(
+            "function f(r,e){r!=null?e+='a':e+='b';return e}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(r,e){return e+=r!=null?\"a\":\"b\"}");
     }
 }
