@@ -5929,16 +5929,16 @@ impl Compressor {
         let expressions = template.expressions(ast);
         if !expressions.is_empty() {
             self.walk_expr_list(ast, expressions);
-            if self.options.evaluate
-                && let Some(replacement) = self.compress_template(ast, node, template)
-            {
-                return self.keep_unnamed_data(
-                    ast,
-                    node,
-                    ExprData::TemplateLiteral(template),
-                    Some(replacement),
-                );
-            }
+        }
+        if self.options.evaluate
+            && let Some(replacement) = self.compress_template(ast, node, template)
+        {
+            return self.keep_unnamed_data(
+                ast,
+                node,
+                ExprData::TemplateLiteral(template),
+                Some(replacement),
+            );
         }
         None
     }
@@ -6426,23 +6426,36 @@ impl Compressor {
         node: Expr,
         template: TemplateLiteral,
     ) -> Option<Expr> {
-        // A template without expressions prints as itself.
+        let span = node.span(ast);
         if template.expressions(ast).is_empty() {
+            let quasi = ast.get_node_in_sub_range(template.quasis(ast).iter().next()?);
+            if quasi.is_cooked_undefined(ast) {
+                return None;
+            }
+            let cooked = ast.get_wtf8(quasi.cooked(ast));
+            let raw = ast.get_utf8(quasi.raw(ast));
+            if !raw.is_empty() && raw.len() <= cooked.len() {
+                return None;
+            }
+            if quoted_length(cooked) < 2 + template_quasi_length(cooked) {
+                let owned = cooked.to_owned();
+                let value = ast.add_wtf8(&owned);
+                let raw = ast.empty_utf8();
+                return Some(Expr::StringLiteral(ast.string_literal(span, value, raw)));
+            }
             return None;
         }
-        let (value, length) = Value::template(
+        if let Some((value, length)) = Value::template(
             ast,
             template,
             |expr| Value::of(ast, expr),
             |value| substitution_length(value, self.options.booleans),
-        )?;
-        if let Value::String(text) = value
-            && quoted_length(text) > length
+        ) && let Value::String(text) = value
+            && quoted_length(text) <= length
         {
-            return None;
+            return self.value_expr(ast, span, value);
         }
-        let span = node.span(ast);
-        self.value_expr(ast, span, value)
+        self.fold_partial_template(ast, span, template)
     }
 
     /// Folds reads of known array literal elements (`[a(), b()][1]` ->
@@ -8772,6 +8785,17 @@ mod tests {
 
         let output = minify_stable("function f(x){return ''+x}", &no_mangle);
         assert_eq!(output, "function f(x){return\"\"+x}");
+    }
+
+    #[test]
+    fn block_unwrap_module_declarations() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("a: { export default class C {} }", &no_mangle);
+        assert_eq!(output, "a:{export default class C{}}");
+
+        let output = minify_stable("a: { export const x = 1; }", &no_mangle);
+        assert_eq!(output, "a:{export const x=1}");
     }
 
     #[test]
