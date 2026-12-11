@@ -52,7 +52,130 @@ pub(crate) fn analyze_fixture<T>(
     };
     let semantic = result.semantic.into_parts().1;
     assert_indexes(ast, &semantic);
+    if !options.checks.is_empty() {
+        let unchecked = swc_next_ecma_semantic::analyze(&parsed.ast, AnalyzeOptions::default());
+        assert!(unchecked.diagnostics.is_empty());
+        let unchecked = unchecked.semantic.into_parts().1;
+        assert_indexes(ast, &unchecked);
+        assert_semantic_parity(&semantic, &unchecked);
+    }
     (inspect(ast, semantic), diagnostics)
+}
+
+fn assert_semantic_parity(checked: &Semantic<'_>, unchecked: &Semantic<'_>) {
+    let scope_fields = |s: Scope| {
+        (
+            s.active,
+            s.node,
+            s.kind,
+            s.parent,
+            s.hoist_target,
+            s.function_body,
+            s.flags.strict,
+            s.flags.arguments_barrier,
+        )
+    };
+    let checked_scopes: Vec<_> = checked
+        .iter_scopes()
+        .map(|e| (e.id, scope_fields(e.scope)))
+        .collect();
+    let unchecked_scopes: Vec<_> = unchecked
+        .iter_scopes()
+        .map(|e| (e.id, scope_fields(e.scope)))
+        .collect();
+    assert_eq!(checked_scopes, unchecked_scopes);
+
+    let checked_symbols: Vec<_> = checked
+        .iter_symbols()
+        .map(|e| (e.id, e.symbol.name, e.symbol.flags, e.symbol.declaration))
+        .collect();
+    let unchecked_symbols: Vec<_> = unchecked
+        .iter_symbols()
+        .map(|e| (e.id, e.symbol.name, e.symbol.flags, e.symbol.declaration))
+        .collect();
+    assert_eq!(checked_symbols, unchecked_symbols);
+
+    let checked_decls: Vec<_> = checked
+        .iter_declarations()
+        .map(|e| {
+            (
+                e.id,
+                e.declaration.node,
+                e.declaration.symbol,
+                e.declaration.scope,
+                e.declaration.flags,
+            )
+        })
+        .collect();
+    let unchecked_decls: Vec<_> = unchecked
+        .iter_declarations()
+        .map(|e| {
+            (
+                e.id,
+                e.declaration.node,
+                e.declaration.symbol,
+                e.declaration.scope,
+                e.declaration.flags,
+            )
+        })
+        .collect();
+    assert_eq!(checked_decls, unchecked_decls);
+
+    let checked_refs: Vec<_> = checked
+        .iter_references()
+        .map(|e| {
+            (
+                e.id,
+                e.reference.node,
+                e.reference.name,
+                e.reference.scope,
+                e.reference.flags,
+                e.reference.symbol,
+            )
+        })
+        .collect();
+    let unchecked_refs: Vec<_> = unchecked
+        .iter_references()
+        .map(|e| {
+            (
+                e.id,
+                e.reference.node,
+                e.reference.name,
+                e.reference.scope,
+                e.reference.flags,
+                e.reference.symbol,
+            )
+        })
+        .collect();
+    assert_eq!(checked_refs, unchecked_refs);
+
+    let checked_jsx: Vec<_> = checked
+        .jsx_usages()
+        .iter()
+        .map(|u| (u.node, u.scope, u.is_fragment))
+        .collect();
+    let unchecked_jsx: Vec<_> = unchecked
+        .jsx_usages()
+        .iter()
+        .map(|u| (u.node, u.scope, u.is_fragment))
+        .collect();
+    assert_eq!(checked_jsx, unchecked_jsx);
+
+    for entry in checked.iter_scopes() {
+        let mut checked_hoisting: Vec<_> = checked.hoisting_declarations(entry.id).collect();
+        let mut unchecked_hoisting: Vec<_> = unchecked.hoisting_declarations(entry.id).collect();
+        checked_hoisting.sort_unstable();
+        unchecked_hoisting.sort_unstable();
+        assert_eq!(checked_hoisting, unchecked_hoisting);
+    }
+
+    for entry in checked.iter_symbols() {
+        let mut checked_linked: Vec<_> = checked.linked_symbols(entry.id).collect();
+        let mut unchecked_linked: Vec<_> = unchecked.linked_symbols(entry.id).collect();
+        checked_linked.sort_unstable();
+        unchecked_linked.sort_unstable();
+        assert_eq!(checked_linked, unchecked_linked);
+    }
 }
 
 // The iterators and ID-based accessors expose the same records.

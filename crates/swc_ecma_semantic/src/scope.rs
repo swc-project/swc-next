@@ -138,7 +138,7 @@ impl<'a> ScopeTree<'a> {
             tree.get_utf8(directive.value(tree)) == "use strict"
         });
         let allocator = tree.allocator();
-        let estimated_scopes = 16usize.max(tree.node_count() / 16);
+        let estimated_scopes = (tree.node_count() / 16).max(2);
         let mut scopes = Self {
             list: ArenaIndexVec::with_capacity_in(estimated_scopes, allocator),
         };
