@@ -536,7 +536,7 @@ if (!nativeBinding || forceWasi) {
   }
   if (!nativeBinding || forceWasi) {
     try {
-      wasiBinding = require('@swc-next/core-binding-wasm')
+      wasiBinding = require('@swc-next/core-wasm/binding')
       nativeBinding = wasiBinding
     } catch (err) {
       if (forceWasi) {

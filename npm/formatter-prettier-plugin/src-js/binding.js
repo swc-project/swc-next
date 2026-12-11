@@ -536,7 +536,7 @@ if (!nativeBinding || forceWasi) {
   }
   if (!nativeBinding || forceWasi) {
     try {
-      wasiBinding = require('@swc-next/formatter-prettier-plugin-binding-wasm')
+      wasiBinding = require('@swc-next/formatter-prettier-plugin-wasm/binding')
       nativeBinding = wasiBinding
     } catch (err) {
       if (forceWasi) {

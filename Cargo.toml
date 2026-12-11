@@ -1,5 +1,4 @@
 [workspace]
-exclude = ["npm/core-browser"]
 members = [
     "crates/*",
     "npm/*",

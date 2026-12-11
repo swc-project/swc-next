@@ -5,7 +5,7 @@ description: generateSync AST inputs, formatting options, and output.
 
 # Generator
 
-`generateSync` generates source text from a program AST. It is exported by `@swc-next/core`, `@swc-next/generator`, and the initialized `@swc-next/core-browser` package.
+`generateSync` generates source text from a program AST. It is exported by `@swc-next/core`, `@swc-next/generator`, and their WebAssembly packages `@swc-next/core-wasm` and `@swc-next/generator-wasm`.
 
 ## Signature and inputs
 
