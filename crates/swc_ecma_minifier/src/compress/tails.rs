@@ -758,7 +758,7 @@ pub(super) fn merge_switch_cases(
     }
 }
 
-fn is_unlabeled_break(ast: &Ast<'_>, statement: Stmt) -> bool {
+pub(super) fn is_unlabeled_break(ast: &Ast<'_>, statement: Stmt) -> bool {
     matches!(
         ast.stmt_data(statement),
         StmtData::BreakStatement(statement) if statement.label(ast).is_none()
