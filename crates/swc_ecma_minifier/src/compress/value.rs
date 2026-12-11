@@ -166,7 +166,20 @@ impl<'a> Value<'a> {
             BinaryOperator::Add
                 if matches!(left, Self::String(_)) || matches!(right, Self::String(_)) =>
             {
-                let mut text = Wtf8Buf::new();
+                if let (Self::String(l), Self::String(r)) = (left, right) {
+                    if l.is_empty() {
+                        return Some(Self::String(r));
+                    }
+                    if r.is_empty() {
+                        return Some(Self::String(l));
+                    }
+                }
+                let cap = match (left, right) {
+                    (Self::String(l), Self::String(r)) => l.len() + r.len(),
+                    (Self::String(s), _) | (_, Self::String(s)) => s.len() + 24,
+                    _ => 0,
+                };
+                let mut text = Wtf8Buf::with_capacity(cap);
                 left.push_string(&mut text)?;
                 right.push_string(&mut text)?;
                 let text: &Wtf8 = &text;

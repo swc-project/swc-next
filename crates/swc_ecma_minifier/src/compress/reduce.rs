@@ -21,6 +21,10 @@
 use std::cell::RefCell;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use swc_next_allocator::{
+    CloneIn,
+    wtf8::{Wtf8, Wtf8Buf},
+};
 use swc_next_ecma_ast::{
     ArgumentData, ArrayPattern, ArrowFunctionBodyData, ArrowFunctionExpression,
     AssignmentExpression, AssignmentOperator, AssignmentPattern, AssignmentTargetData, Ast,
@@ -5497,6 +5501,18 @@ impl Reduction {
                 if matches!(operator, BinaryOperator::In | BinaryOperator::Instanceof) {
                     Eval::Never
                 } else if options.evaluate {
+                    if operator == BinaryOperator::Add
+                        && let ExprData::BinaryExpression(left_bin) =
+                            ast.expr_data(skip_parentheses(ast, binary.left(ast)))
+                        && left_bin.operator(ast) == BinaryOperator::Add
+                    {
+                        return self.eval_add_chain::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                            ast,
+                            context,
+                            declarations,
+                            binary,
+                        );
+                    }
                     match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
                         ast,
                         context,
@@ -5764,6 +5780,20 @@ impl Reduction {
                 if matches!(operator, BinaryOperator::In | BinaryOperator::Instanceof) {
                     None
                 } else if options.evaluate {
+                    if operator == BinaryOperator::Add
+                        && let ExprData::BinaryExpression(left_bin) =
+                            ast.expr_data(skip_parentheses(ast, binary.left(ast)))
+                        && left_bin.operator(ast) == BinaryOperator::Add
+                    {
+                        return self.constant_with_add_chain(
+                            ast,
+                            context,
+                            declarations,
+                            binary,
+                            params,
+                            depth,
+                        );
+                    }
                     let left = self.constant_with(
                         ast,
                         context,
@@ -5855,6 +5885,156 @@ impl Reduction {
                 self.constant_with(ast, context, declarations, last, params, depth)
             }
             _ => None,
+        }
+    }
+
+    /// Evaluates a left-nested `Add` chain iteratively so long string
+    /// concatenations run in linear time instead of reallocating and copying
+    /// the growing prefix at every binary operator.
+    fn eval_add_chain<'a, const CALL_MAY_BECOME_CONSTANT: bool, const ALLOW_IIFE_PARAMS: bool>(
+        &self,
+        ast: &Ast<'a>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        binary: BinaryExpression,
+    ) -> Eval<'a> {
+        let mut operands = Vec::with_capacity(8);
+        operands.push(binary.right(ast));
+        let mut cur = binary.left(ast);
+        loop {
+            let inner = skip_parentheses(ast, cur);
+            if let ExprData::BinaryExpression(next) = ast.expr_data(inner)
+                && next.operator(ast) == BinaryOperator::Add
+            {
+                operands.push(next.right(ast));
+                cur = next.left(ast);
+            } else {
+                operands.push(inner);
+                break;
+            }
+        }
+        enum Acc<'a> {
+            Empty,
+            Value(Value<'a>),
+            Str(Wtf8Buf),
+            Pending,
+        }
+        let mut acc = Acc::Empty;
+        for operand in operands.into_iter().rev() {
+            match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                ast,
+                context,
+                declarations,
+                operand,
+            ) {
+                Eval::Never => return Eval::Never,
+                Eval::Pending => acc = Acc::Pending,
+                Eval::Constant(rhs) => match acc {
+                    Acc::Empty => acc = Acc::Value(rhs),
+                    Acc::Pending => {}
+                    Acc::Str(ref mut buf) => {
+                        if rhs.push_string(buf).is_none() {
+                            return Eval::Never;
+                        }
+                    }
+                    Acc::Value(lhs) => {
+                        if matches!(lhs, Value::String(_)) || matches!(rhs, Value::String(_)) {
+                            let cap = match (lhs, rhs) {
+                                (Value::String(l), Value::String(r)) => l.len() + r.len(),
+                                (Value::String(s), _) | (_, Value::String(s)) => s.len() + 24,
+                                _ => 0,
+                            };
+                            let mut buf = Wtf8Buf::with_capacity(cap);
+                            if lhs.push_string(&mut buf).is_none()
+                                || rhs.push_string(&mut buf).is_none()
+                            {
+                                return Eval::Never;
+                            }
+                            acc = Acc::Str(buf);
+                        } else if let Some(val) = Value::binary(ast, BinaryOperator::Add, lhs, rhs)
+                        {
+                            acc = Acc::Value(val);
+                        } else {
+                            return Eval::Never;
+                        }
+                    }
+                },
+            }
+        }
+        match acc {
+            Acc::Value(value) => Eval::Constant(value),
+            Acc::Str(buf) => {
+                let text: &Wtf8 = &buf;
+                Eval::Constant(Value::String(text.clone_in(ast.allocator())))
+            }
+            Acc::Pending => Eval::Pending,
+            Acc::Empty => Eval::Never,
+        }
+    }
+
+    /// Evaluates a left-nested `Add` chain iteratively for `constant_with`,
+    /// accumulating string concatenations into a single `Wtf8Buf`.
+    fn constant_with_add_chain<'a>(
+        &self,
+        ast: &Ast<'a>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        binary: BinaryExpression,
+        params: Option<&FxHashMap<SymbolId, Value<'a>>>,
+        depth: u8,
+    ) -> Option<Value<'a>> {
+        let mut operands = Vec::with_capacity(8);
+        operands.push(binary.right(ast));
+        let mut cur = binary.left(ast);
+        loop {
+            let inner = skip_parentheses(ast, cur);
+            if let ExprData::BinaryExpression(next) = ast.expr_data(inner)
+                && next.operator(ast) == BinaryOperator::Add
+            {
+                operands.push(next.right(ast));
+                cur = next.left(ast);
+            } else {
+                operands.push(inner);
+                break;
+            }
+        }
+        enum Acc<'a> {
+            Empty,
+            Value(Value<'a>),
+            Str(Wtf8Buf),
+        }
+        let mut acc = Acc::Empty;
+        for operand in operands.into_iter().rev() {
+            let rhs = self.constant_with(ast, context, declarations, operand, params, depth)?;
+            match acc {
+                Acc::Empty => acc = Acc::Value(rhs),
+                Acc::Str(ref mut buf) => {
+                    rhs.push_string(buf)?;
+                }
+                Acc::Value(lhs) => {
+                    if matches!(lhs, Value::String(_)) || matches!(rhs, Value::String(_)) {
+                        let cap = match (lhs, rhs) {
+                            (Value::String(l), Value::String(r)) => l.len() + r.len(),
+                            (Value::String(s), _) | (_, Value::String(s)) => s.len() + 24,
+                            _ => 0,
+                        };
+                        let mut buf = Wtf8Buf::with_capacity(cap);
+                        lhs.push_string(&mut buf)?;
+                        rhs.push_string(&mut buf)?;
+                        acc = Acc::Str(buf);
+                    } else {
+                        acc = Acc::Value(Value::binary(ast, BinaryOperator::Add, lhs, rhs)?);
+                    }
+                }
+            }
+        }
+        match acc {
+            Acc::Value(value) => Some(value),
+            Acc::Str(buf) => {
+                let text: &Wtf8 = &buf;
+                Some(Value::String(text.clone_in(ast.allocator())))
+            }
+            Acc::Empty => None,
         }
     }
 }

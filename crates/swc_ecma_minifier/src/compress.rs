@@ -3389,6 +3389,83 @@ impl Compressor {
         self.value_expr(ast, span, value)
     }
 
+    /// Folds a left-nested chain of 3 or more string literal additions in a
+    /// single linear pass when all operands avoid mixed quote styles, so long
+    /// multiline string concatenations do not allocate and copy quadratically.
+    fn try_fold_string_literal_add_chain(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        binary: BinaryExpression,
+    ) -> Option<Expr> {
+        let ExprData::StringLiteral(last_lit) =
+            ast.expr_data(skip_parentheses(ast, binary.right(ast)))
+        else {
+            return None;
+        };
+        let ExprData::BinaryExpression(mut cur) =
+            ast.expr_data(skip_parentheses(ast, binary.left(ast)))
+        else {
+            return None;
+        };
+        if cur.operator(ast) != BinaryOperator::Add {
+            return None;
+        }
+        let last_val = last_lit.value(ast);
+        let last_bytes = ast.get_wtf8(last_val).as_bytes();
+        let mut has_dq = last_bytes.contains(&b'"');
+        let mut has_sq = last_bytes.contains(&b'\'');
+        if has_dq && has_sq {
+            return None;
+        }
+        let mut total_len = last_bytes.len();
+        let mut parts = Vec::with_capacity(8);
+        parts.push(last_val);
+        loop {
+            let ExprData::StringLiteral(rhs_lit) =
+                ast.expr_data(skip_parentheses(ast, cur.right(ast)))
+            else {
+                return None;
+            };
+            let rhs_val = rhs_lit.value(ast);
+            let rhs_bytes = ast.get_wtf8(rhs_val).as_bytes();
+            has_dq |= rhs_bytes.contains(&b'"');
+            has_sq |= rhs_bytes.contains(&b'\'');
+            if has_dq && has_sq {
+                return None;
+            }
+            total_len += rhs_bytes.len();
+            parts.push(rhs_val);
+            let left = skip_parentheses(ast, cur.left(ast));
+            match ast.expr_data(left) {
+                ExprData::BinaryExpression(next) if next.operator(ast) == BinaryOperator::Add => {
+                    cur = next;
+                }
+                ExprData::StringLiteral(first_lit) => {
+                    let first_val = first_lit.value(ast);
+                    let first_bytes = ast.get_wtf8(first_val).as_bytes();
+                    has_dq |= first_bytes.contains(&b'"');
+                    has_sq |= first_bytes.contains(&b'\'');
+                    if has_dq && has_sq {
+                        return None;
+                    }
+                    total_len += first_bytes.len();
+                    parts.push(first_val);
+                    break;
+                }
+                _ => return None,
+            }
+        }
+        let mut buf = Wtf8Buf::with_capacity(total_len);
+        for val in parts.into_iter().rev() {
+            buf.push_wtf8(ast.get_wtf8(val));
+        }
+        let span = node.span(ast);
+        let value = ast.add_wtf8(&buf);
+        let raw = ast.empty_utf8();
+        Some(Expr::StringLiteral(ast.string_literal(span, value, raw)))
+    }
+
     /// Folds a binary expression whose operands are constant, or merges
     /// adjacent string constants across an addition chain.
     fn fold_binary(&self, ast: &mut Ast<'_>, node: Expr, binary: BinaryExpression) -> Option<Expr> {
@@ -5056,6 +5133,13 @@ impl Compressor {
                 None
             }
             ExprData::BinaryExpression(binary) => {
+                let operator = binary.operator(ast);
+                if self.options.evaluate
+                    && operator == BinaryOperator::Add
+                    && let Some(folded) = self.try_fold_string_literal_add_chain(ast, node, binary)
+                {
+                    return Some(folded);
+                }
                 let left = binary.left(ast);
                 if let Some(replacement) = self.traverse_expr(ast, left) {
                     binary.set_left(ast, replacement);
@@ -5064,7 +5148,6 @@ impl Compressor {
                 if let Some(replacement) = self.traverse_expr(ast, right) {
                     binary.set_right(ast, replacement);
                 }
-                let operator = binary.operator(ast);
                 if !self.candidates.property_renames.is_empty()
                     && operator == BinaryOperator::In
                     && !self
