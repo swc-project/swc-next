@@ -97,6 +97,24 @@ jobs:
           ${{ matrix.target == 's390x' && 'cross' || 'cargo' }} test --workspace --locked
           ${{ matrix.target == 's390x' && '--target s390x-unknown-linux-gnu --exclude testsuite' || '' }}
 
+  wasm-plugin:
+    name: Wasm plugin
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2v1
+        with:
+          target: wasm32-unknown-unknown
+          rustflags: "" # Use the workspace's target-specific flags.
+      - name: Verify bundled AST provider
+        run: |
+          cargo run --locked -p ast_tools
+          git diff --exit-code -- crates/swc/src/js/wasm_plugin/prebuilt
+      - name: Run Wasm plugin tests
+        run: cargo test --locked -p swc_next -p swc_next_ecma_ast --features swc_next/wasm_plugin
+      - name: Check the Wasm plugin SDK
+        run: cargo check --locked -p swc_next_ecma_ast_plugin --target wasm32-unknown-unknown
+
   wasm-build:
     name: Build WebAssembly bindings
     runs-on: ubuntu-latest
