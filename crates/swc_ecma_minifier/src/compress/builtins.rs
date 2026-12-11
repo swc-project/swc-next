@@ -21,31 +21,39 @@ use super::{
     value::skip_parentheses,
 };
 
-/// Global constructors that create the same object whether they are called
-/// with or without `new`: when `NewTarget` is undefined, each uses the
-/// active function instead. `RegExp` is the exception for one argument,
-/// see `regexp_arguments`.
-pub(super) const CONSTRUCTORS: [&[u8]; 12] = [
-    b"Object",
-    b"Array",
-    b"Function",
-    b"Error",
-    b"AggregateError",
-    b"EvalError",
-    b"RangeError",
-    b"ReferenceError",
-    b"SyntaxError",
-    b"TypeError",
-    b"URIError",
-    b"RegExp",
-];
+/// Returns the index of `name` if it is a global constructor that creates the
+/// same object whether called with or without `new`: when `NewTarget` is
+/// undefined, each uses the active function instead. `RegExp` is the exception
+/// for one argument; see `regexp_arguments`.
+#[inline]
+pub(super) fn constructor_index(name: &[u8]) -> Option<usize> {
+    let first = *name.first()?;
+    if !(b'A'..=b'U').contains(&first) {
+        return None;
+    }
+    Some(match name {
+        b"Object" => 0,
+        b"Array" => 1,
+        b"Function" => 2,
+        b"Error" => 3,
+        b"AggregateError" => 4,
+        b"EvalError" => 5,
+        b"RangeError" => 6,
+        b"ReferenceError" => 7,
+        b"SyntaxError" => 8,
+        b"TypeError" => 9,
+        b"URIError" => 10,
+        b"RegExp" => REGEXP,
+        _ => return None,
+    })
+}
 
-/// The index of `RegExp` in `CONSTRUCTORS`.
+/// The index of `RegExp` in [`constructor_index`].
 pub(super) const REGEXP: usize = 11;
 
 impl Compressor {
     /// Rewrites `new Error(a)` as `Error(a)` when `Error` is an unshadowed
-    /// global constructor from `CONSTRUCTORS`.
+    /// global constructor from [`constructor_index`].
     pub(super) fn drop_new(
         &self,
         ast: &mut Ast<'_>,
