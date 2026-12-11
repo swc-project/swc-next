@@ -2203,6 +2203,25 @@ impl Compressor {
 /// the start of the statement or item that the move removes. The code
 /// generator prints each comment before the first node that starts after
 /// it, so these comments would print in front of the target.
+#[inline]
+fn is_whitespace_gap(source: &str, start: usize, end: usize) -> bool {
+    let Some(bytes) = source.as_bytes().get(start..end) else {
+        return false;
+    };
+    for &b in bytes {
+        if b < 128 {
+            if !matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c) {
+                return false;
+            }
+        } else {
+            return source
+                .get(start..end)
+                .is_some_and(|gap| gap.chars().all(char::is_whitespace));
+        }
+    }
+    true
+}
+
 fn has_comments(ast: &Ast<'_>, span: Span, start: u32) -> bool {
     let comments = ast.comments();
     if comments.is_empty() {
@@ -2216,14 +2235,25 @@ fn has_comments(ast: &Ast<'_>, span: Span, start: u32) -> bool {
         return true;
     }
     // The comments directly before `start`, with only white space between.
+    let before_end = if start <= span.start {
+        if first == 0 {
+            return false;
+        }
+        if comments[first - 1].span.end <= start {
+            first
+        } else {
+            comments[..first].partition_point(|comment| comment.span.end <= start)
+        }
+    } else {
+        comments.partition_point(|comment| comment.span.end <= start)
+    };
+    if before_end == 0 {
+        return false;
+    }
     let source = ast.source();
     let mut end = start;
-    for comment in comments[..comments.partition_point(|comment| comment.span.end <= start)]
-        .iter()
-        .rev()
-    {
-        let gap = source.get(comment.span.end as usize..end as usize);
-        if !gap.is_some_and(|gap| gap.chars().all(char::is_whitespace)) {
+    for comment in comments[..before_end].iter().rev() {
+        if !is_whitespace_gap(source, comment.span.end as usize, end as usize) {
             break;
         }
         if comment.kind == CommentKind::Block
