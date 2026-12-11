@@ -1,4 +1,4 @@
-use swc_next_ecma_ast::{wasm_plugin::storage, *};
+use swc_next_ecma_ast::{ffi::raw as storage, *};
 pub(crate) fn walk(ast: &Ast<'_>, visit: &mut impl FnMut(NodeKind, NodeId)) {
     /// Dispatch on concrete nodes so each edge uses the same recursive loop.
     #[inline(never)]
@@ -1059,5 +1059,5 @@ pub(crate) fn walk(ast: &Ast<'_>, visit: &mut impl FnMut(NodeKind, NodeId)) {
             }
         }
     }
-    walk(ast, storage::root(ast), visit);
+    walk(ast, storage::root(ast).expect("AST has no root"), visit);
 }

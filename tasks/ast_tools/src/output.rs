@@ -52,7 +52,7 @@ impl From<RustOutput> for RawOutput {
     }
 }
 
-fn rust_fmt(source_text: &str) -> String {
+pub(crate) fn rust_fmt(source_text: &str) -> String {
     let mut rustfmt = Command::new("rustfmt")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

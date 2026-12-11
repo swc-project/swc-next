@@ -1,4 +1,4 @@
-use swc_next_ecma_ast_plugin::{
+use swc_next_ecma_ast::{
     Ast, AstCtx, AstUtf8, BindingIdentifier, IdentifierName, IdentifierReference, JsxAttributeItem,
     JsxAttributeItemData, JsxAttributeNameData, JsxOpeningElement, LabelIdentifier, VisitMut,
     VisitMutWith,
@@ -9,28 +9,28 @@ use swc_next_ecma_ast_plugin::{
     not(feature = "react-remove-properties"),
     not(feature = "provider-walker")
 ))]
-swc_next_ecma_ast_plugin::wasm_plugin!(rename);
+swc_next_ecma_ast::wasm_plugin!(rename);
 
 #[cfg(all(
     target_arch = "wasm32",
     not(feature = "react-remove-properties"),
     feature = "provider-walker"
 ))]
-swc_next_ecma_ast_plugin::wasm_plugin!(walk_rename);
+swc_next_ecma_ast::wasm_plugin!(walk_rename);
 
 #[cfg(all(
     target_arch = "wasm32",
     feature = "react-remove-properties",
     not(feature = "provider-walker")
 ))]
-swc_next_ecma_ast_plugin::wasm_plugin!(remove_react_properties);
+swc_next_ecma_ast::wasm_plugin!(remove_react_properties);
 
 #[cfg(all(
     target_arch = "wasm32",
     feature = "react-remove-properties",
     feature = "provider-walker"
 ))]
-swc_next_ecma_ast_plugin::wasm_plugin!(walk_remove_react_properties);
+swc_next_ecma_ast::wasm_plugin!(walk_remove_react_properties);
 
 pub fn rename(ctx: &mut AstCtx<'_>) {
     let program = ctx.root_program();
@@ -83,7 +83,7 @@ impl<'ast> VisitMut<'ast> for Renamer<'_, 'ast> {
     not(feature = "react-remove-properties")
 ))]
 fn walk_rename(ctx: &mut AstCtx<'_>) {
-    use swc_next_ecma_ast_plugin::{AstNode, NodeKind};
+    use swc_next_ecma_ast::{AstNode, NodeKind};
 
     const KINDS: [NodeKind; 4] = [
         NodeKind::BindingIdentifier,
@@ -136,7 +136,7 @@ struct PropertyRemover<'a, 'ast> {
     feature = "react-remove-properties"
 ))]
 fn walk_remove_react_properties(ctx: &mut AstCtx<'_>) {
-    use swc_next_ecma_ast_plugin::{AstNode, NodeKind};
+    use swc_next_ecma_ast::{AstNode, NodeKind};
 
     // SAFETY: The visitor retains valid handles and only edits attribute lists.
     let ast = unsafe { ctx.ast_mut() };

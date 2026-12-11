@@ -90,8 +90,9 @@ node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plu
   ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm
 ```
 
-The AST provider is bundled into `swc_next`; `cargo run -p ast_tools` regenerates
-`crates/swc/src/js/wasm_plugin/prebuilt/provider.wasm`.
+The AST provider is bundled into `swc_next`. Regenerate it with
+`cargo run --locked -p ast_tools` in a separate invocation from the guest
+build. The generator builds the provider with the default native AST backend.
 
 The Wasm worker reuses the guest AST allocator across inputs. The native path
 creates a fresh allocator for each input. Building the guest with

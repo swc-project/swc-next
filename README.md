@@ -53,9 +53,10 @@ See the [project roadmap](https://github.com/swc-project/swc-next/issues/181) fo
 See the [Flattening AST design](https://next.swc.rs/architecture/flat-ast) and other documents.
 
 The Rust API supports trusted Rust Wasm transforms through the `wasm_plugin`
-feature. Plugins use `swc_next_ecma_ast_plugin` to access the AST held by a
-separate Wasm module. The runtime compiles both modules together using a
-shared linear memory. See the
+feature on `swc_next`. Plugins enable `wasm_plugin` on `swc_next_ecma_ast` and
+use the guest-backed API at the crate root when built for Wasm. Build the
+provider in a separate Cargo invocation with its native AST backend. The
+runtime links the Wasm modules using shared linear memory. See the
 [runtime Rust docs](crates/swc/src/js/wasm_plugin.rs) for the entry points.
 
 ## Compatibility

@@ -111,7 +111,7 @@ pub fn generate_u32_to_field(field_ty: &AstType, schema: &Schema) -> TokenStream
         AstType::Struct(_) | AstType::Enum(_) => {
             let field_inner_ty = field_ty.repr_ident(schema);
             quote! {
-                unsafe { #field_inner_ty(__private::node_id_from_raw(raw)) }
+                #field_inner_ty(NodeId::new(raw))
             }
         }
         AstType::Option(ast_option) => {
@@ -119,9 +119,7 @@ pub fn generate_u32_to_field(field_ty: &AstType, schema: &Schema) -> TokenStream
             let field_inner_ident = inner_ty.repr_ident(schema);
             match inner_ty {
                 AstType::Struct(_) | AstType::Enum(_) => quote! {
-                    (raw != u32::MAX).then(|| unsafe {
-                        #field_inner_ident(__private::node_id_from_raw(raw))
-                    })
+                    (raw != u32::MAX).then(|| #field_inner_ident(NodeId::new(raw)))
                 },
                 AstType::Primitive(primitive)
                     if matches!(primitive.name, "ScopeId" | "SymbolId") =>
@@ -290,7 +288,7 @@ pub fn generate_extra_data_to_field(
     match field_ty {
         AstType::Struct(_) | AstType::Enum(_) => {
             let ty = field_ty.repr_ident(schema);
-            quote!(unsafe { #ty(__private::node_id_from_raw((#data).node_id.raw())) })
+            quote!(#ty(NodeId::new((#data).node_id.raw())))
         }
         AstType::SubRange(_) => quote!((#data).sub_range.rebrand()),
         AstType::Option(option) => match &schema.types[option.inner_type_id] {
@@ -298,7 +296,7 @@ pub fn generate_extra_data_to_field(
                 let ty = schema.types[option.inner_type_id].repr_ident(schema);
                 quote! {{
                     let raw = (#data).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { #ty(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| #ty(NodeId::new(raw)))
                 }}
             }
             AstType::Primitive(primitive) if primitive.name == "AstUtf8" => quote! {{

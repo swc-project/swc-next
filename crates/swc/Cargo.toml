@@ -26,12 +26,13 @@ wasm_plugin       = [
     "dep:wasmparser",
     "dep:wasmtime",
     "dep:sha2",
-    "swc_next_ecma_ast/wasm_plugin",
+    "dep:swc_next_ecma_ast_provider",
 ]
 
 [target.'cfg(all(not(target_family = "wasm"), target_endian = "little"))'.dependencies]
 anyhow       = { workspace = true, optional = true }
 sha2         = { workspace = true, optional = true }
+swc_next_ecma_ast_provider = { workspace = true, optional = true }
 wasm-encoder = { workspace = true, optional = true }
 wasmparser   = { workspace = true, optional = true }
 wasmtime     = { workspace = true, optional = true }

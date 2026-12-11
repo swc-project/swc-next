@@ -1,3 +1,10 @@
+#[cfg(all(
+    target_arch = "wasm32",
+    feature = "wasm_plugin",
+    feature = "internal_raw_ast"
+))]
+compile_error!("build the Wasm plugin guest and AST provider in separate Cargo invocations");
+
 mod assert_layout;
 mod ast;
 mod ast_ctx;
@@ -5,8 +12,12 @@ pub mod brand;
 mod comment;
 mod derive;
 mod diagnostic;
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 pub mod ffi;
-#[cfg(feature = "internal_ffi2")]
+#[cfg(all(
+    feature = "internal_ffi2",
+    not(all(target_arch = "wasm32", feature = "wasm_plugin"))
+))]
 #[doc(hidden)]
 pub mod ffi2;
 mod node_id;
@@ -14,20 +25,30 @@ mod semantic;
 mod strings;
 mod syntax;
 mod visit;
-#[cfg(all(feature = "wasm_plugin", target_endian = "little"))]
+#[cfg(feature = "wasm_plugin")]
 pub mod wasm_plugin;
+#[cfg(all(target_arch = "wasm32", feature = "wasm_plugin"))]
+pub use wasm_plugin::backend::Ast;
 
 mod generated {
+    #[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
     mod ast_builder;
     mod ast_clone_in;
     pub mod ast_node;
+    #[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
     pub(crate) mod ast_payload;
+    #[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
     mod ast_property;
+    mod ast_variants;
     pub(crate) mod ast_visitor;
 }
 
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 use generated::ast_payload::NodePayload;
-use node_id::{ExtraData, ExtraDataUnit, SubRangeNode};
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
+use node_id::SubRangeNode;
+use node_id::{ExtraData, ExtraDataUnit};
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 use swc_next_allocator::{
     Allocator, IndexSlice,
     hash_map::HashMap as ArenaHashMap,
@@ -51,7 +72,7 @@ pub use visit::{TraverseAction, TraverseCtx, TraverseMutCtx};
 pub mod __private {
     use crate::NodeId;
 
-    /// Reconstructs a branded node index from AST storage or the Wasm ABI.
+    /// Reconstructs a branded node index from raw storage.
     ///
     /// # Safety
     ///
@@ -62,10 +83,13 @@ pub mod __private {
     }
 }
 
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 use std::marker::PhantomData;
 
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 use swc_next_allocator::vec::multi_index_vec;
 
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 use crate::strings::StringPool;
 
 /// Flat arena-backed AST parameterized by an invariant brand `B` (defaulting to
@@ -91,6 +115,7 @@ use crate::strings::StringPool;
 ///   edge reachable from the root (including across unwinds).
 /// - Handles invalidated by replacement or truncation are never reused, even if
 ///   their indices are reallocated.
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 pub struct Ast<'a, B = brand::Brand<'static>> {
     allocator: &'a Allocator,
 
@@ -114,6 +139,7 @@ pub struct Ast<'a, B = brand::Brand<'static>> {
     _brand: PhantomData<fn(B) -> B>,
 }
 
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 multi_index_vec! {
     /// Arena-backed structure-of-arrays storage for flattening AST nodes.
     pub(crate) struct NodeData<'a, NodeId> {
@@ -124,12 +150,7 @@ multi_index_vec! {
     }
 }
 
-/// Byte offset of the out-of-line extra-data start in a partial node payload.
-///
-/// `ast_tools` places `extra_data_start` at `PAYLOAD_SIZE - 4` and asserts this
-/// offset in every generated partial payload layout.
-const EXTRA_START_OFFSET: usize = 4;
-
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 impl<'a, B> Ast<'a, B> {
     #[inline]
     fn root_node_id(&self) -> NodeId<B> {
@@ -345,19 +366,43 @@ impl<'a, B> Ast<'a, B> {
         *self.nodes.span(node_id.into_raw())
     }
 
-    #[inline]
+    #[inline(always)]
     unsafe fn node_kind_unchecked(&self, node: NodeId<B>) -> NodeKind {
         unsafe { *self.nodes.kind_unchecked(node.into_raw()) }
     }
 
-    #[inline]
+    #[inline(always)]
     unsafe fn span_unchecked(&self, node: NodeId<B>) -> Span {
         unsafe { *self.nodes.span_unchecked(node.into_raw()) }
     }
 
-    #[inline]
+    #[inline(always)]
     unsafe fn set_span_unchecked(&mut self, node: NodeId<B>, span: Span) {
         unsafe { *self.nodes.span_mut_unchecked(node.into_raw()) = span }
+    }
+
+    /// # Safety
+    ///
+    /// The live node must have a partial payload.
+    #[inline(always)]
+    unsafe fn extra_data_start(&self, node: NodeId<B>) -> ExtraDataId {
+        // Every generated partial payload stores its extra-data start at byte 4.
+        const EXTRA_START_OFFSET: usize = 4;
+        unsafe {
+            let payload = &self.nodes.data_unchecked(node.into_raw()).raw;
+            ExtraDataId::from_raw(
+                payload
+                    .as_ptr()
+                    .add(EXTRA_START_OFFSET)
+                    .cast::<u32>()
+                    .read(),
+            )
+        }
+    }
+
+    #[inline(always)]
+    unsafe fn read_extra_unit(&self, offset: ExtraDataId) -> ExtraDataUnit {
+        unsafe { *self.extra_data.get_unchecked(offset) }
     }
 
     #[inline]
@@ -371,6 +416,7 @@ impl<'a, B> Ast<'a, B> {
     }
 }
 
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 impl<'a> Ast<'a, brand::Brand<'static>> {
     /// Replace `old`'s node data with `new`'s while preserving `old`'s node ID.
     ///
@@ -429,6 +475,7 @@ impl<'a> Ast<'a, brand::Brand<'static>> {
 }
 
 #[doc(hidden)]
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 impl<'a> Ast<'a, brand::Brand<'static>> {
     /// Create a flattening AST backed by `source` and `allocator`.
     ///
@@ -561,6 +608,7 @@ impl<'a> Ast<'a, brand::Brand<'static>> {
 }
 
 #[doc(hidden)]
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 impl<'a, B> Ast<'a, B> {
     #[inline]
     pub fn set_source_metadata(&mut self, source_type: SourceType, lang: Lang) {
@@ -600,40 +648,8 @@ impl<'a, B> Ast<'a, B> {
 }
 
 #[doc(hidden)]
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 impl<B> Ast<'_, B> {
-    /// Returns the start of `node`'s out-of-line extra data.
-    ///
-    /// # Safety
-    ///
-    /// `node` must be a live node whose payload stores extra data.
-    #[inline]
-    unsafe fn extra_data_start(&self, node: NodeId<B>) -> ExtraDataId {
-        // SAFETY: Partial payloads place `extra_data_start` at the same
-        // four-byte aligned offset.
-        unsafe {
-            let payload = self.nodes.data_unchecked(node.into_raw()).raw;
-            ExtraDataId::from_raw(
-                payload
-                    .as_ptr()
-                    .add(EXTRA_START_OFFSET)
-                    .cast::<u32>()
-                    .read(),
-            )
-        }
-    }
-
-    /// Reads one extra-data unit.
-    ///
-    /// # Safety
-    ///
-    /// `offset` must identify an initialized unit.
-    #[inline]
-    unsafe fn read_extra_unit(&self, offset: ExtraDataId) -> ExtraDataUnit {
-        debug_assert!(offset.index() < self.extra_data.len());
-        // SAFETY: The caller guarantees the unit is initialized.
-        unsafe { *self.extra_data.get_unchecked(offset) }
-    }
-
     /// Reads a two-unit value whose schema determines its active union field.
     ///
     /// # Safety

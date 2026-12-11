@@ -243,7 +243,6 @@ dependencies = [
  "swc_next",
  "swc_next_allocator",
  "swc_next_ecma_ast",
- "swc_next_ecma_ast_plugin",
  "swc_next_ecma_codegen",
  "swc_next_ecma_parser",
 ]
@@ -4181,6 +4180,7 @@ dependencies = [
  "swc_next_allocator",
  "swc_next_bridge",
  "swc_next_ecma_ast",
+ "swc_next_ecma_ast_provider",
  "swc_next_ecma_codegen",
  "swc_next_ecma_minifier",
  "swc_next_ecma_parser",
@@ -4271,17 +4271,6 @@ dependencies = [
  "swc_next_allocator",
  "swc_next_ast_macros",
  "unicode-id-start",
-]
-
-[[package]]
-name = "swc_next_ecma_ast_plugin"
-version = "0.11.0"
-dependencies = [
- "cow-utils",
- "num-bigint 0.5.1",
- "swc_next_allocator",
- "swc_next_ast_macros",
- "swc_next_ecma_ast",
 ]
 
 [[package]]

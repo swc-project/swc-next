@@ -315,7 +315,7 @@ impl<'a, B> Ast<'a, B> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(all(target_arch = "wasm32", feature = "wasm_plugin"))))]
 mod tests {
     use swc_next_allocator::Allocator;
 

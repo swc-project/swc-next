@@ -1,12 +1,7 @@
 #![allow(unused, clippy::useless_conversion, clippy::single_match)]
-#[doc(hidden)]
-#[macro_export]
-#[rustfmt::skip]
-macro_rules! define_ast_visitors {
-    ($ast:ident) => {
-use $ast::brand::Brand;
-use $ast::visit::{TraverseCtx, TraverseMutCtx, WalkMut, traverse_mut_slot};
-use $ast::*;
+use crate::brand::Brand;
+use crate::visit::{TraverseCtx, TraverseMutCtx, WalkMut, traverse_mut_slot};
+use crate::*;
 use swc_next_allocator::Idx;
 pub trait Visit<'a, B = Brand<'static>> {
     /// Whether default visitor methods traverse pure TypeScript type subtrees.
@@ -9362,13 +9357,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ConditionalE
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                unsafe {
-                    Expr(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { Expr(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <Expr<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9387,13 +9376,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ConditionalE
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                unsafe {
-                    Expr(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { Expr(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <Expr<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9509,8 +9492,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for VariableDecl
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
                 }
             }
         };
@@ -9538,7 +9520,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for VariableDecl
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
                 }
             }
         };
@@ -9578,13 +9560,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for IfStatement<
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                unsafe {
-                    Stmt(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { Stmt(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <Stmt<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9606,7 +9582,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for IfStatement<
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Stmt(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| Stmt(NodeId::new(raw)))
                 }
             }
         };
@@ -9729,7 +9705,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
                 }
             }
         };
@@ -9754,7 +9730,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
                 }
             }
         };
@@ -9776,13 +9752,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForStatement
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                unsafe {
-                    Stmt(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { Stmt(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <Stmt<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9819,13 +9789,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForInStateme
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                unsafe {
-                    Expr(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { Expr(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <Expr<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9844,13 +9808,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForInStateme
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                unsafe {
-                    Stmt(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { Stmt(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <Stmt<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9887,13 +9845,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForOfStateme
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                unsafe {
-                    Expr(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { Expr(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <Expr<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9912,13 +9864,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ForOfStateme
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                unsafe {
-                    Stmt(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { Stmt(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <Stmt<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -9958,8 +9904,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TryStatement
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { CatchClause(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| CatchClause(NodeId::new(raw)))
                 }
             }
         };
@@ -9984,8 +9929,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TryStatement
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { BlockStatement(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| BlockStatement(NodeId::new(raw)))
                 }
             }
         };
@@ -10034,8 +9978,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CatchClause<
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
                 }
             }
         };
@@ -10060,13 +10003,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CatchClause<
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                unsafe {
-                    BlockStatement(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { BlockStatement(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <BlockStatement<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10288,9 +10225,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
-                    })
+                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
                 }
             }
         };
@@ -10318,7 +10253,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
                 }
             }
         };
@@ -10343,9 +10278,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
-                    })
+                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
                 }
             }
         };
@@ -10392,13 +10325,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Class<B> {
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(7usize) });
-            unsafe {
-                unsafe {
-                    ClassBody(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { ClassBody(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <ClassBody<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10467,13 +10394,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for MethodDefini
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                unsafe {
-                    PropertyKey(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { PropertyKey(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <PropertyKey<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10492,13 +10413,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for MethodDefini
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
-            unsafe {
-                unsafe {
-                    Function(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { Function(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <Function<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10548,13 +10463,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                unsafe {
-                    PropertyKey(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { PropertyKey(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <PropertyKey<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10576,8 +10485,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
                 }
             }
         };
@@ -10605,7 +10513,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for PropertyDefi
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
                 }
             }
         };
@@ -10667,9 +10575,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
-                    })
+                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
                 }
             }
         };
@@ -10697,8 +10603,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
                 }
             }
         };
@@ -10723,13 +10628,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                unsafe {
-                    FormalParameters(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { FormalParameters(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <FormalParameters<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -10751,8 +10650,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
                 }
             }
         };
@@ -10777,13 +10675,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for Function<B> 
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(4usize) });
-            unsafe {
-                unsafe {
-                    FunctionBody(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { FunctionBody(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <FunctionBody<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -11020,8 +10912,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
                 }
             }
         };
@@ -11049,7 +10940,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
                 }
             }
         };
@@ -11114,8 +11005,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for FormalParame
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
                 }
             }
         };
@@ -11253,13 +11143,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrowFunctio
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                unsafe {
-                    FormalParameters(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { FormalParameters(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <FormalParameters<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -11281,8 +11165,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrowFunctio
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
                 }
             }
         };
@@ -11307,13 +11190,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ArrowFunctio
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                unsafe {
-                    ArrowFunctionBody(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { ArrowFunctionBody(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <ArrowFunctionBody<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -11391,9 +11268,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for CallExpressi
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
-                    })
+                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
                 }
             }
         };
@@ -11474,9 +11349,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TaggedTempla
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
-                    })
+                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
                 }
             }
         };
@@ -11501,13 +11374,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TaggedTempla
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                unsafe {
-                    TemplateLiteral(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { TemplateLiteral(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <TemplateLiteral<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -11547,9 +11414,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for NewExpressio
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
-                    })
+                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
                 }
             }
         };
@@ -11668,7 +11533,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ImportExpres
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
                 }
             }
         };
@@ -11871,8 +11736,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportNamedD
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { StringLiteral(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| StringLiteral(NodeId::new(raw)))
                 }
             }
         };
@@ -11959,13 +11823,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for ExportAllDec
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                unsafe {
-                    StringLiteral(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { StringLiteral(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <StringLiteral<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -12649,9 +12507,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
-                    })
+                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
                 }
             }
         };
@@ -12679,8 +12535,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
                 }
             }
         };
@@ -12705,13 +12560,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                unsafe {
-                    FormalParameters(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { FormalParameters(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <FormalParameters<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -12733,8 +12582,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunction<B
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
                 }
             }
         };
@@ -12790,13 +12638,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodDefi
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                unsafe {
-                    PropertyKey(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { PropertyKey(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <PropertyKey<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -12815,13 +12657,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodDefi
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
-            unsafe {
-                unsafe {
-                    TsFunction(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { TsFunction(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <TsFunction<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13089,7 +12925,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { Expr(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| Expr(NodeId::new(raw)))
                 }
             }
         };
@@ -13114,8 +12950,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsImportTypeQualifier(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsImportTypeQualifier(NodeId::new(raw)))
                 }
             }
         };
@@ -13143,9 +12978,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsImportType
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
-                    })
+                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
                 }
             }
         };
@@ -13191,7 +13024,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeParame
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { TsType(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
                 }
             }
         };
@@ -13216,7 +13049,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeParame
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { TsType(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
                 }
             }
         };
@@ -13547,13 +13380,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConditiona
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                unsafe {
-                    TsType(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { TsType(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <TsType<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13572,13 +13399,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConditiona
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                unsafe {
-                    TsType(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { TsType(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <TsType<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13597,13 +13418,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConditiona
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                unsafe {
-                    TsType(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { TsType(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <TsType<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13694,8 +13509,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunctionTy
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
                 }
             }
         };
@@ -13720,13 +13534,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunctionTy
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                unsafe {
-                    FormalParameters(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { FormalParameters(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <FormalParameters<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13745,13 +13553,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsFunctionTy
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                unsafe {
-                    TsTypeAnnotation(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { TsTypeAnnotation(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <TsTypeAnnotation<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13791,13 +13593,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConstructo
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                unsafe {
-                    FormalParameters(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { FormalParameters(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <FormalParameters<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13816,13 +13612,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsConstructo
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                unsafe {
-                    TsTypeAnnotation(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { TsTypeAnnotation(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <TsTypeAnnotation<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13903,13 +13693,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMappedType
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                unsafe {
-                    TsType(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { TsType(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <TsType<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -13931,7 +13715,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMappedType
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { TsType(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
                 }
             }
         };
@@ -13956,7 +13740,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMappedType
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe { TsType(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsType(NodeId::new(raw)))
                 }
             }
         };
@@ -14024,9 +13808,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
-                    })
+                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
                 }
             }
         };
@@ -14054,8 +13836,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
                 }
             }
         };
@@ -14080,13 +13861,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                unsafe {
-                    FormalParameters(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { FormalParameters(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <FormalParameters<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14108,8 +13883,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsMethodSign
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
                 }
             }
         };
@@ -14158,8 +13932,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsCallSignat
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsThisParameter(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsThisParameter(NodeId::new(raw)))
                 }
             }
         };
@@ -14184,13 +13957,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsCallSignat
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                unsafe {
-                    FormalParameters(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { FormalParameters(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <FormalParameters<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14212,8 +13979,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsCallSignat
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
                 }
             }
         };
@@ -14261,13 +14027,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B>
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(0usize) });
-            unsafe {
-                unsafe {
-                    FormalParameters(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { FormalParameters(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <FormalParameters<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14289,8 +14049,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B>
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeAnnotation(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsTypeAnnotation(NodeId::new(raw)))
                 }
             }
         };
@@ -14376,9 +14135,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeAliasD
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
-                    })
+                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
                 }
             }
         };
@@ -14403,13 +14160,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsTypeAliasD
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(1usize) });
-            unsafe {
-                unsafe {
-                    TsType(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { TsType(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <TsType<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14449,9 +14200,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsInterfaceD
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterDeclaration(__private::node_id_from_raw(raw))
-                    })
+                    (raw != u32::MAX).then(|| TsTypeParameterDeclaration(NodeId::new(raw)))
                 }
             }
         };
@@ -14498,13 +14247,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsInterfaceD
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(3usize) });
-            unsafe {
-                unsafe {
-                    TsInterfaceBody(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { TsInterfaceBody(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <TsInterfaceBody<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -14676,8 +14419,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleDecl
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsTypeLiteral(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsTypeLiteral(NodeId::new(raw)))
                 }
             }
         };
@@ -14705,8 +14447,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for TsModuleDecl
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { TsModuleBody(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| TsModuleBody(NodeId::new(raw)))
                 }
             }
         };
@@ -15330,8 +15071,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxElement<B
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX)
-                        .then(|| unsafe { JsxClosingElement(__private::node_id_from_raw(raw)) })
+                    (raw != u32::MAX).then(|| JsxClosingElement(NodeId::new(raw)))
                 }
             }
         };
@@ -15377,9 +15117,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxOpeningEl
             unsafe {
                 {
                     let raw = (ast.read_extra_unit(offset)).optional_node_id;
-                    (raw != u32::MAX).then(|| unsafe {
-                        TsTypeParameterInstantiation(__private::node_id_from_raw(raw))
-                    })
+                    (raw != u32::MAX).then(|| TsTypeParameterInstantiation(NodeId::new(raw)))
                 }
             }
         };
@@ -15479,13 +15217,7 @@ impl<'a, B, V: ?Sized + VisitMut<'a, B>> VisitMutWith<'a, V, B> for JsxFragment<
             let ast = visitor.ast();
             let offset =
                 ExtraDataId::from_usize_unchecked(unsafe { _extra_start.unchecked_add(2usize) });
-            unsafe {
-                unsafe {
-                    JsxClosingFragment(__private::node_id_from_raw(
-                        (ast.read_extra_unit(offset)).node_id.raw(),
-                    ))
-                }
-            }
+            unsafe { JsxClosingFragment(NodeId::new((ast.read_extra_unit(offset)).node_id.raw())) }
         };
         if let Some(field_value) =
             <JsxClosingFragment<B> as VisitMutWith<'a, V, B>>::visit_mut_with(field_value, visitor)
@@ -45779,7 +45511,3 @@ fn walk_mut_jsx_spread_child<'a, State, B, T: ?Sized + TraverseMut<'a, State, B>
         }
     }
 }
-    };
-}
-
-define_ast_visitors!(crate);

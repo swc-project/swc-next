@@ -111,9 +111,13 @@ jobs:
           cargo run --locked -p ast_tools
           git diff --exit-code -- crates/swc/src/js/wasm_plugin/prebuilt
       - name: Run Wasm plugin tests
-        run: cargo test --locked -p swc_next -p swc_next_ecma_ast --features swc_next/wasm_plugin
-      - name: Check the Wasm plugin SDK
-        run: cargo check --locked -p swc_next_ecma_ast_plugin --target wasm32-unknown-unknown
+        run: >-
+          cargo test --locked -p swc_next -p swc_next_ecma_ast -p swc_next_ecma_ast_provider
+          --features swc_next/wasm_plugin
+      - name: Build the Wasm plugin guest
+        run: >-
+          cargo rustc --locked -p benchmark-wasm-plugin --lib --target wasm32-unknown-unknown
+          --profile wasm-release -- -C link-arg=--global-base=1114112 -C link-arg=--export=__heap_base
 
   wasm-build:
     name: Build WebAssembly bindings

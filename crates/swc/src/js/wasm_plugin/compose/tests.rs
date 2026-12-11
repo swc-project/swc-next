@@ -40,8 +40,8 @@ fn provider_bytes() -> Vec<u8> {
             (func (export "swc_ast_abi"))
             (func (export "swc_ast_allocate_descriptor"))
             (func (export "swc_ast_reserve"))
-            (func (export "swc_ast_begin"))
-            (func (export "swc_ast_describe"))
+            (func (export "swc_ast_init_from_input_tables"))
+            (func (export "swc_ast_write_result_descriptor"))
             (func (export "ast_array_pattern_get_rest") (param i32) (result i32)
                 local.get 0 i32.load)
             (func (export "ast_test_alloc") (param i32) (result i32)
@@ -80,9 +80,10 @@ fn guest() -> Vec<u8> {
             (data (i32.const 32) "guest")
             (func (export "swc_ast_guest_alloc") (param i32 i32) (result i32)
                 local.get 0 local.get 1 i32.add)
-            (func (export "swc_ast_transform") (param i32)
+            (func (export "swc_ast_transform") (param i32) (result i32)
                 {gets}i32.const 32
-                local.get 0 call $get call $alloc i32.store))"#
+                local.get 0 call $get call $alloc i32.store
+                i32.const 32))"#
     ))
     .unwrap()
 }
@@ -121,10 +122,10 @@ fn linking() {
     let mut store = Store::new(&engine, ());
     let instance = Instance::new(&mut store, &module, &[]).unwrap();
     let transform = instance
-        .get_typed_func::<i32, ()>(&mut store, "swc_ast_transform")
+        .get_typed_func::<i32, i32>(&mut store, "swc_ast_transform")
         .unwrap();
     let memory = instance.get_memory(&mut store, "memory").unwrap();
-    transform.call(&mut store, 16).unwrap();
+    assert_eq!(transform.call(&mut store, 16).unwrap(), 32);
     assert_eq!(memory.data(&store)[32..36], 43i32.to_le_bytes());
 }
 

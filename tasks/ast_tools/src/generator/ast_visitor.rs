@@ -14,7 +14,7 @@ use crate::{
     },
 };
 
-use super::ast_node::concrete_node_kinds;
+use super::ast_node::{concrete_node_kinds, node_kind_access};
 
 fn is_ts_type_root(name: &str) -> bool {
     matches!(
@@ -34,6 +34,7 @@ fn is_ts_type_root(name: &str) -> bool {
 }
 
 pub fn ast_visitor(schema: &Schema) -> RawOutput {
+    let node_kind = node_kind_access(quote!(visitor.ast()), quote!(self.0));
     let mut visit_functions = TokenStream::new();
     let mut visit_with_impls = TokenStream::new();
     let mut visit_mut_functions = TokenStream::new();
@@ -375,7 +376,7 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
 
                         #[inline]
                         fn visit_children_with(self, visitor: &mut V) {
-                            let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
+                            let kind = #node_kind;
                             match kind {
                                 #visit_children_arms
                                 _ => unsafe { std::hint::unreachable_unchecked() },
@@ -392,7 +393,7 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
 
                         #[inline]
                         fn visit_mut_children_with(self, visitor: &mut V) -> Option<Self> {
-                            let kind = unsafe { visitor.ast().node_kind_unchecked(self.0) };
+                            let kind = #node_kind;
                             match kind {
                                 #visit_mut_children_arms
                                 _ => unsafe { std::hint::unreachable_unchecked() },
@@ -566,6 +567,12 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
     let traverse_mut = generate_traverse_mut(schema);
 
     let visitors = quote! {
+            #![allow(unused, clippy::useless_conversion, clippy::single_match)]
+            use crate::*;
+            use crate::brand::Brand;
+            use swc_next_allocator::Idx;
+            use crate::visit::{TraverseCtx, TraverseMutCtx, WalkMut, traverse_mut_slot};
+
             pub trait Visit<'a, B = Brand<'static>> {
                 #visit_functions
             }
@@ -598,33 +605,15 @@ pub fn ast_visitor(schema: &Schema) -> RawOutput {
             #traverse_mut
     };
 
-    let mut output = RawOutput::from(RustOutput {
+    RustOutput {
         path: output_path(AST_CRATE_PATH, "ast_visitor"),
         tokens: visitors,
-    });
-    // Format the generated items as ordinary Rust before wrapping them in the
-    // macro. Keep their module-level indentation inside the macro.
-    output.content = [
-        br#"#![allow(unused, clippy::useless_conversion, clippy::single_match)]
-#[doc(hidden)]
-#[macro_export]
-#[rustfmt::skip]
-macro_rules! define_ast_visitors {
-    ($ast:ident) => {
-use $ast::brand::Brand;
-use $ast::visit::{TraverseCtx, TraverseMutCtx, WalkMut, traverse_mut_slot};
-use $ast::*;
-use swc_next_allocator::Idx;
-"#
-        .as_slice(),
-        &output.content,
-        b"    };\n}\n\ndefine_ast_visitors!(crate);\n",
-    ]
-    .concat();
-    output
+    }
+    .into()
 }
 
 fn generate_traverse(schema: &Schema) -> TokenStream {
+    let node_kind = node_kind_access(quote!(ctx.ast), quote!(node.0));
     let trait_name = format_ident!("Traverse");
     let with_trait = format_ident!("TraverseWith");
     let with_fn = format_ident!("traverse_with");
@@ -777,7 +766,7 @@ fn generate_traverse(schema: &Schema) -> TokenStream {
                         ctx: &mut #ctx_ty<'_, 'a, State, B>,
                     ) {
                         #guard
-                        let kind = unsafe { ctx.ast.node_kind_unchecked(node.0) };
+                        let kind = #node_kind;
                         match kind {
                             #arms
                             _ => unsafe { std::hint::unreachable_unchecked() },
@@ -1127,6 +1116,7 @@ fn generate_traverse_mut(schema: &Schema) -> TokenStream {
 }
 
 fn generate_mut_enum_dispatch(node: &crate::schema::AstEnum, schema: &Schema) -> TokenStream {
+    let node_kind = node_kind_access(quote!(ctx.ast), quote!(node.0));
     let mut arms = TokenStream::new();
     let mut seen = HashSet::new();
     for variant in &node.variants {
@@ -1179,7 +1169,7 @@ fn generate_mut_enum_dispatch(node: &crate::schema::AstEnum, schema: &Schema) ->
     // this AST, so their node ID indexes initialized node data and its kind
     // belongs to this union. This matches the `Traverse` and `VisitMut` dispatch.
     quote! {
-        match unsafe { ctx.ast.node_kind_unchecked(node.0) } {
+        match #node_kind {
             #arms
             _ => unsafe { std::hint::unreachable_unchecked() },
         }

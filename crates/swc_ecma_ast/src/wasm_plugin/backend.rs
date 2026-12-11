@@ -8,14 +8,10 @@ use std::{
 };
 
 use swc_next_allocator::{Allocator, hash_map::HashMap as ArenaHashMap, vec::ArenaVec, wtf8::Wtf8};
-use swc_next_ecma_ast::brand::Brand;
 
-use crate::{
-    __private::node_id_from_raw,
-    node_id::SubRangeNode,
-    wire::{OptionalWire, Wire, unpack, wasm_enum},
-    *,
-};
+use crate::{__private::node_id_from_raw, brand::Brand, node_id::SubRangeNode, *};
+
+use super::wire::{OptionalWire, Wire, unpack, wasm_enum};
 
 // The provider receives AST addresses as Rust references, which lower to the
 // same Wasm i32 type as the handle used by these imports.
@@ -56,7 +52,7 @@ macro_rules! wasm_node {
     };
 }
 
-include!("generated/wasm_accessors.rs");
+include!("../generated/wasm_accessors.rs");
 
 #[link(wasm_import_module = "swc_ast_v1")]
 unsafe extern "C" {
@@ -390,39 +386,37 @@ impl<'a, B> Ast<'a, B> {
     }
 
     #[inline(always)]
-    pub(super) unsafe fn node_kind_unchecked(&self, node: NodeId<B>) -> NodeKind {
+    pub(crate) unsafe fn node_kind_unchecked(&self, node: NodeId<B>) -> NodeKind {
         // Reload the pointer slot: a provider mutation can grow or replace the
         // table. The matching provider stores initialized NodeKind values.
         unsafe { self.kinds.table.read().as_ptr().add(node.index()).read() }
     }
 
-    pub(super) unsafe fn span_unchecked(&self, node: NodeId<B>) -> Span {
+    pub(crate) unsafe fn span_unchecked(&self, node: NodeId<B>) -> Span {
         self.span(node)
     }
 
-    pub(super) unsafe fn set_span_unchecked(&mut self, node: NodeId<B>, span: Span) {
+    pub(crate) unsafe fn set_span_unchecked(&mut self, node: NodeId<B>, span: Span) {
         unsafe { ast_set_span(self.handle, node.index() as u32, span.encode()) };
     }
 
-    pub(super) unsafe fn read_list_slot(&self, slot: ExtraDataId) -> u32 {
+    pub(crate) unsafe fn read_list_slot(&self, slot: ExtraDataId) -> u32 {
         unsafe { ast_read_list_slot(self.handle, slot.index() as u32) }
     }
 
-    pub(super) unsafe fn write_list_slot(&mut self, slot: ExtraDataId, node: u32) {
+    pub(crate) unsafe fn write_list_slot(&mut self, slot: ExtraDataId, node: u32) {
         unsafe { ast_write_list_slot(self.handle, slot.index() as u32, node) };
     }
 
-    pub(super) unsafe fn extra_data_start(&self, node: NodeId<B>) -> ExtraDataId {
+    pub(crate) unsafe fn extra_data_start(&self, node: NodeId<B>) -> ExtraDataId {
         ExtraDataId::from_raw(unsafe { ast_extra_data_start(self.handle, node.index() as u32) })
     }
 
-    pub(super) unsafe fn read_extra_unit(&self, offset: ExtraDataId) -> ExtraDataUnit {
-        ExtraDataUnit {
-            word: unsafe { ast_read_list_slot(self.handle, offset.index() as u32) },
-        }
+    pub(crate) unsafe fn read_extra_unit(&self, offset: ExtraDataId) -> ExtraDataUnit {
+        ExtraDataUnit::from_raw_node_id(unsafe { self.read_list_slot(offset) })
     }
 
-    pub(super) unsafe fn read_extra_data(&self, offset: ExtraDataId) -> ExtraData {
+    pub(crate) unsafe fn read_extra_data(&self, offset: ExtraDataId) -> ExtraData {
         let start = offset.index() as u32;
         ExtraData {
             units: [
@@ -436,7 +430,7 @@ impl<'a, B> Ast<'a, B> {
         }
     }
 
-    pub(super) unsafe fn write_extra_unit_cold(
+    pub(crate) unsafe fn write_extra_unit_cold(
         &mut self,
         start: usize,
         field_offset: usize,
@@ -447,7 +441,7 @@ impl<'a, B> Ast<'a, B> {
         }
     }
 
-    pub(super) unsafe fn write_extra_data_cold(
+    pub(crate) unsafe fn write_extra_data_cold(
         &mut self,
         start: usize,
         field_offset: usize,
@@ -520,8 +514,13 @@ impl<'a> Ast<'a> {
     }
 }
 
+/// Consumes `handle` and returns ownership of the transformed AST to the host.
+///
+/// # Safety
+///
+/// `handle` must be an owned provider AST with no other live users.
 #[doc(hidden)]
-pub unsafe fn run(handle: u32, transform: fn(&mut AstCtx<'_>)) {
+pub unsafe fn run(handle: u32, transform: fn(&mut AstCtx<'_>)) -> u32 {
     let allocator = Allocator::new();
     let mut ctx = AstCtx::from(Ast {
         handle,
@@ -533,4 +532,17 @@ pub unsafe fn run(handle: u32, transform: fn(&mut AstCtx<'_>)) {
         _brand: PhantomData,
     });
     transform(&mut ctx);
+
+    // SAFETY: The transform preserves the AST's handle invariants.
+    let mut result = unsafe { ctx.into_ast() };
+    let result_handle = result.handle;
+    result.owned = false;
+    drop(result);
+
+    if result_handle != handle {
+        // SAFETY: The host transferred ownership and the guest call has ended.
+        // A replacement AST owns its source copy and has a separate allocator.
+        unsafe { ast_drop(handle) };
+    }
+    result_handle
 }

@@ -1,9 +1,13 @@
 use std::{
     fmt,
-    hash::{BuildHasher, Hash, Hasher},
+    hash::{Hash, Hasher},
     marker::PhantomData,
 };
 
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
+use std::hash::BuildHasher;
+
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 use swc_next_allocator::{
     Allocator,
     hash_table::{Entry, FxBuildHasher, HashTable as ArenaHashTable},
@@ -92,6 +96,7 @@ macro_rules! define_ast_string {
             }
 
             #[inline]
+            #[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
             pub(crate) const fn rebrand<U>(self) -> $name<U> {
                 $name::new(self.start, self.end)
             }
@@ -147,12 +152,14 @@ impl<B> From<AstUtf8<B>> for AstWtf8<B> {
     }
 }
 
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 pub(crate) struct StringPool<'a> {
     pub(crate) source: &'a str,
     extra: ArenaVec<'a, u8>,
     dedup: ArenaHashTable<'a, (u32, u32)>,
 }
 
+#[cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 impl<'a> StringPool<'a> {
     pub fn new_in(allocator: &'a Allocator, source: &'a str) -> Self {
         assert!(source.len() <= u32::MAX as usize);
@@ -226,7 +233,7 @@ impl<'a> StringPool<'a> {
         &self.extra
     }
 
-    #[cfg(all(feature = "wasm_plugin", target_endian = "little"))]
+    #[cfg(feature = "internal_raw_ast")]
     pub(crate) fn replace_extra_bytes(&mut self, bytes: &[u8]) {
         if let Some(suffix) = bytes.strip_prefix(self.extra.as_slice()) {
             self.extra.extend_from_slice_copy(suffix);
@@ -239,8 +246,8 @@ impl<'a> StringPool<'a> {
         }
     }
 
-    #[cfg(all(feature = "wasm_plugin", target_endian = "little"))]
-    pub(crate) fn set_plugin_extra(&mut self, bytes: ArenaVec<'a, u8>) {
+    #[cfg(feature = "internal_raw_ast")]
+    pub(crate) fn adopt_extra(&mut self, bytes: ArenaVec<'a, u8>) {
         debug_assert!(self.extra.is_empty());
         self.extra = bytes;
     }
@@ -300,7 +307,7 @@ impl<'a> StringPool<'a> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(all(target_arch = "wasm32", feature = "wasm_plugin"))))]
 mod tests {
     use super::*;
     use crate::Ast;

@@ -91,7 +91,7 @@ swc_next_ast_macros            = { version = "0.11.0", path = "crates/swc_ast_ma
 swc_next_bridge                = { version = "0.11.0", path = "crates/swc_bridge" }
 swc_next_bridge_macros         = { version = "0.11.0", path = "crates/swc_bridge_macros" }
 swc_next_ecma_ast              = { version = "0.11.0", path = "crates/swc_ecma_ast" }
-swc_next_ecma_ast_plugin       = { version = "0.11.0", path = "crates/swc_ecma_ast_plugin" }
+swc_next_ecma_ast_provider     = { version = "0.11.0", path = "crates/swc_ecma_ast_provider" }
 swc_next_ecma_codegen          = { version = "0.11.0", path = "crates/swc_ecma_codegen" }
 swc_next_ecma_minifier         = { version = "0.11.0", path = "crates/swc_ecma_minifier" }
 swc_next_ecma_parser           = { version = "0.11.0", path = "crates/swc_ecma_parser" }

@@ -1,3 +1,4 @@
+#![cfg(not(all(target_arch = "wasm32", feature = "wasm_plugin")))]
 #![deny(unsafe_code)]
 
 use std::collections::HashMap;

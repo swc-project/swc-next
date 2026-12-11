@@ -1,14 +1,12 @@
 use std::{ptr::NonNull, slice};
 
 use swc_next_allocator::{Allocator, wtf8::Wtf8};
-use swc_next_ecma_ast::{
-    __private::node_id_from_raw,
-    wasm_plugin::{ABI_VERSION, DESCRIPTOR_WORDS, Input, Sections, storage},
-    *,
-};
+use swc_next_ecma_ast::{__private::node_id_from_raw, ffi::raw as storage, *};
 
 use crate::{
+    abi::{ABI_VERSION, DESCRIPTOR_WORDS, Sections},
     generated::wasm_walk,
+    transfer_input::Input,
     wire::{OptionalWire, Wire, pack, wasm_enum},
 };
 
@@ -101,7 +99,7 @@ unsafe extern "C" fn swc_ast_reserve(
         allocator.reset();
         allocator
     };
-    // SAFETY: The allocator is kept with the input until begin takes ownership.
+    // SAFETY: The allocator is kept with the input until it is adopted by the AST.
     let arena = unsafe { allocator.borrow() };
     let input = Input::new(
         arena,
@@ -122,12 +120,14 @@ unsafe extern "C" fn swc_ast_reserve(
     Box::into_raw(Box::new(ReservedInput { input, allocator })) as u32
 }
 
+/// Builds an AST from the initialized input tables and returns its owned handle.
+///
 /// # Safety
 ///
 /// `reserved` must be an owned input handle from `swc_ast_reserve` with all
 /// input tables initialized with valid AST data. The call consumes the handle.
 #[unsafe(no_mangle)]
-unsafe extern "C" fn swc_ast_begin(reserved: u32, root: u32, flags: u32) -> u32 {
+unsafe extern "C" fn swc_ast_init_from_input_tables(reserved: u32, root: u32, flags: u32) -> u32 {
     // SAFETY: The host transfers ownership of the initialized input.
     let ReservedInput { input, allocator } =
         *unsafe { Box::from_raw(reserved as *mut ReservedInput) };
@@ -135,9 +135,11 @@ unsafe extern "C" fn swc_ast_begin(reserved: u32, root: u32, flags: u32) -> u32 
     Box::into_raw(Box::new(OwnedAst { ctx, allocator })) as u32
 }
 
+/// Writes the root, metadata, and table ranges of the result AST into `out`.
+///
 /// The caller must keep the AST alive while reading the described tables.
 #[unsafe(no_mangle)]
-extern "C" fn swc_ast_describe(ast: &OwnedAst, out: &mut [u32; DESCRIPTOR_WORDS]) {
+extern "C" fn swc_ast_write_result_descriptor(ast: &OwnedAst, out: &mut [u32; DESCRIPTOR_WORDS]) {
     let result = Sections::from_ast(&ast.ctx).expect("plugin must return a program");
     *out = descriptor(
         result.root,
@@ -203,7 +205,9 @@ unsafe extern "C" fn ast_walk_nodes(ctx: &OwnedAst, kinds: *const NodeKind, len:
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_root(ctx: &OwnedAst) -> u32 {
-    storage::root(unsafe { ctx.ast() }).index() as u32
+    storage::root(unsafe { ctx.ast() })
+        .expect("AST has no root")
+        .index() as u32
 }
 
 #[unsafe(no_mangle)]
@@ -373,7 +377,7 @@ unsafe extern "C" fn ast_comment(ctx: &OwnedAst, index: u32) -> Comment {
 
 #[unsafe(no_mangle)]
 unsafe extern "C" fn ast_push_comment(ctx: &mut OwnedAst, comment: &Comment) {
-    storage::push_comment(unsafe { ctx.ast_mut() }, *comment);
+    unsafe { storage::push_comment(ctx.ast_mut(), *comment) };
 }
 
 #[unsafe(no_mangle)]

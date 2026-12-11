@@ -14,27 +14,10 @@ use crate::{
 };
 
 pub fn ast_builder(schema: &Schema) -> RawOutput {
-    let mut build_functions = TokenStream::new();
-    for ty in schema.types.iter() {
-        match ty {
-            AstType::Struct(ast_struct) => {
-                build_functions.extend(generate_build_function_for_struct(ast_struct, schema))
-            }
-            AstType::Enum(ast_enum) => {
-                let enum_name = format_ident!("{}", ast_enum.name);
-                let mut context = RecursiveEnumContext {
-                    ret_ty: quote!(#enum_name<B>),
-                    ..Default::default()
-                };
-                build_functions.extend(generate_build_function_for_enum(
-                    ast_enum,
-                    schema,
-                    &mut context,
-                ));
-            }
-            _ => continue,
-        };
-    }
+    let build_functions = schema.types.iter().filter_map(|ty| match ty {
+        AstType::Struct(ast) => Some(generate_build_function_for_struct(ast, schema)),
+        _ => None,
+    });
 
     let output = quote! {
             #![allow(
@@ -48,7 +31,7 @@ pub fn ast_builder(schema: &Schema) -> RawOutput {
             use swc_next_allocator::Idx;
 
             impl<'a, B> Ast<'a, B> {
-                #build_functions
+                #(#build_functions)*
             }
     };
 
