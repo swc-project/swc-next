@@ -281,13 +281,21 @@ struct InlineCandidate {
     init: Expr,
 }
 
+/// Metadata for a collected statement list.
+#[derive(Clone, Copy)]
+pub(super) struct StatementListInfo {
+    pub(super) list: SubRange<Stmt>,
+    pub(super) function_body: bool,
+    pub(super) async_generator: bool,
+}
+
 /// The declarations of the AST that removal and inlining inspect, found in
 /// one walk of the tree. Nodes that a transform detached from the tree stay
 /// in the arena, but they are not found.
 #[derive(Default)]
 pub(super) struct Declarations {
-    /// Nested statement lists in tree order, for unreachable-code analysis.
-    statement_lists: Vec<SubRange<Stmt>>,
+    /// Nested statement lists in tree order, for unreachable-code and return-guard analysis.
+    pub(super) statement_lists: Vec<StatementListInfo>,
     /// The declarator of each binding identifier and the declaration that
     /// holds it, or `None` when more than one declarator or declaration holds
     /// it.
@@ -378,6 +386,7 @@ struct Scan {
     /// entering the enclosing expression statement or sequence so each sits on
     /// top when its assignment exits.
     unused_assignments: Vec<NodeId>,
+    async_generators: Vec<bool>,
     collect_statement_lists: bool,
     has_noinline: bool,
     has_pure: bool,
@@ -422,29 +431,67 @@ impl<'a> Traverse<'a> for Scan {
         self.order.leave(node_id);
     }
 
+    fn enter_function(&mut self, function: Function, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.collect_statement_lists {
+            self.async_generators
+                .push(function.r#async(ctx.ast) && function.generator(ctx.ast));
+        }
+    }
+
+    fn enter_arrow_function_expression(
+        &mut self,
+        _arrow: ArrowFunctionExpression,
+        _ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        if self.collect_statement_lists {
+            self.async_generators.push(false);
+        }
+    }
+
     fn enter_function_body(&mut self, body: FunctionBody, ctx: &mut TraverseCtx<'_, 'a>) {
         if self.collect_statement_lists {
-            self.declarations.statement_lists.push(body.body(ctx.ast));
+            self.declarations.statement_lists.push(StatementListInfo {
+                list: body.body(ctx.ast),
+                function_body: true,
+                async_generator: self.async_generators.last().copied().unwrap_or(false),
+            });
         }
     }
 
     fn enter_block_statement(&mut self, block: BlockStatement, ctx: &mut TraverseCtx<'_, 'a>) {
         if self.collect_statement_lists {
-            self.declarations.statement_lists.push(block.body(ctx.ast));
+            self.declarations.statement_lists.push(StatementListInfo {
+                list: block.body(ctx.ast),
+                function_body: false,
+                async_generator: self.async_generators.last().copied().unwrap_or(false),
+            });
         }
     }
 
     fn enter_static_block(&mut self, block: StaticBlock, ctx: &mut TraverseCtx<'_, 'a>) {
         if self.collect_statement_lists {
-            self.declarations.statement_lists.push(block.body(ctx.ast));
+            self.async_generators.push(false);
+            self.declarations.statement_lists.push(StatementListInfo {
+                list: block.body(ctx.ast),
+                function_body: false,
+                async_generator: false,
+            });
+        }
+    }
+
+    fn exit_static_block(&mut self, _block: StaticBlock, _ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.collect_statement_lists {
+            self.async_generators.pop();
         }
     }
 
     fn enter_switch_case(&mut self, case: SwitchCase, ctx: &mut TraverseCtx<'_, 'a>) {
         if self.collect_statement_lists {
-            self.declarations
-                .statement_lists
-                .push(case.consequent(ctx.ast));
+            self.declarations.statement_lists.push(StatementListInfo {
+                list: case.consequent(ctx.ast),
+                function_body: false,
+                async_generator: self.async_generators.last().copied().unwrap_or(false),
+            });
         }
     }
 
@@ -742,6 +789,9 @@ impl<'a> Traverse<'a> for Scan {
         arrow: ArrowFunctionExpression,
         ctx: &mut TraverseCtx<'_, 'a>,
     ) {
+        if self.collect_statement_lists {
+            self.async_generators.pop();
+        }
         if let ArrowFunctionBodyData::Expr(expr) =
             ctx.ast.arrow_function_body_data(arrow.body(ctx.ast))
         {
@@ -837,6 +887,9 @@ impl<'a> Traverse<'a> for Scan {
     }
 
     fn exit_function(&mut self, function: Function, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.collect_statement_lists {
+            self.async_generators.pop();
+        }
         if function.function_type(ctx.ast) == FunctionType::FunctionDeclaration
             && let Some(binding) = function.id(ctx.ast)
         {
@@ -957,6 +1010,7 @@ impl Declarations {
             declarations,
             order: TreeOrder::with_capacity(ast.node_count()),
             unused_assignments: Vec::new(),
+            async_generators: Vec::new(),
             collect_statement_lists,
             has_noinline,
             has_pure,
@@ -965,6 +1019,7 @@ impl Declarations {
         ast.root_program()
             .traverse_with(&mut scan, &mut TraverseCtx::new(ast, ()));
         debug_assert!(scan.unused_assignments.is_empty());
+        debug_assert!(scan.async_generators.is_empty());
         let mut declarations = scan.declarations;
         declarations.private_names.sort_unstable();
         (declarations, scan.order)
@@ -2754,7 +2809,7 @@ impl Reduction {
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
-        lists: &[SubRange<Stmt>],
+        lists: &[StatementListInfo],
         ready: &mut Vec<SymbolId>,
     ) {
         // The AST and the semantic model stay fixed during reduction. Only a
@@ -2765,8 +2820,9 @@ impl Reduction {
         let semantic = context.semantic;
         // Each unreachable statement, with the references in it.
         let mut candidates = Vec::new();
-        for &list in lists {
-            let statements: Vec<Stmt> = list
+        for info in lists {
+            let statements: Vec<Stmt> = info
+                .list
                 .iter()
                 .map(|id| ast.get_node_in_sub_range(id))
                 .collect();

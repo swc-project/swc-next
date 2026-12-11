@@ -14,20 +14,22 @@
 
 use swc_next_ecma_ast::{
     AssignmentOperator, Ast, BinaryOperator, ConditionalExpression, Expr, ExprData, GetSpan,
-    LogicalExpression, LogicalOperator, NodeId, SetSpan, Span, SymbolId,
+    LogicalExpression, LogicalOperator, MemberExpression, NodeId, PropertyKeyData, ReturnStatement,
+    SetSpan, SimpleAssignmentTargetData, Span, Stmt, StmtData, SymbolId,
 };
 
 use super::{
     Candidates, Compressor, Constant,
+    reduce::StatementListInfo,
     value::{Value, skip_parentheses},
 };
 
-/// The operands kept from a downleveled conditional. Plan before reduction so
-/// eliminated reads do not keep temporary bindings alive.
+/// The operands kept from a downleveled conditional or nullish return guard.
+/// Plan before reduction so eliminated reads do not keep temporary bindings alive.
 pub(super) enum NullishRewrite {
     Coalesce {
         base: Expr,
-        fallback: Expr,
+        fallback: Option<Expr>,
     },
     Chain {
         base: Expr,
@@ -45,20 +47,33 @@ impl NullishRewrite {
         removable_temp: impl Fn(SymbolId) -> bool,
         removed: &mut Vec<NodeId>,
     ) -> Option<Self> {
-        let test = skip_parentheses(ast, conditional.test(ast)).as_logical_expression(ast)?;
+        Self::plan_parts(
+            ast,
+            candidates,
+            conditional.test(ast),
+            Some(conditional.consequent(ast)),
+            Some(conditional.alternate(ast)),
+            removable_temp,
+            removed,
+        )
+    }
+
+    pub(super) fn plan_parts(
+        ast: &Ast<'_>,
+        candidates: &Candidates,
+        test: Expr,
+        consequent: Option<Expr>,
+        alternate: Option<Expr>,
+        removable_temp: impl Fn(SymbolId) -> bool,
+        removed: &mut Vec<NodeId>,
+    ) -> Option<Self> {
+        let test = skip_parentheses(ast, test).as_logical_expression(ast)?;
         let (op, present, absent) = match test.operator(ast) {
-            LogicalOperator::Or => (
-                BinaryOperator::StrictEqual,
-                conditional.alternate(ast),
-                conditional.consequent(ast),
-            ),
-            LogicalOperator::And => (
-                BinaryOperator::StrictNotEqual,
-                conditional.consequent(ast),
-                conditional.alternate(ast),
-            ),
+            LogicalOperator::Or => (BinaryOperator::StrictEqual, alternate, consequent),
+            LogicalOperator::And => (BinaryOperator::StrictNotEqual, consequent, alternate),
             _ => return None,
         };
+        let present = present?;
         // Loose equality also matches document.all.
         let (base, first_null) = strict_test(ast, candidates, test.left(ast), op)?;
         let (second, second_null) = strict_test(ast, candidates, test.right(ast), op)?;
@@ -102,7 +117,9 @@ impl NullishRewrite {
                 present,
             )
         } else {
-            if !matches!(constant(ast, candidates, absent), Some(Value::Undefined)) {
+            if absent.is_some_and(|expr| {
+                !matches!(constant(ast, candidates, expr), Some(Value::Undefined))
+            }) {
                 return None;
             }
             let body = skip_parentheses(ast, present);
@@ -136,12 +153,15 @@ impl NullishRewrite {
 
     pub(super) fn apply(self, ast: &mut Ast<'_>, span: Span) -> Expr {
         match self {
-            Self::Coalesce { base, fallback } => ast.expr_logical_expression(
-                span,
-                base,
-                fallback,
-                LogicalOperator::NullishCoalescing,
-            ),
+            Self::Coalesce { base, fallback } => {
+                let fallback = fallback.unwrap_or_else(|| super::undefined(ast, span));
+                ast.expr_logical_expression(
+                    span,
+                    base,
+                    fallback,
+                    LogicalOperator::NullishCoalescing,
+                )
+            }
             Self::Chain {
                 base,
                 head,
@@ -168,6 +188,107 @@ impl NullishRewrite {
                 }
                 ast.expr_chain_expression(span, body)
             }
+        }
+    }
+}
+
+/// Plans nullish rewrites from strict nullish `if (...) return ...;` guards in
+/// collected statement lists before `Reduction::build`.
+pub(super) fn plan_return_guards(
+    ast: &Ast<'_>,
+    candidates: &mut Candidates,
+    statement_lists: &[StatementListInfo],
+    removable_temp: impl Fn(SymbolId) -> bool,
+    removed_code: &mut Vec<NodeId>,
+    removed_returns: &mut Vec<NodeId>,
+) {
+    for info in statement_lists {
+        let mut iter = info.list.iter().peekable();
+        while let Some(id) = iter.next() {
+            let stmt = ast.get_node_in_sub_range(id);
+            let StmtData::IfStatement(branch) = ast.stmt_data(stmt) else {
+                continue;
+            };
+            let Some(cons_ret) = single_return(ast, branch.consequent(ast)) else {
+                continue;
+            };
+            let cons_arg = cons_ret.argument(ast);
+            if let Some(alt_stmt) = branch.alternate(ast) {
+                let Some(alt_ret) = single_return(ast, alt_stmt) else {
+                    continue;
+                };
+                let alt_arg = alt_ret.argument(ast);
+                // See `Compressor::async_generator`.
+                if info.async_generator && (cons_arg.is_none() || alt_arg.is_none()) {
+                    continue;
+                }
+                if let Some(rewrite) = NullishRewrite::plan_parts(
+                    ast,
+                    candidates,
+                    branch.test(ast),
+                    cons_arg,
+                    alt_arg,
+                    &removable_temp,
+                    removed_code,
+                ) {
+                    candidates.nullish_rewrites.insert(stmt.node_id(), rewrite);
+                }
+                continue;
+            }
+            if let Some(&next_id) = iter.peek() {
+                let next_stmt = ast.get_node_in_sub_range(next_id);
+                let StmtData::ReturnStatement(next_ret) = ast.stmt_data(next_stmt) else {
+                    continue;
+                };
+                let alt_arg = next_ret.argument(ast);
+                // See `Compressor::async_generator`.
+                if info.async_generator && (cons_arg.is_none() || alt_arg.is_none()) {
+                    continue;
+                }
+                if let Some(rewrite) = NullishRewrite::plan_parts(
+                    ast,
+                    candidates,
+                    branch.test(ast),
+                    cons_arg,
+                    alt_arg,
+                    &removable_temp,
+                    removed_code,
+                ) {
+                    candidates.nullish_rewrites.insert(stmt.node_id(), rewrite);
+                    removed_returns.push(next_stmt.node_id());
+                    iter.next();
+                }
+            } else if info.function_body
+                && !info.async_generator
+                && cons_arg.is_some()
+                && let Some(rewrite) = NullishRewrite::plan_parts(
+                    ast,
+                    candidates,
+                    branch.test(ast),
+                    cons_arg,
+                    None,
+                    &removable_temp,
+                    removed_code,
+                )
+            {
+                candidates.nullish_rewrites.insert(stmt.node_id(), rewrite);
+            }
+        }
+    }
+}
+
+fn single_return(ast: &Ast<'_>, mut stmt: Stmt) -> Option<ReturnStatement> {
+    loop {
+        match ast.stmt_data(stmt) {
+            StmtData::ReturnStatement(ret) => return Some(ret),
+            StmtData::BlockStatement(block) => {
+                let body = block.body(ast);
+                if body.len() != 1 {
+                    return None;
+                }
+                stmt = body.get_node(ast, 0)?;
+            }
+            _ => return None,
         }
     }
 }
@@ -204,6 +325,36 @@ fn constant<'a>(ast: &Ast<'a>, candidates: &Candidates, expr: Expr) -> Option<Va
     }
 }
 
+#[derive(PartialEq)]
+enum StaticKey<'a> {
+    String(&'a [u8]),
+    Number(f64),
+}
+
+fn static_property_key<'a>(ast: &'a Ast<'a>, member: MemberExpression) -> Option<StaticKey<'a>> {
+    match ast.property_key_data(member.property(ast)) {
+        PropertyKeyData::IdentifierName(name) if !member.computed(ast) => {
+            Some(StaticKey::String(ast.get_utf8(name.name(ast)).as_bytes()))
+        }
+        PropertyKeyData::Expr(expr) if member.computed(ast) => {
+            match ast.expr_data(skip_parentheses(ast, expr)) {
+                ExprData::StringLiteral(literal) => Some(StaticKey::String(
+                    ast.get_wtf8(literal.value(ast)).as_bytes(),
+                )),
+                ExprData::NumericLiteral(literal) => {
+                    let value = literal.value(ast);
+                    if value.is_nan() {
+                        return None;
+                    }
+                    Some(StaticKey::Number(if value == 0.0 { 0.0 } else { value }))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 impl Compressor {
     pub(super) fn shorten_guard(&self, ast: &mut Ast<'_>, expr: Expr) -> Expr {
         expr.as_logical_expression(ast)
@@ -223,15 +374,48 @@ impl Compressor {
         if assign.operator(ast) != AssignmentOperator::Assign {
             return None;
         }
-        let target = assign
-            .left(ast)
-            .as_simple_assignment_target(ast)?
-            .as_identifier_reference(ast)?;
-        let bindings = &self.candidates.stable_bindings;
-        let symbol = bindings.get(&target.node_id())?;
-        if bindings.get(&skip_parentheses(ast, logical.left(ast)).node_id()) != Some(symbol) {
-            return None;
-        }
+        let left = skip_parentheses(ast, logical.left(ast));
+        let target = assign.left(ast).as_simple_assignment_target(ast)?;
+        let removed_read = match ast.simple_assignment_target_data(target) {
+            SimpleAssignmentTargetData::IdentifierReference(target) => {
+                let bindings = &self.candidates.stable_bindings;
+                let symbol = bindings.get(&target.node_id())?;
+                if bindings.get(&left.node_id()) != Some(symbol) {
+                    return None;
+                }
+                None
+            }
+            SimpleAssignmentTargetData::MemberExpression(right_member) => {
+                let left_member = left.as_member_expression(ast)?;
+                if left_member.optional(ast) || right_member.optional(ast) {
+                    return None;
+                }
+                if static_property_key(ast, left_member)? != static_property_key(ast, right_member)?
+                {
+                    return None;
+                }
+                let left_obj = skip_parentheses(ast, left_member.object(ast));
+                let right_obj = skip_parentheses(ast, right_member.object(ast));
+                match (ast.expr_data(left_obj), ast.expr_data(right_obj)) {
+                    (ExprData::ThisExpression(_), ExprData::ThisExpression(_)) => None,
+                    (ExprData::IdentifierReference(_), ExprData::IdentifierReference(_)) => {
+                        let bindings = &self.candidates.stable_bindings;
+                        let symbol = bindings.get(&right_obj.node_id())?;
+                        if bindings.get(&left_obj.node_id()) != Some(symbol)
+                            || !self.candidates.immutable_bindings.contains(*symbol)
+                        {
+                            return None;
+                        }
+                        // Keep the earlier read (`left_obj`) and drop `right_obj` so
+                        // `collapse_vars` pairs match `removed_reads`.
+                        right_member.set_object(ast, left_obj);
+                        Some(right_obj.node_id())
+                    }
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
         let op = match logical.operator(ast) {
             LogicalOperator::And => AssignmentOperator::LogicalAndAssign,
             LogicalOperator::Or => AssignmentOperator::LogicalOrAssign,
@@ -239,6 +423,266 @@ impl Compressor {
         };
         assign.set_operator(ast, op);
         assign.set_span(ast, logical.span(ast));
+        if let Some(read) = removed_read {
+            self.removed_reads.borrow_mut().push(read);
+        }
         Some(Expr::AssignmentExpression(assign))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use swc_next_allocator::Allocator;
+    use swc_next_ecma_ast::SourceType;
+    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+    use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParseOptions, Parser};
+
+    use crate::{CompressOptions, Minifier, MinifierOptions};
+
+    fn minify_once(source: &str, target: u16, source_type: SourceType) -> String {
+        let allocator = Allocator::new();
+        let parse_options = ParseOptions {
+            source_type,
+            preserve_parens: false,
+            ..ParseOptions::default()
+        };
+        let parsed = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();
+        assert!(parsed.diagnostics.is_empty());
+        let mut ast = parsed.ast;
+        let options = MinifierOptions {
+            compress: Some(CompressOptions {
+                target,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        Minifier::minify(&mut ast, options);
+        generate(
+            &ast,
+            GeneratorOptions {
+                minify: true,
+                comments: false,
+                ..GeneratorOptions::default()
+            },
+        )
+        .code
+    }
+
+    fn minify(source: &str, target: u16) -> String {
+        let output = minify_once(source, target, SourceType::Script);
+        assert_eq!(minify_once(&output, target, SourceType::Script), output);
+        output
+    }
+
+    fn minify_module(source: &str, target: u16) -> String {
+        let output = minify_once(source, target, SourceType::Module);
+        assert_eq!(minify_once(&output, target, SourceType::Module), output);
+        output
+    }
+
+    #[test]
+    fn nullish_return_guards() {
+        for target in [2020, 2021] {
+            let output = minify(
+                "function f(x){if(x===null||x===void 0)return;return x.run()}",
+                target,
+            );
+            assert_eq!(output, "function f(x){return x?.run()}");
+        }
+
+        let output = minify(
+            "function f(x){if(x===null||x===void 0)return;return x.run()}",
+            2019,
+        );
+        assert_eq!(output, "function f(x){if(x!=null)return x.run()}");
+
+        let output = minify(
+            "function f(x){if(x===null||x===void 0){return}return x.run()}",
+            2020,
+        );
+        assert_eq!(output, "function f(x){return x?.run()}");
+
+        let output = minify(
+            "function f(x){if(x===null||x===void 0)return;else return x.run()}",
+            2020,
+        );
+        assert_eq!(output, "function f(x){return x?.run()}");
+
+        let output = minify(
+            "function f(x){if(x!==null&&x!==void 0)return x.run();return}",
+            2020,
+        );
+        assert_eq!(output, "function f(x){return x?.run()}");
+
+        let output = minify(
+            "function f(x){if(x!==null&&x!==void 0)return x.run()}",
+            2020,
+        );
+        assert_eq!(output, "function f(x){return x?.run()}");
+
+        let output = minify(
+            "function f(c,x){if(c){if(x!==null&&x!==void 0)return x.run()}return 1}",
+            2020,
+        );
+        assert_eq!(output, "function f(c,x){return c&&x!=null?x.run():1}");
+
+        let output = minify(
+            "function f(x){if(x===null||x===void 0)return fallback();return x}",
+            2020,
+        );
+        assert_eq!(output, "function f(x){return x??fallback()}");
+
+        let output = minify(
+            "function f(x){if(x!==null&&x!==void 0)return x;return fallback()}",
+            2020,
+        );
+        assert_eq!(output, "function f(x){return x??fallback()}");
+
+        let output = minify("function f(x){if(x==null)return;return x.run()}", 2021);
+        assert_eq!(output, "function f(x){if(x!=null)return x.run()}");
+
+        let output = minify(
+            "async function*f(x){if(x===null||x===void 0)return;return x.run()}",
+            2021,
+        );
+        assert_eq!(output, "async function*f(x){if(x!=null)return x.run()}");
+
+        let output = minify(
+            "async function*f(x){if(x!==null&&x!==void 0)return x.run()}",
+            2021,
+        );
+        assert_eq!(output, "async function*f(x){if(x!=null)return x.run()}");
+
+        let output = minify(
+            "async function*f(x){return()=>{if(x===null||x===void 0)return;return x.run()}}",
+            2020,
+        );
+        assert_eq!(output, "async function*f(x){return()=>x?.run()}");
+
+        let output = minify(
+            "async function f(x){if(x===null||x===void 0)return;return x.run()}",
+            2020,
+        );
+        assert_eq!(output, "async function f(x){return x?.run()}");
+
+        let output = minify(
+            "function f(){const x=get();if(x===null||x===void 0)return;return x.run()}",
+            2020,
+        );
+        assert_eq!(output, "function f(){return get()?.run()}");
+
+        let output = minify(
+            "function f(){var t;if((t=get())===null||t===void 0)return;return t.run()}",
+            2020,
+        );
+        assert_eq!(output, "function f(){return get()?.run()}");
+
+        let output = minify(
+            "function f(){const x=null,y=g();if(x===null||x===void 0)return;return x.run(y)}",
+            2020,
+        );
+        assert_eq!(output, "function f(){let y=g();return null?.run(y)}");
+    }
+
+    #[test]
+    fn property_logical_assignments() {
+        let output = minify(
+            "function f(obj){return obj.ready||(obj.ready=init())}",
+            2021,
+        );
+        assert_eq!(output, "function f(obj){return obj.ready||=init()}");
+
+        let output = minify(
+            "function f(obj){return obj.ready&&(obj.ready=init())}",
+            2021,
+        );
+        assert_eq!(output, "function f(obj){return obj.ready&&=init()}");
+
+        let output = minify(
+            "function f(obj){return obj.ready??(obj.ready=init())}",
+            2021,
+        );
+        assert_eq!(output, "function f(obj){return obj.ready??=init()}");
+
+        let output = minify("function f(){return this.ready||(this.ready=init())}", 2021);
+        assert_eq!(output, "function f(){return this.ready||=init()}");
+
+        let output = minify("function f(obj){if(!obj.ready)obj.ready=init()}", 2021);
+        assert_eq!(output, "function f(obj){obj.ready||=init()}");
+
+        let output = minify("function f(obj){if(obj.ready)obj.ready=init()}", 2021);
+        assert_eq!(output, "function f(obj){obj.ready&&=init()}");
+
+        let output = minify(
+            "function f(obj){return obj[\"foo-bar\"]||(obj[\"foo-bar\"]=init())}",
+            2021,
+        );
+        assert_eq!(output, "function f(obj){return obj[\"foo-bar\"]||=init()}");
+
+        let output = minify("function f(obj){return obj[0]||(obj[0]=init())}", 2021);
+        assert_eq!(output, "function f(obj){return obj[0]||=init()}");
+
+        let output = minify(
+            "function f(){const obj=get();return obj.ready||(obj.ready=init())}",
+            2021,
+        );
+        assert_eq!(output, "function f(){return get().ready||=init()}");
+
+        let output = minify(
+            "function f(obj){return obj.ready||(obj.ready=init())}",
+            2020,
+        );
+        assert_eq!(
+            output,
+            "function f(obj){return obj.ready||(obj.ready=init())}"
+        );
+
+        let output = minify(
+            "function f(obj){return obj.ready||(obj.ready=(obj=other,init()))}",
+            2021,
+        );
+        assert_eq!(
+            output,
+            "function f(obj){return obj.ready||(obj.ready=(obj=other,init()))}"
+        );
+
+        let output = minify("function f(){return g.ready||(g.ready=init())}", 2021);
+        assert_eq!(output, "function f(){return g.ready||(g.ready=init())}");
+
+        let output = minify("function f(a){return a.b.ready||(a.b.ready=init())}", 2021);
+        assert_eq!(
+            output,
+            "function f(a){return a.b.ready||(a.b.ready=init())}"
+        );
+
+        let output = minify("function f(obj,k){return obj[k]||(obj[k]=init())}", 2021);
+        assert_eq!(output, "function f(obj,k){return obj[k]||(obj[k]=init())}");
+
+        let output = minify(
+            "function f(obj){return obj.ready||(obj.ready=(arguments[0]=other,init()))}",
+            2021,
+        );
+        assert_eq!(
+            output,
+            "function f(obj){return obj.ready||(obj.ready=(arguments[0]=other,init()))}"
+        );
+
+        let output = minify_module(
+            "import{obj}from\"m\";export function f(){return obj.ready||(obj.ready=init())}",
+            2021,
+        );
+        assert_eq!(
+            output,
+            "import{obj}from\"m\";export function f(){return obj.ready||(obj.ready=init())}"
+        );
+
+        let output = minify(
+            "function f(items){for(var obj of items)use(()=>obj.ready||(obj.ready=init()))}",
+            2021,
+        );
+        assert_eq!(
+            output,
+            "function f(items){for(var obj of items)use(()=>obj.ready||(obj.ready=init()))}"
+        );
     }
 }
