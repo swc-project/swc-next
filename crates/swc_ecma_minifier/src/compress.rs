@@ -5080,6 +5080,14 @@ mod tests {
             output,
             "function f(x){let a=[];switch(x){case 1:case 2:return a;case 3:return 0}}"
         );
+
+        let output = minify_no_mangle(
+            "function f(x,__proto__){switch(x){case 1:return{__proto__};case 2:return{__proto__:__proto__}}}",
+        );
+        assert_eq!(
+            output,
+            "function f(x,__proto__){switch(x){case 1:return{__proto__};case 2:return{__proto__:__proto__}}}"
+        );
     }
 
     #[test]

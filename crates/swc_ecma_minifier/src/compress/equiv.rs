@@ -148,6 +148,7 @@ pub(super) fn expr_eq_budget(ast: &Ast<'_>, left: Expr, right: Expr, budget: &mu
                         ) => {
                             a.kind(ast) == b.kind(ast)
                                 && a.computed(ast) == b.computed(ast)
+                                && a.shorthand(ast) == b.shorthand(ast)
                                 && !a.method(ast)
                                 && !b.method(ast)
                                 && property_key_eq(ast, a.key(ast), b.key(ast), budget)
