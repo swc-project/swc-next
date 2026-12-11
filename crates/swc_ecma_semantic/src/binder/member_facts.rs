@@ -201,9 +201,9 @@ impl TsMemberFactsLookup<'_, '_> {
             .scope_views
             .map_or_else(Range::default, |views| views.ranges[scope]);
         let start = range.start as usize;
-        for view in &self.tracker.ts_member_views[start..start + range.len as usize] {
-            if let Some(candidate) =
-                view.candidates(&self.tracker.ts_member_environments, hash, name)
+        let ts = self.tracker.ts();
+        for view in &ts.member_views[start..start + range.len as usize] {
+            if let Some(candidate) = view.candidates(&ts.member_environments, hash, name)
                 && let Some(direct) = candidate.direct
             {
                 return Some(direct.symbol);

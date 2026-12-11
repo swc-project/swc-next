@@ -44,18 +44,20 @@ impl<'a> SymbolTracker<'a> {
     #[cold]
     #[inline(never)]
     fn resolve_ts_namespace_export_aliases(&mut self, tree: &Ast<'a>, scopes: &ScopeTree<'a>) {
-        if self.pending_ts_namespace_export_aliases.is_empty() {
+        if self.ts().pending_namespace_export_aliases.is_empty() {
             return;
         }
         self.sync_scope_maps(scopes.list.len());
         let scope_views = self
-            .ts_scope_view_index
+            .ts_mut()
+            .scope_view_index
             .take()
             .or_else(|| self.finalize_ts_scope_views(&scopes.list));
         let states =
             TsExportAliasResolver::new(self, tree, &scopes.list, scope_views.as_ref()).resolve();
+        let ts = self.ts_mut();
         for (index, state) in states.into_iter().enumerate() {
-            let alias = self.pending_ts_namespace_export_aliases[index];
+            let alias = ts.pending_namespace_export_aliases[index];
             if alias.previous.is_some() {
                 continue;
             }
@@ -67,14 +69,14 @@ impl<'a> SymbolTracker<'a> {
                     unreachable!("export alias dependencies are complete")
                 }
             };
-            let entry = self
-                .ts_member_environments
+            let entry = ts
+                .member_environments
                 .export_aliases_mut(alias.environment)
                 .get_mut(alias.exported_name)
                 .expect("a pending namespace export alias has a public entry");
             entry.resolution = resolution;
         }
-        self.ts_scope_view_index = scope_views;
+        ts.scope_view_index = scope_views;
     }
 
     fn check_ts_namespace_export_aliases(
@@ -82,15 +84,16 @@ impl<'a> SymbolTracker<'a> {
         tree: &Ast<'a>,
         scopes: &ScopeTree<'a>,
     ) -> Vec<TsNamespaceExportAliasIssue> {
-        if self.pending_ts_namespace_export_aliases.is_empty() {
+        let ts = self.ts();
+        if ts.pending_namespace_export_aliases.is_empty() {
             return Vec::new();
         }
         // All public targets are resolved before this pass, including aliases
         // reached through another namespace. Validate each entry once.
         let mut resolver =
-            TsImportAliasResolver::new(self, tree, &scopes.list, self.ts_scope_view_index.as_ref());
+            TsImportAliasResolver::new(self, tree, &scopes.list, ts.scope_view_index.as_ref());
         let mut issues = Vec::new();
-        for alias in &self.pending_ts_namespace_export_aliases {
+        for alias in &ts.pending_namespace_export_aliases {
             if let Some(previous) = alias.previous {
                 issues.push(TsNamespaceExportAliasIssue::Duplicate {
                     node: alias.node,
@@ -98,8 +101,8 @@ impl<'a> SymbolTracker<'a> {
                 });
                 continue;
             }
-            let entry = self
-                .ts_member_environments
+            let entry = ts
+                .member_environments
                 .environment_export_aliases(alias.environment)
                 .get(alias.exported_name)
                 .expect("a pending namespace export alias has a public entry");
@@ -128,8 +131,8 @@ impl<'a> SymbolTracker<'a> {
                     continue;
                 }
             };
-            let Some(direct) = self
-                .ts_member_environments
+            let Some(direct) = ts
+                .member_environments
                 .member(alias.environment, alias.exported_name)
             else {
                 continue;
@@ -162,12 +165,13 @@ impl<'a> SymbolTracker<'a> {
         scopes: &ScopeTree<'a>,
         checks: SyntaxChecks,
     ) -> Vec<TsImportAliasIssue> {
-        if self.ts_import_alias_targets.is_empty() {
+        if self.ts().import_alias_targets.is_empty() {
             return Vec::new();
         }
         self.sync_scope_maps(scopes.list.len());
         let scope_views = self
-            .ts_scope_view_index
+            .ts_mut()
+            .scope_view_index
             .take()
             .or_else(|| self.finalize_ts_scope_views(&scopes.list));
         let (issues, aliases, module_spaces, erased_targets) = {
@@ -175,7 +179,7 @@ impl<'a> SymbolTracker<'a> {
                 TsImportAliasResolver::new(self, tree, &scopes.list, scope_views.as_ref());
             let mut issues = Vec::new();
             if checks.ts_import_aliases() {
-                for (index, &alias) in self.ts_import_alias_targets.iter().enumerate() {
+                for (index, &alias) in self.ts().import_alias_targets.iter().enumerate() {
                     // Import aliases inherit the union of all public target
                     // contributions. Type-only provenance is kept separately
                     // because it constrains access without changing the target's
@@ -244,7 +248,7 @@ impl<'a> SymbolTracker<'a> {
         // Refine only namespace contributions. Enum members keep their own
         // visibility, even when their canonical symbol also contains an alias.
         if !module_spaces.is_empty() {
-            for environment in &mut self.ts_member_environments.environments {
+            for environment in &mut self.ts_mut().member_environments.environments {
                 for entry in environment.members.values_mut() {
                     if entry.kinds.contains(TsMemberKinds::MODULE)
                         && let Some(spaces) = module_spaces[entry.symbol.index()]
@@ -258,8 +262,9 @@ impl<'a> SymbolTracker<'a> {
             let reference = &mut self.references[reference];
             reference.flags = reference.flags.no_access();
         }
-        self.ts_import_aliases = Some(aliases);
-        self.ts_scope_view_index = scope_views;
+        let ts = self.ts_mut();
+        ts.import_aliases = Some(aliases);
+        ts.scope_view_index = scope_views;
         issues
     }
 }
@@ -292,7 +297,7 @@ impl<'tracker, 'a> TsExportAliasResolver<'tracker, 'a> {
         scopes: &'tracker Scopes,
         scope_views: Option<&'tracker TsScopeViewIndex<'a>>,
     ) -> Self {
-        let aliases = &tracker.pending_ts_namespace_export_aliases;
+        let aliases = &tracker.ts().pending_namespace_export_aliases;
         Self {
             tracker,
             tree,
@@ -307,7 +312,7 @@ impl<'tracker, 'a> TsExportAliasResolver<'tracker, 'a> {
     fn resolve(mut self) -> Vec<TsExportAliasState<'a>> {
         let mut pending = Vec::new();
         for root in 0..self.states.len() {
-            if self.tracker.pending_ts_namespace_export_aliases[root]
+            if self.tracker.ts().pending_namespace_export_aliases[root]
                 .previous
                 .is_some()
                 || !matches!(self.states[root], TsExportAliasState::Pending)
@@ -326,7 +331,8 @@ impl<'tracker, 'a> TsExportAliasResolver<'tracker, 'a> {
                     ControlFlow::Continue(result) => {
                         self.states[index] = match result {
                             TsNamespaceExportAliasLookup::Resolved(mut target) => {
-                                let alias = self.tracker.pending_ts_namespace_export_aliases[index];
+                                let alias =
+                                    self.tracker.ts().pending_namespace_export_aliases[index];
                                 if alias.type_only {
                                     target.type_only_export = Some(alias.node);
                                 }
@@ -363,7 +369,8 @@ impl<'tracker, 'a> TsExportAliasResolver<'tracker, 'a> {
         &mut self,
         index: usize,
     ) -> ControlFlow<usize, TsNamespaceExportAliasLookup<'a>> {
-        let alias = self.tracker.pending_ts_namespace_export_aliases[index];
+        let ts = self.tracker.ts();
+        let alias = ts.pending_namespace_export_aliases[index];
         let reference = self.tracker.references[alias.local_reference];
         // Export specifiers select a name across all declaration spaces.
         debug_assert_eq!(reference.flags.space, ReferenceSpace::Any);
@@ -383,12 +390,12 @@ impl<'tracker, 'a> TsExportAliasResolver<'tracker, 'a> {
                 ));
             }
             if current == ScopeId::MODULE
-                && let Some(symbol) = self.tracker.ts_source_exports.as_ref().and_then(|source| {
+                && let Some(symbol) = ts.source_exports.as_ref().and_then(|source| {
                     source.lookup(
                         name,
                         ReferenceSpace::Any,
                         &self.tracker.symbols,
-                        &self.tracker.ts_local_exports,
+                        &ts.local_exports,
                     )
                 })
             {
@@ -400,10 +407,8 @@ impl<'tracker, 'a> TsExportAliasResolver<'tracker, 'a> {
                 .scope_views
                 .map_or_else(Range::default, |views| views.ranges[current]);
             let start = range.start as usize;
-            for view in &self.tracker.ts_member_views[start..start + range.len as usize] {
-                let Some(candidate) =
-                    view.candidates(&self.tracker.ts_member_environments, hash, name)
-                else {
+            for view in &ts.member_views[start..start + range.len as usize] {
+                let Some(candidate) = view.candidates(&ts.member_environments, hash, name) else {
                     continue;
                 };
                 let direct = candidate.direct.map(|entry| entry.symbol);
@@ -455,7 +460,7 @@ impl<'tracker, 'a> TsExportAliasResolver<'tracker, 'a> {
         node: NodeId,
     ) -> ControlFlow<usize, TsNamespaceExportAliasLookup<'a>> {
         let indices = self.indices.get_or_insert_with(|| {
-            let aliases = &self.tracker.pending_ts_namespace_export_aliases;
+            let aliases = &self.tracker.ts().pending_namespace_export_aliases;
             let mut indices = HashMap::with_capacity_and_hasher(aliases.len(), FxBuildHasher);
             for (index, alias) in aliases.iter().enumerate() {
                 if alias.previous.is_none() {
@@ -576,9 +581,10 @@ impl<'tracker, 'a> TsImportAliasResolver<'tracker, 'a> {
         scopes: &'tracker Scopes,
         scope_views: Option<&'tracker TsScopeViewIndex<'a>>,
     ) -> Self {
+        let ts = tracker.ts();
         let mut aliases =
-            HashMap::with_capacity_and_hasher(tracker.ts_import_alias_targets.len(), FxBuildHasher);
-        for &target in &tracker.ts_import_alias_targets {
+            HashMap::with_capacity_and_hasher(ts.import_alias_targets.len(), FxBuildHasher);
+        for &target in &ts.import_alias_targets {
             let index = aliases.len();
             aliases
                 .entry(target.alias)
@@ -590,7 +596,7 @@ impl<'tracker, 'a> TsImportAliasResolver<'tracker, 'a> {
             collect_ts_property_values(
                 tree,
                 scopes,
-                &tracker.ts_expando_assignments,
+                &ts.expando_assignments,
                 &TsMemberFactsLookup {
                     tracker,
                     scopes,
@@ -631,8 +637,9 @@ impl<'tracker, 'a> TsImportAliasResolver<'tracker, 'a> {
             conflict[alias.index] = self.non_import_spaces(symbol);
         }
         let mut edges = Vec::new();
-        for index in 0..self.tracker.ts_import_alias_targets.len() {
-            let alias = self.tracker.ts_import_alias_targets[index];
+        let import_alias_targets = &self.tracker.ts().import_alias_targets;
+        for index in 0..import_alias_targets.len() {
+            let alias = import_alias_targets[index];
             let dependent = self.aliases[&alias.alias].index;
             let Some(target) = self.space_graph.targets[index] else {
                 conflict[dependent] |= TsResolvedAliasSpaces::UNKNOWN;
@@ -666,8 +673,8 @@ impl<'tracker, 'a> TsImportAliasResolver<'tracker, 'a> {
     ) -> (Vec<Option<TsMemberVisibility>>, Vec<ReferenceId>) {
         let mut module_spaces = Vec::new();
         let mut erased_targets = Vec::new();
-        for index in 0..self.tracker.ts_import_alias_targets.len() {
-            let alias = self.tracker.ts_import_alias_targets[index];
+        for index in 0..self.tracker.ts().import_alias_targets.len() {
+            let alias = self.tracker.ts().import_alias_targets[index];
             let target = self.space_graph.targets[index];
             let redeclarations = self.tracker.redeclarations.get(&alias.alias);
             let spaces = target.map(|target| {
@@ -782,10 +789,10 @@ impl<'tracker, 'a> TsImportAliasResolver<'tracker, 'a> {
         for (&symbol, alias) in &self.aliases {
             public[alias.index] = self.non_import_spaces(symbol);
         }
-        let mut targets = Vec::with_capacity(self.tracker.ts_import_alias_targets.len());
+        let mut targets = Vec::with_capacity(self.tracker.ts().import_alias_targets.len());
         let mut edges = Vec::new();
-        for target_index in 0..self.tracker.ts_import_alias_targets.len() {
-            let alias = self.tracker.ts_import_alias_targets[target_index];
+        for target_index in 0..self.tracker.ts().import_alias_targets.len() {
+            let alias = self.tracker.ts().import_alias_targets[target_index];
             let resolved = self.resolve_target(alias);
             targets.push(resolved);
             let dependent = self.aliases[&alias.alias].index;
@@ -1050,10 +1057,10 @@ impl<'tracker, 'a> TsImportAliasResolver<'tracker, 'a> {
                 .scope_views
                 .map_or_else(Range::default, |scope_views| scope_views.ranges[current]);
             let start = range.start as usize;
+            let ts = self.tracker.ts();
             for index in start..start + range.len as usize {
-                let view = self.tracker.ts_member_views[index];
-                let Some(member) = view.lookup(&self.tracker.ts_member_environments, hash, name)
-                else {
+                let view = ts.member_views[index];
+                let Some(member) = view.lookup(&ts.member_environments, hash, name) else {
                     continue;
                 };
                 if let Some(direct) = member.target.direct
@@ -1207,7 +1214,7 @@ impl<'tracker, 'a> TsImportAliasResolver<'tracker, 'a> {
     fn resolved_targets(&self) -> Vec<Option<SymbolId>> {
         let mut targets = vec![None; self.aliases.len()];
         let mut dependencies = vec![None; self.aliases.len()];
-        for (index, alias) in self.tracker.ts_import_alias_targets.iter().enumerate() {
+        for (index, alias) in self.tracker.ts().import_alias_targets.iter().enumerate() {
             if self.tracker.redeclarations.contains_key(&alias.alias) {
                 continue;
             }
