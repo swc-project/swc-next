@@ -143,7 +143,8 @@ pub struct CompressOptions {
     /// Remove `debugger` statements. Enabled by default.
     pub drop_debugger: bool,
     /// Fold constant operator expressions (`1 + 2` -> `3`, `"a" + "b"` ->
-    /// `"ab"`) and constant template literals when shorter. Enabled by default.
+    /// `"ab"`), constant template literals when shorter, and reads of known
+    /// array and object literal properties. Enabled by default.
     pub evaluate: bool,
     /// Shorten unshadowed global constants `undefined`, `Infinity`, and `NaN`.
     /// Enabled by default.

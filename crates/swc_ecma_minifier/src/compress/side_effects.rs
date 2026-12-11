@@ -174,7 +174,7 @@ impl Compressor {
 
     /// Appends the parts of `expr` that may be observable to `effects`, in
     /// evaluation order.
-    fn collect_effects(&self, ast: &mut Ast<'_>, expr: Expr, effects: &mut Vec<Expr>) {
+    pub(super) fn collect_effects(&self, ast: &mut Ast<'_>, expr: Expr, effects: &mut Vec<Expr>) {
         match ast.expr_data(expr) {
             ExprData::StringLiteral(_)
             | ExprData::NumericLiteral(_)
