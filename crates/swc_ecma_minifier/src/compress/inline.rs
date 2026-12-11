@@ -850,13 +850,10 @@ fn may_name_function(
     }
     let declaration = semantic.declaration(symbol_data.declaration);
     let matches_init = if flags.contains(SymbolFlags::FUNCTION) {
-        declarations
-            .functions
-            .get(&declaration.node)
-            .is_some_and(Option::is_some)
+        declarations.function(symbol, declaration.node).is_some()
     } else {
         declarations
-            .statement(declaration.node)
+            .statement(symbol, declaration.node)
             .and_then(|declarator| declarator.init)
             .is_some_and(|init| {
                 matches!(
@@ -880,10 +877,10 @@ const PURE_ANNOTATIONS: [&[u8]; 4] = [
 ];
 
 /// Whether a `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/` comment comes
-/// right before `start`, the start of a call, with only whitespace and other
-/// comments between them.
-pub(super) fn noinline(ast: &Ast<'_>, start: u32) -> bool {
-    annotated_before(ast, start, &[b"@__NOINLINE__", b"#__NOINLINE__"])
+/// right before `span`, the span of a call, also before parentheses that
+/// hold only the call, as in `/* #__NOINLINE__ */ (f())`.
+pub(super) fn noinline(ast: &Ast<'_>, span: Span) -> bool {
+    annotated_expression(ast, span, &[b"@__NOINLINE__", b"#__NOINLINE__"])
 }
 
 /// Moves the `/* #__PURE__ */` annotations of calls to the call nodes, and
@@ -1015,10 +1012,13 @@ impl<'a> Visit<'a> for Calls<'a, '_> {
 /// parentheses that hold only the expression, as in `/* #__PURE__ */ (f())`,
 /// as terser and the code generator recognize it.
 pub(super) fn pure_annotation(ast: &Ast<'_>, span: Span) -> bool {
+    annotated_expression(ast, span, &[b"@__PURE__", b"#__PURE__"])
+}
+
+fn annotated_expression(ast: &Ast<'_>, span: Span, annotations: &[&[u8]]) -> bool {
     if ast.comments().is_empty() {
         return false;
     }
-    let annotations: &[&[u8]] = &[b"@__PURE__", b"#__PURE__"];
     if annotated_before(ast, span.start, annotations) {
         return true;
     }
@@ -1324,10 +1324,7 @@ fn function_of(
             return Err(Found::Never);
         }
         let function = declarations
-            .functions
-            .get(&declaration.node)
-            .copied()
-            .flatten()
+            .function(symbol, declaration.node)
             .ok_or(Found::Never)?;
         // A function in a block can also bind a name in the function scope.
         // The name of a function that is the body of an `if` is declared in
@@ -1340,7 +1337,7 @@ fn function_of(
         return Ok((Expr::Function(function), None, None));
     }
     let declarator = declarations
-        .statement(declaration.node)
+        .statement(symbol, declaration.node)
         .ok_or(Found::Never)?;
     let init = declarator.init.ok_or(Found::Never)?;
     // An anonymous function takes its name from the binding, which it loses
