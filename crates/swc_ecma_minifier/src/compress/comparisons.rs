@@ -49,24 +49,49 @@ struct NullishComparison {
 }
 
 impl Compressor {
-    /// Rewrites `a === null || a === void 0` as `a == null`, and
-    /// `a !== null && a !== void 0` as `a != null`, for a read `a` in
+    /// Rewrites `a === null || a === void 0` and `"u" < typeof a || a === null`
+    /// as `a == null`, and `a !== null && a !== void 0` and
+    /// `"u" > typeof a && a !== null` as `a != null`, for a read `a` in
     /// `local_references`, in either order and with either operand order.
-    /// A loose comparison with `null` or `undefined` matches both values,
-    /// so it can replace the pair. The second read of `a` is removed: it
-    /// cannot throw or run code after the first one.
+    /// Also matches left-associated chains such as
+    /// `x || a === null || a === void 0`.
     pub(super) fn compress_nullish_check(
         &self,
         ast: &mut Ast<'_>,
         logical: LogicalExpression,
     ) -> Option<Expr> {
-        let (loose, strict) = match logical.operator(ast) {
+        let operator = logical.operator(ast);
+        let (loose, strict) = match operator {
             LogicalOperator::Or => (BinaryOperator::Equal, BinaryOperator::StrictEqual),
             LogicalOperator::And => (BinaryOperator::NotEqual, BinaryOperator::StrictNotEqual),
             LogicalOperator::NullishCoalescing => return None,
         };
-        let left = nullish_comparison(ast, logical.left(ast), loose, strict)?;
         let right = nullish_comparison(ast, logical.right(ast), loose, strict)?;
+        let left_expr = skip_parentheses(ast, logical.left(ast));
+        if let Some(left) = nullish_comparison(ast, left_expr, loose, strict) {
+            return self.merge_nullish_pair(ast, logical.span(ast), left, right, loose);
+        }
+        if let ExprData::LogicalExpression(prev) = ast.expr_data(left_expr)
+            && prev.operator(ast) == operator
+            && let Some(left) = nullish_comparison(ast, prev.right(ast), loose, strict)
+            && let Some(merged) =
+                self.merge_nullish_pair(ast, right.binary.span(ast), left, right, loose)
+        {
+            logical.set_left(ast, prev.left(ast));
+            logical.set_right(ast, merged);
+            return Some(Expr::LogicalExpression(logical));
+        }
+        None
+    }
+
+    fn merge_nullish_pair(
+        &self,
+        ast: &mut Ast<'_>,
+        span: swc_next_ecma_ast::Span,
+        left: NullishComparison,
+        right: NullishComparison,
+        loose: BinaryOperator,
+    ) -> Option<Expr> {
         if left.matches == right.matches && left.matches != Nullish::Both {
             return None;
         }
@@ -78,7 +103,6 @@ impl Compressor {
         ) {
             return None;
         }
-        let span = logical.span(ast);
         let null = Expr::NullLiteral(ast.null_literal(span));
         let binary = left.binary;
         binary.set_left(ast, left.operand);
@@ -377,8 +401,9 @@ fn negated_equality(operator: BinaryOperator) -> Option<BinaryOperator> {
     })
 }
 
-/// Reads `a == null`, `a === void 0`, and the like, with either operand
-/// order, for the equality operators `loose` and `strict`.
+/// Reads `a == null`, `a === void 0`, `"u" < typeof a`,
+/// `"undefined" == typeof a`, and the like, with either operand order, for the
+/// equality operators `loose` and `strict`.
 fn nullish_comparison(
     ast: &Ast<'_>,
     expr: Expr,
@@ -389,6 +414,14 @@ fn nullish_comparison(
         return None;
     };
     let operator = binary.operator(ast);
+    let expect_undefined = loose == BinaryOperator::Equal;
+    if let Some(operand) = typeof_undefined_operand(ast, binary, expect_undefined) {
+        return Some(NullishComparison {
+            binary,
+            operand,
+            matches: Nullish::Undefined,
+        });
+    }
     if operator != loose && operator != strict {
         return None;
     }
@@ -411,6 +444,61 @@ fn nullish_comparison(
         operand,
         matches,
     })
+}
+
+/// Returns `x` if `binary` tests `typeof x === "undefined"` (or `"u" < typeof x`)
+/// when `expect_undefined` is true, or `typeof x !== "undefined"` (or
+/// `"u" > typeof x`) when false.
+fn typeof_undefined_operand(
+    ast: &Ast<'_>,
+    binary: BinaryExpression,
+    expect_undefined: bool,
+) -> Option<Expr> {
+    let operator = binary.operator(ast);
+    let (left, right) = (binary.left(ast), binary.right(ast));
+    if matches!(
+        operator,
+        BinaryOperator::LessThan | BinaryOperator::GreaterThan
+    ) {
+        let is_undef_cmp = if is_u(ast, left) && is_typeof(ast, right) {
+            operator == BinaryOperator::LessThan
+        } else if is_typeof(ast, left) && is_u(ast, right) {
+            operator == BinaryOperator::GreaterThan
+        } else {
+            return None;
+        };
+        if is_undef_cmp != expect_undefined {
+            return None;
+        }
+        let typeof_expr = if is_typeof(ast, left) { left } else { right };
+        let ExprData::UnaryExpression(unary) = ast.expr_data(skip_parentheses(ast, typeof_expr))
+        else {
+            return None;
+        };
+        return Some(unary.argument(ast));
+    }
+    let is_undef_cmp = match operator {
+        BinaryOperator::Equal | BinaryOperator::StrictEqual => true,
+        BinaryOperator::NotEqual | BinaryOperator::StrictNotEqual => false,
+        _ => return None,
+    };
+    if is_undef_cmp != expect_undefined {
+        return None;
+    }
+    let (typeof_expr, string_expr) = if is_typeof(ast, left) {
+        (left, right)
+    } else if is_typeof(ast, right) {
+        (right, left)
+    } else {
+        return None;
+    };
+    if Value::of(ast, string_expr) != Some(Value::String(Wtf8::from_str("undefined"))) {
+        return None;
+    }
+    let ExprData::UnaryExpression(unary) = ast.expr_data(skip_parentheses(ast, typeof_expr)) else {
+        return None;
+    };
+    Some(unary.argument(ast))
 }
 
 /// Reads `x !== null`, `x != null`, `x === null`, or `x == null` (in either
