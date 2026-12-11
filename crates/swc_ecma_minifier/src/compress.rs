@@ -4911,7 +4911,12 @@ impl Compressor {
         {
             class.set_super_class(ast, Some(replacement));
         }
-        for slot in class.body(ast).body(ast).iter() {
+        let drop_static = self.options.blocks || self.options.unused;
+        let drop_ctor = self.options.unused && !is_derived;
+        let class_body = class.body(ast);
+        let elements = class_body.body(ast);
+        let mut has_removable = false;
+        for slot in elements.iter() {
             match ast.class_element_data(ast.get_node_in_sub_range(slot)) {
                 ClassElementData::MethodDefinition(method) => {
                     let decorators = method.decorators(ast);
@@ -4932,6 +4937,9 @@ impl Compressor {
                     self.rename_property(ast, method.key(ast));
                     if self.options.properties {
                         properties::method_definition(ast, method);
+                    }
+                    if drop_ctor && is_empty_class_constructor(ast, method) {
+                        has_removable = true;
                     }
                 }
                 ClassElementData::PropertyDefinition(prop) => {
@@ -4971,6 +4979,9 @@ impl Compressor {
                     }
                     self.exit_function_scope(hoisted_start);
                     self.function_flags = prev_function_flags;
+                    if drop_static && block.body(ast).is_empty() {
+                        has_removable = true;
+                    }
                 }
                 ClassElementData::TsMethodDefinition(method) => {
                     let decorators = method.decorators(ast);
@@ -4989,6 +5000,21 @@ impl Compressor {
                 }
                 ClassElementData::TsIndexSignature(_) => {}
             }
+        }
+        if has_removable {
+            let kept: Vec<_> = elements
+                .iter()
+                .map(|id| ast.get_node_in_sub_range(id))
+                .filter(|&elem| match ast.class_element_data(elem) {
+                    ClassElementData::StaticBlock(sb) if drop_static => !sb.body(ast).is_empty(),
+                    ClassElementData::MethodDefinition(method) if drop_ctor => {
+                        !is_empty_class_constructor(ast, method)
+                    }
+                    _ => true,
+                })
+                .collect();
+            let range = ast.add_sub_range(kept);
+            class_body.set_body(ast, range);
         }
     }
 
@@ -6840,6 +6866,20 @@ fn unary_adds_parens_over_binary(
         BinaryOperator::Multiply if !is_left => inner_op == BinaryOperator::Exponent,
         _ => false,
     }
+}
+
+fn is_empty_class_constructor(ast: &Ast<'_>, method: swc_next_ecma_ast::MethodDefinition) -> bool {
+    method.kind(ast) == MethodDefinitionKind::Constructor
+        && !method.computed(ast)
+        && !method.r#static(ast)
+        && method.decorators(ast).is_empty()
+        && {
+            let func = method.value(ast);
+            let params = func.params(ast);
+            params.items(ast).is_empty()
+                && params.rest(ast).is_none()
+                && func.body(ast).body(ast).is_empty()
+        }
 }
 
 #[cfg(test)]
@@ -8877,5 +8917,25 @@ mod tests {
 
         let output = minify_stable("function f(){try{}catch(e){var x=1}return x}", &no_mangle);
         assert_eq!(output, "function f(){try{}catch{var x=1}return x}");
+    }
+
+    #[test]
+    fn empty_class_elements() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("class A{constructor(){}m(){}}", &no_mangle);
+        assert_eq!(output, "class A{m(){}}");
+
+        let output = minify_stable("class A{constructor(x){}m(){}}", &no_mangle);
+        assert_eq!(output, "class A{constructor(x){}m(){}}");
+
+        let output = minify_stable("class A extends B{constructor(){}}", &no_mangle);
+        assert_eq!(output, "class A extends B{constructor(){}}");
+
+        let output = minify_stable("class A{static{}m(){}}", &no_mangle);
+        assert_eq!(output, "class A{m(){}}");
+
+        let output = minify_stable("class A{static{side()}m(){}}", &no_mangle);
+        assert_eq!(output, "class A{static{side()}m(){}}");
     }
 }
