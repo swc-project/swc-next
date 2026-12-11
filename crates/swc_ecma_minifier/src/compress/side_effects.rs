@@ -142,11 +142,15 @@ impl Compressor {
     ///
     /// A sequence in a reference position keeps a leading `0` before a kept
     /// reference, so `(0, a.b)()` still calls `a.b` without a receiver.
-    pub(super) fn trim_sequence(&mut self, ast: &mut Ast<'_>, node: Expr) -> Option<Expr> {
+    pub(super) fn trim_sequence(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        reference_position: bool,
+    ) -> Option<Expr> {
         let ExprData::SequenceExpression(sequence) = ast.expr_data(node) else {
             return None;
         };
-        let reference_position = self.take_node_flag(node.node_id(), booleans::REFERENCE_POSITION);
         let items: Vec<_> = sequence
             .expressions(ast)
             .iter()

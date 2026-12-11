@@ -153,6 +153,7 @@ impl Compressor {
         node: Expr,
         conditional: ConditionalExpression,
         context: Context,
+        reference_position: bool,
     ) -> Option<Expr> {
         let test = conditional.test(ast);
         let consequent = conditional.consequent(ast);
@@ -174,7 +175,7 @@ impl Compressor {
             context.truthy,
             // `drop_value` removes a constant branch whose value is unused.
             context.unused && self.options.side_effects,
-            !self.has_node_flag(node.node_id(), super::booleans::REFERENCE_POSITION),
+            !reference_position,
         )
     }
 
