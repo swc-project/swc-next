@@ -17,8 +17,8 @@ use std::cell::Cell;
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::{Idx, vec::ArenaVec};
 use swc_next_ecma_ast::{
-    Ast, CallExpression, CommentKind, Expr, ExprData, FunctionType, NodeId, NodeKind, NodeKindData,
-    ScopeId, Span, SymbolId, VariableKind, Visit,
+    Ast, CallExpression, ChainExpression, CommentKind, Expr, ExprData, FunctionType, NodeId,
+    NodeKind, NodeKindData, ScopeId, Span, SymbolId, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, Symbol, SymbolFlags, scope::ScopeKind,
@@ -905,18 +905,15 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
     if !ast.comments().iter().any(is_pure) {
         return;
     }
-    let mut calls = Calls {
-        ast,
-        calls: FxHashMap::default(),
-        chained: FxHashSet::default(),
-    };
-    calls.visit_program(ast.root_program());
-    let calls = calls.calls;
-    let mut marked = Vec::new();
     // An annotation applies to the first code after it, past white space
-    // and the comments that follow it.
+    // and the comments that follow it. Collect the candidate call starts
+    // before inspecting the AST so we only track calls at annotated offsets.
     let comments = ast.comments();
     let mut kept = vec![true; comments.len()];
+    let mut pairs = Vec::new();
+    let mut targets = FxHashSet::default();
+    let mut min_target = u32::MAX;
+    let mut max_target = 0u32;
     // The start of the next comment, and the code that it applies to.
     let mut next: Option<(u32, u32)> = None;
     for index in (0..comments.len()).rev() {
@@ -944,6 +941,93 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
                 .position(|byte| *byte != b'(' && !byte.is_ascii_whitespace())
                 .unwrap_or(rest.len()) as u32;
         kept[index] = false;
+        pairs.push((applies_to, parenthesized));
+        targets.insert(applies_to);
+        min_target = min_target.min(applies_to);
+        max_target = max_target.max(applies_to);
+        if parenthesized != applies_to {
+            targets.insert(parenthesized);
+            min_target = min_target.min(parenthesized);
+            max_target = max_target.max(parenthesized);
+        }
+    }
+
+    // Fast path: scan the flat node-kind table instead of walking the full AST.
+    // When every annotated offset has at most one matching call in the arena and
+    // is not nested in an optional chain, the arena scan finds the exact calls
+    // (marking an unreachable detached call is unobservable). Fall back to a
+    // tree walk only on ambiguous offsets (e.g. `/* #__PURE__ */ f()()` or
+    // optional-chain calls).
+    let mut calls: FxHashMap<u32, CallExpression> = FxHashMap::default();
+    let mut ambiguous = false;
+    for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
+        match kind {
+            NodeKind::CallExpression => {
+                let node_id = NodeId::from_usize(index);
+                let start = ast.span(node_id).start;
+                if start >= min_target
+                    && start <= max_target
+                    && targets.contains(&start)
+                    && let NodeKindData::CallExpression(call) = ast.kind_data(node_id)
+                    && calls.insert(start, call).is_some()
+                {
+                    ambiguous = true;
+                }
+            }
+            NodeKind::ChainExpression if !ambiguous => {
+                let node_id = NodeId::from_usize(index);
+                if let NodeKindData::ChainExpression(chain) = ast.kind_data(node_id) {
+                    let mut expr = chain.expression(ast);
+                    loop {
+                        expr = match ast.expr_data(expr) {
+                            ExprData::MemberExpression(member) => member.object(ast),
+                            ExprData::CallExpression(call) => call.callee(ast),
+                            _ => break,
+                        };
+                        if let ExprData::CallExpression(call) = ast.expr_data(expr) {
+                            let start = ast.span(call.node_id()).start;
+                            if start >= min_target
+                                && start <= max_target
+                                && targets.contains(&start)
+                            {
+                                ambiguous = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if !ambiguous {
+        for &(applies_to, parenthesized) in &pairs {
+            if applies_to != parenthesized
+                && calls.contains_key(&applies_to)
+                && calls.contains_key(&parenthesized)
+            {
+                ambiguous = true;
+                break;
+            }
+        }
+    }
+    let calls = if ambiguous {
+        let mut visitor = Calls {
+            ast,
+            targets: &targets,
+            min_target,
+            max_target,
+            calls: FxHashMap::default(),
+            chained: FxHashSet::default(),
+        };
+        visitor.visit_program(ast.root_program());
+        visitor.calls
+    } else {
+        calls
+    };
+
+    let mut marked = Vec::new();
+    for (applies_to, parenthesized) in pairs {
         if let Some(call) = [applies_to, parenthesized]
             .into_iter()
             .find_map(|start| calls.get(&start))
@@ -963,9 +1047,12 @@ pub(super) fn drop_stale_annotations(ast: &mut Ast<'_>) {
     }
 }
 
-/// Collects the outermost call that starts at each position in a tree.
+/// Collects the outermost call that starts at each annotated position in a tree.
 struct Calls<'a, 'b> {
     ast: &'b Ast<'a>,
+    targets: &'b FxHashSet<u32>,
+    min_target: u32,
+    max_target: u32,
     calls: FxHashMap<u32, CallExpression>,
     /// Calls in the middle of an optional chain, as `a?.b()` in
     /// `a?.b().c`, found before they are entered. The parentheses that the
@@ -980,30 +1067,40 @@ impl<'a> Visit<'a> for Calls<'a, '_> {
         self.ast
     }
 
-    fn enter_node(&mut self, node: NodeKindData) {
+    fn visit_chain_expression(&mut self, chain: ChainExpression) {
         let ast = self.ast;
-        match node {
-            NodeKindData::ChainExpression(chain) => {
-                let mut expr = chain.expression(ast);
-                loop {
-                    expr = match ast.expr_data(expr) {
-                        ExprData::MemberExpression(member) => member.object(ast),
-                        ExprData::CallExpression(call) => call.callee(ast),
-                        _ => break,
-                    };
-                    if let ExprData::CallExpression(call) = ast.expr_data(expr) {
-                        self.chained.insert(call.node_id());
-                    }
+        let mut expr = chain.expression(ast);
+        loop {
+            expr = match ast.expr_data(expr) {
+                ExprData::MemberExpression(member) => member.object(ast),
+                ExprData::CallExpression(call) => call.callee(ast),
+                _ => break,
+            };
+            if let ExprData::CallExpression(call) = ast.expr_data(expr) {
+                let start = ast.span(call.node_id()).start;
+                if start >= self.min_target
+                    && start <= self.max_target
+                    && self.targets.contains(&start)
+                {
+                    self.chained.insert(call.node_id());
                 }
             }
-            // A call is entered before the calls in its callee.
-            NodeKindData::CallExpression(call) if !self.chained.contains(&call.node_id()) => {
-                self.calls
-                    .entry(ast.span(call.node_id()).start)
-                    .or_insert(call);
-            }
-            _ => {}
         }
+        chain.visit_children_with(self);
+    }
+
+    fn visit_call_expression(&mut self, call: CallExpression) {
+        let ast = self.ast;
+        let start = ast.span(call.node_id()).start;
+        if start >= self.min_target
+            && start <= self.max_target
+            && self.targets.contains(&start)
+            && !self.chained.contains(&call.node_id())
+        {
+            // A call is visited before the calls in its callee.
+            self.calls.entry(start).or_insert(call);
+        }
+        call.visit_children_with(self);
     }
 }
 
