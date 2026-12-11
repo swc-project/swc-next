@@ -97,7 +97,7 @@ impl Compressor {
         call: CallExpression,
     ) -> Option<Expr> {
         if !self.options.pristine_globals
-            || self.candidates.math_reads.is_empty()
+            || !self.candidates.has_math_reads
             || call.optional(ast)
         {
             return None;

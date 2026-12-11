@@ -179,6 +179,7 @@ struct Candidates {
     /// Reads of the global `Math` object that no binding, assignment, property
     /// mutation, `eval`, or `with` statement can change.
     math_reads: IdSet<NodeId>,
+    has_math_reads: bool,
     unused: IdSet<NodeId>,
     /// Names of function declarations that are removed.
     removed_functions: IdSet<NodeId>,
@@ -668,6 +669,7 @@ impl Candidates {
                 .iter()
                 .all(|&node| declarations.safe_global_reads.contains(node))
         {
+            candidates.has_math_reads = true;
             for node in math_candidates {
                 candidates.math_reads.insert(node);
             }
