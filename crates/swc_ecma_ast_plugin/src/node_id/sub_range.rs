@@ -51,7 +51,8 @@ impl<B, T: AstNode<B>> SubRangeNode<B> for Option<T> {
 
     #[inline]
     unsafe fn from_raw_node_id(raw: u32) -> Self {
-        (raw != u32::MAX).then(|| unsafe { T::from_node_id_unchecked(NodeId::from_raw_unchecked_for(raw)) })
+        (raw != u32::MAX)
+            .then(|| unsafe { T::from_node_id_unchecked(NodeId::from_raw_unchecked_for(raw)) })
     }
 }
 

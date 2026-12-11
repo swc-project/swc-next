@@ -75,13 +75,14 @@ pnpm install --frozen-lockfile
 pnpm --filter @swc-next/core build:js
 pnpm --filter @swc-next/core build --release
 pnpm --filter @swc-next/core-ffi2 build:ffi2 --release
-cargo build --locked -p swc_next_ecma_ast_provider --target wasm32-unknown-unknown --profile wasm-release
 cargo rustc --locked -p benchmark-wasm-plugin --lib --target wasm32-unknown-unknown --profile wasm-release -- -C link-arg=--global-base=1114112
 cargo build --locked -p benchmark-wasm-plugin --features compare --release
 node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plugin \
-  ./target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_ast_provider.wasm \
   ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm
 ```
+
+The AST provider is bundled into `swc_next`; `cargo run -p ast_tools` regenerates
+`crates/swc/src/js/wasm_plugin/prebuilt/provider.wasm`.
 
 For `react-remove-properties`, rebuild the guest with its matching feature and
 pass the plugin name to the comparison. Its default fixture is `cal.com.tsx`.
@@ -89,7 +90,6 @@ pass the plugin name to the comparison. Its default fixture is `cal.com.tsx`.
 ```sh
 cargo rustc --locked -p benchmark-wasm-plugin --lib --target wasm32-unknown-unknown --profile wasm-release --features react-remove-properties -- -C link-arg=--global-base=1114112
 node tasks/benchmark/wasm-plugin/compare.mjs ./target/release/benchmark-wasm-plugin \
-  ./target/wasm32-unknown-unknown/wasm-release/swc_next_ecma_ast_provider.wasm \
   ./target/wasm32-unknown-unknown/wasm-release/benchmark_wasm_plugin.wasm react-remove-properties
 ```
 

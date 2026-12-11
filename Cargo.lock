@@ -162,6 +162,7 @@ dependencies = [
  "prettyplease",
  "proc-macro2",
  "quote",
+ "sha2",
  "swc_next_allocator",
  "syn 3.0.10",
 ]
@@ -4182,6 +4183,7 @@ version = "0.10.1"
 dependencies = [
  "anyhow",
  "serde",
+ "sha2",
  "swc_next_allocator",
  "swc_next_bridge",
  "swc_next_ecma_ast",

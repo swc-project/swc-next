@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
-const [host, provider, guest, plugin = "ident-rename"] = process.argv.slice(2);
-assert(host && provider && guest, "Usage: node compare.mjs <Rust benchmark binary> <ast.wasm> <plugin.wasm> [plugin]");
+const [host, guest, plugin = "ident-rename"] = process.argv.slice(2);
+assert(host && guest, "Usage: node compare.mjs <Rust benchmark binary> <plugin.wasm> [plugin]");
 const defaults = new Map([
   ["ident-rename", "hello.js,backbone-1.1.0.js,three-0.138.3.js"],
   ["react-remove-properties", "cal.com.tsx"],
@@ -40,7 +40,7 @@ function print(mode, report) {
 }
 
 try {
-  const rust = JSON.parse((await run(host, [provider, guest, plugin], { env })).stdout);
+  const rust = JSON.parse((await run(host, [guest, plugin], { env })).stdout);
   const bench = join(import.meta.dirname, "../js-plugin/bench.mjs");
   for (const mode of ["ffi1", "ffi2"]) {
     await run(process.execPath, [...process.execArgv, bench, plugin, mode], { env });

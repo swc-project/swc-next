@@ -1,7 +1,8 @@
 //! Wasmtime runtime for SWC Next AST plugins.
 //!
-//! Enable the `wasm_plugin` feature on `swc_next`. Build the AST provider
-//! with `cargo build -p swc_next_ecma_ast_provider --target wasm32-unknown-unknown --profile wasm-release`.
+//! Enable the `wasm_plugin` feature on `swc_next`. The AST provider built from
+//! `swc_next_ecma_ast_provider` is bundled into this crate; `ast_tools`
+//! regenerates `crates/swc/src/js/wasm_plugin/prebuilt/provider.wasm`.
 //! Compile the plugin as a `wasm32-unknown-unknown` cdylib using
 //! `swc_next_ecma_ast_plugin::wasm_plugin!(transform)` and pass
 //! `-C link-arg=--global-base=1114112` to rustc.
@@ -14,7 +15,6 @@
 mod compose;
 
 use std::{ops::Range, path::Path};
-
 use swc_next_ecma_ast::{
     AstCtx,
     wasm_plugin::{ABI_VERSION, DESCRIPTOR_WORDS, SECTION_COUNT, SOURCE, Sections},
@@ -24,25 +24,93 @@ use wasmtime::{
     error::Context,
 };
 
-/// Compiles plugins with the same AST provider and caches native artifacts.
+/// Compiles plugins with the same AST provider and caches linked modules and
+/// native artifacts.
 pub struct WasmPluginRuntime {
     engine: Engine,
     provider: compose::Prepared,
+    cache: compose::Cache,
+}
+
+mod provider {
+    const PROVIDER_WASM: &[u8] = include_bytes!("wasm_plugin/prebuilt/provider.wasm");
+    const PROVIDER_HASH: [u8; 32] =
+        decode_hex(include_bytes!("wasm_plugin/prebuilt/provider.wasm.sha2sum"));
+
+    const fn decode_hex(hex: &[u8; 64]) -> [u8; 32] {
+        let mut bytes = [0u8; 32];
+        let mut index = 0;
+        while index < 32 {
+            bytes[index] = (hex_nibble(hex[index * 2]) << 4) | hex_nibble(hex[index * 2 + 1]);
+            index += 1;
+        }
+        bytes
+    }
+
+    const fn hex_nibble(byte: u8) -> u8 {
+        match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            b'A'..=b'F' => byte - b'A' + 10,
+            _ => panic!("invalid hexadecimal digit"),
+        }
+    }
+
+    #[inline]
+    pub(super) fn get() -> &'static [u8] {
+        #[cfg(debug_assertions)]
+        {
+            use sha2::{Digest, Sha256};
+            use std::sync::Once;
+
+            static PROVIDER_HASH_CHECK: Once = Once::new();
+
+            PROVIDER_HASH_CHECK.call_once(|| {
+                debug_assert_eq!(
+                    Sha256::digest(PROVIDER_WASM).as_slice(),
+                    PROVIDER_HASH.as_slice(),
+                    "bundled AST provider does not match provider.wasm.sha2sum"
+                );
+            });
+        }
+
+        PROVIDER_WASM
+    }
+
+    #[inline]
+    pub(super) fn hash() -> [u8; 32] {
+        PROVIDER_HASH
+    }
 }
 
 impl WasmPluginRuntime {
-    /// Prepare the SWC AST provider and configure Wasmtime's disk cache.
-    pub fn new(ast_wasm: &[u8], cache_config: Option<&Path>) -> anyhow::Result<Self> {
+    /// Prepare the bundled SWC AST provider and configure Wasmtime's disk cache.
+    ///
+    /// The linked-module cache is stored next to the Wasmtime cache directory.
+    pub fn new(cache_config: Option<&Path>) -> anyhow::Result<Self> {
+        let provider = compose::prepare_with_hash(provider::get(), provider::hash())
+            .context("preparing the bundled AST provider")?;
+        Self::build(provider, cache_config)
+    }
+
+    fn build(provider: compose::Prepared, cache_config: Option<&Path>) -> anyhow::Result<Self> {
+        let wasmtime_cache = Cache::from_file(cache_config)?;
+        let cache = compose::Cache::new(wasmtime_cache.directory());
         let mut config = Config::new();
-        config.cache(Some(Cache::from_file(cache_config)?));
+        config.cache(Some(wasmtime_cache));
         config.compiler_inlining(Inlining::Yes);
         Ok(Self {
             engine: Engine::new(&config)?,
-            provider: compose::prepare(ast_wasm).context("preparing the AST provider")?,
+            provider,
+            cache,
         })
     }
 
     /// Compose and compile a plugin built with the SWC Next Wasm AST API.
+    ///
+    /// The linked module is cached by the provider and plugin contents, so a
+    /// repeated load skips linking and goes straight to Wasmtime's compiled
+    /// module cache.
     ///
     /// # Safety
     ///
@@ -52,9 +120,18 @@ impl WasmPluginRuntime {
     /// program root, and passing valid enum discriminants to the provider.
     /// Allocator callbacks must respect any AST borrow active in the provider.
     pub unsafe fn compile(&self, wasm: &[u8]) -> anyhow::Result<WasmPluginModule> {
+        let key = self.cache.key(&self.provider, wasm);
+        if let Some(bytes) = self.cache.get(&key) {
+            match Module::from_binary(&self.engine, &bytes) {
+                Ok(module) => return Ok(WasmPluginModule { module }),
+                // A damaged entry must not prevent a fresh link.
+                Err(_) => self.cache.remove(&key),
+            }
+        }
         let bytes = compose::compose(&self.provider, wasm)?;
         let module = Module::from_binary(&self.engine, &bytes)
             .context("compiling the linked Wasm plugin")?;
+        self.cache.put(&key, &bytes);
         Ok(WasmPluginModule { module })
     }
 }
