@@ -196,7 +196,8 @@ pub struct CompressOptions {
     /// global reads. Also assume pristine built-in prototypes when removing writes
     /// to unused local functions. Enabled by default.
     pub pristine_globals: bool,
-    /// Shorten ASCII string property keys (`a["b"]` -> `a.b`, `{ "a": b }` ->
+    /// Shorten ASCII string, canonical integer, and constant computed property
+    /// keys (`a["b"]` -> `a.b`, `a["404"]` -> `a[404]`, `{ ["a"]: b }` ->
     /// `{ a: b }`). Enabled by default.
     pub properties: bool,
     /// Function names (matched by spelling) whose unused calls are replaced
@@ -275,7 +276,7 @@ impl CompressOptions {
     /// Settings that compress nothing, for a traversal that only mangles.
     pub(crate) fn disabled() -> Self {
         Self {
-            target: 2019,
+            target: 0,
             arrows: false,
             blocks: false,
             booleans: false,

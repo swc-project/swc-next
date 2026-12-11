@@ -1,74 +1,241 @@
-//! Shortens static ASCII string property keys (`properties`).
+//! Shortens static string, canonical integer, and constant computed property
+//! keys (`properties`).
 //!
 //! ```js
 //! // Before
 //! obj["foo"];
-//! const x = { "bar": 1 };
+//! obj["404"];
+//! const x = { "bar": 1, "404": 2, ["baz"]: 3 };
 //!
 //! // After
 //! obj.foo;
-//! const x = { bar: 1 };
+//! obj[404];
+//! const x = { bar: 1, 404: 2, baz: 3 };
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, ExprData, MemberExpression, ObjectProperty, PropertyKey, PropertyKeyData,
+    Ast, BindingProperty, Expr, ExprData, MemberExpression, MethodDefinition, ObjectProperty,
+    PropertyDefinition, PropertyKey, PropertyKeyData, PropertyKind,
 };
 
 use super::value::skip_parentheses;
 
-/// Returns the identifier name that `key` spells, when `key` is a string
-/// literal.
-///
-/// Only ASCII names are converted. Reserved words are valid property names.
-fn identifier_name(ast: &Ast<'_>, key: PropertyKey) -> Option<String> {
+/// Largest integer represented exactly as an IEEE-754 double (`2^53 - 1`).
+const MAX_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
+
+/// Whether `name` is an ASCII identifier name. Reserved words are valid
+/// property names.
+fn is_ascii_identifier_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    let Some(first) = bytes.next() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || matches!(first, b'_' | b'$'))
+        && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$'))
+}
+
+/// Parses a canonical non-negative safe integer string (`"0"` or `[1-9][0-9]*`
+/// up to `Number.MAX_SAFE_INTEGER`).
+fn parse_canonical_integer(bytes: &[u8]) -> Option<u64> {
+    match bytes {
+        b"0" => Some(0),
+        [first @ b'1'..=b'9', rest @ ..] => {
+            let mut value = u64::from(*first - b'0');
+            for &byte in rest {
+                if !byte.is_ascii_digit() {
+                    return None;
+                }
+                value = value.checked_mul(10)?.checked_add(u64::from(byte - b'0'))?;
+                if value > MAX_SAFE_INTEGER {
+                    return None;
+                }
+            }
+            Some(value)
+        }
+        _ => None,
+    }
+}
+
+enum ShortKey {
+    Identifier(String),
+    Integer(u64),
+}
+
+/// Returns a shorter key representation when `key` is a string literal
+/// spelling an ASCII identifier name or a canonical safe integer.
+fn shorten_string_key(ast: &Ast<'_>, key: PropertyKey) -> Option<ShortKey> {
     let PropertyKeyData::Expr(expr) = ast.property_key_data(key) else {
         return None;
     };
-    let ExprData::StringLiteral(literal) = ast.expr_data(expr) else {
+    let ExprData::StringLiteral(literal) = ast.expr_data(skip_parentheses(ast, expr)) else {
         return None;
     };
     let name = ast.get_wtf8(literal.value(ast)).as_str()?;
-    let mut bytes = name.bytes();
-    let first = bytes.next()?;
-    let valid = (first.is_ascii_alphabetic() || matches!(first, b'_' | b'$'))
-        && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$'));
-    valid.then(|| name.to_owned())
+    if is_ascii_identifier_name(name) {
+        return Some(ShortKey::Identifier(name.to_owned()));
+    }
+    parse_canonical_integer(name.as_bytes()).map(ShortKey::Integer)
 }
 
-/// Rewrites `a["b"]` to `a.b`.
+/// Returns the unwrapped expression when a computed `key` is a constant string
+/// literal accepted by `allow_string` or a non-negative finite numeric literal.
+fn uncomputable_key(
+    ast: &Ast<'_>,
+    key: PropertyKey,
+    allow_string: impl FnOnce(&[u8]) -> bool,
+) -> Option<Expr> {
+    let PropertyKeyData::Expr(expr) = ast.property_key_data(key) else {
+        return None;
+    };
+    let inner = skip_parentheses(ast, expr);
+    match ast.expr_data(inner) {
+        ExprData::StringLiteral(literal) => {
+            allow_string(ast.get_wtf8(literal.value(ast)).as_bytes()).then_some(inner)
+        }
+        ExprData::NumericLiteral(literal) => {
+            let value = literal.value(ast);
+            (value.is_finite() && !value.is_sign_negative()).then_some(inner)
+        }
+        _ => None,
+    }
+}
+
+fn make_short_key(ast: &mut Ast<'_>, key: PropertyKey, short: ShortKey) -> PropertyKey {
+    let span = ast.span(key.node_id());
+    match short {
+        ShortKey::Identifier(name) => {
+            let name = ast.add_utf8(&name);
+            PropertyKey::IdentifierName(ast.identifier_name(span, name))
+        }
+        ShortKey::Integer(number) => {
+            let literal = ast.numeric_literal(span, number as f64, None);
+            PropertyKey::Expr(Expr::NumericLiteral(literal))
+        }
+    }
+}
+
+fn shorten_plain_key(ast: &mut Ast<'_>, key: PropertyKey) -> Option<PropertyKey> {
+    let short = shorten_string_key(ast, key)?;
+    Some(make_short_key(ast, key, short))
+}
+
+/// Rewrites `a["b"]` to `a.b` and `a["404"]` to `a[404]`.
 pub(super) fn member(ast: &mut Ast<'_>, node: MemberExpression) {
     if !node.computed(ast) {
         return;
     }
-    // `1.b` does not parse.
-    if matches!(
-        ast.expr_data(skip_parentheses(ast, node.object(ast))),
-        ExprData::NumericLiteral(_)
-    ) {
-        return;
-    }
     let key = node.property(ast);
-    let Some(name) = identifier_name(ast, key) else {
+    let Some(short) = shorten_string_key(ast, key) else {
         return;
     };
-    let span = ast.span(key.node_id());
-    let name = ast.add_utf8(&name);
-    let property = ast.identifier_name(span, name);
-    node.set_property(ast, PropertyKey::IdentifierName(property));
-    node.set_computed(ast, false);
+    match short {
+        ShortKey::Identifier(name) => {
+            // `1.b` does not parse.
+            if matches!(
+                ast.expr_data(skip_parentheses(ast, node.object(ast))),
+                ExprData::NumericLiteral(_)
+            ) {
+                return;
+            }
+            let property = make_short_key(ast, key, ShortKey::Identifier(name));
+            node.set_property(ast, property);
+            node.set_computed(ast, false);
+        }
+        ShortKey::Integer(number) => {
+            let property = make_short_key(ast, key, ShortKey::Integer(number));
+            node.set_property(ast, property);
+        }
+    }
 }
 
-/// Rewrites the key of `{ "a": b }` to `a`.
+/// Shortens computed and string keys of an object property, keeping
+/// `{ ["__proto__"]: v }` computed because `{ __proto__: v }` sets the
+/// prototype.
 pub(super) fn object_property(ast: &mut Ast<'_>, node: ObjectProperty) {
+    let mut key = node.key(ast);
     if node.computed(ast) {
-        return;
+        let is_data = node.kind(ast) == PropertyKind::Init && !node.method(ast);
+        let Some(inner) = uncomputable_key(ast, key, |bytes| !is_data || bytes != b"__proto__")
+        else {
+            return;
+        };
+        let unwrapped = PropertyKey::Expr(inner);
+        if unwrapped.node_id() != key.node_id() {
+            node.set_key(ast, unwrapped);
+            key = unwrapped;
+        }
+        node.set_computed(ast, false);
     }
-    let key = node.key(ast);
-    let Some(name) = identifier_name(ast, key) else {
-        return;
-    };
-    let span = ast.span(key.node_id());
-    let name = ast.add_utf8(&name);
-    let key = ast.identifier_name(span, name);
-    node.set_key(ast, PropertyKey::IdentifierName(key));
+    if let Some(short) = shorten_plain_key(ast, key) {
+        node.set_key(ast, short);
+    }
+}
+
+/// Shortens computed and string keys of a class method, keeping non-static
+/// `["constructor"]` and `static ["prototype"]` computed.
+pub(super) fn method_definition(ast: &mut Ast<'_>, node: MethodDefinition) {
+    let mut key = node.key(ast);
+    if node.computed(ast) {
+        let is_static = node.r#static(ast);
+        let Some(inner) = uncomputable_key(ast, key, |bytes| {
+            if is_static {
+                bytes != b"prototype"
+            } else {
+                bytes != b"constructor"
+            }
+        }) else {
+            return;
+        };
+        let unwrapped = PropertyKey::Expr(inner);
+        if unwrapped.node_id() != key.node_id() {
+            node.set_key(ast, unwrapped);
+            key = unwrapped;
+        }
+        node.set_computed(ast, false);
+    }
+    if let Some(short) = shorten_plain_key(ast, key) {
+        node.set_key(ast, short);
+    }
+}
+
+/// Shortens computed and string keys of a class field, keeping
+/// `["constructor"]` and `static ["prototype"]` computed.
+pub(super) fn property_definition(ast: &mut Ast<'_>, node: PropertyDefinition) {
+    let mut key = node.key(ast);
+    if node.computed(ast) {
+        let is_static = node.r#static(ast);
+        let Some(inner) = uncomputable_key(ast, key, |bytes| {
+            bytes != b"constructor" && (!is_static || bytes != b"prototype")
+        }) else {
+            return;
+        };
+        let unwrapped = PropertyKey::Expr(inner);
+        if unwrapped.node_id() != key.node_id() {
+            node.set_key(ast, unwrapped);
+            key = unwrapped;
+        }
+        node.set_computed(ast, false);
+    }
+    if let Some(short) = shorten_plain_key(ast, key) {
+        node.set_key(ast, short);
+    }
+}
+
+/// Shortens computed and string keys of an object destructuring property.
+pub(super) fn binding_property(ast: &mut Ast<'_>, node: BindingProperty) {
+    let mut key = node.key(ast);
+    if node.computed(ast) {
+        let Some(inner) = uncomputable_key(ast, key, |_| true) else {
+            return;
+        };
+        let unwrapped = PropertyKey::Expr(inner);
+        if unwrapped.node_id() != key.node_id() {
+            node.set_key(ast, unwrapped);
+            key = unwrapped;
+        }
+        node.set_computed(ast, false);
+    }
+    if let Some(short) = shorten_plain_key(ast, key) {
+        node.set_key(ast, short);
+    }
 }
