@@ -342,6 +342,7 @@ impl Renames {
     }
 
     /// The slot of a renamed node.
+    #[inline]
     pub(crate) fn slot(&self, node: NodeId) -> Option<usize> {
         let symbol = *self.nodes.get(node.index())?;
         (symbol != KEPT).then(|| self.slots[symbol as usize] as usize)

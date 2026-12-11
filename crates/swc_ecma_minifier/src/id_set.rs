@@ -139,6 +139,7 @@ impl<I: Idx, V> FromIterator<(I, V)> for IdMap<I, V> {
     }
 }
 
+#[inline]
 fn position<I: Idx>(id: I) -> (usize, u64) {
     let index = id.index();
     (index / 64, 1 << (index % 64))
