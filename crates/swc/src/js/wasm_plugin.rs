@@ -17,7 +17,7 @@ mod compose;
 use std::{ops::Range, path::Path};
 use swc_next_ecma_ast::{
     AstCtx,
-    wasm_plugin::{ABI_VERSION, DESCRIPTOR_WORDS, SECTION_COUNT, SOURCE, Sections},
+    wasm_plugin::{ABI_VERSION, DESCRIPTOR_WORDS, SECTION_COUNT, Sections},
 };
 use wasmtime::{
     Cache, Config, Engine, Inlining, Instance, Memory, Module, Result, Store, TypedFunc, ensure,
@@ -238,7 +238,6 @@ impl PluginInstance {
             .context("reserving plugin AST memory")?;
         let memory = self.memory.data_mut(&mut self.store);
         let (_, _, reserved) = read_descriptor(memory, self.descriptor)?;
-        let source = reserved[SOURCE].clone();
         for (range, bytes) in reserved.into_iter().zip(input.bytes) {
             ensure!(
                 range.len() == bytes.len(),
@@ -261,10 +260,6 @@ impl PluginInstance {
             .context("reading the Wasm AST result")?;
         let memory = self.memory.data(&self.store);
         let (root, flags, sections) = read_descriptor(memory, self.descriptor)?;
-        ensure!(
-            sections[SOURCE] == source,
-            "Wasm plugin replaced the original source"
-        );
         let result = Sections {
             root,
             flags,
@@ -272,7 +267,7 @@ impl PluginInstance {
         };
         // SAFETY: Trusted plugins must preserve the AST invariants. The
         // descriptor ranges were checked against linear memory above.
-        unsafe { result.apply(ast) }.context("invalid Wasm plugin AST layout")?;
+        unsafe { result.apply(ast) };
 
         self.previous_ast = Some(handle);
         Ok(())

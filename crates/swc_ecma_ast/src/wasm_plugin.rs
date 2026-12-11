@@ -102,33 +102,27 @@ impl<'a> Sections<'a> {
     ///
     /// The sections must be produced by a compatible, trusted provider and
     /// preserve Rust validity and every AST invariant, including an unchanged
-    /// source, valid typed handles and a traversable program.
-    pub unsafe fn apply(self, ctx: &mut AstCtx<'_>) -> Option<()> {
+    /// source, valid typed handles and a traversable program. The section
+    /// lengths, flags and root must describe a valid native AST layout.
+    pub unsafe fn apply(self, ctx: &mut AstCtx<'_>) {
+        let (source_type, lang) = unsafe { metadata_unchecked(self.flags) };
+        // SAFETY: The caller guarantees the layout and AST invariants.
+        unsafe { self.write_tables(ctx, source_type, lang) };
+    }
+
+    unsafe fn write_tables(self, ctx: &mut AstCtx<'_>, source_type: SourceType, lang: Lang) {
         let [
             spans,
             kinds,
-            flags,
+            node_flags,
             payloads,
             extra,
-            source,
+            _source,
             strings,
             comments,
         ] = self.bytes;
         let count = kinds.len();
         let root = self.root as usize;
-        let (source_type, lang) = metadata(self.flags)?;
-        if count >= u32::MAX as usize
-            || kinds.get(root).copied() != Some(NodeKind::Program as u8)
-            || spans.len() != count.checked_mul(size_of::<Span>())?
-            || flags.len() != count
-            || payloads.len() != count.checked_mul(size_of::<NodePayload>())?
-            || !extra.len().is_multiple_of(size_of::<ExtraDataUnit>())
-            || !comments.len().is_multiple_of(size_of::<Comment>())
-            || source.len() != ctx.source().len()
-            || u32::try_from(source.len().checked_add(strings.len())?).is_err()
-        {
-            return None;
-        }
         // SAFETY: The caller guarantees that the replacement preserves AST invariants.
         let ast = unsafe { ctx.ast_mut() };
         let extra_count = extra.len() / size_of::<ExtraDataUnit>();
@@ -150,12 +144,13 @@ impl<'a> Sections<'a> {
             ast.attached_comments = attached_comments;
         }
 
-        // SAFETY: The table sizes and capacities were checked above. The result
-        // bytes are disjoint from the host AST and have valid native values.
+        // SAFETY: The caller guarantees the table sizes fit the capacities, and
+        // the result bytes are disjoint from the host AST and contain valid
+        // native values.
         unsafe {
             copy_table(spans, ast.nodes.span.as_ptr());
             copy_table(kinds, ast.nodes.kind.as_ptr());
-            copy_table(flags, ast.nodes.flags.as_ptr());
+            copy_table(node_flags, ast.nodes.flags.as_ptr());
             copy_table(payloads, ast.nodes.data.as_ptr());
             copy_table(extra, ast.extra_data.as_mut_ptr());
             copy_table(comments, ast.attached_comments.as_mut_ptr());
@@ -165,21 +160,17 @@ impl<'a> Sections<'a> {
         }
         ast.root = Some(NodeId::from_usize(root));
         ast.set_source_metadata(source_type, lang);
-        Some(())
     }
 }
 
-fn metadata(flags: u32) -> Option<(SourceType, Lang)> {
-    if flags & 255 > SourceType::Unambiguous as u32 || flags >> 8 > Lang::Dts as u32 {
-        return None;
-    }
-    // SAFETY: Both enums use dense u8 discriminants in these ranges.
-    Some(unsafe {
+unsafe fn metadata_unchecked(flags: u32) -> (SourceType, Lang) {
+    // SAFETY: The caller guarantees valid enum discriminants.
+    unsafe {
         (
             std::mem::transmute::<u8, SourceType>(flags as u8),
             std::mem::transmute::<u8, Lang>((flags >> 8) as u8),
         )
-    })
+    }
 }
 
 unsafe fn table_bytes<'a, T>(ptr: *const T, len: usize) -> &'a [u8] {
@@ -230,7 +221,7 @@ mod tests {
         let old = unsafe { host.ast() }.get_utf8(name);
         let result = Sections::from_ast(&guest).unwrap();
         // SAFETY: The result is from an independent AST with the same source.
-        unsafe { result.apply(&mut host) }.unwrap();
+        unsafe { result.apply(&mut host) };
 
         assert_eq!(old, "old");
         assert_eq!(host.source_type(), SourceType::Script);
