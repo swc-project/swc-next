@@ -495,7 +495,7 @@ impl Candidates {
         let mut last_typeof_node = NodeId::from_usize(0);
         let mut kept_const_symbols = IdSet::default();
         // Constructor names that the program assigns.
-        let mut written_constructors = 0u16;
+        let mut written_constructors = 0u32;
         let defines = Defines::new(ast, &options.defines);
         let has_define_names = !defines.names.is_empty();
         let has_define_chains = !defines.chains.is_empty();
@@ -541,7 +541,7 @@ impl Candidates {
                         && let Some(index) = builtins::constructor_index(name.as_bytes())
                     {
                         if reference.flags.is_write() {
-                            written_constructors |= 1 << index;
+                            written_constructors |= 1u32 << index;
                         } else if !dynamic.shadows(reference.scope)
                             && ast.node_kind(reference.node) == NodeKind::IdentifierReference
                         {
@@ -641,7 +641,7 @@ impl Candidates {
         }
         candidates
             .constructors
-            .retain(|_, index| written_constructors & (1 << *index) == 0);
+            .retain(|_, index| written_constructors & (1u32 << *index) == 0);
         if let Some(collapse) = collapse {
             collapse.finish(
                 &semantic,
@@ -3856,7 +3856,11 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                     let span = node.span(ast);
                     return TraverseAction::ReplaceSkip(undefined(ast, span));
                 }
-                if self.options.inline {
+                if self.options.pristine_globals
+                    && let Some(replacement) = self.compress_builtin_call(ast, node, call)
+                {
+                    Some(replacement)
+                } else if self.options.inline {
                     self.compress_call(ast, node, call, context)
                 } else {
                     None
@@ -3914,7 +3918,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             }
             ExprData::NewExpression(new) => {
                 if self.options.pristine_globals {
-                    self.drop_new(ast, node, new)
+                    self.compress_new(ast, node, new)
                 } else {
                     None
                 }
@@ -4190,8 +4194,16 @@ impl Compressor {
     /// if any.
     fn compress_expr(&mut self, ast: &mut Ast<'_>, node: Expr, context: Context) -> Option<Expr> {
         match ast.expr_data(node) {
-            ExprData::CallExpression(call) if self.options.inline => {
-                self.compress_call(ast, node, call, context)
+            ExprData::CallExpression(call) => {
+                if self.options.pristine_globals
+                    && let Some(replacement) = self.compress_builtin_call(ast, node, call)
+                {
+                    Some(replacement)
+                } else if self.options.inline {
+                    self.compress_call(ast, node, call, context)
+                } else {
+                    None
+                }
             }
             ExprData::IdentifierReference(_) | ExprData::MemberExpression(_) => {
                 self.global(ast, node)
@@ -4214,7 +4226,7 @@ impl Compressor {
                 self.compress_template(ast, node, template)
             }
             ExprData::NewExpression(new) if self.options.pristine_globals => {
-                self.drop_new(ast, node, new)
+                self.compress_new(ast, node, new)
             }
             ExprData::BooleanLiteral(literal) if self.options.booleans => {
                 let span = node.span(ast);
