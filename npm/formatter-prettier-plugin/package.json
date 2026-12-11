@@ -86,6 +86,6 @@
   },
   "wasm": {
     "binaryName": "swc-next-formatter-prettier-plugin",
-    "packageName": "@swc-next/formatter-prettier-plugin-binding-wasm"
+    "packageName": "@swc-next/formatter-prettier-plugin-wasm"
   }
 }

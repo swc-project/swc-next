@@ -28,7 +28,7 @@
   },
   "scripts": {
     "build": "napi build --platform --no-js --dts ../src-js/binding.d.ts --output-dir dist",
-    "build:js": "pnpm -w exec rslib build --lib transformer",
+    "build:js": "pnpm -w exec rslib build --lib transformer --lib transformer-wasm",
     "build:wasm": "cargo run --quiet --locked -p bridge_cli -- build transformer --output-dir dist",
     "prepack": "pnpm build:js"
   },
@@ -63,7 +63,10 @@
   },
   "wasm": {
     "binaryName": "swc-next-transformer",
-    "packageName": "@swc-next/transformer-binding-wasm"
+    "packageName": "@swc-next/transformer-wasm",
+    "exports": [
+      "transformSync"
+    ]
   },
   "devDependencies": {
     "@napi-rs/cli": "catalog:",

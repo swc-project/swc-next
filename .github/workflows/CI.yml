@@ -117,8 +117,10 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Build WebAssembly bindings
         run: pnpm build:wasm --profile wasm-release
-      - name: Prepare browser package
-        run: pnpm prepare:browser --source-dir ../core/dist
+      - name: Build JavaScript APIs
+        run: pnpm build:js
+      - name: Prepare WebAssembly packages
+        run: pnpm prepare:wasm
       - name: Run Node.js WebAssembly tests
         run: pnpm test:wasm
       - name: Check formatter conformance report

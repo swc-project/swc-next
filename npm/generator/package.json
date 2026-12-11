@@ -28,7 +28,7 @@
   },
   "scripts": {
     "build": "napi build --platform --no-js --dts ../src-js/binding.d.ts --output-dir dist",
-    "build:js": "pnpm -w exec rslib build --lib generator",
+    "build:js": "pnpm -w exec rslib build --lib generator --lib generator-wasm",
     "build:wasm": "cargo run --quiet --locked -p bridge_cli -- build generator --output-dir dist",
     "prepack": "pnpm build:js"
   },
@@ -66,7 +66,10 @@
   },
   "wasm": {
     "binaryName": "swc-next-generator",
-    "packageName": "@swc-next/generator-binding-wasm"
+    "packageName": "@swc-next/generator-wasm",
+    "exports": [
+      "generateSync"
+    ]
   },
   "devDependencies": {
     "@napi-rs/cli": "catalog:",

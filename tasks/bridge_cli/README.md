@@ -13,5 +13,5 @@ The `wasm32-unknown-unknown` Rust target is required. Replace `core` with
 `formatter-prettier-plugin`, or `playground` for another component. Trailing Cargo build
 options, including `--profile` and `--target-dir`, are forwarded to the Wasm build.
 
-This generates bindings and Wasm files; [assembling the browser package](../../npm/core-browser/README.md#building)
-is a separate operation.
+This generates bindings and Wasm files; assembling the publishable `*-wasm`
+packages is handled by `scripts/wasm-package/cli.mjs` (`pnpm prepare:wasm`).

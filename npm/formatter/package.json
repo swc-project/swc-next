@@ -34,7 +34,7 @@
   },
   "scripts": {
     "build": "napi build --platform --no-js --dts ../src-js/binding.d.ts --output-dir dist",
-    "build:js": "pnpm -w exec rslib build --lib formatter",
+    "build:js": "pnpm -w exec rslib build --lib formatter --lib formatter-wasm",
     "build:wasm": "cargo run --quiet --locked -p bridge_cli -- build formatter --output-dir dist",
     "test": "pnpm build:js && node --test test/*.test.js",
     "test:wasm": "cross-env NAPI_RS_FORCE_WASI=error pnpm test",
@@ -68,7 +68,15 @@
   },
   "wasm": {
     "binaryName": "swc-next-formatter",
-    "packageName": "@swc-next/formatter-binding-wasm"
+    "packageName": "@swc-next/formatter-wasm",
+    "exports": [
+      "printDocBufferSync",
+      "printDocBufferWithCursorSync",
+      "printRange"
+    ],
+    "subpaths": [
+      "document"
+    ]
   },
   "devDependencies": {
     "@napi-rs/cli": "catalog:",

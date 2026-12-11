@@ -5,7 +5,7 @@ description: transformSync inputs, transform options, source maps, and diagnosti
 
 # Transformer
 
-`transformSync` parses, transforms, and prints JavaScript and TypeScript source in a single call. It is exported by `@swc-next/core`, `@swc-next/transformer`, and the initialized `@swc-next/core-browser` package.
+`transformSync` parses, transforms, and prints JavaScript and TypeScript source in a single call. It is exported by `@swc-next/core`, `@swc-next/transformer`, and their WebAssembly packages `@swc-next/core-wasm` and `@swc-next/transformer-wasm`.
 
 ## Signature
 

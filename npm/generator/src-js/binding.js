@@ -536,7 +536,7 @@ if (!nativeBinding || forceWasi) {
   }
   if (!nativeBinding || forceWasi) {
     try {
-      wasiBinding = require('@swc-next/generator-binding-wasm')
+      wasiBinding = require('@swc-next/generator-wasm/binding')
       nativeBinding = wasiBinding
     } catch (err) {
       if (forceWasi) {

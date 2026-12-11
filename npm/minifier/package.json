@@ -28,7 +28,7 @@
   },
   "scripts": {
     "build": "napi build --platform --no-js --dts ../src-js/binding.d.ts --output-dir dist",
-    "build:js": "pnpm -w exec rslib build --lib minifier",
+    "build:js": "pnpm -w exec rslib build --lib minifier --lib minifier-wasm",
     "build:wasm": "cargo run --quiet --locked -p bridge_cli -- build minifier --output-dir dist",
     "prepack": "pnpm build:js"
   },
@@ -61,7 +61,10 @@
   },
   "wasm": {
     "binaryName": "swc-next-minifier",
-    "packageName": "@swc-next/minifier-binding-wasm"
+    "packageName": "@swc-next/minifier-wasm",
+    "exports": [
+      "minifySync"
+    ]
   },
   "devDependencies": {
     "@napi-rs/cli": "catalog:",

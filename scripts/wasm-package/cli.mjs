@@ -6,7 +6,7 @@ import { cac } from "cac";
 
 import artifacts from "./commands/artifacts.mjs";
 import createNpmDirs from "./commands/create-npm-dirs.mjs";
-import prepareBrowser from "./commands/prepare-browser.mjs";
+import prepare from "./commands/prepare.mjs";
 import prePublish from "./commands/pre-publish.mjs";
 
 async function run(arguments_) {
@@ -21,7 +21,7 @@ async function run(arguments_) {
   createNpmDirs(cli);
   artifacts(cli);
   prePublish(cli);
-  prepareBrowser(cli);
+  prepare(cli);
   cli.help();
   cli.parse([process.execPath, "wasm-package", ...arguments_], { run: false });
   if (cli.options.help) return;

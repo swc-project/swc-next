@@ -21,6 +21,7 @@ export async function readContext(userOptions) {
     ...userOptions,
   };
   const packageJsonPath = path.resolve(options.cwd, options.packageJsonPath);
+  const packageDirectory = path.dirname(packageJsonPath);
   const packageJson = await readJson(packageJsonPath, "package.json");
   const config = options.configPath
     ? await readJson(
@@ -34,12 +35,17 @@ export async function readContext(userOptions) {
     fail(`unsupported tag style: ${options.tagStyle}`);
   }
 
-  const bindingDirectory = path.resolve(options.cwd, options.npmDir, TARGET);
+  const bindingDirectory = options.directOutput
+    ? path.resolve(options.cwd, options.npmDir)
+    : path.resolve(options.cwd, options.npmDir, TARGET);
+  const hasApi = Array.isArray(config.exports) && config.exports.length > 0;
   return {
     bindingDirectory,
     config,
+    hasApi,
     names: bindingFileNames(config.binaryName),
     options,
+    packageDirectory,
     packageJson,
     packageJsonPath,
   };
@@ -73,42 +79,153 @@ function validateConfig(packageJson, config) {
   ) {
     fail("wasm.packageName must be a non-empty package name");
   }
+  for (const field of ["exports", "bindingExports", "reexports", "subpaths"]) {
+    if (
+      config[field] !== undefined &&
+      (!Array.isArray(config[field]) ||
+        config[field].some(
+          (item) => typeof item !== "string" || item.length === 0,
+        ))
+    ) {
+      fail(`wasm.${field} must be an array of non-empty strings`);
+    }
+  }
 }
 
 export function generatedFiles(context) {
   const manifest = bindingManifest(context);
-  return new Map([
+  const files = new Map([
     ["package.json", `${JSON.stringify(manifest, null, 2)}\n`],
     ["README.md", bindingReadme(context)],
   ]);
+  if (context.hasApi) {
+    files.set("browser.js", wrapperEntry(context, context.names.browser));
+    files.set("node.js", wrapperEntry(context, context.names.node));
+    files.set("module.js", wrapperEntry(context, context.names.module));
+  }
+  return files;
+}
+
+function wrapperEntry(context, bindingFile) {
+  const bindingExports = ["default", ...(context.config.bindingExports ?? [])];
+  const lines = [
+    `import * as binding from "./${bindingFile}";`,
+    `import { createApi } from "./api.js";`,
+    "",
+    `export { ${bindingExports.join(", ")} } from "./${bindingFile}";`,
+  ];
+  for (const specifier of context.config.reexports ?? []) {
+    lines.push(`export * from ${JSON.stringify(specifier)};`);
+  }
+  lines.push(
+    `export const { ${context.config.exports.join(", ")} } = createApi(binding);`,
+    "",
+  );
+  return lines.join("\n");
+}
+
+function resolveDependencies(packageJson) {
+  const entries = Object.entries(packageJson.dependencies ?? {});
+  if (entries.length === 0) return undefined;
+  return Object.fromEntries(
+    entries.map(([name, range]) => [
+      name,
+      range === "workspace:*" ? packageJson.version : range,
+    ]),
+  );
 }
 
 function bindingManifest(context) {
   const packageJson = context.packageJson;
+  const bindingExports = {
+    types: "./binding.d.ts",
+    unpkg: `./${context.names.browser}`,
+    webpack: `./${context.names.module}`,
+    browser: `./${context.names.browser}`,
+    node: `./${context.names.node}`,
+    default: `./${context.names.module}`,
+  };
+  const wasmFiles = [
+    context.names.bridge,
+    context.names.node,
+    context.names.browser,
+    context.names.module,
+    context.names.runtime,
+    context.names.wasm,
+  ];
+
+  if (!context.hasApi) {
+    return removeUndefined({
+      name: context.config.packageName,
+      version: packageJson.version,
+      description: packageJson.description,
+      type: "module",
+      main: `./${context.names.node}`,
+      types: "./binding.d.ts",
+      exports: {
+        ".": bindingExports,
+        "./binding": bindingExports,
+        "./package.json": "./package.json",
+      },
+      files: ["binding.d.ts", ...wasmFiles],
+      keywords: packageJson.keywords,
+      author: packageJson.author,
+      authors: packageJson.authors,
+      homepage: packageJson.homepage,
+      license: packageJson.license,
+      repository: packageJson.repository,
+      bugs: packageJson.bugs,
+      publishConfig: packageJson.publishConfig,
+    });
+  }
+
+  const subpaths = context.config.subpaths ?? [];
+  const subpathExports = Object.fromEntries(
+    subpaths.map((subpath) => [
+      `./${subpath}`,
+      {
+        types: `./${subpath}.d.ts`,
+        import: `./${subpath}.js`,
+        default: `./${subpath}.js`,
+      },
+    ]),
+  );
+  const subpathFiles = subpaths.flatMap((subpath) => [
+    `${subpath}.js`,
+    `${subpath}.d.ts`,
+  ]);
+
   return removeUndefined({
     name: context.config.packageName,
     version: packageJson.version,
     description: packageJson.description,
     type: "module",
-    main: `./${context.names.node}`,
+    main: "./node.js",
+    types: "./index.d.ts",
     exports: {
       ".": {
-        unpkg: `./${context.names.browser}`,
-        webpack: `./${context.names.module}`,
-        browser: `./${context.names.browser}`,
-        node: `./${context.names.node}`,
-        default: `./${context.names.module}`,
+        types: "./index.d.ts",
+        unpkg: "./browser.js",
+        webpack: "./module.js",
+        browser: "./browser.js",
+        node: "./node.js",
+        default: "./module.js",
       },
+      ...subpathExports,
+      "./binding": bindingExports,
       "./package.json": "./package.json",
     },
     files: [
-      context.names.bridge,
-      context.names.node,
-      context.names.browser,
-      context.names.module,
-      context.names.runtime,
-      context.names.wasm,
+      "api.js",
+      "binding.d.ts",
+      "browser.js",
+      "index.d.ts",
+      "module.js",
+      "node.js",
+      ...subpathFiles,
+      ...wasmFiles,
     ],
+    dependencies: resolveDependencies(packageJson),
     keywords: packageJson.keywords,
     author: packageJson.author,
     authors: packageJson.authors,
@@ -121,7 +238,22 @@ function bindingManifest(context) {
 }
 
 function bindingReadme(context) {
-  return `# \`${context.config.packageName}\`\n\nThis is the ${TARGET} binding for \`${context.packageJson.name}\`.\n`;
+  if (!context.hasApi) {
+    return `# \`${context.config.packageName}\`\n\nThis is the ${TARGET} binding for \`${context.packageJson.name}\`.\n`;
+  }
+  const exampleExport = context.config.exports[0];
+  return [
+    `# \`${context.config.packageName}\``,
+    "",
+    `WebAssembly package for \`${context.packageJson.name}\`. Works in browsers, bundlers, and Node.js (including as a fallback binding for \`${context.packageJson.name}\`). Running the binary requires WebAssembly SIMD support.`,
+    "",
+    "```js",
+    `import init, { ${exampleExport} } from "${context.config.packageName}";`,
+    "",
+    "await init();",
+    "```",
+    "",
+  ].join("\n");
 }
 
 export async function readJson(file, description) {
