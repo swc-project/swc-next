@@ -49,7 +49,7 @@ use super::{
         pure_arguments,
     },
     iife,
-    inline::{LiveUses, MovedFunctions, folded, noinline, pure_annotation},
+    inline::{LiveUses, MoveDecisionState, MovedFunctions, folded, noinline, pure_annotation},
     order::{Extent, TreeOrder},
     parameters, parameters_end,
     value::{Value, skip_parentheses},
@@ -121,6 +121,22 @@ struct TrimCall {
     symbol: SymbolId,
     call: CallExpression,
     arg_len: u32,
+}
+
+/// Cached preliminary IIFE parameter-trimming results carried from the
+/// pre-move loop into the first post-move iteration when `keep_fargs` is set.
+struct PrelimIifeData {
+    kept: FxHashMap<NodeId, parameters::Kept>,
+    undefined: Vec<(NodeId, SymbolId)>,
+    trimmed_args: FxHashMap<NodeId, parameters::TrimmedArgs>,
+}
+
+enum PrelimIife {
+    None,
+    /// Preliminary IIFE calls were inspected and produced no parameter or
+    /// argument trims.
+    Empty,
+    NonEmpty(Box<PrelimIifeData>),
 }
 
 /// Reusable state across `Reduction::trim_call_arguments` calls within one
@@ -309,9 +325,6 @@ pub(super) struct Reduction {
     /// Symbols that lost a use since `update_moved` last ran, or `None`
     /// when any symbol may have lost one.
     lost_uses: Option<IdSet<SymbolId>>,
-    /// All references, by tree position, collected when code is first
-    /// removed or moved functions are checked for shadowing.
-    references: Vec<(u32, ReferenceId)>,
     /// Trackable symbols with no live uses outside their declaration extent
     /// whose containers are not ready yet (e.g. initializers that may become
     /// constant, or declarators with side effects kept for `extracted`).
@@ -2320,9 +2333,9 @@ impl Reduction {
             && self.block_functions.contains(ast.get_wtf8(name).as_bytes())
     }
 
-    pub(super) fn build(
-        ast: &mut Ast<'_>,
-        context: &Context<'_, '_>,
+    pub(super) fn build<'s, 'a>(
+        ast: &mut Ast<'a>,
+        context: &Context<'s, 'a>,
         declarations: &mut Declarations,
     ) -> Self {
         let mut reduction = Self::default();
@@ -2337,6 +2350,7 @@ impl Reduction {
             && !options.iife_params
         {
             let mut dropped_args = Vec::new();
+            let mut shorthand_values = None;
             let (kept, undefined) = parameters::trailing_parameters(
                 ast,
                 None,
@@ -2346,6 +2360,7 @@ impl Reduction {
                 &|_| false,
                 &mut reduction.trimmed_args,
                 &mut dropped_args,
+                &mut shorthand_values,
             );
             reduction.parameters = kept;
             parameters::apply_undefined(
@@ -2486,16 +2501,18 @@ impl Reduction {
         // Inline trivial multi-call local wrappers and drop unused pure
         // arguments before deciding single-use moves so newly unused or
         // single-use declarations are handled in the same pass.
-        let mut prelim_trimmed = None;
-        loop {
+        let mut shorthand_values: Option<IdSet<NodeId>> = None;
+        let mut move_state: Option<Box<MoveDecisionState<'s>>> = None;
+        let (mut prelim_trimmed, mut prelim_iife) = loop {
             let before = reduction.removed_count;
             let inlined_wrappers = options.inline
                 && !reduction.wrapper_candidates.is_empty()
                 && reduction.inline_wrappers(ast, context, declarations);
             let mut dropped_args = Vec::new();
+            let mut iife_result = PrelimIife::None;
             if options.iife_params && !declarations.iife_calls.is_empty() {
                 let mut iife_trimmed = FxHashMap::default();
-                let _ = parameters::trailing_parameters(
+                let (kept, undefined) = parameters::trailing_parameters(
                     ast,
                     Some(&declarations.iife_calls),
                     &FxHashMap::default(),
@@ -2504,7 +2521,20 @@ impl Reduction {
                     &|expr| reduction.expr_is_pure(ast, context, expr),
                     &mut iife_trimmed,
                     &mut dropped_args,
+                    &mut shorthand_values,
                 );
+                if options.keep_fargs {
+                    iife_result =
+                        if kept.is_empty() && undefined.is_empty() && iife_trimmed.is_empty() {
+                            PrelimIife::Empty
+                        } else {
+                            PrelimIife::NonEmpty(Box::new(PrelimIifeData {
+                                kept,
+                                undefined,
+                                trimmed_args: iife_trimmed,
+                            }))
+                        };
+                }
             }
             let mut call_trimmed = FxHashMap::default();
             if let Some(state) = trim_state.as_mut() {
@@ -2522,15 +2552,12 @@ impl Reduction {
                 reduction.remove_dropped_arg_references(ast, context, &dropped_args);
             }
             if !inlined_wrappers && reduction.removed_count == before {
-                if options.side_effects {
-                    prelim_trimmed = Some(call_trimmed);
-                }
-                break;
+                break (options.side_effects.then_some(call_trimmed), iife_result);
             }
             reduction.reduce(ast, context, declarations);
-        }
+        };
         if options.reduce_funcs {
-            reduction.decide_moves(ast, context);
+            reduction.decide_moves(ast, context, &mut move_state);
         }
         let mut moved_calls = reduction.collect_moved_calls(declarations);
         // A parameter that receives no argument reads `undefined`, which can
@@ -2542,14 +2569,36 @@ impl Reduction {
             let removed_before = reduction.removed_count;
             let mut trimmed_args = FxHashMap::default();
             let mut dropped_args = Vec::new();
-            reduction.parameters = reduction.trailing_parameters(
-                ast,
-                context,
-                declarations,
-                &moved_calls,
-                &mut trimmed_args,
-                &mut dropped_args,
-            );
+            reduction.parameters = match std::mem::replace(&mut prelim_iife, PrelimIife::None) {
+                PrelimIife::Empty if moved_calls.is_empty() => FxHashMap::default(),
+                PrelimIife::Empty => reduction.apply_prelim_iife(
+                    ast,
+                    context,
+                    None,
+                    &moved_calls,
+                    &mut trimmed_args,
+                    &mut dropped_args,
+                    &mut shorthand_values,
+                ),
+                PrelimIife::NonEmpty(boxed) => reduction.apply_prelim_iife(
+                    ast,
+                    context,
+                    Some(*boxed),
+                    &moved_calls,
+                    &mut trimmed_args,
+                    &mut dropped_args,
+                    &mut shorthand_values,
+                ),
+                PrelimIife::None => reduction.trailing_parameters(
+                    ast,
+                    context,
+                    declarations,
+                    &moved_calls,
+                    &mut trimmed_args,
+                    &mut dropped_args,
+                    &mut shorthand_values,
+                ),
+            };
             let cached_prelim = prelim_trimmed.take();
             if let Some(state) = trim_state.as_mut() {
                 if let Some(prelim) = cached_prelim.filter(|_| reduction.inlined.len() == inlined) {
@@ -2588,7 +2637,7 @@ impl Reduction {
             reduction.reduce(ast, context, declarations);
             let moved_applied = options.reduce_funcs
                 && (reduction.removed_count != removed || new_removed)
-                && reduction.decide_moves(ast, context);
+                && reduction.decide_moves(ast, context, &mut move_state);
             if !moved_applied {
                 if new_removed {
                     // Recompute final parameter/argument trimming with updated
@@ -2602,6 +2651,7 @@ impl Reduction {
                         &moved_calls,
                         &mut trimmed_args,
                         &mut dropped_args,
+                        &mut shorthand_values,
                     );
                     if let Some(state) = trim_state.as_mut() {
                         reduction.trim_call_arguments(
@@ -2698,9 +2748,16 @@ impl Reduction {
     /// Decides which candidate functions move. A repeated decision applies
     /// only when every function that moved still moves, because
     /// reductions depend on those moves. Returns whether it applies.
-    fn decide_moves(&mut self, ast: &Ast<'_>, context: &Context<'_, '_>) -> bool {
+    fn decide_moves<'s, 'a>(
+        &mut self,
+        ast: &Ast<'a>,
+        context: &Context<'s, 'a>,
+        state: &mut Option<Box<MoveDecisionState<'s>>>,
+    ) -> bool {
+        if state.is_none() && !self.moved.has_candidates() {
+            return true;
+        }
         let mut moved = std::mem::take(&mut self.moved);
-        let mut references = std::mem::take(&mut self.references);
         let applied = moved.decide(
             ast,
             context,
@@ -2723,10 +2780,9 @@ impl Reduction {
                         .inlined_set
                         .contains(context.semantic.reference(id).node)
             },
-            &mut references,
+            state,
         );
         self.moved = moved;
-        self.references = references;
         applied
     }
 
@@ -2869,9 +2925,66 @@ impl Reduction {
         }
     }
 
+    /// Applies cached preliminary IIFE parameter-trimming results and merges
+    /// any newly moved calls without re-inspecting `declarations.iife_calls`.
+    #[expect(clippy::too_many_arguments)]
+    fn apply_prelim_iife(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        prelim: Option<PrelimIifeData>,
+        moved_calls: &[NodeId],
+        trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
+        dropped_args: &mut Vec<Expr>,
+        shorthand_values: &mut Option<IdSet<NodeId>>,
+    ) -> FxHashMap<NodeId, parameters::Kept> {
+        let (mut kept, iife_undefined) = match prelim {
+            Some(data) => {
+                *trimmed_args = data.trimmed_args;
+                (data.kept, data.undefined)
+            }
+            None => (FxHashMap::default(), Vec::new()),
+        };
+        let moved_undefined = if moved_calls.is_empty() {
+            Vec::new()
+        } else {
+            let (moved_kept, moved_undefined) = parameters::trailing_parameters(
+                ast,
+                Some(moved_calls),
+                &self.moved.uses,
+                context,
+                &|symbol| self.is_used(context.semantic, symbol),
+                &|expr| self.expr_is_pure(ast, context, expr),
+                trimmed_args,
+                dropped_args,
+                shorthand_values,
+            );
+            if kept.is_empty() {
+                kept = moved_kept;
+            } else {
+                kept.extend(moved_kept);
+            }
+            moved_undefined
+        };
+        if !iife_undefined.is_empty() || !moved_undefined.is_empty() {
+            let mut output = parameters::InlinedOutput {
+                values: &mut self.inlined,
+                nodes: &mut self.inlined_set,
+                recheck_extents: context
+                    .options
+                    .dead_code
+                    .then_some(&mut self.recheck_extents),
+            };
+            parameters::apply_undefined(context, iife_undefined, &mut output);
+            parameters::apply_undefined(context, moved_undefined, &mut output);
+        }
+        kept
+    }
+
     /// Decides the parameters that each function keeps, adds the reads of
     /// removed parameters that hold `undefined` to `inlined`, and records
     /// removed middle IIFE arguments in `trimmed_args` and `dropped_args`.
+    #[expect(clippy::too_many_arguments)]
     fn trailing_parameters(
         &mut self,
         ast: &Ast<'_>,
@@ -2880,6 +2993,7 @@ impl Reduction {
         moved_calls: &[NodeId],
         trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
         dropped_args: &mut Vec<Expr>,
+        shorthand_values: &mut Option<IdSet<NodeId>>,
     ) -> FxHashMap<NodeId, parameters::Kept> {
         if !context.options.iife_params && context.options.keep_fargs {
             return FxHashMap::default();
@@ -2906,6 +3020,7 @@ impl Reduction {
                 &is_pure_expr,
                 trimmed_args,
                 dropped_args,
+                shorthand_values,
             )
         };
         parameters::apply_undefined(
@@ -6377,27 +6492,6 @@ pub(super) fn keeps_left(operator: LogicalOperator, left: Value<'_>) -> Option<b
         LogicalOperator::Or => left.to_boolean(),
         LogicalOperator::NullishCoalescing => Some(!matches!(left, Value::Undefined | Value::Null)),
     }
-}
-
-/// All references, by tree position.
-pub(super) fn sorted_references(
-    order: &TreeOrder,
-    semantic: &Semantic<'_>,
-) -> Vec<(u32, ReferenceId)> {
-    let mut references = Vec::new();
-    let mut sorted = true;
-    let mut prev = 0;
-    for entry in semantic.iter_references() {
-        let start = order.extent(entry.reference.node).start;
-        sorted &= start >= prev;
-        prev = start;
-        references.push((start, entry.id));
-    }
-    // References are listed in tree order.
-    if !sorted {
-        references.sort_unstable_by_key(|entry| entry.0);
-    }
-    references
 }
 
 /// Whether every use of `symbol` is a read that runs after the

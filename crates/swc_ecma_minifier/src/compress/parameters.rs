@@ -177,6 +177,7 @@ pub(super) fn trailing_parameters(
     is_pure_expr: &dyn Fn(Expr) -> bool,
     trimmed_args: &mut FxHashMap<NodeId, TrimmedArgs>,
     dropped_args: &mut Vec<Expr>,
+    shorthand_values: &mut Option<IdSet<NodeId>>,
 ) -> (FxHashMap<NodeId, Kept>, Vec<(NodeId, SymbolId)>) {
     let semantic = context.semantic;
     let dynamic = context.dynamic;
@@ -196,7 +197,7 @@ pub(super) fn trailing_parameters(
         order: context.order,
         is_used,
         is_pure_expr,
-        shorthand_values: None,
+        shorthand_values,
         undefined: Vec::new(),
     };
     let mut visit = |node: NodeId| match ast.kind_data(node) {
@@ -327,7 +328,7 @@ struct Context<'s, 'a> {
     /// Whether an expression is side-effect-free and safe to drop.
     is_pure_expr: &'s dyn Fn(Expr) -> bool,
     /// The values of shorthand properties, collected when first needed.
-    shorthand_values: Option<IdSet<NodeId>>,
+    shorthand_values: &'s mut Option<IdSet<NodeId>>,
     /// Removed parameters whose reads are `undefined`, with their function node.
     undefined: Vec<(NodeId, SymbolId)>,
 }
@@ -571,7 +572,7 @@ impl Context<'_, '_> {
         // Few huge functions get here, so shorthand properties are found when
         // first needed.
         let values = self.shorthand_values.get_or_insert_with(|| {
-            let mut values = IdSet::default();
+            let mut values = IdSet::with_capacity(ast.node_count());
             for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
                 if kind == NodeKind::ObjectProperty
                     && let NodeKindData::ObjectProperty(property) =
