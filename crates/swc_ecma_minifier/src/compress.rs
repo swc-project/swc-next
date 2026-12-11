@@ -5398,6 +5398,18 @@ mod tests {
         let out = minify_stable("function f(){function c(){return 1}return c()+c()}", &opts);
         assert_eq!(out, "function f(){return 2}");
 
+        let out = minify_stable(
+            "function f(){function a(){return(b()|0)+64|0}function b(){return c()|0}function c(){return 2084}return[a(),a()]}",
+            &opts,
+        );
+        assert_eq!(out, "function f(){return[2148,2148]}");
+
+        let out = minify_stable(
+            "function f(){function loop(){return loop()}return[loop(),loop()]}",
+            &opts,
+        );
+        assert!(out.contains("function loop()"));
+
         let keep_names = MinifierOptions {
             compress: Some(CompressOptions {
                 keep_fn_names: true,

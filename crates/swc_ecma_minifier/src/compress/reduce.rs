@@ -2501,6 +2501,9 @@ impl Reduction {
                     },
                     WrapperKind::Empty => WrapperBody::Constant(Constant::Undefined),
                     WrapperKind::Expr(expr) => {
+                        if !self.may_become_constant_init(ast, context, expr) {
+                            continue;
+                        }
                         let Some(value) = self.constant(ast, context, expr) else {
                             remaining.push(candidate);
                             continue;
@@ -4301,16 +4304,17 @@ impl Reduction {
         context: &Context<'_, '_>,
         call: CallExpression,
         outer: Option<&FxHashMap<SymbolId, Value<'a>>>,
+        depth: u8,
     ) -> Option<Value<'a>> {
-        if call.optional(ast) {
+        const MAX_CALL_CONSTANT_DEPTH: u8 = 4;
+        if call.optional(ast) || depth >= MAX_CALL_CONSTANT_DEPTH {
             return None;
         }
         let callee = skip_parentheses(ast, call.callee(ast));
         let (params, value) = match ast.expr_data(callee) {
-            // A local function, which `reduce_funcs` can move to the call. Its
-            // body is not evaluated in itself, which a recursive function
-            // would do.
-            ExprData::IdentifierReference(_) if outer.is_none() => {
+            // A local function, which `reduce_funcs` can move to the call.
+            // Bounded by `MAX_CALL_CONSTANT_DEPTH` so recursive functions terminate.
+            ExprData::IdentifierReference(_) => {
                 if self.inlinable_functions.is_empty() && !self.moved.has_candidate_functions() {
                     return None;
                 }
@@ -4347,7 +4351,7 @@ impl Reduction {
                 .map(|id| ast.argument_data(id))
             {
                 Some(ArgumentData::Expr(argument)) => {
-                    Some(self.constant_with(ast, context, argument, outer)?)
+                    Some(self.constant_with(ast, context, argument, outer, depth)?)
                 }
                 Some(ArgumentData::SpreadElement(_)) => return None,
                 None => None,
@@ -4372,7 +4376,7 @@ impl Reduction {
             values.insert(symbol, argument.unwrap_or(Value::Undefined));
         }
         let nested = (!values.is_empty()).then_some(&values);
-        self.constant_with(ast, context, value, nested)
+        self.constant_with(ast, context, value, nested, depth + 1)
     }
 
     /// Whether `call` could evaluate to a constant in `call_constant` once
@@ -4633,7 +4637,7 @@ impl Reduction {
                 if context.dropped_calls.contains(expr.node_id()) {
                     Eval::Constant(Value::Undefined)
                 } else if options.inline {
-                    if let Some(value) = self.call_constant(ast, context, call, None) {
+                    if let Some(value) = self.call_constant(ast, context, call, None, 0) {
                         Eval::Constant(value)
                     } else if CALL_MAY_BECOME_CONSTANT
                         && self.call_may_become_constant(ast, context, call)
@@ -4715,7 +4719,7 @@ impl Reduction {
         context: &Context<'_, '_>,
         expr: Expr,
     ) -> Option<Value<'a>> {
-        self.constant_with(ast, context, expr, None)
+        self.constant_with(ast, context, expr, None, 0)
     }
 
     /// The value of `expr`, where the reads of the symbols in `params` hold
@@ -4726,11 +4730,12 @@ impl Reduction {
         context: &Context<'_, '_>,
         expr: Expr,
         params: Option<&FxHashMap<SymbolId, Value<'a>>>,
+        depth: u8,
     ) -> Option<Value<'a>> {
         let options = context.options;
         match ast.expr_data(expr) {
             ExprData::ParenthesizedExpression(parenthesized) => {
-                self.constant_with(ast, context, parenthesized.expression(ast), params)
+                self.constant_with(ast, context, parenthesized.expression(ast), params, depth)
             }
             ExprData::StringLiteral(literal) => {
                 Some(Value::String(ast.get_wtf8(literal.value(ast))))
@@ -4772,7 +4777,8 @@ impl Reduction {
                 if operator == UnaryOperator::Delete {
                     None
                 } else if options.evaluate {
-                    let argument = self.constant_with(ast, context, unary.argument(ast), params)?;
+                    let argument =
+                        self.constant_with(ast, context, unary.argument(ast), params, depth)?;
                     Value::unary(operator, argument)
                 } else {
                     Value::of(ast, expr)
@@ -4783,29 +4789,31 @@ impl Reduction {
                 if matches!(operator, BinaryOperator::In | BinaryOperator::Instanceof) {
                     None
                 } else if options.evaluate {
-                    let left = self.constant_with(ast, context, binary.left(ast), params)?;
-                    let right = self.constant_with(ast, context, binary.right(ast), params)?;
+                    let left = self.constant_with(ast, context, binary.left(ast), params, depth)?;
+                    let right =
+                        self.constant_with(ast, context, binary.right(ast), params, depth)?;
                     Value::binary(ast, operator, left, right)
                 } else {
                     Value::of(ast, expr)
                 }
             }
             ExprData::LogicalExpression(logical) if options.dead_code => {
-                let left = self.constant_with(ast, context, logical.left(ast), params)?;
+                let left = self.constant_with(ast, context, logical.left(ast), params, depth)?;
                 if keeps_left(logical.operator(ast), left)? {
                     Some(left)
                 } else {
-                    self.constant_with(ast, context, logical.right(ast), params)
+                    self.constant_with(ast, context, logical.right(ast), params, depth)
                 }
             }
             ExprData::ConditionalExpression(conditional) if options.dead_code => {
-                let test = self.constant_with(ast, context, conditional.test(ast), params)?;
+                let test =
+                    self.constant_with(ast, context, conditional.test(ast), params, depth)?;
                 let kept = if test.to_boolean()? {
                     conditional.consequent(ast)
                 } else {
                     conditional.alternate(ast)
                 };
-                self.constant_with(ast, context, kept, params)
+                self.constant_with(ast, context, kept, params, depth)
             }
             ExprData::CallExpression(_) | ExprData::ChainExpression(_)
                 if context.dropped_calls.contains(expr.node_id()) =>
@@ -4813,7 +4821,7 @@ impl Reduction {
                 Some(Value::Undefined)
             }
             ExprData::CallExpression(call) if options.inline => {
-                self.call_constant(ast, context, call, params)
+                self.call_constant(ast, context, call, params, depth)
             }
             // A template that prints longer as a string is not inlined; see
             // `Compressor::compress_expr`.
@@ -4821,7 +4829,7 @@ impl Reduction {
                 if !options.evaluate {
                     return Value::of(ast, expr);
                 }
-                let value = |expr| self.constant_with(ast, context, expr, params);
+                let value = |expr| self.constant_with(ast, context, expr, params, depth);
                 let cost = |value| super::substitution_length(value, options.booleans);
                 Value::template(ast, template, value, cost)
                     .filter(|(value, length)| {
@@ -4835,7 +4843,7 @@ impl Reduction {
                 if items.any(|id| may_have_side_effects(ast, ast.get_node_in_sub_range(id))) {
                     return None;
                 }
-                self.constant_with(ast, context, last, params)
+                self.constant_with(ast, context, last, params, depth)
             }
             _ => None,
         }
@@ -5515,7 +5523,7 @@ fn classify_wrapper_expr(
         }
         return Some(WrapperKind::Expr(value));
     }
-    may_become_constant(ast, context, value).then_some(WrapperKind::Expr(value))
+    Some(WrapperKind::Expr(value))
 }
 
 /// Approximate printed length of a constant, or `None` for a BigInt.
