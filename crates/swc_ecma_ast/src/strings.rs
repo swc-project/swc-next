@@ -263,6 +263,9 @@ impl<'a> StringPool<'a> {
                     .checked_add(text.len())
                     .expect("string pool offset overflow");
                 assert!(end <= u32::MAX as usize, "string pool exceeds u32 range");
+                if extra_start == 0 {
+                    self.extra.reserve(text.len().max(64));
+                }
                 self.extra.extend_from_slice_copy(text);
                 let extra_end = self.extra.len();
                 entry.insert((extra_start as u32, extra_end as u32));

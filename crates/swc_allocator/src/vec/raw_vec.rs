@@ -290,18 +290,6 @@ impl<'a, T> RawVec<'a, T> {
         self.infallible_reserve_internal(used_cap, needed_extra_cap, Exact)
     }
 
-    // Skip tiny initial capacities to avoid repeated small reallocations:
-    // - 8 for 1-byte elements
-    // - 4 for elements up to 1 KiB
-    // - 1 for larger elements
-    const MIN_NON_ZERO_CAP: usize = if mem::size_of::<T>() == 1 {
-        8
-    } else if mem::size_of::<T>() <= 1024 {
-        4
-    } else {
-        1
-    };
-
     /// Calculates the buffer's new size given that it'll hold `used_cap +
     /// needed_extra_cap` elements. This logic is used in amortized reserve methods.
     /// Returns `(new_capacity, new_alloc_size)`.
@@ -317,10 +305,7 @@ impl<'a, T> RawVec<'a, T> {
         // Cannot overflow on supported platforms because `cap` is `u32`.
         let double_cap = (self.cap as usize).checked_mul(2).ok_or(CapacityOverflow)?;
         // `double_cap` guarantees exponential growth.
-        Ok(cmp::max(
-            Self::MIN_NON_ZERO_CAP,
-            cmp::max(double_cap, required_cap),
-        ))
+        Ok(cmp::max(double_cap, required_cap))
     }
 
     /// The same as `reserve`, but returns on errors instead of panicking or aborting.
@@ -496,7 +481,7 @@ impl<'a, T> RawVec<'a, T> {
                 let new_size = elem_size * amount as usize;
                 let align = mem::align_of::<T>();
                 let old_layout = Layout::from_size_align_unchecked(old_size, align);
-                match self.realloc_buffer(old_layout, amount, new_size) {
+                match self.realloc_buffer(old_layout, new_size) {
                     Ok(p) => self.ptr = p.cast(),
                     Err(_) => {
                         handle_alloc_error(Layout::from_size_align_unchecked(new_size, align))
@@ -633,7 +618,7 @@ impl<'a, T> RawVec<'a, T> {
             let res = match self.current_layout() {
                 Some(layout) => {
                     debug_assert!(new_layout.align() == layout.align());
-                    self.realloc_buffer(layout, used_cap, new_layout.size())
+                    self.realloc_buffer(layout, new_layout.size())
                 }
                 None => self
                     .a
@@ -656,7 +641,6 @@ impl<'a, T> RawVec<'a, T> {
     unsafe fn realloc_buffer(
         &self,
         old_layout: Layout,
-        used_cap: u32,
         new_size: usize,
     ) -> Result<NonNull<u8>, CollectionAllocErr> {
         let new_layout =
@@ -666,16 +650,12 @@ impl<'a, T> RawVec<'a, T> {
             .arena
             .try_alloc_layout(new_layout)
             .map_err(|_| CollectionAllocErr::AllocErr)?;
-        let copy_elems = cmp::min(used_cap, self.cap) as usize;
-        let copy_size = cmp::min(copy_elems * mem::size_of::<T>(), new_size);
-        if copy_size != 0 {
-            unsafe {
-                ptr::copy_nonoverlapping(
-                    self.ptr.cast::<u8>().as_ptr(),
-                    new_ptr.as_ptr(),
-                    copy_size,
-                );
-            }
+        unsafe {
+            ptr::copy_nonoverlapping(
+                self.ptr.cast::<u8>().as_ptr(),
+                new_ptr.as_ptr(),
+                cmp::min(old_layout.size(), new_size),
+            );
         }
         Ok(new_ptr)
     }
@@ -783,52 +763,6 @@ mod tests {
             v.try_reserve(u32::MAX, 2),
             Err(CollectionAllocErr::CapacityOverflow)
         );
-    }
-
-    #[test]
-    fn min_non_zero_cap_and_exact_reserve() {
-        let bump = Allocator::new();
-
-        let mut bytes: RawVec<u8> = RawVec::new_in(&bump);
-        bytes.reserve(0, 1);
-        assert_eq!(bytes.cap(), 8);
-
-        let mut exact_bytes: RawVec<u8> = RawVec::new_in(&bump);
-        exact_bytes.reserve_exact(0, 1);
-        assert_eq!(exact_bytes.cap(), 1);
-
-        let mut ints: RawVec<u32> = RawVec::new_in(&bump);
-        ints.reserve(0, 1);
-        assert_eq!(ints.cap(), 4);
-
-        let mut exact_ints: RawVec<u32> = RawVec::new_in(&bump);
-        exact_ints.reserve_exact(0, 1);
-        assert_eq!(exact_ints.cap(), 1);
-
-        let mut large: RawVec<[u8; 2048]> = RawVec::new_in(&bump);
-        large.reserve(0, 1);
-        assert_eq!(large.cap(), 1);
-    }
-
-    #[test]
-    fn reserve_copies_initialized_prefix() {
-        let bump = Allocator::new();
-        let mut v: RawVec<u32> = RawVec::with_capacity_in(8, &bump);
-        unsafe {
-            v.ptr().write(11);
-            v.ptr().add(1).write(22);
-            v.ptr().add(2).write(33);
-        }
-
-        v.reserve(3, 10);
-        assert!(v.cap() >= 13);
-        let slice = unsafe { core::slice::from_raw_parts(v.ptr(), 3) };
-        assert_eq!(slice, &[11, 22, 33]);
-
-        v.shrink_to_fit(3);
-        assert_eq!(v.cap(), 3);
-        let slice = unsafe { core::slice::from_raw_parts(v.ptr(), 3) };
-        assert_eq!(slice, &[11, 22, 33]);
     }
 
     #[test]
