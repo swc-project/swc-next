@@ -503,7 +503,7 @@ impl Candidates {
         let mut last_typeof_node = NodeId::from_usize(0);
         let mut kept_const_symbols = IdSet::default();
         // Constructor names that the program assigns.
-        let mut written_constructors = 0u16;
+        let mut written_constructors = 0u32;
         let mut math_written = false;
         let mut math_candidates = Vec::new();
         let defines = Defines::new(ast, &options.defines);
@@ -551,7 +551,7 @@ impl Candidates {
                         && let Some(index) = builtins::constructor_index(name.as_bytes())
                     {
                         if reference.flags.is_write() {
-                            written_constructors |= 1 << index;
+                            written_constructors |= 1u32 << index;
                         } else if !dynamic.shadows(reference.scope)
                             && ast.node_kind(reference.node) == NodeKind::IdentifierReference
                         {
@@ -660,7 +660,7 @@ impl Candidates {
         }
         candidates
             .constructors
-            .retain(|_, index| written_constructors & (1 << *index) == 0);
+            .retain(|_, index| written_constructors & (1u32 << *index) == 0);
         if !math_candidates.is_empty()
             && !math_written
             && declarations.patched_globals & (1 << collapse::MATH_INDEX) == 0
@@ -3935,12 +3935,16 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                     let span = node.span(ast);
                     return TraverseAction::ReplaceSkip(undefined(ast, span));
                 }
-                let inlined = if self.options.inline {
+                let replacement = if self.options.pristine_globals
+                    && let Some(replacement) = self.compress_builtin_call(ast, node, call)
+                {
+                    Some(replacement)
+                } else if self.options.inline {
                     self.compress_call(ast, node, call, context)
                 } else {
                     None
                 };
-                inlined
+                replacement
                     .or_else(|| self.compress_math_call(ast, node, call))
                     .or_else(|| self.compress_string_call(ast, node, call))
             }
@@ -3996,7 +4000,7 @@ impl<'ast> TraverseMut<'ast> for Compressor {
             }
             ExprData::NewExpression(new) => {
                 if self.options.pristine_globals {
-                    self.drop_new(ast, node, new)
+                    self.compress_new(ast, node, new)
                 } else {
                     None
                 }
@@ -4014,13 +4018,13 @@ impl<'ast> TraverseMut<'ast> for Compressor {
                     None
                 }
             }
-            ExprData::Function(_)
-            | ExprData::Class(_)
-            | ExprData::ArrowFunctionExpression(_)
-            | ExprData::ParenthesizedExpression(_) => {
+            ExprData::Function(_) | ExprData::Class(_) | ExprData::ArrowFunctionExpression(_) => {
                 return self
                     .keep_unnamed_data(ast, node, data, None)
                     .map_or(TraverseAction::Continue, TraverseAction::ReplaceSkip);
+            }
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                return TraverseAction::ReplaceSkip(parenthesized.expression(ast));
             }
             _ => return TraverseAction::Continue,
         };
@@ -4273,12 +4277,16 @@ impl Compressor {
     fn compress_expr(&mut self, ast: &mut Ast<'_>, node: Expr, context: Context) -> Option<Expr> {
         match ast.expr_data(node) {
             ExprData::CallExpression(call) => {
-                let inlined = if self.options.inline {
+                let replacement = if self.options.pristine_globals
+                    && let Some(replacement) = self.compress_builtin_call(ast, node, call)
+                {
+                    Some(replacement)
+                } else if self.options.inline {
                     self.compress_call(ast, node, call, context)
                 } else {
                     None
                 };
-                inlined
+                replacement
                     .or_else(|| self.compress_math_call(ast, node, call))
                     .or_else(|| self.compress_string_call(ast, node, call))
             }
@@ -4304,7 +4312,7 @@ impl Compressor {
                 self.compress_template(ast, node, template)
             }
             ExprData::NewExpression(new) if self.options.pristine_globals => {
-                self.drop_new(ast, node, new)
+                self.compress_new(ast, node, new)
             }
             ExprData::BooleanLiteral(literal) if self.options.booleans => {
                 let span = node.span(ast);
@@ -4418,6 +4426,71 @@ mod tests {
         assert!(output.contains("f(local)"));
     }
 
+    fn minify_preserving_parens(source: &str, compress: CompressOptions) -> String {
+        let allocator = Allocator::new();
+        let parser = Options {
+            preserve_parens: true,
+            ..Options::default()
+        };
+        let result = Parser::init(&allocator, source, parser, NoTokenParserConfig).parse();
+        assert!(result.diagnostics.is_empty());
+        let mut ast = result.ast;
+        let options = MinifierOptions {
+            compress: Some(compress),
+            mangle: None,
+        };
+        Minifier::minify(&mut ast, options);
+        let generator = GeneratorOptions {
+            minify: true,
+            ..GeneratorOptions::default()
+        };
+        generate(&ast, generator).code
+    }
+
+    #[test]
+    fn parenthesized_expressions() {
+        let default = CompressOptions::default();
+        let keep_effects = CompressOptions {
+            side_effects: false,
+            ..CompressOptions::default()
+        };
+        let no_eval = CompressOptions {
+            evaluate: false,
+            ..CompressOptions::default()
+        };
+
+        let output = minify_preserving_parens(
+            "function f(x){if(x&(8|16))return x&(1<<9)}",
+            default.clone(),
+        );
+        assert_eq!(output, "function f(x){if(x&24)return x&512}");
+        assert_eq!(minify_preserving_parens(&output, default.clone()), output);
+
+        let output = minify_preserving_parens("function f(a,b,c){return(a+b)*c}", default.clone());
+        assert_eq!(output, "function f(a,b,c){return(a+b)*c}");
+
+        let output = minify_preserving_parens("function f(a){return(a?.b).c}", default.clone());
+        assert_eq!(output, "function f(a){return(a?.b).c}");
+
+        let output = minify_preserving_parens("({a:1});", keep_effects.clone());
+        assert_eq!(output, "({a:1});");
+
+        let output = minify_preserving_parens("(\"use strict\");", keep_effects.clone());
+        assert_eq!(output, "(\"use strict\");");
+
+        let output = minify_preserving_parens("function f(){(\"use strict\");}", keep_effects);
+        assert_eq!(output, "function f(){(\"use strict\")}");
+
+        let output = minify_preserving_parens("function f(a){return(-a)**2}", default.clone());
+        assert_eq!(output, "function f(a){return(-a)**2}");
+
+        let output = minify_preserving_parens("function f(){return(-1)**2}", no_eval);
+        assert_eq!(output, "function f(){return(-1)**2}");
+
+        let output = minify_preserving_parens("export const f=()=>({a:1});", default);
+        assert_eq!(output, "export const f=()=>({a:1});");
+    }
+
     #[test]
     fn pure_annotations() {
         let output = minify_with_comments("function f(g){var a=/*#__PURE__*/g.h(1);return 1}");
@@ -4439,7 +4512,11 @@ mod tests {
         assert!(output.contains("return/* #__PURE__ */ "), "{output}");
 
         let output = minify_with_comments("function f(g){return /*#__PURE__*/(g())}");
-        assert!(output.contains("(/* #__PURE__ */ _())"), "{output}");
+        assert!(output.contains("return/* #__PURE__ */ _()"), "{output}");
+
+        let output =
+            minify_with_comments("function f(){var a=/*#__PURE__*/(function(){g()})();return 1}");
+        assert!(output.ends_with("{return 1}"), "{output}");
 
         let output = minify_with_comments("function f(g){var a=/*#__PURE__*/(g(h()));return 1}");
         assert!(output.ends_with("{return h(),1}"), "{output}");
@@ -4545,7 +4622,22 @@ mod tests {
         let output = minify_with_comments("function f(){function g(){h()}/*@__NOINLINE__*/(g)()}");
         assert_eq!(
             output,
-            "function f(){function n(){h()}/*@__NOINLINE__*/(n)()}"
+            "function f(){function n(){h()}/*@__NOINLINE__*/n()}"
+        );
+
+        let output =
+            minify_with_comments("function f(){function g(){h()}/* #__NOINLINE__ */(g())}");
+        assert_eq!(
+            output,
+            "function f(){function n(){h()}/* #__NOINLINE__ */n()}"
+        );
+
+        let output = minify_with_comments(
+            "function f(){function g(){return 1}return/* #__NOINLINE__ */(g())}",
+        );
+        assert_eq!(
+            output,
+            "function f(){function n(){return 1}return/* #__NOINLINE__ */n()}"
         );
 
         let output =

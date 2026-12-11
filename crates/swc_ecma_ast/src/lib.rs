@@ -432,6 +432,87 @@ impl<'a> Ast<'a, brand::Brand<'static>> {
     pub fn set_attached_comments(&mut self, comments: ArenaVec<'a, Comment>) {
         self.attached_comments = comments;
     }
+
+    /// Appends raw node IDs (or `u32::MAX` sentinels when `N` is `Option<T>`)
+    /// into `extra_data` and returns the typed [`SubRange`].
+    ///
+    /// # Safety
+    ///
+    /// Every element in `ids` must be a valid node ID for `N` in this AST
+    /// (or `NodeId::from_raw_unchecked(u32::MAX)` when `N` is `Option<T>`).
+    #[doc(hidden)]
+    #[inline]
+    pub unsafe fn add_sub_range_from_raw_ids<N: SubRangeNode>(
+        &mut self,
+        ids: &[NodeId],
+    ) -> SubRange<N> {
+        const {
+            assert!(std::mem::size_of::<NodeId>() == std::mem::size_of::<ExtraDataUnit>());
+            assert!(std::mem::align_of::<NodeId>() == std::mem::align_of::<ExtraDataUnit>());
+        }
+
+        let len = ids.len();
+        if len == 0 {
+            return SubRange::empty();
+        }
+
+        #[cfg(debug_assertions)]
+        for &id in ids {
+            if id.raw() == u32::MAX {
+                assert!(
+                    N::ALLOWS_NONE,
+                    "sentinel NodeId(u32::MAX) is only valid for Option<T> sub-ranges"
+                );
+            } else {
+                assert!(
+                    id.index() < self.nodes.len(),
+                    "raw NodeId {} out of bounds for AST with {} nodes",
+                    id.raw(),
+                    self.nodes.len()
+                );
+            }
+        }
+
+        let old_len = self.extra_data.len();
+        let new_len = if len > self.extra_data.capacity() - old_len {
+            self.reserve_extra_data_cold(len)
+        } else {
+            (old_len + len) as u32
+        };
+
+        let src = ids.as_ptr().cast::<ExtraDataUnit>();
+        // SAFETY: Capacity for `old_len + len` elements was ensured above, `ids` cannot
+        // overlap the mutably borrowed `extra_data` buffer, and `NodeId` and
+        // `ExtraDataUnit` share identical 4-byte layout.
+        unsafe {
+            let dst = self.extra_data.as_mut_ptr().add(old_len);
+            if len == 1 {
+                dst.write(src.read());
+            } else if len <= 4 {
+                // Overlapping two-element head and tail copies cover lengths 2, 3, and 4
+                // inline without invoking `libc::memcpy`.
+                let tail = len - 2;
+                std::ptr::copy_nonoverlapping(src, dst, 2);
+                std::ptr::copy_nonoverlapping(src.add(tail), dst.add(tail), 2);
+            } else {
+                std::ptr::copy_nonoverlapping(src, dst, len);
+            }
+            self.extra_data.set_len(new_len as usize);
+        }
+
+        SubRange::new(
+            ExtraDataId::from_usize_unchecked(old_len),
+            ExtraDataId::from_raw(new_len),
+        )
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn reserve_extra_data_cold(&mut self, additional: usize) -> u32 {
+        self.extra_data.reserve(additional);
+        debug_assert!(self.extra_data.len() + additional <= u32::MAX as usize);
+        (self.extra_data.len() + additional) as u32
+    }
 }
 
 #[doc(hidden)]

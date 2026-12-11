@@ -191,10 +191,12 @@ pub struct CompressOptions {
     /// Negate IIFE expression statements (`(function(){})()` ->
     /// `!function(){}()`). Enabled by default.
     pub negate_iife: bool,
-    /// Assume standard global constructors are unmodified so `new Error(a)`
-    /// becomes `Error(a)` and `collapse_vars` can move values past standard
-    /// global reads. Also assume pristine built-in prototypes when removing writes
-    /// to unused local functions. Enabled by default.
+    /// Assume standard global constructors are unmodified to simplify `new`
+    /// and builtin calls (`new Error(a)` -> `Error(a)`, `new Array(0)` ->
+    /// `[]`, `new Uint32Array(0)` -> `new Uint32Array`, `Object(a.b)(x)` ->
+    /// `(0, a.b)(x)`) and allow `collapse_vars` to move values past standard
+    /// global reads. Also assume pristine built-in prototypes when removing
+    /// writes to unused local functions. Enabled by default.
     pub pristine_globals: bool,
     /// Shorten ASCII string property keys (`a["b"]` -> `a.b`, `{ "a": b }` ->
     /// `{ a: b }`). Enabled by default.
