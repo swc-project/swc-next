@@ -528,4 +528,27 @@ mod tests {
             "function f(o){with(o)return Math.floor(3.8)}"
         );
     }
+
+    #[test]
+    fn math_namespace_alias() {
+        assert_eq!(
+            minify("const m=globalThis.Math;m.floor=g;function f(){return Math.floor(3.8)}"),
+            "function f(){return Math.floor(3.8)}let m=globalThis.Math;m.floor=g;"
+        );
+
+        assert_eq!(
+            minify("const m=window[\"Math\"];m.floor=g;function f(){return Math.floor(3.8)}"),
+            "function f(){return Math.floor(3.8)}let m=window.Math;m.floor=g;"
+        );
+
+        assert_eq!(
+            minify("function f(){return globalThis.Math.floor(3.8)}"),
+            "function f(){return globalThis.Math.floor(3.8)}"
+        );
+
+        assert_eq!(
+            minify("function f(){return Math.floor(3.8)}"),
+            "function f(){return 3}"
+        );
+    }
 }
