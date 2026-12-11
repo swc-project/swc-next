@@ -1,10 +1,15 @@
 use std::{
     fmt,
-    hash::{Hash, Hasher},
+    hash::{BuildHasher, Hash, Hasher},
     marker::PhantomData,
 };
 
-use swc_next_allocator::{Allocator, hash_map::HashMap as ArenaHashMap, vec::ArenaVec, wtf8::Wtf8};
+use swc_next_allocator::{
+    Allocator,
+    hash_table::{Entry, FxBuildHasher, HashTable as ArenaHashTable},
+    vec::ArenaVec,
+    wtf8::Wtf8,
+};
 
 use crate::brand::Brand;
 
@@ -133,10 +138,9 @@ impl<B> From<AstUtf8<B>> for AstWtf8<B> {
 }
 
 pub(crate) struct StringPool<'a> {
-    allocator: &'a Allocator,
     pub(crate) source: &'a str,
     extra: ArenaVec<'a, u8>,
-    dedup: ArenaHashMap<'a, ArenaVec<'a, u8>, (u32, u32)>,
+    dedup: ArenaHashTable<'a, (u32, u32)>,
 }
 
 impl<'a> StringPool<'a> {
@@ -144,9 +148,8 @@ impl<'a> StringPool<'a> {
         assert!(source.len() <= u32::MAX as usize);
         Self {
             source,
-            allocator,
             extra: ArenaVec::new_in(allocator),
-            dedup: ArenaHashMap::new_in(allocator),
+            dedup: ArenaHashTable::new_in(allocator),
         }
     }
 
@@ -207,7 +210,7 @@ impl<'a> StringPool<'a> {
     pub(crate) unsafe fn borrow_extra(&mut self, bytes: &'a [u8]) {
         assert!(self.extra.is_empty());
         // SAFETY: The caller prevents mutation of the borrowed storage.
-        self.extra = unsafe { ArenaVec::from_borrowed_slice_in(bytes, self.allocator) };
+        self.extra = unsafe { ArenaVec::from_borrowed_slice_in(bytes, self.extra.bump()) };
     }
 
     pub(crate) fn extra_bytes(&self) -> &[u8] {
@@ -216,7 +219,7 @@ impl<'a> StringPool<'a> {
 
     #[cfg(feature = "internal_ffi2")]
     pub(crate) fn extend_extra(&mut self, bytes: &[u8]) {
-        self.extra.extend_from_slice(bytes);
+        self.extra.extend_from_slice_copy(bytes);
     }
 
     #[inline]
@@ -235,25 +238,37 @@ impl<'a> StringPool<'a> {
         if text.is_empty() {
             return (0, 0);
         }
-        if let Some(&id) = self.dedup.get(text) {
-            return id;
+        let hash = FxBuildHasher.hash_one(text);
+        let extra = &self.extra;
+        match self.dedup.entry(
+            hash,
+            |&(extra_start, extra_end)| &extra[extra_start as usize..extra_end as usize] == text,
+            |&(extra_start, extra_end)| {
+                FxBuildHasher.hash_one(&extra[extra_start as usize..extra_end as usize])
+            },
+        ) {
+            Entry::Occupied(entry) => {
+                let (extra_start, extra_end) = *entry.get();
+                let source_len = self.source.len() as u32;
+                (source_len + extra_start, source_len + extra_end)
+            }
+            Entry::Vacant(entry) => {
+                let extra_start = self.extra.len();
+                let start = self
+                    .source
+                    .len()
+                    .checked_add(extra_start)
+                    .expect("string pool offset overflow");
+                let end = start
+                    .checked_add(text.len())
+                    .expect("string pool offset overflow");
+                assert!(end <= u32::MAX as usize, "string pool exceeds u32 range");
+                self.extra.extend_from_slice_copy(text);
+                let extra_end = self.extra.len();
+                entry.insert((extra_start as u32, extra_end as u32));
+                (start as u32, end as u32)
+            }
         }
-        let start = self
-            .source
-            .len()
-            .checked_add(self.extra.len())
-            .expect("string pool offset overflow");
-        let end = start
-            .checked_add(text.len())
-            .expect("string pool offset overflow");
-        assert!(end <= u32::MAX as usize, "string pool exceeds u32 range");
-        self.extra.extend_from_slice(text);
-
-        let id = (start as u32, end as u32);
-        let mut key = ArenaVec::with_capacity_in(text.len(), self.allocator);
-        key.extend_from_slice(text);
-        self.dedup.insert(key, id);
-        id
     }
 }
 
@@ -298,5 +313,30 @@ mod tests {
         assert_eq!(large.as_bytes()[4095], b'x');
         assert_eq!(last, "last");
         assert_eq!(surrogate.as_bytes(), b"\xed\xa0\x80");
+    }
+
+    #[test]
+    fn string_dedup_across_growth() {
+        const { assert!(!std::mem::needs_drop::<StringPool<'_>>()) };
+
+        let allocator = Allocator::new();
+        // SAFETY: All handles used below belong to this AST and remain valid.
+        let mut ast = unsafe { Ast::new("source", &allocator) };
+
+        let mut handles = Vec::new();
+        for i in 0..128 {
+            let value = format!("escaped_string_{i}");
+            let handle = ast.add_utf8(&value);
+            handles.push((value, handle));
+        }
+        let extra_len_after_insert = ast.strings.extra_bytes().len();
+
+        for (value, expected) in &handles {
+            let duplicate = ast.add_utf8(value);
+            assert_eq!(duplicate, *expected);
+            assert_eq!(ast.get_utf8(duplicate), value);
+        }
+        assert_eq!(ast.strings.extra_bytes().len(), extra_len_after_insert);
+        assert_eq!(ast.add_utf8(""), AstUtf8::EMPTY);
     }
 }

@@ -12,47 +12,50 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, BindingIdentifier, NodeId, NodeKind, VariableDeclaration, VariableKind,
+    Ast, BindingIdentifier, NodeId, SymbolId, VariableDeclaration, VariableKind,
 };
-use swc_next_ecma_semantic::{Semantic, SymbolFlags, scope::ScopeKind};
+use swc_next_ecma_semantic::{Declaration, Semantic, SymbolFlags, scope::ScopeKind};
 
 use super::dead_code::collect_bindings;
-use crate::{dynamic::DynamicScopes, id_set::IdSet};
+use crate::id_set::IdSet;
 
-/// The bindings of `const` declarations that must stay `const`: an
-/// assignment to one throws, and dynamic lookup can try one. A `const` in
-/// the global scope of a script can be assigned by another script. Exported
-/// bindings, also those of export specifiers, are kept too, because tools
-/// that read the module use their kind.
-pub(super) fn kept_consts(
-    ast: &Ast<'_>,
+/// Records a `const` symbol as kept when its flags, dynamic visibility, or
+/// global script declaration require it to stay `const`, or marks it in
+/// `check_refs` so the reference scan checks for writes and export specifiers.
+///
+/// An assignment to a `const` throws, and dynamic lookup can try one. A `const`
+/// in the global scope of a script can be assigned by another script. Exported
+/// bindings, also those of export specifiers, are kept too, because tools that
+/// read the module use their kind.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn classify_const(
     semantic: &Semantic<'_>,
-    dynamic: &DynamicScopes,
-) -> IdSet<NodeId> {
-    let mut kept = IdSet::default();
-    for entry in semantic.iter_symbols() {
-        if !entry.symbol.flags.contains(SymbolFlags::CONST_VAR) {
-            continue;
-        }
-        let keep = entry.symbol.flags.contains(SymbolFlags::EXPORTED)
-            || dynamic.contains(semantic, entry.id)
-            || semantic.uses(entry.id).iter().any(|id| {
-                let reference = semantic.reference(*id);
-                // An export specifier such as `export { a as b }` refers to
-                // the binding with an identifier name.
-                reference.flags.is_write()
-                    || ast.node_kind(reference.node) == NodeKind::IdentifierName
+    symbol: SymbolId,
+    flags: SymbolFlags,
+    is_dynamic: bool,
+    first_decl: Option<Declaration>,
+    has_multiple_decls: bool,
+    kept: &mut IdSet<NodeId>,
+    check_refs: &mut IdSet<SymbolId>,
+) {
+    let keep = flags.contains(SymbolFlags::EXPORTED)
+        || is_dynamic
+        || if has_multiple_decls {
+            semantic
+                .declarations(symbol)
+                .any(|declaration| semantic.scope(declaration.scope).kind == ScopeKind::Global)
+        } else {
+            first_decl.is_some_and(|declaration| {
+                semantic.scope(declaration.scope).kind == ScopeKind::Global
             })
-            || semantic
-                .declarations(entry.id)
-                .any(|declaration| semantic.scope(declaration.scope).kind == ScopeKind::Global);
-        if keep {
-            for declaration in semantic.declarations(entry.id) {
-                kept.insert(declaration.node);
-            }
+        };
+    if keep {
+        for declaration in semantic.declarations(symbol) {
+            kept.insert(declaration.node);
         }
+    } else if !semantic.uses(symbol).is_empty() {
+        check_refs.insert(symbol);
     }
-    kept
 }
 
 /// Changes a `const` declaration to `let` when no binding it declares is
