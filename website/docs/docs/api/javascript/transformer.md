@@ -103,7 +103,44 @@ Accepts `asciiOnly`, `inlineScript`, and `minify`.
 
 Type: `readonly JsPlugin[]`
 
-Runs synchronous ESTree / TS-ESTree visitors at `"afterParse"` (default) or `"beforeCodegen"`. See [JavaScript plugins](/api/javascript/core#javascript-plugins) for lifecycle, traversal controls, source map, and diagnostic details.
+Runs synchronous AST visitors before or after SWC's built-in transforms.
+
+```ts
+interface JsPlugin {
+  name: string;
+  stage?: "afterParse" | "beforeCodegen";
+  visitor: WalkHooks<unknown, Node>;
+}
+```
+
+| Field | Type | Default | Behavior |
+| --- | --- | --- | --- |
+| `name` | `string` | Required | Identifier for the plugin. |
+| `stage` | `"afterParse" \| "beforeCodegen"` | `"afterParse"` | `"afterParse"` runs before built-in transforms (such as TypeScript erasure and JSX lowering); `"beforeCodegen"` runs after them, just before printing. |
+| `visitor` | [`WalkHooks<unknown, Node>`](/api/javascript/walk#hooks) | Required | Synchronous AST visitor hooks. |
+
+```js
+import { transformSync } from "@swc-next/core";
+
+transformSync("const answer: number = 42; debugger;", {
+  filename: "input.ts",
+  plugins: [
+    {
+      name: "remove-debugger",
+      visitor: {
+        DebuggerStatement(_node, ctx) {
+          if (ctx.index !== null) ctx.remove();
+          else ctx.replace({ type: "EmptyStatement" });
+        },
+      },
+    },
+  ],
+});
+```
+
+- **Traversal**: Plugins in the same stage share one traversal in array order, so later plugins see earlier edits. Hook signatures and traversal controls (`skip`, `replace`, `remove`, `stop`) follow [`walk`](/api/javascript/walk).
+- **Errors**: When plugins are active, syntax, semantic (checked before and after `afterParse` when `parser.semanticErrors` is enabled), and built-in transform errors throw a `SyntaxError` instead of being returned in `output.diagnostics`.
+- **Source maps and comments**: Moved nodes map back to their original source locations when `sourceMap: true`. Existing comments stay at their original source positions and do not move with edited nodes.
 
 ## TransformerConfig
 
