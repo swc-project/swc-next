@@ -21,9 +21,10 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, ClassBody, ClassElementData, ExprData, NodeKind, NodeKindData, PrivateIdentifier,
-    PropertyKey, PropertyKeyData, Visit, VisitWith,
+    Ast, ClassBody, ClassElementData, ExprData, NodeKindData, PrivateIdentifier, PropertyKey,
+    PropertyKeyData, Visit, VisitWith,
 };
+use swc_next_ecma_semantic::{Semantic, scope::ScopeKind};
 
 /// Characters that can start a name, then the characters that can follow.
 const FIRST: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$";
@@ -32,12 +33,21 @@ const REST: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$0123
 /// Renames the private names of the program in place.
 pub(crate) fn rename(
     ast: &mut Ast<'_>,
+    semantic: &Semantic<'_>,
     keep_fn_names: bool,
     keep_class_names: bool,
     reserved: &[String],
 ) {
-    // Scan the node kinds before walking the tree to collect private names.
-    if !ast.node_kinds().raw.contains(&NodeKind::PrivateIdentifier) {
+    // Private identifiers only occur inside class bodies; skip the AST walk
+    // when no class declares a private member.
+    let has_private = semantic.iter_scopes().any(|entry| {
+        entry.scope.kind == ScopeKind::Class
+            && matches!(
+                ast.kind_data(entry.scope.node),
+                NodeKindData::Class(class) if has_private_member(ast, class.body(ast))
+            )
+    });
+    if !has_private {
         return;
     }
 
@@ -169,6 +179,22 @@ impl Collector<'_, '_> {
         }
         names
     }
+}
+
+/// Whether `body` declares at least one private method or property.
+fn has_private_member(ast: &Ast<'_>, body: ClassBody) -> bool {
+    body.body(ast).iter().any(|id| {
+        let key = match ast.class_element_data(ast.get_node_in_sub_range(id)) {
+            ClassElementData::MethodDefinition(method) => method.key(ast),
+            ClassElementData::PropertyDefinition(property) => property.key(ast),
+            _ => return false,
+        };
+        matches!(
+            ast.property_key_data(key),
+            PropertyKeyData::Expr(expr)
+                if matches!(ast.expr_data(expr), ExprData::PrivateIdentifier(_))
+        )
+    })
 }
 
 /// The name of a private key, as `a` for `#a`.
