@@ -287,7 +287,7 @@ impl Compressor {
             ExprData::ConditionalExpression(_)
             | ExprData::LogicalExpression(_)
             | ExprData::SequenceExpression(_) => true,
-            ExprData::CallExpression(_) => self.options.inline,
+            ExprData::CallExpression(_) => self.options.inline || self.options.pristine_globals,
             ExprData::MemberExpression(_) => self.options.evaluate,
             _ => false,
         };

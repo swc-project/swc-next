@@ -23,7 +23,7 @@ use crate::{
     js::{
         CommentsOption, JsMinifyApiOptions,
         bridge::{
-            output_to_vec,
+            self as js_bridge,
             reader::{Reader, decode_opt_bool},
         },
         generator::JsGeneratorConfig,
@@ -330,7 +330,7 @@ pub unsafe fn minify_to_buffer(
         decode_options(options).ok_or_else(|| "invalid bridge value for `options`".to_owned())?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
     let output = minify_js(source, options.unwrap_or_default().into());
-    Ok(output_to_vec(source, source_utf16_len, output))
+    Ok(js_bridge::output_to_vec(source, source_utf16_len, output))
 }
 
 /// Return code (and raw source map mappings/names) through the native string bridge
@@ -344,7 +344,7 @@ pub unsafe fn minify_to_node_output(
     source: &[u8],
     source_utf16_len: u32,
     options: &[u8],
-) -> napi::Result<crate::js::bridge::NodeJsOutput> {
+) -> napi::Result<js_bridge::NodeJsOutput> {
     let options = decode_options(options).ok_or_else(|| {
         napi::Error::new(
             napi::Status::InvalidArg,
@@ -353,5 +353,5 @@ pub unsafe fn minify_to_node_output(
     })?;
     let source = unsafe { std::str::from_utf8_unchecked(source) };
     let output = minify_js(source, options.unwrap_or_default().into());
-    crate::js::bridge::output_to_node(env, source, source_utf16_len, output)
+    js_bridge::output_to_node(env, source, source_utf16_len, output)
 }
