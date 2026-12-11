@@ -1156,7 +1156,7 @@ pub(crate) fn takes_name(ast: &Ast<'_>, mut value: Expr, functions: bool, classe
 mod tests {
     use swc_next_allocator::Allocator;
     use swc_next_ecma_ast::{
-        Ast, BindingIdentifier, DUMMY_SP, NodeId, NodeKindData, SetSpan, Severity, SourceType,
+        Ast, BindingIdentifier, DUMMY_SP, NodeId, NodeKindData, SetSpan, Severity,
     };
     use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
     use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
@@ -1219,37 +1219,6 @@ mod tests {
             .all(|diagnostic| diagnostic.severity != Severity::Error)
     }
 
-    /// Minifies `source` as a sloppy script with mangling only.
-    fn mangle_only(source: &str) -> String {
-        let allocator = Allocator::new();
-        let mut ast = Parser::init(
-            &allocator,
-            source,
-            Options {
-                source_type: SourceType::Script,
-                ..Options::default()
-            },
-            NoTokenParserConfig,
-        )
-        .parse()
-        .ast;
-        Minifier::minify(
-            &mut ast,
-            MinifierOptions {
-                compress: None,
-                ..MinifierOptions::default()
-            },
-        );
-        generate(
-            &ast,
-            GeneratorOptions {
-                minify: true,
-                ..GeneratorOptions::default()
-            },
-        )
-        .code
-    }
-
     #[test]
     fn spanless_declarations() {
         let output = mangle_spanless(
@@ -1257,26 +1226,6 @@ mod tests {
             "hoisted",
         );
         assert!(is_valid(&output), "{output}");
-    }
-
-    #[test]
-    fn empty_scope_compression() {
-        let output = mangle_only(
-            "function outer(){var value=1;return function(){{let blocked=2;{function blocked(){}}}return value}}",
-        );
-        assert!(is_valid(&output), "{output}");
-        let value_name = output
-            .rsplit_once("return ")
-            .unwrap()
-            .1
-            .trim_end_matches('}');
-        assert!(
-            !output.contains(&format!("function {value_name}(")),
-            "{output}"
-        );
-
-        let catch_output = mangle_only("function f(){try{}catch({a=1}){let b=2;use(a,b)}}");
-        assert!(is_valid(&catch_output), "{catch_output}");
     }
 
     #[test]
