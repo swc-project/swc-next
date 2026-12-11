@@ -3724,9 +3724,11 @@ impl Compressor {
                     return None;
                 }
                 let disc = statement.discriminant(ast);
+                let has_lexical = consequent
+                    .iter()
+                    .any(|id| dead_code::is_lexical(ast, ast.get_node_in_sub_range(id)));
                 match case.test(ast) {
                     None if self.options.dead_code => {
-                        let mut stmts = Vec::with_capacity(consequent.len() + 1);
                         let disc_stmt = ast.stmt_expression_statement(disc.span(ast), disc);
                         let disc_stmt = if self.options.side_effects || self.options.negate_iife {
                             let stripped = self
@@ -3746,6 +3748,18 @@ impl Compressor {
                         } else {
                             Some(disc_stmt)
                         };
+                        if let Some(disc_stmt) = disc_stmt
+                            && has_lexical
+                        {
+                            let inner = ast.block_statement(span, consequent);
+                            if self.options.blocks {
+                                self.compress_held_block(ast, inner);
+                            }
+                            let body = ast.add_sub_range([disc_stmt, Stmt::BlockStatement(inner)]);
+                            let block = ast.block_statement(span, body);
+                            return Some(Stmt::BlockStatement(block));
+                        }
+                        let mut stmts = Vec::with_capacity(consequent.len() + 1);
                         if let Some(disc_stmt) = disc_stmt {
                             stmts.push(disc_stmt);
                         }
@@ -3758,6 +3772,9 @@ impl Compressor {
                         Some(Stmt::BlockStatement(block))
                     }
                     Some(test) if self.options.conditionals => {
+                        if has_lexical {
+                            return None;
+                        }
                         if consequent.is_empty() {
                             // `switch (x) { case sideEffect(): }` only evaluates `x` then `sideEffect()`.
                             let exprs = ast.add_sub_range([disc, test]);
@@ -8800,6 +8817,17 @@ mod tests {
         let input = "function f(x){switch(x){default:return 2;case 1:}}";
         let output = minify_stable(input, &no_mangle);
         assert_eq!(output, "function f(x){switch(x){default:return 2;case 1:}}");
+
+        let input = "function f(x){switch(log(x)){default:let x=next();use(x);use(x)}}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){log(x);{let x=next();use(x),use(x)}}");
+
+        let input = "function f(x){switch(0){case(g=()=>x),0:let x=1;use(x)}}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "function f(x){switch(0){case g=()=>x,0:let x=1;use(x)}}"
+        );
 
         let output = minify_stable("function f(){try{a()}finally{}}", &no_mangle);
         assert_eq!(output, "function f(){a()}");
