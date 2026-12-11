@@ -23,6 +23,14 @@ impl<I> Default for IdSet<I> {
 }
 
 impl<I: Idx> IdSet<I> {
+    /// Allocates space for ids `0..count` so insertions do not grow the buffer.
+    pub(crate) fn with_capacity(count: usize) -> Self {
+        Self {
+            words: vec![0; count.div_ceil(64)],
+            _marker: PhantomData,
+        }
+    }
+
     /// Adds `id`, and returns whether it was absent.
     #[inline]
     pub(crate) fn insert(&mut self, id: I) -> bool {

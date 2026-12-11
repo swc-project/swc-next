@@ -20,20 +20,22 @@
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
-    ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, AssignmentExpression,
-    AssignmentOperator, Ast, AstWtf8, BinaryOperator, BindingPatternData, BlockStatement,
-    CallExpression, Class, ClassType, CommentKind, ConditionalExpression, DeclData,
-    DoWhileStatement, Expr, ExprData, ExpressionStatement, ForInStatement, ForOfStatement,
-    ForStatement, ForStatementInitData, ForStatementLeft, ForStatementLeftData,
-    FormalParameterItemData, FormalParameterPatternData, Function, FunctionBody, FunctionType,
-    IfStatement, LogicalExpression, LogicalOperator, NodeId, NodeKind, NodeKindData,
-    ObjectPropertyKindData, PrivateIdentifier, Program, PropertyKeyData, ReturnStatement, ScopeId,
-    SequenceExpression, StaticBlock, Stmt, StmtData, SubRange, SwitchCase, SymbolId, Traverse,
-    TraverseCtx, TraverseWith, UnaryExpression, UnaryOperator, VariableDeclaration,
-    VariableDeclarator, VariableKind, Visit, VisitWith, WhileStatement,
+    ArgumentData, ArrayPattern, ArrowFunctionBodyData, ArrowFunctionExpression,
+    AssignmentExpression, AssignmentOperator, AssignmentPattern, AssignmentTargetData, Ast,
+    AstWtf8, BinaryExpression, BinaryOperator, BindingPattern, BindingPatternData, BindingProperty,
+    BindingRestElement, BlockStatement, CallExpression, Class, ClassType, CommentKind,
+    ConditionalExpression, DeclData, DoWhileStatement, Expr, ExprData, ExpressionStatement,
+    ForInStatement, ForOfStatement, ForStatement, ForStatementInitData, ForStatementLeft,
+    ForStatementLeftData, FormalParameterItemData, FormalParameterPatternData, Function,
+    FunctionBody, FunctionType, IfStatement, LogicalExpression, LogicalOperator, MemberExpression,
+    NewExpression, NodeId, NodeKind, NodeKindData, ObjectPropertyKindData, PrivateIdentifier,
+    Program, PropertyKeyData, ReturnStatement, ScopeId, SequenceExpression,
+    SimpleAssignmentTargetData, StaticBlock, Stmt, StmtData, SubRange, SwitchCase, SymbolId,
+    Traverse, TraverseCtx, TraverseWith, UnaryExpression, UnaryOperator, UpdateExpression,
+    VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith, WhileStatement,
 };
 use swc_next_ecma_semantic::{
-    Declaration, NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
+    Declaration, NameResolution, ReferenceId, Semantic, Symbol, SymbolFlags, scope::ScopeKind,
 };
 
 use super::{
@@ -130,13 +132,13 @@ pub(super) struct Reduction {
     /// The names in `Declarations::block_functions`.
     block_functions: FxHashSet<Vec<u8>>,
     inlined_symbols: IdSet<SymbolId>,
-    /// The code that removing each declaration removes, or `None` for a
-    /// declarator in skipped code, whose references the dead-code walk
-    /// already removed by node.
-    containers: FxHashMap<SymbolId, Option<Container>>,
-    /// For containers that lost a use, the number of their uses outside
-    /// removed code and outside the container itself.
-    outside: FxHashMap<SymbolId, usize>,
+    /// Lazy unused-declaration state per symbol, indexed by `SymbolId`.
+    /// Empty before `remove_unused` first runs.
+    unused_states: Vec<UnusedState>,
+    /// Removable declarations that can be removed or extracted, with the
+    /// maximum extent whose references their removal drops. Drained on the
+    /// first `remove_unused` call to initialize `unused_states`.
+    trackable: Vec<(SymbolId, Extent)>,
     /// Whether each reference is in removed code, by index.
     removed_references: Vec<bool>,
     /// Number of references in removed code.
@@ -147,10 +149,11 @@ pub(super) struct Reduction {
     /// All references, by tree position, collected when code is first
     /// removed or moved functions are checked for shadowing.
     references: Vec<(u32, ReferenceId)>,
-    /// Removable symbols that are not containers yet, because their
-    /// initializers are not constant yet.
+    /// Trackable symbols with no live uses outside their declaration extent
+    /// whose containers are not ready yet (e.g. initializers that may become
+    /// constant, or declarators with side effects kept for `extracted`).
     pending: Vec<SymbolId>,
-    /// Containers that lost their last use in code removed by inlining.
+    /// Symbols whose live outside uses reached zero outside `remove_unused`.
     ready: Vec<SymbolId>,
     /// Bindings that may be inlined, in tree order.
     inline_candidates: Vec<InlineCandidate>,
@@ -217,18 +220,38 @@ enum Container {
     Effects(VariableDeclarator),
 }
 
-impl Container {
-    /// The extent of the code whose uses are removed with the container.
-    /// The kept side effects of an `Effects` container can hold uses, so
-    /// none of its uses are removed with it.
-    fn extent(self, ast: &Ast<'_>, order: &TreeOrder) -> Option<Extent> {
-        Some(match self {
-            Container::Function(function) => order.extent(function.node_id()),
-            Container::Declarator(declarator) => order.extent(declarator.node_id()),
-            Container::Class(class) => order.extent(class.body(ast).node_id()),
-            Container::Effects(_) => return None,
-        })
-    }
+/// Per-symbol state for lazy unused-declaration analysis.
+#[derive(Clone, Copy, Default)]
+enum UnusedState {
+    /// Not a trackable removable declaration, or already removed.
+    #[default]
+    None,
+    /// Has at least one live use outside `extent` (and not a dropped write).
+    /// `outside == 0` means the exact outside use count has not been computed
+    /// yet; otherwise `outside` is the exact remaining count.
+    Lazy { extent: Extent, outside: u32 },
+    /// Has zero live uses outside its declaration extent (and not dropped
+    /// writes), waiting for its container to be evaluated.
+    Pending,
+    /// Materialized as `Container::Effects(declarator)` (whose extent is
+    /// empty), still waiting for `outside` live uses to be removed.
+    EffectsPending {
+        declarator: VariableDeclarator,
+        outside: u32,
+    },
+    /// Materialized as `Container::Effects(declarator)` with zero remaining
+    /// live uses, queued to be removed.
+    EffectsReady(VariableDeclarator),
+}
+
+/// Classification of a symbol that `unused` can remove.
+enum RemovableKind {
+    /// A declaration that can be removed or extracted, with the maximum
+    /// extent whose references its removal drops.
+    Trackable { extent: Extent, is_var: bool },
+    /// A loop-head variable declarator: counted in `Reduction::removable`,
+    /// but never removed or extracted by `remove_unused`.
+    LoopHead,
 }
 
 /// A binding declared once, with an initializer that runs before every
@@ -316,6 +339,13 @@ pub(super) struct Declarations {
     writes: FxHashMap<NodeId, Write>,
     /// Unused assignments to static function properties, by receiver reference.
     property_writes: FxHashMap<NodeId, AssignmentExpression>,
+    /// Globals from `collapse::stable_global_index` written through a member
+    /// property, as in `globalThis.Object = a` or `globalThis.Object.assign = a`.
+    pub(super) patched_globals: u32,
+    /// `IdentifierReference` nodes in non-escaping positions for
+    /// `collapse::Builder` (an unwritten member object, a call or `new`
+    /// callee, a `typeof` operand, or a binary operand).
+    pub(super) safe_global_reads: IdSet<NodeId>,
 }
 
 /// An assignment whose right-hand side survives removal of its target.
@@ -339,6 +369,7 @@ struct Scan {
     collect_statement_lists: bool,
     has_noinline: bool,
     has_pure: bool,
+    track_globals: bool,
 }
 
 impl Scan {
@@ -493,7 +524,7 @@ impl<'a> Traverse<'a> for Scan {
             .loops
             .push(self.order.current_extent(statement.node_id()));
         self.declarations
-            .loop_head(ctx.ast, statement.left(ctx.ast));
+            .loop_head(ctx.ast, statement.left(ctx.ast), self.track_globals);
     }
 
     fn exit_for_of_statement(&mut self, statement: ForOfStatement, ctx: &mut TraverseCtx<'_, 'a>) {
@@ -501,7 +532,7 @@ impl<'a> Traverse<'a> for Scan {
             .loops
             .push(self.order.current_extent(statement.node_id()));
         self.declarations
-            .loop_head(ctx.ast, statement.left(ctx.ast));
+            .loop_head(ctx.ast, statement.left(ctx.ast), self.track_globals);
     }
 
     fn exit_while_statement(&mut self, statement: WhileStatement, _ctx: &mut TraverseCtx<'_, 'a>) {
@@ -551,40 +582,72 @@ impl<'a> Traverse<'a> for Scan {
             false
         };
         let ast = ctx.ast;
-        if assignment.operator(ast) == AssignmentOperator::Assign {
-            match ast.kind_data(assignment.left(ast).node_id()) {
-                NodeKindData::IdentifierReference(reference) => {
-                    self.declarations
-                        .writes
-                        .insert(reference.node_id(), Write { assignment, unused });
-                    collect_callable(
-                        ast,
-                        assignment.right(ast),
-                        &mut self.declarations.inline_candidates,
-                    );
-                }
-                NodeKindData::MemberExpression(member) if unused => {
-                    if let ExprData::IdentifierReference(receiver) =
+        match ast.kind_data(assignment.left(ast).node_id()) {
+            NodeKindData::IdentifierReference(reference)
+                if assignment.operator(ast) == AssignmentOperator::Assign =>
+            {
+                self.declarations
+                    .writes
+                    .insert(reference.node_id(), Write { assignment, unused });
+                collect_callable(
+                    ast,
+                    assignment.right(ast),
+                    &mut self.declarations.inline_candidates,
+                );
+            }
+            NodeKindData::MemberExpression(member) => {
+                if unused
+                    && assignment.operator(ast) == AssignmentOperator::Assign
+                    && let ExprData::IdentifierReference(receiver) =
                         ast.expr_data(skip_parentheses(ast, member.object(ast)))
-                        && let Some(key) = super::calls::property_name(ast, member)
-                        // These keys have special descriptors on functions or their prototypes.
-                        && !matches!(
-                            key,
-                            "__proto__"
-                                | "name"
-                                | "length"
-                                | "prototype"
-                                | "caller"
-                                | "arguments"
+                    && let Some(key) = super::calls::property_name(ast, member)
+                    // These keys have special descriptors on functions or their prototypes.
+                    && !matches!(
+                        key,
+                        "__proto__"
+                            | "name"
+                            | "length"
+                            | "prototype"
+                            | "caller"
+                            | "arguments"
+                    )
+                {
+                    self.declarations
+                        .property_writes
+                        .insert(receiver.node_id(), assignment);
+                }
+                // `globalThis.Object = a` replaces a global,
+                // `globalThis.Object.assign = a` changes one of its properties,
+                // and `Object.keys = a` writes a property of the global directly.
+                if self.track_globals {
+                    if let PropertyKeyData::IdentifierName(name) =
+                        ast.property_key_data(member.property(ast))
+                        && let Some(index) = super::collapse::stable_global_index(
+                            ast.get_utf8(name.name(ast)).as_bytes(),
                         )
                     {
-                        self.declarations
-                            .property_writes
-                            .insert(receiver.node_id(), assignment);
+                        self.declarations.patched_globals |= 1 << index;
+                    }
+                    let object = skip_parentheses(ast, member.object(ast));
+                    match ast.expr_data(object) {
+                        ExprData::IdentifierReference(_) => {
+                            self.declarations.safe_global_reads.remove(object.node_id());
+                        }
+                        ExprData::MemberExpression(object) => {
+                            if let PropertyKeyData::IdentifierName(name) =
+                                ast.property_key_data(object.property(ast))
+                                && let Some(index) = super::collapse::stable_global_index(
+                                    ast.get_utf8(name.name(ast)).as_bytes(),
+                                )
+                            {
+                                self.declarations.patched_globals |= 1 << index;
+                            }
+                        }
+                        _ => {}
                     }
                 }
-                _ => {}
             }
+            _ => {}
         }
     }
 
@@ -610,6 +673,9 @@ impl<'a> Traverse<'a> for Scan {
                 if self.has_noinline && noinline(ast, ast.span(node).start) {
                     self.declarations.noinline.insert(callee.node_id());
                 }
+                if self.track_globals {
+                    self.declarations.safe_global_reads.insert(callee.node_id());
+                }
                 if !call.optional(ast) {
                     self.declarations.callees.insert(callee.node_id());
                 }
@@ -628,6 +694,28 @@ impl<'a> Traverse<'a> for Scan {
                 collect_callable(ast, callee, &mut self.declarations.inline_candidates);
             }
             _ => {}
+        }
+    }
+
+    fn exit_member_expression(&mut self, member: MemberExpression, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.track_globals {
+            self.declarations
+                .mark_safe_global(ctx.ast, member.object(ctx.ast));
+        }
+    }
+
+    fn exit_new_expression(&mut self, new: NewExpression, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.track_globals {
+            self.declarations
+                .mark_safe_global(ctx.ast, new.callee(ctx.ast));
+        }
+    }
+
+    fn exit_binary_expression(&mut self, binary: BinaryExpression, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.track_globals {
+            let ast = ctx.ast;
+            self.declarations.mark_safe_global(ast, binary.left(ast));
+            self.declarations.mark_safe_global(ast, binary.right(ast));
         }
     }
 
@@ -650,9 +738,79 @@ impl<'a> Traverse<'a> for Scan {
     }
 
     fn exit_unary_expression(&mut self, unary: UnaryExpression, ctx: &mut TraverseCtx<'_, 'a>) {
-        if unary.operator(ctx.ast) == UnaryOperator::Delete {
-            let argument = skip_parentheses(ctx.ast, unary.argument(ctx.ast));
-            self.declarations.deleted.insert(argument.node_id());
+        let ast = ctx.ast;
+        match unary.operator(ast) {
+            UnaryOperator::Delete => {
+                let argument = skip_parentheses(ast, unary.argument(ast));
+                self.declarations.deleted.insert(argument.node_id());
+                if self.track_globals
+                    && let ExprData::MemberExpression(member) = ast.expr_data(argument)
+                {
+                    self.declarations.unmark_member_global(ast, member);
+                }
+            }
+            UnaryOperator::Typeof if self.track_globals => {
+                self.declarations.mark_safe_global(ast, unary.argument(ast));
+            }
+            _ => {}
+        }
+    }
+
+    fn exit_update_expression(&mut self, update: UpdateExpression, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.track_globals
+            && let SimpleAssignmentTargetData::MemberExpression(member) = ctx
+                .ast
+                .simple_assignment_target_data(update.argument(ctx.ast))
+        {
+            self.declarations.unmark_member_global(ctx.ast, member);
+        }
+    }
+
+    fn exit_array_pattern(&mut self, array: ArrayPattern, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.track_globals {
+            let ast = ctx.ast;
+            for id in array.elements(ast).iter() {
+                if let Some(element) = ast.get_node_in_sub_range(id) {
+                    self.declarations
+                        .unmark_binding_pattern_member_global(ast, element);
+                }
+            }
+        }
+    }
+
+    fn exit_assignment_pattern(
+        &mut self,
+        pattern: AssignmentPattern,
+        ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        if self.track_globals {
+            let ast = ctx.ast;
+            self.declarations
+                .unmark_binding_pattern_member_global(ast, pattern.left(ast));
+            self.declarations
+                .unmark_expr_member_global(ast, pattern.right(ast));
+        }
+    }
+
+    fn exit_binding_rest_element(
+        &mut self,
+        rest: BindingRestElement,
+        ctx: &mut TraverseCtx<'_, 'a>,
+    ) {
+        if self.track_globals {
+            self.declarations
+                .unmark_binding_pattern_member_global(ctx.ast, rest.argument(ctx.ast));
+        }
+    }
+
+    fn exit_binding_property(&mut self, property: BindingProperty, ctx: &mut TraverseCtx<'_, 'a>) {
+        if self.track_globals {
+            let ast = ctx.ast;
+            if let PropertyKeyData::Expr(expr) = ast.property_key_data(property.key(ast)) {
+                self.declarations.unmark_expr_member_global(ast, expr);
+            }
+            self.declarations
+                .unmark_binding_pattern_member_global(ast, property.value(ast));
         }
     }
 
@@ -756,7 +914,11 @@ fn record<K: std::hash::Hash + Eq, V: Copy + PartialEq>(
 
 impl Declarations {
     /// Scans the program tree, and numbers its nodes in the same walk.
-    pub(super) fn scan(ast: &Ast<'_>, collect_statement_lists: bool) -> (Self, TreeOrder) {
+    pub(super) fn scan(
+        ast: &Ast<'_>,
+        collect_statement_lists: bool,
+        track_globals: bool,
+    ) -> (Self, TreeOrder) {
         let mut has_noinline = false;
         let mut has_pure = false;
         let comments = ast.comments();
@@ -775,13 +937,18 @@ impl Declarations {
                 }
             }
         }
+        let mut declarations = Self::default();
+        if track_globals {
+            declarations.safe_global_reads = IdSet::with_capacity(ast.node_count());
+        }
         let mut scan = Scan {
-            declarations: Self::default(),
+            declarations,
             order: TreeOrder::with_capacity(ast.node_count()),
             unused_assignments: Vec::new(),
             collect_statement_lists,
             has_noinline,
             has_pure,
+            track_globals,
         };
         ast.root_program()
             .traverse_with(&mut scan, &mut TraverseCtx::new(ast, ()));
@@ -791,6 +958,39 @@ impl Declarations {
         (declarations, scan.order)
     }
 
+    #[inline]
+    fn mark_safe_global(&mut self, ast: &Ast<'_>, expr: Expr) {
+        let expr = skip_parentheses(ast, expr);
+        if ast.node_kind(expr.node_id()) == NodeKind::IdentifierReference {
+            self.safe_global_reads.insert(expr.node_id());
+        }
+    }
+
+    #[inline]
+    fn unmark_member_global(&mut self, ast: &Ast<'_>, member: MemberExpression) {
+        let object = skip_parentheses(ast, member.object(ast));
+        if ast.node_kind(object.node_id()) == NodeKind::IdentifierReference {
+            self.safe_global_reads.remove(object.node_id());
+        }
+    }
+
+    #[inline]
+    fn unmark_expr_member_global(&mut self, ast: &Ast<'_>, expr: Expr) {
+        if let ExprData::MemberExpression(member) = ast.expr_data(skip_parentheses(ast, expr)) {
+            self.unmark_member_global(ast, member);
+        }
+    }
+
+    #[inline]
+    fn unmark_binding_pattern_member_global(&mut self, ast: &Ast<'_>, pattern: BindingPattern) {
+        if let BindingPatternData::SimpleAssignmentTarget(target) =
+            ast.binding_pattern_data(pattern)
+            && let SimpleAssignmentTargetData::MemberExpression(member) =
+                ast.simple_assignment_target_data(target)
+        {
+            self.unmark_member_global(ast, member);
+        }
+    }
     /// Records the annotated calls in the expression of an expression
     /// statement; see `unused_calls`.
     fn unused_calls(&mut self, ast: &Ast<'_>, expr: Expr) {
@@ -923,11 +1123,21 @@ impl Declarations {
         }
     }
 
-    fn loop_head(&mut self, ast: &Ast<'_>, left: ForStatementLeft) {
-        if let ForStatementLeftData::VariableDeclaration(declaration) =
-            ast.for_statement_left_data(left)
-        {
-            self.loop_heads.insert(declaration.node_id());
+    fn loop_head(&mut self, ast: &Ast<'_>, left: ForStatementLeft, track_globals: bool) {
+        match ast.for_statement_left_data(left) {
+            ForStatementLeftData::VariableDeclaration(declaration) => {
+                self.loop_heads.insert(declaration.node_id());
+            }
+            ForStatementLeftData::AssignmentTarget(target) if track_globals => {
+                if let AssignmentTargetData::SimpleAssignmentTarget(target) =
+                    ast.assignment_target_data(target)
+                    && let SimpleAssignmentTargetData::MemberExpression(member) =
+                        ast.simple_assignment_target_data(target)
+                {
+                    self.unmark_member_global(ast, member);
+                }
+            }
+            _ => {}
         }
     }
 
@@ -969,7 +1179,8 @@ impl Declarations {
     /// Whether a `let` or `const` named `name` can keep a function in a
     /// nested block from binding its name in the enclosing function.
     pub(super) fn blocks_function(&self, ast: &Ast<'_>, name: AstWtf8) -> bool {
-        self.block_functions.contains(ast.get_wtf8(name).as_bytes())
+        !self.block_functions.is_empty()
+            && self.block_functions.contains(ast.get_wtf8(name).as_bytes())
     }
 
     /// The declarator of a binding and the declaration statement that holds
@@ -1012,7 +1223,8 @@ impl Reduction {
     /// nested block from binding its name in the enclosing function; see
     /// `Declarations::blocks_function`.
     pub(super) fn blocks_function(&self, ast: &Ast<'_>, name: AstWtf8) -> bool {
-        self.block_functions.contains(ast.get_wtf8(name).as_bytes())
+        !self.block_functions.is_empty()
+            && self.block_functions.contains(ast.get_wtf8(name).as_bytes())
     }
 
     pub(super) fn build(
@@ -1072,14 +1284,26 @@ impl Reduction {
             reduction.update_moved(ast, context, declarations);
         }
         if options.unused {
+            reduction.writes = std::mem::take(&mut declarations.writes);
+            let check_write_only =
+                !options.keep_fn_names && !options.keep_class_names && !reduction.writes.is_empty();
+            let mut var_statements = IdSet::default();
             for entry in context.semantic.iter_symbols() {
-                if is_removable_kind(ast, context, declarations, entry.id) {
-                    reduction.removable.insert(entry.id);
+                let Some(kind) = removable_kind(ast, context, declarations, entry.id, entry.symbol)
+                else {
+                    continue;
+                };
+                reduction.removable.insert(entry.id);
+                if let RemovableKind::Trackable { extent, is_var } = kind {
+                    reduction.trackable.push((entry.id, extent));
+                    if check_write_only && is_var {
+                        var_statements.insert(entry.id);
+                    }
                 }
             }
-            reduction.pending = reduction.removable.iter().collect();
-            reduction.writes = std::mem::take(&mut declarations.writes);
-            reduction.collect_write_only(context, declarations);
+            if check_write_only {
+                reduction.collect_write_only(context, &var_statements);
+            }
             if options.pristine_globals && !declarations.property_writes.is_empty() {
                 reduction.collect_property_writes(ast, context, declarations);
             }
@@ -1104,7 +1328,7 @@ impl Reduction {
                 _ => {}
             }
             for id in finder.found {
-                reduction.remove_reference(ast, context, id, &mut ready);
+                reduction.remove_reference(context, id, &mut ready);
             }
         }
         // The traversal keeps only the arguments of unused annotated calls.
@@ -1122,7 +1346,7 @@ impl Reduction {
                     reduction.dropped_reads.insert(read);
                 }
                 for id in finder.found {
-                    reduction.remove_reference(ast, context, id, &mut ready);
+                    reduction.remove_reference(context, id, &mut ready);
                 }
             }
         }
@@ -1154,25 +1378,23 @@ impl Reduction {
         }
         let semantic = context.semantic;
         for symbol in reduction.removed_symbols.iter() {
-            let declaration = semantic.declarations(symbol).next().unwrap();
+            let info = semantic.symbol(symbol);
+            let declaration = semantic.declaration(info.declaration);
             reduction.removed.insert(declaration.node);
-            if let Some((_, true)) = reduction.container(ast, context, declarations, symbol) {
-                reduction.constant_bindings.insert(declaration.node);
-            }
-            if semantic
-                .symbol(symbol)
-                .flags
-                .contains(SymbolFlags::FUNCTION)
-            {
+            if info.flags.contains(SymbolFlags::FUNCTION) {
                 reduction.functions.insert(declaration.node);
-            }
-            if declarations.classes.contains_key(&declaration.node) {
+            } else if info.flags.contains(SymbolFlags::CLASS)
+                && declarations.classes.contains_key(&declaration.node)
+            {
                 reduction.classes.insert(declaration.node);
+            } else if let Some((_, true)) = reduction.container(ast, context, declarations, symbol)
+            {
+                reduction.constant_bindings.insert(declaration.node);
             }
         }
         // The remaining candidates have initializers with side effects.
         for &symbol in &reduction.pending {
-            let declaration = semantic.declarations(symbol).next().unwrap();
+            let declaration = semantic.declaration(semantic.symbol(symbol).declaration);
             if declarations.statement(declaration.node).is_some()
                 && !reduction.is_used(semantic, symbol)
             {
@@ -1498,45 +1720,106 @@ impl Reduction {
         declarations: &Declarations,
     ) {
         let semantic = context.semantic;
-        let mut worklist = Vec::new();
-        let mut pending = std::mem::take(&mut self.pending);
-        pending.retain(|&symbol| {
-            let Some((container, _)) = self
-                .container(ast, context, declarations, symbol)
-                .or_else(|| self.effects_container(ast, context, declarations, symbol))
-            else {
-                return true;
-            };
-            // No live use counts as a use inside a declarator in skipped
-            // code.
-            let container =
-                (!self.is_dead_declarator(semantic, declarations, symbol)).then_some(container);
-            self.containers.insert(symbol, container);
-            let extent = container.and_then(|container| container.extent(ast, context.order));
-            // Uses in the declaration itself, such as recursive calls, are
-            // removed with it.
-            if self.live_uses(semantic, symbol).all(|id| {
-                let node = semantic.reference(id).node;
-                extent.is_some_and(|extent| extent.contains(context.order.extent(node)))
-                    || self.is_dropped_write(symbol, node)
-            }) {
-                worklist.push(symbol);
+        let order = context.order;
+        let trackable = std::mem::take(&mut self.trackable);
+        if !trackable.is_empty() {
+            let len = trackable
+                .iter()
+                .map(|(symbol, _)| symbol.index() + 1)
+                .max()
+                .unwrap_or(0);
+            self.unused_states = vec![UnusedState::None; len];
+            for (symbol, extent) in trackable {
+                let uses = semantic.uses(symbol);
+                let write_only = self.write_only.contains(symbol);
+                let has_outside = if self.removed_count == 0 {
+                    uses.iter().any(|&id| {
+                        let node = semantic.reference(id).node;
+                        !extent.contains(order.extent(node))
+                            && !(write_only && self.writes.contains_key(&node))
+                    })
+                } else {
+                    uses.iter().any(|&id| {
+                        if self.is_removed(id) {
+                            return false;
+                        }
+                        let node = semantic.reference(id).node;
+                        !extent.contains(order.extent(node))
+                            && !(write_only && self.writes.contains_key(&node))
+                    })
+                };
+                if has_outside {
+                    self.unused_states[symbol.index()] = UnusedState::Lazy { extent, outside: 0 };
+                } else {
+                    self.unused_states[symbol.index()] = UnusedState::Pending;
+                    self.pending.push(symbol);
+                }
             }
-            false
-        });
-        self.pending = pending;
+        }
+
+        let mut worklist = std::mem::take(&mut self.pending);
         worklist.append(&mut self.ready);
+        let mut next_pending = Vec::new();
         while let Some(symbol) = worklist.pop() {
+            let container = match self.unused_states[symbol.index()] {
+                UnusedState::None
+                | UnusedState::Lazy { .. }
+                | UnusedState::EffectsPending { .. } => {
+                    continue;
+                }
+                UnusedState::EffectsReady(declarator) => {
+                    (!self.dead.contains(declarator.node_id()))
+                        .then_some(Container::Effects(declarator))
+                }
+                UnusedState::Pending => {
+                    let Some((container, _)) = self
+                        .container(ast, context, declarations, symbol)
+                        .or_else(|| self.effects_container(ast, context, declarations, symbol))
+                    else {
+                        next_pending.push(symbol);
+                        continue;
+                    };
+                    if let Container::Effects(declarator) = container {
+                        let write_only = self.write_only.contains(symbol);
+                        let live = self
+                            .live_uses(semantic, symbol)
+                            .filter(|&id| {
+                                !(write_only
+                                    && self.writes.contains_key(&semantic.reference(id).node))
+                            })
+                            .count();
+                        if live > 0 {
+                            self.unused_states[symbol.index()] = UnusedState::EffectsPending {
+                                declarator,
+                                outside: live as u32,
+                            };
+                            continue;
+                        }
+                    }
+                    // No live use counts as a use inside a declarator in skipped
+                    // code.
+                    match container {
+                        Container::Declarator(declarator)
+                            if self.dead.contains(declarator.node_id()) =>
+                        {
+                            None
+                        }
+                        container => Some(container),
+                    }
+                }
+            };
+            self.unused_states[symbol.index()] = UnusedState::None;
             if !self.removed_symbols.insert(symbol) {
                 continue;
             }
-            if let Some(container) = self.containers[&symbol] {
+            if let Some(container) = container {
                 self.remove_references(ast, context, container, &mut worklist);
             }
             if self.write_only.contains(symbol) {
                 self.drop_writes(ast, context, symbol, &mut worklist);
             }
         }
+        self.pending = next_pending;
     }
 
     /// Collects the removable bindings that `write_only` holds: `var`
@@ -1548,31 +1831,26 @@ impl Reduction {
     /// repeated pass would remove the bindings that it leaves. Removing a
     /// write changes which value an anonymous function or class takes its
     /// name from, so `keep_fn_names` and `keep_class_names` keep the writes.
-    fn collect_write_only(&mut self, context: &Context<'_, '_>, declarations: &Declarations) {
-        let options = context.options;
-        if options.keep_fn_names || options.keep_class_names {
-            return;
-        }
+    fn collect_write_only(&mut self, context: &Context<'_, '_>, var_statements: &IdSet<SymbolId>) {
         let semantic = context.semantic;
-        for symbol in self.removable.iter() {
-            let Some(declaration) = semantic.declarations(symbol).next() else {
+        let mut used_writes = IdSet::default();
+        for (&node, &write) in &self.writes {
+            let Some(id) = semantic.reference_of(node) else {
                 continue;
             };
-            if declarations
-                .statement(declaration.node)
-                .is_some_and(|declarator| declarator.kind == VariableKind::Var)
-                && semantic
-                    .uses(symbol)
-                    .iter()
-                    .any(|id| self.writes.contains_key(&semantic.reference(*id).node))
-                && semantic.uses(symbol).iter().all(|id| {
-                    self.writes
-                        .get(&semantic.reference(*id).node)
-                        .is_none_or(|write| write.unused)
-                })
-            {
-                self.write_only.insert(symbol);
+            for symbol in semantic.reference_candidates(id) {
+                if !var_statements.contains(symbol) {
+                    continue;
+                }
+                if write.unused {
+                    self.write_only.insert(symbol);
+                } else {
+                    used_writes.insert(symbol);
+                }
             }
+        }
+        for symbol in used_writes.iter() {
+            self.write_only.remove(symbol);
         }
     }
 
@@ -1586,22 +1864,26 @@ impl Reduction {
         declarations: &Declarations,
     ) {
         let semantic = context.semantic;
-        for symbol in self.removable.iter() {
-            let declaration = semantic.declarations(symbol).next().unwrap();
+        let mut candidates = IdSet::default();
+        for &node in declarations.property_writes.keys() {
+            if let Some(id) = semantic.reference_of(node) {
+                for symbol in semantic.reference_candidates(id) {
+                    if self.removable.contains(symbol) {
+                        candidates.insert(symbol);
+                    }
+                }
+            }
+        }
+        for symbol in candidates.iter() {
+            let declaration = semantic.declaration(semantic.symbol(symbol).declaration);
             let Some(initialized) = declarations.function_init_end(ast, semantic, declaration)
             else {
                 continue;
             };
             let uses = semantic.uses(symbol);
-            let has_property_write = uses.iter().any(|&id| {
-                declarations
-                    .property_writes
-                    .contains_key(&semantic.reference(id).node)
-            });
-            if !has_property_write
-                || uses
-                    .iter()
-                    .any(|&id| !semantic.reference(id).flags.is_read_only())
+            if uses
+                .iter()
+                .any(|&id| !semantic.reference(id).flags.is_read_only())
             {
                 continue;
             }
@@ -1670,12 +1952,6 @@ impl Reduction {
         })
     }
 
-    /// Whether the reference `node` of `symbol` belongs to a write that the
-    /// traversal replaces with its value when `symbol` is removed.
-    fn is_dropped_write(&self, symbol: SymbolId, node: NodeId) -> bool {
-        self.write_only.contains(symbol) && self.writes.contains_key(&node)
-    }
-
     /// Records the writes of the removed `symbol` in `dropped_writes`, and
     /// removes the reads that the traversal drops with the values of the
     /// live writes: all reads in a value without side effects, and the reads
@@ -1726,30 +2002,16 @@ impl Reduction {
                     self.dropped_reads.insert(read);
                 }
                 for id in finder.found {
-                    self.remove_reference(ast, context, id, worklist);
+                    self.remove_reference(context, id, worklist);
                 }
                 continue;
             }
             value.visit_with(&mut finder);
             for id in finder.found {
                 self.dropped_reads.insert(semantic.reference(id).node);
-                self.remove_reference(ast, context, id, worklist);
+                self.remove_reference(context, id, worklist);
             }
         }
-    }
-
-    /// Whether the declarator of `symbol` is in skipped code.
-    fn is_dead_declarator(
-        &self,
-        semantic: &Semantic<'_>,
-        declarations: &Declarations,
-        symbol: SymbolId,
-    ) -> bool {
-        semantic
-            .declarations(symbol)
-            .next()
-            .and_then(|declaration| declarations.statement(declaration.node))
-            .is_some_and(|declarator| self.dead.contains(declarator.node.node_id()))
     }
 
     /// Marks the references in `container` as removed code, and queues the
@@ -1798,7 +2060,7 @@ impl Reduction {
             }
         }
         for id in finder.found {
-            self.remove_reference(ast, context, id, worklist);
+            self.remove_reference(context, id, worklist);
         }
     }
 
@@ -1813,18 +2075,24 @@ impl Reduction {
         declarations: &Declarations,
         symbol: SymbolId,
     ) -> Option<(Container, bool)> {
-        let declaration = context.semantic.declarations(symbol).next()?;
-        if declarations.classes.contains_key(&declaration.node) {
+        let options = context.options;
+        if !options.side_effects {
             return None;
         }
+        let info = context.semantic.symbol(symbol);
+        if info
+            .flags
+            .intersects(SymbolFlags::FUNCTION | SymbolFlags::CLASS)
+        {
+            return None;
+        }
+        let declaration = context.semantic.declaration(info.declaration);
         let declarator = declarations.statement(declaration.node)?;
         let init = declarator.init?;
         // The traversal keeps an initializer that takes its name from the
         // binding, see `Compressor::extractable`, and keeps the whole
         // initializer without `side_effects`.
-        let options = context.options;
-        (options.side_effects
-            && !self.dead.contains(declarator.node.node_id())
+        (!self.dead.contains(declarator.node.node_id())
             && !may_become_constant(ast, context, init)
             && !crate::mangle::takes_name(
                 ast,
@@ -1853,11 +2121,10 @@ impl Reduction {
         self.removed_references = vec![false; count];
     }
 
-    /// Marks the reference `id` as removed code, and queues its container
-    /// when it loses its last use outside removed code and itself.
+    /// Marks the reference `id` as removed code, and queues its target
+    /// when it loses its last use outside removed code and its declaration.
     fn remove_reference(
         &mut self,
-        ast: &Ast<'_>,
         context: &Context<'_, '_>,
         id: ReferenceId,
         worklist: &mut Vec<SymbolId>,
@@ -1883,36 +2150,63 @@ impl Reduction {
         let Some(target) = reference.symbol else {
             return;
         };
-        if self.removed_symbols.contains(target) {
-            return;
-        }
-        let Some(&container) = self.containers.get(&target) else {
+        let Some(&state) = self.unused_states.get(target.index()) else {
             return;
         };
-        let extent = container.and_then(|container| container.extent(ast, context.order));
-        let write_only = self.write_only.contains(target);
-        let writes = &self.writes;
-        let inside = |node: NodeId| {
-            extent.is_some_and(|extent| extent.contains(context.order.extent(node)))
-                || write_only && writes.contains_key(&node)
-        };
-        if inside(reference.node) {
-            return;
-        }
-        // The count is taken when a use is first removed, after this one.
-        let outside = self.outside.entry(target).or_insert_with(|| {
-            semantic
-                .uses(target)
-                .iter()
-                .filter(|id| {
-                    !self.removed_references[id.index()] && !inside(semantic.reference(**id).node)
-                })
-                .count()
-                + 1
-        });
-        *outside -= 1;
-        if *outside == 0 {
-            worklist.push(target);
+        match state {
+            UnusedState::None | UnusedState::Pending | UnusedState::EffectsReady(_) => {}
+            UnusedState::Lazy { extent, outside } => {
+                let node = reference.node;
+                let write_only = self.write_only.contains(target);
+                if extent.contains(context.order.extent(node))
+                    || write_only && self.writes.contains_key(&node)
+                {
+                    return;
+                }
+                // The count is taken when a use is first removed, after this one.
+                let remaining = if outside == 0 {
+                    semantic
+                        .uses(target)
+                        .iter()
+                        .filter(|&&use_id| {
+                            !self.removed_references[use_id.index()] && {
+                                let node = semantic.reference(use_id).node;
+                                !extent.contains(context.order.extent(node))
+                                    && !(write_only && self.writes.contains_key(&node))
+                            }
+                        })
+                        .count() as u32
+                } else {
+                    outside - 1
+                };
+                if remaining == 0 {
+                    self.unused_states[target.index()] = UnusedState::Pending;
+                    worklist.push(target);
+                } else {
+                    self.unused_states[target.index()] = UnusedState::Lazy {
+                        extent,
+                        outside: remaining,
+                    };
+                }
+            }
+            UnusedState::EffectsPending {
+                declarator,
+                outside,
+            } => {
+                if self.write_only.contains(target) && self.writes.contains_key(&reference.node) {
+                    return;
+                }
+                let remaining = outside - 1;
+                if remaining == 0 {
+                    self.unused_states[target.index()] = UnusedState::EffectsReady(declarator);
+                    worklist.push(target);
+                } else {
+                    self.unused_states[target.index()] = UnusedState::EffectsPending {
+                        declarator,
+                        outside: remaining,
+                    };
+                }
+            }
         }
     }
 
@@ -1932,15 +2226,25 @@ impl Reduction {
         declarations: &Declarations,
         symbol: SymbolId,
     ) -> Option<(Container, bool)> {
-        let declaration = context.semantic.declarations(symbol).next()?;
-        if let Some(function) = declarations.functions.get(&declaration.node) {
-            return Some((Container::Function((*function)?), false));
+        let info = context.semantic.symbol(symbol);
+        let declaration = context.semantic.declaration(info.declaration);
+        if info.flags.contains(SymbolFlags::FUNCTION) {
+            return declarations
+                .functions
+                .get(&declaration.node)
+                .copied()
+                .flatten()
+                .map(|function| (Container::Function(function), false));
         }
         // The traversal inspects the members with their replaced reads.
         let replaced =
             |node: NodeId| context.globals.contains_key(&node) || self.inlined.contains_key(&node);
-        if let Some(class) = declarations.classes.get(&declaration.node) {
-            let class = (*class)?;
+        if info.flags.contains(SymbolFlags::CLASS) {
+            let class = declarations
+                .classes
+                .get(&declaration.node)
+                .copied()
+                .flatten()?;
             let effects = |expr: Expr| may_have_side_effects_with(ast, expr, &replaced);
             return (!class_members(ast, class, &effects)
                 && !keeps_heritage(ast, context.semantic, class))
@@ -2433,7 +2737,7 @@ impl Reduction {
         }
         self.init_removed(context);
         for id in references {
-            self.remove_reference(ast, context, id, ready);
+            self.remove_reference(context, id, ready);
         }
     }
 
@@ -2990,56 +3294,94 @@ pub(super) fn reads_follow(
     })
 }
 
-/// Whether `symbol` is a local function declaration, or a local variable
-/// declared once with a single name.
-fn is_removable_kind(
+/// Classifies `symbol` if it is a local function declaration, class
+/// declaration, or variable declared once with a single name.
+fn removable_kind(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     declarations: &Declarations,
     symbol: SymbolId,
-) -> bool {
-    let semantic = context.semantic;
+    info: Symbol,
+) -> Option<RemovableKind> {
     if !context.in_function.contains(symbol) {
-        return false;
+        return None;
     }
+    let flags = info.flags;
+    if flags.intersects(
+        SymbolFlags::PARAMETER
+            | SymbolFlags::CATCH_VAR
+            | SymbolFlags::FUNCTION_EXPRESSION
+            | SymbolFlags::CLASS_EXPRESSION
+            | SymbolFlags::ANY_IMPORT,
+    ) || !flags.intersects(
+        SymbolFlags::FUNCTION
+            | SymbolFlags::CLASS
+            | SymbolFlags::FUNCTION_SCOPED_VAR
+            | SymbolFlags::BLOCK_SCOPED_VAR,
+    ) {
+        return None;
+    }
+    let semantic = context.semantic;
     let mut iter = semantic.declarations(symbol);
     let (Some(declaration), None) = (iter.next(), iter.next()) else {
-        return false;
+        return None;
     };
-    if semantic
-        .symbol(symbol)
-        .flags
-        .contains(SymbolFlags::FUNCTION)
-    {
+    if flags.contains(SymbolFlags::FUNCTION) {
         let scope = semantic.scope(declaration.scope);
         // A function in a block can also bind a name in the function scope.
         // The name of a function that is the body of an `if` is declared in
         // the function's own scope.
-        return matches!(
+        if !matches!(
             scope.kind,
             ScopeKind::Function | ScopeKind::Global | ScopeKind::Module
-        ) && declarations
+        ) {
+            return None;
+        }
+        let function = declarations
             .functions
             .get(&declaration.node)
             .copied()
-            .flatten()
-            .is_some_and(|function| scope.node != function.node_id());
+            .flatten()?;
+        return (scope.node != function.node_id()).then(|| RemovableKind::Trackable {
+            extent: context.order.extent(function.node_id()),
+            is_var: false,
+        });
     }
-    if let Some(class) = declarations.classes.get(&declaration.node) {
-        return class.is_some() && !declarations.blocks_function(ast, semantic.symbol(symbol).name);
+    if flags.contains(SymbolFlags::CLASS) {
+        let class = declarations
+            .classes
+            .get(&declaration.node)
+            .copied()
+            .flatten()?;
+        return (!declarations.blocks_function(ast, info.name)).then(|| RemovableKind::Trackable {
+            extent: context.order.extent(class.body(ast).node_id()),
+            is_var: false,
+        });
     }
-    declarations
+    let declarator = declarations
         .declarators
         .get(&declaration.node)
         .copied()
-        .flatten()
-        .is_some_and(|declarator| match declarator.kind {
-            VariableKind::Var => true,
-            VariableKind::Let | VariableKind::Const => {
-                !declarations.blocks_function(ast, semantic.symbol(symbol).name)
-            }
-            _ => false,
+        .flatten()?;
+    let removable = match declarator.kind {
+        VariableKind::Var => true,
+        VariableKind::Let | VariableKind::Const => !declarations.blocks_function(ast, info.name),
+        _ => false,
+    };
+    if !removable {
+        return None;
+    }
+    if declarations
+        .loop_heads
+        .contains(declarator.holder.node_id())
+    {
+        Some(RemovableKind::LoopHead)
+    } else {
+        Some(RemovableKind::Trackable {
+            extent: declarator.extent,
+            is_var: declarator.kind == VariableKind::Var,
         })
+    }
 }
 
 /// Whether `scope` is in a function, a class, or a class static block that
