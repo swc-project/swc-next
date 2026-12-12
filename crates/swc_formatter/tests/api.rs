@@ -893,6 +893,9 @@ fn markdown_template_layout() {
     let output = format_checked(source, parser, options);
     assert_eq!(output, format!("{source}\n"));
 
+    let source = "const doc = md`\n    \tnpm install\n        npm test\n`;\n";
+    assert_eq!(format_checked(source, parser, options), source);
+
     let source = "md`\n\tconst input = read();\n    const output = parse(input);\n`;";
     let output = format_checked(source, parser, options);
     assert_eq!(output, format!("{source}\n"));

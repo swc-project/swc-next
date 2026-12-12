@@ -182,18 +182,19 @@ function markdown({ quasis }) {
     return;
   const lines = cooked.split("\n");
   const indentation = commonIndent(lines);
-  // Normalizing mixed code indentation would create a common template margin
-  // on the next pass and remove the code block.
-  if (
-    !indentation &&
-    lines.every((line) => !line.trim() || /^(?: {4}| {0,3}\t)/u.test(line))
-  )
-    return;
+  // Check both sides of the margin. A second pass could strip residual
+  // code indentation as a new template margin.
+  const codeIndent = /^(?: {4}| {0,3}\t)/u;
+  const indentedCode = (rows) =>
+    rows.every((line) => !line.trim() || codeIndent.test(line));
+  const sharedMargin = cooked.startsWith("\n") && codeIndent.test(indentation);
+  if (indentation && !sharedMargin && indentedCode(lines)) return;
   const contentLines = indentation
     ? lines.map((line) =>
         line.startsWith(indentation) ? line.slice(indentation.length) : line,
       )
     : lines;
+  if (indentedCode(contentLines)) return;
   const closer = frontMatterCloser(contentLines[0]);
   const frontMatter =
     closer &&

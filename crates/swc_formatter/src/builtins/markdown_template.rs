@@ -28,6 +28,12 @@ pub(super) fn format<'a>(
     }
     let indent = common_indent(text);
     let indented = !indent.is_empty();
+    // Only a shared margin on its own template lines can account for the
+    // original four columns of a code block.
+    let shared_margin = text.starts_with('\n') && code_indent(indent);
+    if indented && !shared_margin && indented_code(text) {
+        return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
+    }
     let source = if indented {
         let mut source = String::with_capacity(text.len());
         for line in text.split_inclusive('\n') {
@@ -38,13 +44,11 @@ pub(super) fn format<'a>(
         text
     };
     let document = parse(source);
-    // When the entire guest is code without a common source prefix, normalizing
-    // tabs to spaces would turn its code indentation into a template margin.
-    if !indented
-        && document
-            .blocks
-            .iter()
-            .all(|block| matches!(block.kind, BlockKind::Blank | BlockKind::IndentedCode(_)))
+    // A second pass could strip residual code indentation as a new margin.
+    if document
+        .blocks
+        .iter()
+        .all(|block| matches!(block.kind, BlockKind::Blank | BlockKind::IndentedCode(_)))
     {
         return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
     }
@@ -98,6 +102,15 @@ fn markdown_text(quasi: TemplateQuasi<'_>) -> Option<&str> {
             .or_else(|| escaped.strip_prefix("${"))?;
     }
     Some(cooked)
+}
+
+fn code_indent(line: &str) -> bool {
+    line.starts_with("    ") || line.trim_start_matches(' ').starts_with('\t')
+}
+
+fn indented_code(text: &str) -> bool {
+    text.lines()
+        .all(|line| line.trim().is_empty() || code_indent(line))
 }
 
 fn common_indent(text: &str) -> &str {
