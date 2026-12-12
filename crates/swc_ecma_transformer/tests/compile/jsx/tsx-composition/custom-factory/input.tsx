@@ -1,1 +1,2 @@
-import { h, Frag } from 'ui'; const node = <div />;
+import { h, Frag } from "ui";
+const node = <div />;

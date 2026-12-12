@@ -1,1 +1,6 @@
-declare enum E { A } enum F { X = E.A }
+declare enum E {
+  A,
+}
+enum F {
+  X = E.A,
+}

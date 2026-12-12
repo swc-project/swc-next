@@ -1,1 +1,2 @@
-const App = require('dep'); const node = <App />;
+const App = require("dep");
+const node = <App />;

@@ -1,1 +1,1 @@
-const App = memo(assigned = () => useState(0));
+const App = memo((assigned = () => useState(0)));

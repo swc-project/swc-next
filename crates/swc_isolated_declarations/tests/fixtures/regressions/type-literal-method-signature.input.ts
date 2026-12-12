@@ -1,1 +1,1 @@
-export type API = { m(x); };
+export type API = { m(x) };

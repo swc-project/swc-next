@@ -1,1 +1,7 @@
-const obj = { [key()]: class { static { init(); } } };
+const obj = {
+  [key()]: class {
+    static {
+      init();
+    }
+  },
+};

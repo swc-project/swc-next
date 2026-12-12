@@ -1,1 +1,1 @@
-export type {} from 'dep';
+export type {} from "dep";

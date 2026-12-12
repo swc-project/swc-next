@@ -1,1 +1,2 @@
-const App = require('dep') as F; <App />;
+const App = require("dep") as F;
+<App />;

@@ -1,1 +1,2 @@
-const Header = styled.div``; <Header />;
+const Header = styled.div``;
+<Header />;

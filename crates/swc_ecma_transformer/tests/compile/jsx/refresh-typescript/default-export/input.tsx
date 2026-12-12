@@ -1,1 +1,1 @@
-export default memo((() => <div/>) as F) as F;
+export default memo((() => <div />) as F) as F;

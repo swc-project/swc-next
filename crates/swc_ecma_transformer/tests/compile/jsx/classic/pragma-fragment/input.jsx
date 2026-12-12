@@ -1,1 +1,6 @@
-/** @jsx h */ const node = <><this /><foo.Bar /></>;
+/** @jsx h */ const node = (
+  <>
+    <this />
+    <foo.Bar />
+  </>
+);

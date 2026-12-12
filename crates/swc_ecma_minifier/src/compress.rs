@@ -657,7 +657,7 @@ impl Candidates {
                         let reference = semantic.reference(id);
                         if reference.resolution() == NameResolution::Resolved(entry.id)
                             && reference.flags.is_read_only()
-                            && order.extent(reference.node).start >= end
+                            && order.start(reference.node) >= end
                             && !crosses_closure_or_class(&semantic, reference.scope, decl_scope)
                         {
                             candidates.stable_bases.insert(reference.node);
@@ -940,7 +940,7 @@ impl Candidates {
                         .and_then(|decl| declarations.statement(symbol, decl.node))
                         .is_some_and(|decl| decl.kind == VariableKind::Var)
             };
-            for &node in &declarations.branches {
+            for &(node, _) in &declarations.branches {
                 if let NodeKindData::ConditionalExpression(conditional) = ast.kind_data(node)
                     && let Some(rewrite) = modern::NullishRewrite::plan(
                         ast,
@@ -964,7 +964,7 @@ impl Candidates {
             if !candidates.nullish_rewrites.is_empty() {
                 declarations
                     .branches
-                    .retain(|node| !candidates.nullish_rewrites.contains_key(node));
+                    .retain(|(node, _)| !candidates.nullish_rewrites.contains_key(node));
             }
         }
         let name_length = |ast: &Ast<'_>, node: NodeId| match semantic
@@ -1066,23 +1066,36 @@ impl Candidates {
                             Some(start) => start,
                             None => continue,
                         },
-                        None => match initialized_from(ast, &order, flags, root_program) {
-                            Some(start) => start,
-                            None => continue,
-                        },
+                        None => {
+                            if flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
+                                continue;
+                            }
+                            0
+                        }
                     }
                 };
                 if !grew {
                     reduction.dropped_reads.grow_to(node_count);
                     grew = true;
                 }
-                for &ref_id in uses {
-                    let reference = semantic.reference(ref_id);
-                    if reference.resolution() == NameResolution::Resolved(entry.id)
-                        && reference.flags.is_read_only()
-                        && (start == 0 || order.extent(reference.node).start >= start)
-                    {
-                        reduction.dropped_reads.insert(reference.node);
+                if start == 0 {
+                    for &ref_id in uses {
+                        let reference = semantic.reference(ref_id);
+                        if reference.resolution() == NameResolution::Resolved(entry.id)
+                            && reference.flags.is_read_only()
+                        {
+                            reduction.dropped_reads.insert(reference.node);
+                        }
+                    }
+                } else {
+                    for &ref_id in uses {
+                        let reference = semantic.reference(ref_id);
+                        if reference.resolution() == NameResolution::Resolved(entry.id)
+                            && reference.flags.is_read_only()
+                            && order.start(reference.node) >= start
+                        {
+                            reduction.dropped_reads.insert(reference.node);
+                        }
                     }
                 }
             }
@@ -1479,28 +1492,109 @@ fn is_global_var(scope: ScopeKind, flags: SymbolFlags) -> bool {
     scope == ScopeKind::Global && flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
 }
 
-/// The tree position from which reads of a binding declared in `scope` are
-/// initialized. A parameter or a catch binding is uninitialized while its
-/// list or pattern is evaluated, as in `function f(a = b, b) {}`.
-fn initialized_from(
-    ast: &Ast<'_>,
-    order: &TreeOrder,
-    flags: SymbolFlags,
-    scope: NodeId,
-) -> Option<u32> {
-    if !flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
-        return Some(0);
+/// Whether a binding pattern contains any expression (default initializer or
+/// computed property key) that could evaluate before a binding is initialized.
+fn pattern_has_expr(ast: &Ast<'_>, node: NodeId) -> bool {
+    match ast.kind_data(node) {
+        NodeKindData::BindingIdentifier(_) => false,
+        NodeKindData::AssignmentPattern(_) => true,
+        NodeKindData::BindingRestElement(rest) => {
+            pattern_has_expr(ast, rest.argument(ast).node_id())
+        }
+        NodeKindData::ArrayPattern(array) => {
+            array.elements(ast).iter().any(|element| {
+                ast.get_node_in_sub_range(element)
+                    .is_some_and(|el| pattern_has_expr(ast, el.node_id()))
+            }) || array
+                .rest(ast)
+                .is_some_and(|rest| pattern_has_expr(ast, rest.node_id()))
+        }
+        NodeKindData::ObjectPattern(object) => {
+            object.properties(ast).iter().any(|prop| {
+                let prop = ast.get_node_in_sub_range(prop);
+                prop.computed(ast) || pattern_has_expr(ast, prop.value(ast).node_id())
+            }) || object
+                .rest(ast)
+                .is_some_and(|rest| pattern_has_expr(ast, rest.node_id()))
+        }
+        _ => true,
     }
-    parameters_end(ast, order, scope)
 }
 
-/// The end of the parameters of a function or of a `catch` clause in the
-/// tree.
-fn parameters_end(ast: &Ast<'_>, order: &TreeOrder, scope: NodeId) -> Option<u32> {
-    let pattern = match ast.kind_data(scope) {
-        NodeKindData::Function(function) => function.params(ast).node_id(),
-        NodeKindData::ArrowFunctionExpression(arrow) => arrow.params(ast).node_id(),
-        NodeKindData::CatchClause(catch) => catch.param(ast)?.node_id(),
+/// Whether a formal parameter list contains any expression (default
+/// initializer, computed destructuring key, or parameter decorator).
+fn params_have_expr(ast: &Ast<'_>, params: FormalParameters) -> bool {
+    for item in params.items(ast).iter() {
+        let item = ast.get_node_in_sub_range(item);
+        let FormalParameterItemData::FormalParameter(param) = ast.formal_parameter_item_data(item)
+        else {
+            return true;
+        };
+        if param.initializer(ast).is_some() || !param.decorators(ast).is_empty() {
+            return true;
+        }
+        let pattern = param.pattern(ast);
+        if !matches!(
+            ast.formal_parameter_pattern_data(pattern),
+            FormalParameterPatternData::BindingIdentifier(_)
+        ) && pattern_has_expr(ast, pattern.node_id())
+        {
+            return true;
+        }
+    }
+    if let Some(rest) = params.rest(ast) {
+        let arg = rest.argument(ast);
+        if !matches!(
+            ast.formal_parameter_pattern_data(arg),
+            FormalParameterPatternData::BindingIdentifier(_)
+        ) && pattern_has_expr(ast, arg.node_id())
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// The tree position from which reads of a parameter or `catch` binding in
+/// `scope` are initialized. Returns `Some(0)` when the parameter list or
+/// `catch` pattern contains no expressions, so every resolved reference occurs
+/// after parameter initialization.
+fn parameters_end(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    order: &TreeOrder,
+    scope: ScopeId,
+) -> Option<u32> {
+    let scope_data = semantic.scope(scope);
+    let pattern = match ast.kind_data(scope_data.node) {
+        NodeKindData::Function(function) => {
+            if scope_data.function_body.is_none() {
+                return Some(0);
+            }
+            function.params(ast).node_id()
+        }
+        NodeKindData::ArrowFunctionExpression(arrow) => {
+            let params = arrow.params(ast);
+            let has_expr = match ast.arrow_function_body_data(arrow.body(ast)) {
+                ArrowFunctionBodyData::FunctionBody(_) => scope_data.function_body.is_some(),
+                ArrowFunctionBodyData::Expr(_) => params_have_expr(ast, params),
+            };
+            if !has_expr {
+                return Some(0);
+            }
+            params.node_id()
+        }
+        NodeKindData::CatchClause(catch) => {
+            let param = catch.param(ast)?;
+            if matches!(
+                ast.binding_pattern_data(param),
+                BindingPatternData::BindingIdentifier(_)
+            ) || !pattern_has_expr(ast, param.node_id())
+            {
+                return Some(0);
+            }
+            param.node_id()
+        }
         _ => return None,
     };
     Some(order.extent(pattern).end)
@@ -1638,8 +1732,8 @@ impl ScopeInfo {
     }
 }
 
-/// `initialized_from` for the parameters of each scope. The parameters of
-/// a function share their scope, so each scope is looked up once.
+/// `parameters_end` for each scope. The parameters of a function share their
+/// scope, so each scope is looked up once.
 struct ParameterStarts<'o> {
     order: &'o TreeOrder,
     scope_count: usize,
@@ -1658,8 +1752,8 @@ impl<'o> ParameterStarts<'o> {
         }
     }
 
-    /// `initialized_from` for a symbol whose declaration with `flags` is in
-    /// `scope`.
+    /// The tree position from which reads of a symbol whose declaration with
+    /// `flags` is in `scope` are initialized, or `0` when always initialized.
     fn get(
         &mut self,
         ast: &Ast<'_>,
@@ -1680,7 +1774,7 @@ impl<'o> ParameterStarts<'o> {
         if cached != Self::UNCOMPUTED {
             return (cached != Self::NONE).then_some(cached);
         }
-        let start = parameters_end(ast, self.order, semantic.scope(scope).node);
+        let start = parameters_end(ast, semantic, self.order, scope);
         let encoded = match start {
             Some(end) => {
                 debug_assert!(end < Self::NONE);

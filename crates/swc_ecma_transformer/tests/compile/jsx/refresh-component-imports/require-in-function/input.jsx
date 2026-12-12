@@ -1,1 +1,1 @@
-const App = () => require('dep');
+const App = () => require("dep");
