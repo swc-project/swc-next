@@ -8,7 +8,10 @@ use swc_next_formatter_host::{EmbeddedError, FormatContext};
 use swc_next_markdown_parser::Document;
 
 use crate::{EmbeddedBlock, Formatter, SyntaxOptions};
-pub use crate::{fences::FenceLayout, range::deferred_range_document};
+pub use crate::{
+    fences::{FenceBlankLines, FenceLayout},
+    range::deferred_range_document,
+};
 
 /// A request for an external printer and the layout to use on success.
 /// The original labeled document remains printable on its own as a fallback.

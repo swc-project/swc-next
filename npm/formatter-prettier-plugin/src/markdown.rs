@@ -12,7 +12,7 @@ use swc_next_formatter_core::{IndentStyle, IndentWidth, LineEnding, PrintOptions
 use swc_next_formatter_host::FormatSession;
 use swc_next_formatter_markdown::{
     EmbeddedBlock, MarkdownDocumentProducer, ProseWrap, SyntaxOptions, ast_range_to_doc,
-    bridge::{DeferredBlock, deferred_document, deferred_range_document},
+    bridge::{DeferredBlock, FenceBlankLines, deferred_document, deferred_range_document},
 };
 
 #[bridge(
@@ -188,6 +188,12 @@ fn encode_block<'a>(
         } => block_record(1, start, end, &[&language, &body, &opening, &closing]),
     }?;
     if let Some(layout) = request.fence {
+        record.extend(u32::from(layout.body_width).to_le_bytes());
+        let blank_lines: u32 = match layout.blank_lines {
+            FenceBlankLines::Unindented => 0,
+            FenceBlankLines::Trim => 1,
+        };
+        record.extend(blank_lines.to_le_bytes());
         // Keep the template's label namespace independent of the outer Doc.
         let mut template = Writer::new(session.allocator());
         layout.write_template(&mut template);

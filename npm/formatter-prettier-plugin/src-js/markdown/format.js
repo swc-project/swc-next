@@ -1,6 +1,7 @@
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const proseWrapModes = ["preserve", "always", "never"];
 const lineEndings = ["lf", "crlf", "cr"];
+const fenceBlankLines = ["unindented", "trim"];
 const invalidBlock = () => new Error("Invalid Markdown embedded block");
 
 export function formatMarkdownDocBuffer(
@@ -93,6 +94,10 @@ export function decodeEmbeddedBlocks(records, source) {
       block.meta = text() || undefined;
       const sourceInfo = text();
       if (sourceInfo) block.sourceInfo = sourceInfo;
+      block.bodyWidth = word();
+      block.blankLines = fenceBlankLines[word()];
+      if (!block.bodyWidth || block.bodyWidth > 65535 || !block.blankLines)
+        throw invalidBlock();
       const start = take(word());
       if (start === offset) throw invalidBlock();
       block.template = bytes.subarray(start, offset);

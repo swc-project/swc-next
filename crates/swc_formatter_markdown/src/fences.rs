@@ -4,7 +4,10 @@ use swc_next_formatter_core::{Doc, LabelId, LineEnding, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{Block, Code, Fence};
 
-use crate::{DeferredBlock, EmbeddedBlock, FenceSlot, Formatter, Prefix, link_text};
+use crate::{
+    DeferredBlock, EmbeddedBlock, FenceSlot, Formatter, Prefix, blocks::write_source_lines,
+    link_text,
+};
 
 #[derive(Clone, Copy)]
 struct FenceInfo<'source> {
@@ -38,10 +41,22 @@ impl<'a> FenceInfo<'a> {
     }
 }
 
+/// How the surrounding Markdown container treats blank lines in a fence.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum FenceBlankLines {
+    /// There is no container prefix.
+    Unindented,
+    /// Ordinary line breaks trim trailing spaces. Literal lines keep them.
+    Trim,
+}
+
 /// The parent owns both the fence syntax and the lines around the guest.
 #[derive(Clone, Copy)]
 pub struct FenceLayout<'a> {
     info: FenceInfo<'a>,
+    /// Available columns after the Markdown container prefixes.
+    pub body_width: u16,
+    pub blank_lines: FenceBlankLines,
 }
 
 impl<'a> FenceLayout<'a> {
@@ -67,6 +82,25 @@ impl<'a> FenceLayout<'a> {
                 writer.hard_line();
             });
         });
+    }
+
+    fn write_printed_body(self, writer: &mut Writer<'a>, mut body: &str) {
+        if self.blank_lines != FenceBlankLines::Trim {
+            write_source_lines(writer, body);
+            return;
+        }
+        // The printer trimmed the temporary space only on ordinary blank
+        // lines. The parent Doc will supply the real container prefix.
+        while let Some((line, rest)) = body.split_once('\n') {
+            if line.is_empty() {
+                writer.hard_line();
+            } else {
+                writer.text_copied(line.strip_prefix(' ').unwrap_or(line));
+                writer.literal_line_with_indent();
+            }
+            body = rest;
+        }
+        writer.text_copied(body.strip_prefix(' ').unwrap_or(body));
     }
 }
 
@@ -134,7 +168,17 @@ impl<'a> Formatter<'a, '_, '_> {
             return Ok(());
         }
 
-        let layout = FenceLayout { info };
+        let layout = FenceLayout {
+            info,
+            body_width: usize::from(self.context.print_options().line_width)
+                .saturating_sub(self.prefix_columns)
+                .max(1) as u16,
+            blank_lines: if self.prefix_columns > 0 {
+                FenceBlankLines::Trim
+            } else {
+                FenceBlankLines::Unindented
+            },
+        };
         if let Some(slots) = self.slots.as_mut() {
             let id = LabelId(u32::try_from(slots.len()).map_err(EmbeddedError::new)?);
             slots.push(DeferredBlock {
@@ -154,20 +198,25 @@ impl<'a> Formatter<'a, '_, '_> {
             return Ok(());
         }
 
-        match self
-            .context
-            .embed_text_with(language, InputKind::Document, |arena| {
-                arena.alloc_str(&code.value)
-            })? {
+        let mut child_options = self.context.print_options();
+        child_options.line_width = layout.body_width;
+        let child = self.context.with_print_options(child_options);
+        match child.embed_text_with(language, InputKind::Document, |arena| {
+            arena.alloc_str(&code.value)
+        })? {
             DispatchOutcome::Formatted(guest) => {
                 let guest = guest.strip_trailing_hardline().replace_end_of_line();
-                let longest = self.guest_maximum_run(&guest, info.marker);
-                let delimiter = self.delimiter(info, longest);
-                layout.write(
-                    writer,
-                    |writer| writer.text(delimiter),
-                    |writer| writer.write_doc(&guest),
-                );
+                // Measure and emit the same layout when the guest can produce
+                // a delimiter.
+                if guest.any_text(|text| text.as_bytes().contains(&info.marker)) {
+                    self.printed_fence(writer, layout, guest);
+                } else {
+                    layout.write(
+                        writer,
+                        |writer| writer.text(info.short()),
+                        |writer| writer.write_doc(&guest),
+                    );
+                }
             }
             DispatchOutcome::Fallback(_) => {
                 self.source_fence(writer, info, code);
@@ -176,26 +225,27 @@ impl<'a> Formatter<'a, '_, '_> {
         Ok(())
     }
 
-    fn guest_maximum_run(&self, guest: &Doc<'a>, marker: u8) -> usize {
+    fn printed_fence(&self, writer: &mut Writer<'a>, layout: FenceLayout<'a>, guest: Doc<'a>) {
         let mut options = self.context.print_options();
         options.line_ending = LineEnding::Lf;
-        let prefix = self
-            .context
-            .allocator()
-            .alloc_str(&" ".repeat(self.prefix_columns));
-        let projected = |width| {
-            let mut probe = Writer::new(self.context.allocator());
-            probe.text(&*prefix);
-            probe.align_text(prefix, |writer| {
-                writer.mark_as_root(|writer| writer.write_doc(guest));
-            });
-            let printed = probe.finish().print(swc_next_formatter_core::PrintOptions {
-                line_width: width,
-                ..options
-            });
-            maximum_run(&printed, marker)
+        options.line_width = layout.body_width;
+        let body = if layout.blank_lines == FenceBlankLines::Trim {
+            // A single space records whether the guest trims a blank line.
+            // Give that space its own column, even in very narrow containers.
+            options.line_width += 1;
+            let mut projected = Writer::new(self.context.allocator());
+            projected.text(" ");
+            projected.align_text(" ", |w| w.mark_as_root(|w| w.write_doc(&guest)));
+            projected.with_doc(|doc| doc.print(options))
+        } else {
+            guest.print(options)
         };
-        projected(options.line_width).max(projected(u16::MAX))
+        let delimiter = self.delimiter(layout.info, maximum_run(&body, layout.info.marker));
+        layout.write(
+            writer,
+            |writer| writer.text(delimiter),
+            |writer| layout.write_printed_body(writer, &body),
+        );
     }
 
     pub(super) fn unlabelled_fence(&self, code: &Code, writer: &mut Writer<'a>) {

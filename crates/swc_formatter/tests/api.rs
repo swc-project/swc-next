@@ -2156,7 +2156,7 @@ fn markdown_range_dispatcher() {
 
 #[test]
 fn markdown_fence_dispatch() {
-    use swc_next_formatter::markdown::{FormatOptions, format};
+    use swc_next_formatter::markdown::{FormatOptions, ProseWrap, format};
 
     let mut options = FormatOptions::default();
     let source = "[^demo]:\n    ```js\n    const t=`one\n\n    two`;\n    ```\n";
@@ -2178,6 +2178,23 @@ fn markdown_fence_dispatch() {
         format(nested, options).unwrap(),
         "````md\n```ts\nconst x = 1;\n```\n````\n"
     );
+
+    let mut wrapped = options;
+    wrapped.syntax.prose_wrap = ProseWrap::Always;
+    let source = "~~~md\n``a`b`` ``c`d``\n~~~\n";
+    let result = format(source, wrapped).unwrap();
+    assert_eq!(result, "```md\n``a`b`` ``c`d``\n```\n");
+    assert_eq!(format(&result, wrapped).unwrap(), result);
+
+    let mut narrow = options;
+    narrow.layout.line_width = 1;
+    let source = "> ```js\n> const a=1\n>\n> const t=`one\n>\n> two`\n> ```\n";
+    let result = format(source, narrow).unwrap();
+    assert_eq!(
+        result,
+        "> ```js\n> const a = 1;\n>\n> const t = `one\n> \n> two`;\n> ```\n"
+    );
+    assert_eq!(format(&result, narrow).unwrap(), result);
 
     options.embedded.max_depth = 1;
     let error = format(nested, options).unwrap_err();

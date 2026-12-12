@@ -4,8 +4,6 @@ import { requestedRange } from "../range.js";
 import { resolveEmbeddedLanguage } from "./embedded-language.js";
 import { frontMatterCloser } from "./front-matter.js";
 
-const noRun = { prefix: 0, suffix: 0, longest: 0, whole: 0, deferred: 0 };
-
 export async function embedBlock(block, options, textToDoc) {
   const depth = options.__swcMarkdownEmbedDepth ?? 0;
   const frontMatter = "opening" in block;
@@ -19,6 +17,7 @@ export async function embedBlock(block, options, textToDoc) {
   try {
     const doc = await textToDoc(block.body, {
       ...child,
+      printWidth: block.bodyWidth ?? options.printWidth,
       // The guest formats its own source, independently of the Markdown selection.
       [requestedRange]: undefined,
       __swcMarkdownEmbedDepth: depth + 1,
@@ -41,7 +40,7 @@ export async function embedBlock(block, options, textToDoc) {
     let replacements;
     return utils.mapDoc(template, (part) => {
       if (part.type !== "label") return part;
-      replacements ??= prepareFence(doc, part.contents);
+      replacements ??= prepareFence(doc, part.contents, block, options);
       return replacements[part.label];
     });
   } catch {
@@ -50,20 +49,56 @@ export async function embedBlock(block, options, textToDoc) {
   }
 }
 
-function prepareFence(doc, minimum) {
+function prepareFence(doc, minimum, block, options) {
   const marker = minimum[0];
-  // Prettier restores the saved indentation on dedentToRoot. Save it again
-  // so a subsequent literal line still sees the container's quote/list prefix.
-  const body = utils.mapDoc(utils.replaceEndOfLine(doc), (part) =>
-    part.type === "align" && part.n === Number.NEGATIVE_INFINITY
+  // Check every candidate while normalizing the Doc for the enclosing fence.
+  let hasMarker = false;
+  const body = utils.mapDoc(doc, (part) => {
+    if (typeof part === "string") {
+      hasMarker ||= part.includes(marker);
+      return part.includes("\n") ? utils.replaceEndOfLine(part) : part;
+    }
+    if (part.type !== "align") return part;
+    if (typeof part.n === "string") hasMarker ||= part.n.includes(marker);
+    // Restore the container prefix for literal lines after dedentToRoot.
+    return part.n === Number.NEGATIVE_INFINITY
       ? builders.dedentToRoot(builders.markAsRoot(part.contents))
-      : part,
-  );
-  const { longest, deferred } = describeFenceRuns(body, marker);
+      : part;
+  });
+  if (!hasMarker) return { body, delimiter: minimum };
+
+  // One temporary space distinguishes trimmed rows from literal ones.
+  // The parent supplies the real prefix after the guest is printed.
+  const trim = block.blankLines === "trim";
+  const projected = trim
+    ? [" ", builders.align(" ", builders.markAsRoot(body))]
+    : body;
+  const { formatted } = printer.printDocToString(projected, {
+    ...options,
+    printWidth: block.bodyWidth + (trim ? 1 : 0),
+    endOfLine: "lf",
+  });
+  let longest = 0;
+  let run = 0;
+  for (let i = 0; i < formatted.length; i++) {
+    run = formatted[i] === marker ? run + 1 : 0;
+    longest = Math.max(longest, run);
+  }
   return {
-    body,
-    delimiter: marker.repeat(Math.max(minimum.length, longest + deferred + 1)),
+    body: trim ? printedLines(formatted) : utils.replaceEndOfLine(formatted),
+    delimiter: marker.repeat(Math.max(minimum.length, longest + 1)),
   };
+}
+
+function printedLines(formatted) {
+  const parts = [];
+  const lines = formatted.split("\n");
+  for (const [index, line] of lines.entries()) {
+    parts.push(line.startsWith(" ") ? line.slice(1) : line);
+    if (index < lines.length - 1)
+      parts.push(line ? builders.literalline : builders.hardline);
+  }
+  return parts;
 }
 
 function printFrontMatter(block, body) {
@@ -78,81 +113,4 @@ function printFrontMatter(block, body) {
     body && !body.endsWith("\n") ? builders.literalline : "",
     block.closing,
   ]);
-}
-
-// A delimiter must be safe in every layout the enclosing document might choose.
-// Summarize consecutive marker runs through both branches and adjacent strings,
-// including split strings and layouts that emit nothing between them.
-function describeFenceRuns(doc, marker) {
-  const runs = new Map();
-  const sequence = (parts) =>
-    parts.reduce((left, part) => concatRuns(left, runs.get(part)), noRun);
-  utils.traverseDoc(
-    doc,
-    (part) => !runs.has(part),
-    (part) => {
-      if (runs.has(part)) return;
-      let run;
-      if (typeof part === "string") {
-        // A later trim may remove horizontal whitespace at a Doc boundary.
-        const text = part.replace(/[ \t]+$/u, "");
-        let prefix = 0;
-        while (text[prefix] === marker) prefix++;
-        let suffix = prefix;
-        let longest = prefix;
-        for (let index = prefix; index < text.length; index++) {
-          suffix = text[index] === marker ? suffix + 1 : 0;
-          longest = Math.max(longest, suffix);
-        }
-        run = {
-          ...noRun,
-          prefix,
-          suffix,
-          longest,
-          whole: prefix === text.length ? prefix : -Infinity,
-        };
-      } else if (Array.isArray(part) || part.type === "fill") {
-        run = sequence(Array.isArray(part) ? part : part.parts);
-      } else if (part.type === "if-break") {
-        run = alternateRuns(
-          runs.get(part.breakContents),
-          runs.get(part.flatContents),
-        );
-      } else if (part.type === "group" && part.expandedStates?.length) {
-        run = part.expandedStates
-          .map((state) => runs.get(state))
-          .reduce(alternateRuns);
-      } else if (part.type === "line") {
-        run = part.hard ? { ...noRun, whole: -Infinity } : noRun;
-      } else if (part.type === "line-suffix") {
-        const suffix = runs.get(part.contents);
-        run = { ...noRun, deferred: suffix.longest + suffix.deferred };
-      } else {
-        run = runs.get(part.contents) ?? noRun;
-      }
-      runs.set(part, run);
-    },
-    true,
-  );
-  return runs.get(doc);
-}
-
-function concatRuns(left, right) {
-  return {
-    prefix: Math.max(left.prefix, left.whole + right.prefix),
-    suffix: Math.max(right.suffix, right.whole + left.suffix),
-    longest: Math.max(left.longest, right.longest, left.suffix + right.prefix),
-    whole: left.whole + right.whole,
-    deferred: left.deferred + right.deferred,
-  };
-}
-
-function alternateRuns(first, second) {
-  return {
-    prefix: Math.max(first.prefix, second.prefix),
-    suffix: Math.max(first.suffix, second.suffix),
-    longest: Math.max(first.longest, second.longest),
-    whole: Math.max(first.whole, second.whole),
-    deferred: Math.max(first.deferred, second.deferred),
-  };
 }

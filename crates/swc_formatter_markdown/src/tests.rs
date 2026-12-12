@@ -1766,6 +1766,27 @@ impl EmbeddedDispatcher for TestDispatcher {
             "short" => writer.text("short"),
             "~foo" => writer.text("formatted"),
             "long" => writer.text("line\n````\nline\n"),
+            "plain" => writer.group(false, |writer| {
+                writer.text("before");
+                writer.line();
+                writer.text("after");
+            }),
+            "unbound" => {
+                let id = writer.next_group_id();
+                writer.text("~~");
+                writer.indent_if_break(id, |writer| writer.text("hidden"));
+                writer.text("~~");
+                writer.hard_line();
+                writer.text("after");
+            }
+            "conditional" => writer.group(false, |writer| {
+                writer.text("before");
+                writer.line();
+                writer.if_break("````");
+                writer.if_flat("ok");
+                writer.line();
+                writer.text("after");
+            }),
             "md" => {
                 let doc = context.produce(
                     &MarkdownDocumentProducer,
@@ -1848,6 +1869,52 @@ fn fence_dispatch() {
     let source = "[^n]:\n    > ~~~short\n    > input\n    > ~~~\n";
     let result = format_ast(&parse(source), context, options).unwrap();
     assert_eq!(result, "[^n]:\n    > ```short\n    > short\n    > ```\n");
+}
+
+#[test]
+fn embedded_fence_layout() {
+    fn print(source: &str, line_width: u16, final_width: u16) -> String {
+        let session = FormatSession::new(PrintOptions {
+            line_width,
+            ..PrintOptions::default()
+        });
+        let dispatcher = TestDispatcher {
+            calls: Cell::new(0),
+        };
+        let context = session.context_with_dispatcher(&dispatcher, EmbeddedOptions::default());
+        let doc = context
+            .produce(&MarkdownDocumentProducer, source, &SyntaxOptions::default())
+            .unwrap();
+        doc.print(PrintOptions {
+            line_width: final_width,
+            ..session.print_options()
+        })
+    }
+
+    let source = "~~~plain\ninput\n~~~\n";
+    assert_eq!(print(source, 80, 10), "```plain\nbefore\nafter\n```\n");
+
+    let source = "~~~conditional\ninput\n~~~\n";
+    assert_eq!(
+        print(source, 16, 10),
+        "```conditional\nbefore ok after\n```\n"
+    );
+    assert_eq!(
+        print(source, 10, 80),
+        "`````conditional\nbefore\n````\nafter\n`````\n"
+    );
+
+    let source = "> ~~~conditional\n> input\n> ~~~\n";
+    assert_eq!(
+        print(source, 16, 80),
+        "> `````conditional\n> before\n> ````\n> after\n> `````\n"
+    );
+
+    let source = "~~~unbound `flag`\ninput\n~~~\n";
+    assert_eq!(
+        print(source, 80, 80),
+        "~~~~~unbound `flag`\n~~~~\nafter\n~~~~~\n"
+    );
 }
 
 #[test]

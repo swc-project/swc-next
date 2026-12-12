@@ -50,6 +50,8 @@ test("returns labeled documents and UTF-16 fence spans", () => {
         language: "ts",
         meta: "example",
         body: "const café=1",
+        bodyWidth: 31,
+        blankLines: "unindented",
       },
       {
         start: source.indexOf("~~~text"),
@@ -57,9 +59,18 @@ test("returns labeled documents and UTF-16 fence spans", () => {
         language: "text",
         meta: undefined,
         body: "λ",
+        bodyWidth: 31,
+        blankLines: "unindented",
       },
     ],
   );
+});
+
+test("passes the available width and blank prefix policy to deferred fences", () => {
+  const source = "> ```js\n> second\n> ```\n";
+  const { embeds } = formatDocSync(source, { lineWidth: 20 });
+  assert.equal(embeds[0].bodyWidth, 18);
+  assert.equal(embeds[0].blankLines, "trim");
 });
 
 test("checks the bounds of deferred fence templates", () => {

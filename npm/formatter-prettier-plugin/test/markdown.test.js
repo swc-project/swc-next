@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { describe } from "node:test";
 import * as prettier from "prettier";
 import { printers as builtinPrinters } from "prettier/plugins/estree";
-import { builders } from "prettier/doc";
+import { builders, printer } from "prettier/doc";
 import * as javascript from "@swc-next/formatter-prettier-plugin/javascript";
 import * as markdown from "@swc-next/formatter-prettier-plugin/markdown";
 import { encodeDoc, readDocument } from "@swc-next/protocol/document";
@@ -214,6 +214,12 @@ test("retains container prefixes on literal lines in embedded documents", async 
     "[^x]:\n    ```js\n    const t = `one\n    \n    two`;\n    ```\n",
   );
   assert.equal(await formatWithPlugin(formatted, options), formatted);
+
+  const narrow = "> ```js\n> const a=1\n>\n> const t=`one\n>\n> two`\n> ```\n";
+  assert.equal(
+    await formatWithPlugin(narrow, { ...options, printWidth: 1 }),
+    "> ```js\n> const a = 1;\n>\n> const t = `one\n> \n> two`;\n> ```\n",
+  );
 });
 
 test("passes a complete front matter document to the guest", async () => {
@@ -319,6 +325,101 @@ test("chooses delimiters from the guest Doc and the fence info", async () => {
   assert.equal(
     await formatWithPlugin("~~~probe ticks=`value`\nold\n~~~\n", options),
     "~~~probe ticks=`value`\nreplacement\n~~~\n",
+  );
+});
+
+test("sizes nested Markdown fences from the printed code spans", async () => {
+  const source = "~~~md\n``a`b`` ``c`d``\n~~~\n";
+  const options = { proseWrap: "always" };
+  const printed = await formatWithPrettierGuests(source, options);
+  assert.equal(printed, "```md\n``a`b`` ``c`d``\n```\n");
+  assert.equal(await formatWithPrettierGuests(printed, options), printed);
+});
+
+async function renderProbe(child, printWidth, source = "```probe\nold\n```\n") {
+  const options = {
+    parser: "swc-markdown",
+    plugins: [markdown, child],
+    printWidth,
+    tabWidth: 2,
+    endOfLine: "lf",
+  };
+  const doc = await prettier.__debug.printToDoc(source, options);
+  return (width) =>
+    printer.printDocToString(doc, { ...options, printWidth: width }).formatted;
+}
+
+test("keeps an asynchronous guest reflowable when it has no fence marker", async () => {
+  const child = probe(
+    undefined,
+    () => "fallback",
+    () => async () => builders.group(["before", builders.line, "after"]),
+  );
+  const print = await renderProbe(child, 80);
+  assert.equal(print(80), "```probe\nbefore after\n```\n");
+  assert.equal(print(10), "```probe\nbefore\nafter\n```\n");
+});
+
+test("sizes the fence from the asynchronous guest's chosen layout", async () => {
+  const widths = [];
+  const child = probe(
+    (_, options) => widths.push(options.printWidth),
+    () => "fallback",
+    () => async () =>
+      builders.group([
+        "before",
+        builders.line,
+        builders.ifBreak("````", "ok"),
+        builders.line,
+        "after",
+      ]),
+  );
+  const wide = await renderProbe(child, 16);
+  assert.equal(wide(10), "```probe\nbefore ok after\n```\n");
+
+  const narrow = await renderProbe(child, 10);
+  assert.equal(narrow(80), "`````probe\nbefore\n````\nafter\n`````\n");
+
+  const quote = "> ```probe\n> old\n> ```\n";
+  const quoted = await renderProbe(child, 16, quote);
+  assert.equal(
+    quoted(80),
+    "> `````probe\n> before\n> ````\n> after\n> `````\n",
+  );
+  assert.deepEqual(widths, [16, 10, 14]);
+});
+
+test("protects adjacent markers when a guest skips a named condition", async () => {
+  const groupId = Symbol();
+  const child = probe(undefined, () => [
+    "~~",
+    builders.ifBreak("x", "y", { groupId }),
+    "~~",
+    builders.hardline,
+    "after",
+  ]);
+  const output = await formatWithPlugin("~~~probe `flag`\nold\n~~~\n", {
+    plugins: [markdown, child],
+  });
+  assert.equal(output, "~~~~~probe `flag`\n~~~~\nafter\n~~~~~\n");
+});
+
+test("measures line suffixes independently inside a guest", async () => {
+  const child = probe(undefined, () => [
+    "first",
+    builders.lineSuffix(" // `one`"),
+    builders.hardline,
+    "second",
+    builders.lineSuffix(" // `two`"),
+    builders.hardline,
+    "third",
+    builders.lineSuffix(" // `three`"),
+  ]);
+  const options = { plugins: [markdown, child] };
+  const result = await formatWithPlugin("```probe\nold\n```\n", options);
+  assert.equal(
+    result,
+    "```probe\nfirst // `one`\nsecond // `two`\nthird // `three`\n```\n",
   );
 });
 
