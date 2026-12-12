@@ -1,4 +1,25 @@
 //! Trailing parameter and pure call-argument trimming during reduction.
+//!
+//! Computes unused trailing parameters (`keep_fargs: false` and `iife_params`)
+//! and pure call arguments that can be dropped without affecting evaluation.
+//!
+//! ```js
+//! // Before
+//! function f(x) {
+//!   function g(a, unused) {
+//!     return a;
+//!   }
+//!   return [g(x, 1), g(x, 2)];
+//! }
+//!
+//! // After
+//! function f(x) {
+//!   function g(a) {
+//!     return a;
+//!   }
+//!   return [g(x), g(x)];
+//! }
+//! ```
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{

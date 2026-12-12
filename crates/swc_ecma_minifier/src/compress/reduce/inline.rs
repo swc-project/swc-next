@@ -1,4 +1,20 @@
 //! Constant binding inlining (`reduce_vars`) during reduction.
+//!
+//! Tracks never-reassigned local bindings with constant initializers and
+//! plans profitable substitutions at their reads.
+//!
+//! ```js
+//! // Before
+//! function f(x) {
+//!   const offset = 1;
+//!   return x + offset;
+//! }
+//!
+//! // After
+//! function f(x) {
+//!   return x + 1;
+//! }
+//! ```
 
 use swc_next_ecma_ast::{
     Ast, BinaryOperator, Expr, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId,

@@ -1,4 +1,23 @@
-//! Multi-call trivial wrapper function inlining during reduction.
+//! Multi-call trivial wrapper function inlining (`inline`) during reduction.
+//!
+//! Plans inlining for local functions that return a parameter or constant
+//! across multiple direct calls, removing the wrapper declaration in the same
+//! pass.
+//!
+//! ```js
+//! // Before
+//! function f(a, b) {
+//!   function id(x) {
+//!     return x;
+//!   }
+//!   return [id(a), id(b)];
+//! }
+//!
+//! // After
+//! function f(a, b) {
+//!   return [a, b];
+//! }
+//! ```
 
 use swc_next_ecma_ast::{
     ArgumentData, Ast, Expr, ExprData, FormalParameterItemData, FormalParameterPatternData,

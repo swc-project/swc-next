@@ -1,4 +1,23 @@
-//! Constant-branch and unreachable-statement dead-code analysis.
+//! Constant-branch and unreachable-statement dead-code analysis (`dead_code`).
+//!
+//! Resolves constant `if`, conditional, logical, and `switch` tests and marks
+//! unreachable branches and statements after jumps while preserving hoisted
+//! `var` declarations.
+//!
+//! ```js
+//! // Before
+//! function f() {
+//!   const flag = false;
+//!   if (flag) drop();
+//!   return 1;
+//!   unreachable();
+//! }
+//!
+//! // After
+//! function f() {
+//!   return 1;
+//! }
+//! ```
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{

@@ -1,4 +1,20 @@
 //! Post-reduction read and write collection for `collapse_vars`.
+//!
+//! Identifies single-use local initializers and single-write assignments whose
+//! values the traversal can collapse into their following reads.
+//!
+//! ```js
+//! // Before
+//! function f(g) {
+//!   const a = g();
+//!   return a.b;
+//! }
+//!
+//! // After
+//! function f(g) {
+//!   return g().b;
+//! }
+//! ```
 
 use swc_next_ecma_ast::{Ast, ExprData, SymbolId, VariableKind};
 use swc_next_ecma_semantic::{NameResolution, ReferenceId, Symbol, SymbolFlags};

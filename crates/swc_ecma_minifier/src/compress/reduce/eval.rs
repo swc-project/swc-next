@@ -1,4 +1,22 @@
 //! Constant expression and single-return call evaluation during reduction.
+//!
+//! Evaluates expressions over known local constants and folds calls to
+//! single-return functions whose arguments are all constant.
+//!
+//! ```js
+//! // Before
+//! function f() {
+//!   function add(a, b) {
+//!     return a + b;
+//!   }
+//!   return add(1, 2);
+//! }
+//!
+//! // After
+//! function f() {
+//!   return 3;
+//! }
+//! ```
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{

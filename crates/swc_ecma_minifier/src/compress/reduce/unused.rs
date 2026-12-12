@@ -1,4 +1,22 @@
-//! Unused declaration, write-only assignment, and dropped-effect analysis.
+//! Unused declaration, write-only assignment, and dropped-effect analysis (`unused`).
+//!
+//! Eliminates unreferenced declarations and write-only assignments while
+//! preserving observable initializer and right-hand-side effects.
+//!
+//! ```js
+//! // Before
+//! function f(sideEffect) {
+//!   let unused = sideEffect();
+//!   unused = 1;
+//!   return 0;
+//! }
+//!
+//! // After
+//! function f(sideEffect) {
+//!   sideEffect();
+//!   return 0;
+//! }
+//! ```
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
