@@ -51,7 +51,6 @@ pub(super) use self::{
     declarations::{Declarations, Declarator, StatementListInfo, collect_callable},
     eval::keeps_left,
     inline::reads_follow,
-    unused::keeps_heritage,
     wrappers::WrapperBody,
 };
 use super::{

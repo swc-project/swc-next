@@ -20,12 +20,11 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, CallExpression, Class, Expr, ExprData, Function, IdentifierReference,
-    JsxIdentifier, NodeId, NodeKind, ObjectPropertyKindData, PropertyKeyData, PropertyKind, Stmt,
-    SymbolId, VariableDeclarator, VariableKind, Visit, VisitWith,
+    ArgumentData, Ast, Class, Expr, ExprData, Function, NodeId, NodeKind, ObjectPropertyKindData,
+    PropertyKeyData, PropertyKind, SymbolId, VariableDeclarator, VariableKind, VisitWith,
 };
 use swc_next_ecma_semantic::{
-    Declaration, NameResolution, ReferenceId, Semantic, Symbol, SymbolFlags, scope::ScopeKind,
+    Declaration, NameResolution, ReferenceId, Symbol, SymbolFlags, scope::ScopeKind,
 };
 
 use super::{
@@ -35,7 +34,7 @@ use crate::{
     CompressOptions,
     compress::{
         effects::{
-            class_members, heritage_runs_code, may_have_side_effects, may_have_side_effects_with,
+            class_members, keeps_heritage, may_have_side_effects, may_have_side_effects_with,
             pure_arguments,
         },
         order::Extent,
@@ -651,9 +650,8 @@ impl Reduction {
         if info.flags.contains(SymbolFlags::CLASS) {
             let class = declarations.class(symbol, declaration.node)?;
             let effects = |expr: Expr| may_have_side_effects_with(ast, expr, &replaced);
-            return (!class_members(ast, class, &effects)
-                && !keeps_heritage(ast, context.semantic, class))
-            .then_some((Container::Class(class), false));
+            return (!class_members(ast, class, &effects) && !keeps_heritage(ast, class))
+                .then_some((Container::Class(class), false));
         }
         let declarator = declarations.statement(symbol, declaration.node)?;
         let container = Container::Declarator(declarator.node);
@@ -678,107 +676,6 @@ impl Reduction {
             _ => false,
         };
         Some((container, constant))
-    }
-}
-
-/// Whether the class created at `node` is outside strict code.
-fn in_sloppy_code(semantic: &Semantic<'_>, node: NodeId) -> bool {
-    semantic
-        .scope_of(node)
-        .and_then(|scope| semantic.scope(scope).parent)
-        .is_none_or(|parent| !semantic.scope(parent).flags.strict)
-}
-
-/// Whether the heritage of `class` keeps the class: removing the class
-/// would move code other than reads out of strict code, see
-/// `effects::heritage_runs_code`, or would leave a read of the name of a
-/// class expression, as in `class C extends f(() => C) {}`, which a direct
-/// `eval` can make too.
-pub(in crate::compress) fn keeps_heritage(
-    ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
-    class: Class,
-) -> bool {
-    let Some(heritage) = class.super_class(ast) else {
-        return false;
-    };
-    if in_sloppy_code(semantic, class.node_id()) && heritage_runs_code(ast, heritage) {
-        return true;
-    }
-    let Some(symbol) = class
-        .id(ast)
-        .and_then(|binding| semantic.symbol_of(binding.node_id()))
-    else {
-        return false;
-    };
-    let mut finder = HeritageReads {
-        ast,
-        semantic,
-        symbol,
-        found: false,
-    };
-    heritage.visit_with(&mut finder);
-    finder.found
-}
-
-struct HeritageReads<'a, 'b> {
-    ast: &'b Ast<'a>,
-    semantic: &'b Semantic<'a>,
-    symbol: SymbolId,
-    found: bool,
-}
-
-impl<'a> Visit<'a> for HeritageReads<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    #[inline]
-    fn visit_stmt(&mut self, node: Stmt) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_expr(&mut self, node: Expr) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_call_expression(&mut self, node: CallExpression) {
-        if self.found {
-            return;
-        }
-        if crate::dynamic::direct_eval(self.ast, node).is_some() {
-            self.found = true;
-            return;
-        }
-        node.visit_children_with(self);
-    }
-
-    #[inline]
-    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        if !self.found
-            && let Some(id) = self.semantic.reference_of(node.node_id())
-            && self.semantic.reference(id).resolution() == NameResolution::Resolved(self.symbol)
-        {
-            self.found = true;
-        }
-    }
-
-    #[inline]
-    fn visit_jsx_identifier(&mut self, node: JsxIdentifier) {
-        if !self.found
-            && let Some(id) = self.semantic.reference_of(node.node_id())
-            && self.semantic.reference(id).resolution() == NameResolution::Resolved(self.symbol)
-        {
-            self.found = true;
-        }
     }
 }
 
@@ -809,7 +706,7 @@ pub(super) fn dropped_parts<'a>(
         ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => expr.visit_with(finder),
         ExprData::Class(class)
             if !class_members(ast, class, &|expr| may_have_side_effects(ast, expr))
-                && !keeps_heritage(ast, finder.semantic, class) =>
+                && !keeps_heritage(ast, class) =>
         {
             class.body(ast).visit_with(finder);
             if let Some(heritage) = class.super_class(ast) {
@@ -896,7 +793,7 @@ pub(super) fn dropped_parts<'a>(
                     && crate::mangle::takes_name(ast, value, false, true)
                     && let ExprData::Class(class) = ast.expr_data(skip_parentheses(ast, value))
                     && (class_members(ast, class, &|expr| may_have_side_effects(ast, expr))
-                        || keeps_heritage(ast, finder.semantic, class))
+                        || keeps_heritage(ast, class))
                 {
                     return;
                 }
