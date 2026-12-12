@@ -45,25 +45,96 @@ impl Compressor {
         Expr::LogicalExpression(ast.logical_expression(span, left, right, operator))
     }
 
+    /// O(1) fast path for expressions whose dropped form is known without
+    /// touching the `effects` buffer.
+    #[inline]
+    fn drop_value_fast(&self, ast: &Ast<'_>, expr: Expr) -> Option<Option<Expr>> {
+        match ast.expr_data(expr) {
+            ExprData::AssignmentExpression(_)
+            | ExprData::UpdateExpression(_)
+            | ExprData::AwaitExpression(_)
+            | ExprData::YieldExpression(_)
+            | ExprData::MemberExpression(_)
+            | ExprData::TaggedTemplateExpression(_)
+            | ExprData::ChainExpression(_)
+            | ExprData::ThisExpression(_)
+            | ExprData::Super(_)
+            | ExprData::ImportExpression(_) => Some(Some(expr)),
+            ExprData::CallExpression(_)
+                if (ast.comments().is_empty() || effects::pure_arguments(ast, expr).is_none())
+                    && !self.candidates.pure_calls.contains(expr.node_id()) =>
+            {
+                Some(Some(expr))
+            }
+            ExprData::NewExpression(_)
+                if ast.comments().is_empty() || effects::pure_arguments(ast, expr).is_none() =>
+            {
+                Some(Some(expr))
+            }
+            ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::RegExpLiteral(_)
+            | ExprData::MetaProperty(_)
+            | ExprData::Function(_)
+            | ExprData::ArrowFunctionExpression(_) => Some(None),
+            ExprData::IdentifierReference(_) => {
+                Some((!self.candidates.pure_reads.contains(expr.node_id())).then_some(expr))
+            }
+            _ => None,
+        }
+    }
+
     /// Returns an expression with the side effects of `expr`, for a position
     /// whose value is unused, or `None` when nothing observable remains.
     /// Returns `expr` itself when nothing can be removed.
     pub(super) fn drop_value(&self, ast: &mut Ast<'_>, expr: Expr) -> Option<Expr> {
-        // A nested call finds the buffer taken and uses a new one.
+        if let Some(fast) = self.drop_value_fast(ast, expr) {
+            return fast;
+        }
         let mut effects = self.effects.take();
-        self.collect_effects(ast, expr, &mut effects);
+        let kept = self.drop_value_slow(ast, expr, &mut effects);
+        effects.clear();
+        self.effects.set(effects);
+        kept
+    }
+
+    /// Like `drop_value`, reusing the caller's `effects` buffer as a scratch
+    /// stack so nested calls never allocate a new `Vec`.
+    fn drop_value_in(
+        &self,
+        ast: &mut Ast<'_>,
+        expr: Expr,
+        effects: &mut Vec<Expr>,
+    ) -> Option<Expr> {
+        if let Some(fast) = self.drop_value_fast(ast, expr) {
+            return fast;
+        }
+        self.drop_value_slow(ast, expr, effects)
+    }
+
+    fn drop_value_slow(
+        &self,
+        ast: &mut Ast<'_>,
+        expr: Expr,
+        effects: &mut Vec<Expr>,
+    ) -> Option<Expr> {
+        let start = effects.len();
+        self.collect_effects(ast, expr, effects);
+        let slice = &effects[start..];
         let kept = if let ExprData::SequenceExpression(sequence) = ast.expr_data(expr)
-            && effects.iter().copied().eq(sequence
+            && slice.iter().copied().eq(sequence
                 .expressions(ast)
                 .iter()
                 .map(|id| ast.get_node_in_sub_range(id)))
         {
             Some(expr)
         } else {
-            (!effects.is_empty()).then(|| statements::sequence(ast, &effects))
+            (!slice.is_empty()).then(|| statements::sequence(ast, slice))
         };
-        effects.clear();
-        self.effects.set(effects);
+        effects.truncate(start);
         kept
     }
 
@@ -151,29 +222,40 @@ impl Compressor {
         let ExprData::SequenceExpression(sequence) = ast.expr_data(node) else {
             return None;
         };
-        let items: Vec<_> = sequence
-            .expressions(ast)
-            .iter()
-            .map(|id| ast.get_node_in_sub_range(id))
-            .collect();
-        let (&last, unused) = items.split_last()?;
-        let mut kept = Vec::new();
-        for &item in unused {
+        let exprs = sequence.expressions(ast);
+        let unused_len = exprs.len().checked_sub(1)?;
+        let last = exprs.get_node(ast, unused_len)?;
+        let mut kept = self.effects.take();
+        for id in exprs.iter().take(unused_len) {
+            let item = ast.get_node_in_sub_range(id);
             self.collect_effects(ast, item, &mut kept);
         }
-        if kept == unused {
-            return None;
-        }
-        if reference_position && kept.is_empty() && dead_code::is_reference(ast, last) {
-            if let [first] = unused
-                && matches!(ast.expr_data(*first), ExprData::NumericLiteral(_))
+        let result = if kept.len() == unused_len
+            && kept.iter().copied().eq(exprs
+                .iter()
+                .take(unused_len)
+                .map(|id| ast.get_node_in_sub_range(id)))
+        {
+            None
+        } else if reference_position && kept.is_empty() && dead_code::is_reference(ast, last) {
+            if unused_len == 1
+                && exprs.get_node(ast, 0).is_some_and(|first| {
+                    matches!(ast.expr_data(first), ExprData::NumericLiteral(_))
+                })
             {
-                return None;
+                None
+            } else {
+                kept.push(number(ast, node.span(ast), 0.0));
+                kept.push(last);
+                Some(statements::sequence(ast, &kept))
             }
-            kept.push(number(ast, node.span(ast), 0.0));
-        }
-        kept.push(last);
-        Some(statements::sequence(ast, &kept))
+        } else {
+            kept.push(last);
+            Some(statements::sequence(ast, &kept))
+        };
+        kept.clear();
+        self.effects.set(kept);
+        result
     }
 
     fn keeps_discarded_class(&self, ast: &Ast<'_>, class: Class) -> bool {
@@ -288,7 +370,7 @@ impl Compressor {
             ExprData::LogicalExpression(logical) => {
                 let left = logical.left(ast);
                 let right = logical.right(ast);
-                match self.drop_value(ast, right) {
+                match self.drop_value_in(ast, right, effects) {
                     None => self.collect_effects(ast, left, effects),
                     Some(kept) if kept == right => effects.push(expr),
                     Some(kept) => {
@@ -303,10 +385,9 @@ impl Compressor {
                 let consequent = conditional.consequent(ast);
                 let alternate = conditional.alternate(ast);
                 let span = expr.span(ast);
-                match (
-                    self.drop_value(ast, consequent),
-                    self.drop_value(ast, alternate),
-                ) {
+                let dropped_consequent = self.drop_value_in(ast, consequent, effects);
+                let dropped_alternate = self.drop_value_in(ast, alternate, effects);
+                match (dropped_consequent, dropped_alternate) {
                     (None, None) => self.collect_effects(ast, test, effects),
                     (Some(kept), None) => {
                         effects.push(self.unused_logical(
@@ -335,27 +416,29 @@ impl Compressor {
                 }
             }
             ExprData::ArrayExpression(array) => {
-                let mut elements = Vec::new();
-                for id in array.elements(ast).iter() {
+                let elements = array.elements(ast);
+                if elements.iter().any(|id| {
+                    ast.get_node_in_sub_range(id).is_some_and(|element| {
+                        // Spread runs the iterator protocol.
+                        matches!(ast.argument_data(element), ArgumentData::SpreadElement(_))
+                    })
+                }) {
+                    effects.push(expr);
+                    return;
+                }
+                for id in elements.iter() {
                     let Some(element) = ast.get_node_in_sub_range(id) else {
                         continue;
                     };
-                    match ast.argument_data(element) {
-                        ArgumentData::Expr(element) => elements.push(element),
-                        // Spread runs the iterator protocol.
-                        ArgumentData::SpreadElement(_) => {
-                            effects.push(expr);
-                            return;
-                        }
-                    }
-                }
-                for element in elements {
+                    let ArgumentData::Expr(element) = ast.argument_data(element) else {
+                        unreachable!();
+                    };
                     self.collect_effects(ast, element, effects);
                 }
             }
             ExprData::ObjectExpression(object) => {
-                let mut values = Vec::new();
-                for id in object.properties(ast).iter() {
+                let properties = object.properties(ast);
+                for id in properties.iter() {
                     let property =
                         match ast.object_property_kind_data(ast.get_node_in_sub_range(id)) {
                             ObjectPropertyKindData::ObjectProperty(property) => property,
@@ -380,34 +463,48 @@ impl Compressor {
                         effects.push(expr);
                         return;
                     }
-                    values.push(value);
                 }
-                for value in values {
-                    self.collect_effects(ast, value, effects);
+                for id in properties.iter() {
+                    let ObjectPropertyKindData::ObjectProperty(property) =
+                        ast.object_property_kind_data(ast.get_node_in_sub_range(id))
+                    else {
+                        unreachable!();
+                    };
+                    self.collect_effects(ast, property.value(ast), effects);
                 }
             }
             ExprData::CallExpression(_) | ExprData::NewExpression(_)
                 if let Some(arguments) = effects::pure_arguments(ast, expr) =>
             {
-                for argument in arguments {
+                for id in arguments.iter() {
+                    let ArgumentData::Expr(argument) =
+                        ast.argument_data(ast.get_node_in_sub_range(id))
+                    else {
+                        unreachable!();
+                    };
                     self.collect_effects(ast, argument, effects);
                 }
             }
             ExprData::CallExpression(call)
                 if self.candidates.pure_calls.contains(expr.node_id()) =>
             {
-                let mut arguments = Vec::new();
-                for id in call.arguments(ast).iter() {
-                    match ast.argument_data(ast.get_node_in_sub_range(id)) {
-                        ArgumentData::Expr(argument) => arguments.push(argument),
-                        // Spread runs the iterator protocol.
-                        ArgumentData::SpreadElement(_) => {
-                            effects.push(expr);
-                            return;
-                        }
-                    }
+                let arguments = call.arguments(ast);
+                if arguments.iter().any(|id| {
+                    // Spread runs the iterator protocol.
+                    matches!(
+                        ast.argument_data(ast.get_node_in_sub_range(id)),
+                        ArgumentData::SpreadElement(_)
+                    )
+                }) {
+                    effects.push(expr);
+                    return;
                 }
-                for argument in arguments {
+                for id in arguments.iter() {
+                    let ArgumentData::Expr(argument) =
+                        ast.argument_data(ast.get_node_in_sub_range(id))
+                    else {
+                        unreachable!();
+                    };
                     self.collect_effects(ast, argument, effects);
                 }
             }

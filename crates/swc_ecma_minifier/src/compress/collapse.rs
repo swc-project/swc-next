@@ -151,6 +151,16 @@ impl SingleWrites {
         let entry = self.bindings.get(&symbol)?;
         (entry.writes == 1).then_some((entry.declarator, entry.read))
     }
+
+    /// Invalidates any tracked single-read binding whose sole read is `read`
+    /// when a rewrite duplicates that read.
+    pub(super) fn invalidate_read(&mut self, read: NodeId) {
+        if let Some((&symbol, &entry)) = self.bindings.iter().find(|&(_, e)| e.read == read) {
+            self.bindings.remove(&symbol);
+            self.declarators.remove(entry.declarator);
+            self.refs.retain(|_, &mut s| s != symbol);
+        }
+    }
 }
 
 /// The index of `Array` in [`stable_global_index`].
@@ -158,6 +168,9 @@ pub(super) const ARRAY_INDEX: usize = 1;
 
 /// The index of `Math` in [`stable_global_index`].
 pub(super) const MATH_INDEX: usize = 2;
+
+/// The index of `Number` in [`stable_global_index`].
+pub(super) const NUMBER_INDEX: usize = 4;
 
 /// The index of `String` in [`stable_global_index`].
 pub(super) const STRING_INDEX: usize = 5;
@@ -179,8 +192,8 @@ pub(super) fn stable_global_index(name: &[u8]) -> Option<usize> {
         b"Array" => 1,
         b"Math" => MATH_INDEX,
         b"JSON" => 3,
-        b"Number" => 4,
-        b"String" => 5,
+        b"Number" => NUMBER_INDEX,
+        b"String" => STRING_INDEX,
         b"Symbol" => 6,
         b"Reflect" => 7,
         b"Promise" => 8,
@@ -233,6 +246,24 @@ impl Collapse {
         self.reads = reads;
         self.pairs = pairs;
         self.single_writes = RefCell::new(single_writes);
+    }
+
+    /// Invalidates any single- or two-read collapse plan targeting `read` when
+    /// a rewrite duplicates `read`.
+    pub(super) fn invalidate_read(&mut self, read: NodeId) {
+        if let Some((&binding, _)) = self.reads.iter().find(|&(_, &r)| r == read) {
+            self.reads.remove(&binding);
+            self.bindings.remove(binding);
+        }
+        if let Some((&binding, _)) = self
+            .pairs
+            .iter()
+            .find(|&(_, &(r1, r2))| r1 == read || r2 == read)
+        {
+            self.pairs.remove(&binding);
+            self.bindings.remove(binding);
+        }
+        self.single_writes.get_mut().invalidate_read(read);
     }
 }
 
