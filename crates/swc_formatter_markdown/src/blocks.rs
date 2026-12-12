@@ -125,7 +125,7 @@ impl<'a> Formatter<'a, '_, '_> {
         blocks: &'b [Block],
         window: Range<usize>,
         preceding: Option<(&'b Block, bool)>,
-        container: Container,
+        mut container: Container,
         writer: &mut Writer<'a>,
     ) -> Result<bool, EmbeddedError> {
         let mut index = window.start;
@@ -164,22 +164,28 @@ impl<'a> Formatter<'a, '_, '_> {
                     quote_prefix = self.quote_prefix(block, list.minimum_indent);
                 }
             }
-            if !ignore_next
-                && matches!(block.kind, BlockKind::Html)
-                && let Some(before) = previous
-                && let Some(opening) = lazy_html_opening(before, block)
-            {
-                let blank = self.needs_blank_line(&selected[..index], before, block, container);
-                self.lazy_html_block(block, opening, blank, container, quote_prefix, writer);
-                previous = Some(block);
-                index += 1;
-                continue;
-            }
             if let Some(before) = previous {
-                writer.literal_line_with_indent();
+                let blank = self.needs_blank_line(
+                    &selected[..index],
+                    before,
+                    block,
+                    container,
+                    ignore_next,
+                );
+                if blank && let Container::Item(item) = &mut container {
+                    item.needs_loose_separator = false;
+                }
                 if !ignore_next
-                    && self.needs_blank_line(&selected[..index], before, block, container)
+                    && matches!(block.kind, BlockKind::Html)
+                    && let Some(opening) = lazy_html_opening(before, block)
                 {
+                    self.lazy_html_block(block, opening, blank, container, quote_prefix, writer);
+                    previous = Some(block);
+                    index += 1;
+                    continue;
+                }
+                writer.literal_line_with_indent();
+                if blank {
                     if !quote_prefix.is_empty() {
                         writer.text(&quote_prefix[..quote_prefix.len() - 1]);
                     }
@@ -437,9 +443,14 @@ impl<'a> Formatter<'a, '_, '_> {
         previous: &Block,
         next: &Block,
         container: Container,
+        ignored: bool,
     ) -> bool {
         let source_blank =
             || has_blank_line(&self.document.source[previous.span.end..next.span.start]);
+        if ignored {
+            // An ignored target keeps its source gap inside a list item.
+            return matches!(container, Container::Item(_)) && source_blank();
+        }
         if matches!(previous.kind, BlockKind::Definition(_)) {
             match &next.kind {
                 BlockKind::Definition(_) => return false,
@@ -479,7 +490,11 @@ impl<'a> Formatter<'a, '_, '_> {
         }
         if let Container::Item(item) = container {
             if matches!(next.kind, BlockKind::List(_)) {
-                return source_blank() && !matches!(previous.kind, BlockKind::List(_));
+                // Compact adjacent lists once another blank preserves the
+                // paragraph wrappers in their parent list.
+                return source_blank()
+                    && (item.needs_loose_separator
+                        || !matches!(previous.kind, BlockKind::List(_)));
             }
             if !item.loose {
                 return source_blank();

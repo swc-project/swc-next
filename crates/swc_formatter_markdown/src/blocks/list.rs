@@ -2,7 +2,9 @@ use std::borrow::Cow;
 
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
-use swc_next_markdown_parser::{Block, BlockExtension, BlockKind, Dialect, List, ListItem, Task};
+use swc_next_markdown_parser::{
+    Block, BlockExtension, BlockKind, Dialect, Ignore, List, ListItem, Task,
+};
 
 use super::{
     Container, has_blank_line, indentation_before_code, inline_math_width, lazy_html_opening,
@@ -20,6 +22,7 @@ pub(super) struct ListLayout {
 #[derive(Clone, Copy)]
 pub(crate) struct ItemLayout {
     pub(super) loose: bool,
+    pub(super) needs_loose_separator: bool,
     pub(super) alternate_marker: bool,
     pub(super) continuation_indent: &'static str,
     opening_bullets: BulletRun,
@@ -107,7 +110,7 @@ impl<'a> Formatter<'a, '_, '_> {
             );
             // A blank line closes an empty item before the following block.
             let empty_indent = if indent != 0
-                && self.needs_blank_line(&blocks[..next_index], block, next, container)
+                && self.needs_blank_line(&blocks[..next_index], block, next, container, false)
             {
                 0
             } else {
@@ -186,6 +189,7 @@ impl<'a> Formatter<'a, '_, '_> {
             && list.items.get(1).and_then(item_number) == Some(1)
             && (start != 0 || list.items.get(2).and_then(item_number) == Some(1));
         let tab_width = usize::from(self.context.print_options().indent_width.value());
+        let mut separated = false;
         for (index, item) in list.items.iter().enumerate() {
             let blocks = item.blocks.as_slice();
             let mut children = blocks
@@ -196,6 +200,7 @@ impl<'a> Formatter<'a, '_, '_> {
             let mut loose = next.is_some_and(|next| {
                 has_blank_line(&self.document.source[item.span.end..next.span.start])
             });
+            let mut adjacent_lists = false;
             let mut minimum_indent = if first.is_some() {
                 layout.minimum_indent
             } else {
@@ -204,6 +209,8 @@ impl<'a> Formatter<'a, '_, '_> {
             let mut may_replay_html = first.is_some_and(|child| formats_children(&child.kind));
             if let Some(mut before) = first {
                 for child in children {
+                    adjacent_lists |= matches!(before.kind, BlockKind::List(_))
+                        && matches!(child.kind, BlockKind::List(_));
                     loose = loose
                         || has_blank_line(&self.document.source[before.span.end..child.span.start]);
                     if matches!(child.kind, BlockKind::Html)
@@ -343,13 +350,21 @@ impl<'a> Formatter<'a, '_, '_> {
                 } else {
                     preceding_bullets.push(layout.alternate_marker)
                 };
-                let container = Container::Item(ItemLayout {
+                let mut item_layout = ItemLayout {
                     loose,
+                    needs_loose_separator: false,
                     alternate_marker: layout.alternate_marker,
                     opening_bullets,
                     continuation_indent: &"   "[..continuation],
                     task: item.task,
-                });
+                };
+                // A blank anywhere in the list preserves its paragraph wrappers.
+                // Only the last item can need a gap between two child lists.
+                if adjacent_lists && loose && !separated && next.is_none() {
+                    item_layout.needs_loose_separator =
+                        !self.has_item_separator(blocks, item_layout);
+                }
+                let container = Container::Item(item_layout);
                 let changed_width = may_replay_html
                     && self.original_item_widths
                     && !self.item_width_matches(item, first, before_marker + indent);
@@ -370,11 +385,36 @@ impl<'a> Formatter<'a, '_, '_> {
             if next.is_some() {
                 writer.literal_line_with_indent();
                 if loose {
+                    separated = true;
                     writer.hard_line();
                 }
             }
         }
         Ok(())
+    }
+
+    fn has_item_separator(&self, blocks: &[Block], item: ItemLayout) -> bool {
+        let mut previous = None;
+        let mut ignored = false;
+        for (index, block) in blocks.iter().enumerate() {
+            if matches!(block.kind, BlockKind::Blank) {
+                continue;
+            }
+            if let Some(before) = previous
+                && self.needs_blank_line(
+                    &blocks[..index],
+                    before,
+                    block,
+                    Container::Item(item),
+                    ignored,
+                )
+            {
+                return true;
+            }
+            ignored = !ignored && matches!(block.kind, BlockKind::Ignore(Ignore::Next));
+            previous = Some(block);
+        }
+        false
     }
 
     fn item_width_matches(&self, item: &ListItem, first: &Block, width: usize) -> bool {
