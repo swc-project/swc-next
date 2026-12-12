@@ -19,7 +19,7 @@ use swc_next_ecma_ast::{
     Expr, ExprData, FormalParameterItem, FormalParameterItemData, FormalParameterKind,
     FormalParameterPatternData, FormalParameters, Function, FunctionBody, FunctionType,
     IdentifierReference, NodeId, NodeKindData, ObjectProperty, ObjectPropertyKind, PropertyKey,
-    ScopeId, Span, Stmt, StmtData, SubRange, TraverseAction, TraverseMut, TraverseMutCtx,
+    ScopeId, Span, Stmt, StmtData, SubRange, SymbolId, TraverseAction, TraverseMut, TraverseMutCtx,
     TraverseMutWith, UnaryOperator, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
@@ -46,8 +46,11 @@ pub(super) struct Inline {
     /// the argument is stable or a small constant.
     pairs: FxHashMap<NodeId, (Read, Read)>,
     /// Three or more reads of a parameter that nothing writes, by binding
-    /// node. Only allocated when a parameter has more than two reads.
-    many: FxHashMap<NodeId, Vec<Read>>,
+    /// node, as a range of `many_reads`. Only allocated when a parameter has
+    /// more than two reads.
+    many: FxHashMap<NodeId, (u32, u32)>,
+    /// The reads that the ranges in `many` index, one list after another.
+    many_reads: Vec<Read>,
     /// Calls that initialize a variable with the function that they return,
     /// as in `var a = (function () { return function () {}; })()`. The
     /// analysis does not see a function there, so `reduce_funcs` would move
@@ -103,25 +106,36 @@ impl Inline {
                 r2.nested
             };
             self.pairs.remove(&binding);
-            self.many.insert(
-                binding,
-                vec![
-                    r1,
-                    r2,
-                    Read {
-                        node: cloned,
-                        nested,
-                    },
-                ],
-            );
+            let start = self.many_reads.len() as u32;
+            self.many_reads.extend([
+                r1,
+                r2,
+                Read {
+                    node: cloned,
+                    nested,
+                },
+            ]);
+            self.many
+                .insert(binding, (start, self.many_reads.len() as u32));
             return;
         }
-        for reads in self.many.values_mut() {
-            if let Some(&orig) = reads.iter().find(|r| r.node == original) {
-                reads.push(Read {
+        for range in self.many.values_mut() {
+            let (start, end) = (range.0 as usize, range.1 as usize);
+            if let Some(&orig) = self.many_reads[start..end]
+                .iter()
+                .find(|r| r.node == original)
+            {
+                // Only the last range can grow in place; move any other
+                // range to the end of the list first.
+                if end != self.many_reads.len() {
+                    range.0 = self.many_reads.len() as u32;
+                    self.many_reads.extend_from_within(start..end);
+                }
+                self.many_reads.push(Read {
                     node: cloned,
                     nested: orig.nested,
                 });
+                range.1 = self.many_reads.len() as u32;
                 return;
             }
         }
@@ -133,6 +147,7 @@ impl Inline {
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
         dynamic: &DynamicScopes,
+        not_read_only: &IdSet<SymbolId>,
         declarations: &Declarations,
         reduction: &Reduction,
     ) -> Self {
@@ -230,17 +245,22 @@ impl Inline {
                     ast,
                     semantic,
                     dynamic,
+                    not_read_only,
                     reduction,
                     &declarations.deleted,
                     &transparent,
                     item,
                     scope_id,
+                    &mut inline.many_reads,
                 ) else {
                     continue;
                 };
                 if let Some(body) = body_to_check.take()
                     && !may_inline_body(ast, body)
                 {
+                    if let (_, Reads::Many(start, _)) = result {
+                        inline.many_reads.truncate(start as usize);
+                    }
                     break;
                 }
                 match result {
@@ -250,8 +270,8 @@ impl Inline {
                     (binding, Reads::Pair(first, second)) => {
                         inline.pairs.insert(binding, (first, second));
                     }
-                    (binding, Reads::Many(list)) => {
-                        inline.many.insert(binding, list);
+                    (binding, Reads::Many(start, end)) => {
+                        inline.many.insert(binding, (start, end));
                     }
                 }
             }
@@ -266,8 +286,9 @@ enum Reads {
     One(Option<Read>),
     /// Two reads, in source order.
     Pair(Read, Read),
-    /// Three or more reads, in source order.
-    Many(Vec<Read>),
+    /// Three or more reads, in source order, as a range of the list that
+    /// `parameter_read` appends them to.
+    Many(u32, u32),
 }
 
 /// The surviving reads of a parameter after traversal rewrites.
@@ -297,11 +318,13 @@ fn parameter_read(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
+    not_read_only: &IdSet<SymbolId>,
     reduction: &Reduction,
     deleted: &IdSet<NodeId>,
     transparent: &IdSet<NodeId>,
     item: FormalParameterItem,
     function: ScopeId,
+    many_reads: &mut Vec<Read>,
 ) -> Option<(NodeId, Reads)> {
     let FormalParameterItemData::FormalParameter(parameter) = ast.formal_parameter_item_data(item)
     else {
@@ -316,13 +339,9 @@ fn parameter_read(
         return None;
     };
     let symbol = semantic.symbol_of(binding.node_id())?;
-    let all_uses = semantic.uses(symbol);
     // Every use must be a read, also in code that the traversal removes,
     // where a write would still run until then.
-    if all_uses
-        .iter()
-        .any(|id| !semantic.reference(*id).flags.is_read_only())
-    {
+    if not_read_only.contains(symbol) {
         return None;
     }
     // A value in place of `__proto__` in `{ __proto__ }` sets the prototype.
@@ -357,11 +376,15 @@ fn parameter_read(
         (Some(first), None, _) => Reads::One(Some(read(first)?)),
         (Some(first), Some(second), None) => Reads::Pair(read(first)?, read(second)?),
         (Some(first), Some(second), Some(third)) => {
-            let mut list = vec![read(first)?, read(second)?, read(third)?];
-            for id in uses {
-                list.push(read(id)?);
+            let start = many_reads.len();
+            for id in [first, second, third].into_iter().chain(uses) {
+                let Some(read) = read(id) else {
+                    many_reads.truncate(start);
+                    return None;
+                };
+                many_reads.push(read);
             }
-            Reads::Many(list)
+            Reads::Many(start as u32, many_reads.len() as u32)
         }
     };
     Some((binding.node_id(), reads))
@@ -926,7 +949,8 @@ impl Compressor {
             };
             return Some((binding, reads));
         }
-        let list = inline.many.get(&binding.node_id())?;
+        let &(start, end) = inline.many.get(&binding.node_id())?;
+        let list = &inline.many_reads[start as usize..end as usize];
         let removed = self.removed_reads.borrow();
         let kept: Vec<Read> = list
             .iter()

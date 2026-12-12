@@ -33,7 +33,9 @@ impl Extent {
 /// single write (on visit for leaf nodes, and on exit for container nodes).
 #[derive(Default)]
 pub(super) struct TreeOrder {
-    extents: Vec<Extent>,
+    /// `[start, end]` by node. A zeroed array of integers is allocated
+    /// zero-initialized, without a fill pass over every node.
+    extents: Vec<[u32; 2]>,
     /// The last number given.
     last: u32,
 }
@@ -41,7 +43,7 @@ pub(super) struct TreeOrder {
 impl TreeOrder {
     pub(super) fn with_capacity(nodes: usize) -> Self {
         Self {
-            extents: vec![Extent::default(); nodes],
+            extents: vec![[0; 2]; nodes],
             last: 0,
         }
     }
@@ -64,10 +66,7 @@ impl TreeOrder {
     pub(super) fn leaf(&mut self, node: NodeId) {
         let start = self.tick();
         if let Some(slot) = self.extents.get_mut(node.index()) {
-            *slot = Extent {
-                start,
-                end: start + 1,
-            };
+            *slot = [start, start + 1];
         }
     }
 
@@ -80,13 +79,16 @@ impl TreeOrder {
             end: self.last + 1,
         };
         if let Some(slot) = self.extents.get_mut(node.index()) {
-            *slot = extent;
+            *slot = [extent.start, extent.end];
         }
         extent
     }
 
     #[inline]
     pub(super) fn extent(&self, node: NodeId) -> Extent {
-        self.extents.get(node.index()).copied().unwrap_or_default()
+        match self.extents.get(node.index()) {
+            Some(&[start, end]) => Extent { start, end },
+            None => Extent::default(),
+        }
     }
 }
