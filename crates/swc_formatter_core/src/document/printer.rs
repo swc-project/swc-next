@@ -550,9 +550,10 @@ impl OutputView {
     }
 
     fn invalidate_line(&mut self, mode: Mode) {
-        // A physical break in flat mode invalidates the next group's fit on
-        // this line. A later break in broken mode starts a fresh line.
-        self.remeasure_group = mode == Mode::Flat;
+        // A separator can break before the next group consumes this request.
+        if mode == Mode::Flat {
+            self.remeasure_group = true;
+        }
     }
 }
 
