@@ -93,28 +93,27 @@ enum ConsumeUnicodeContext {
 }
 
 #[derive(Clone, Debug)]
+#[repr(C)]
 pub struct Lexer<'a, C: ParserConfig = NoTokenParserConfig> {
     source: &'a [u8],
+    pub(crate) cursor: u32,
+    pub(crate) state: LexerState,
     identifiers: IdentifierScanner,
 
+    pub(crate) comments: ArenaVec<'a, Comment>,
+    /// The first comment that may still need an attachment. Later comments
+    /// in this suffix may already be trailing.
+    pub(crate) processed_comments: usize,
+    pub(crate) tokens: ArenaVec<'a, Token>,
+    /// Annex B comments which become errors if an unambiguous program resolves
+    /// to a module.
+    pub(crate) module_mode_errors: ArenaVec<'a, Span>,
+    pub(crate) hashbang: Option<Hashbang>,
     /// Whether Annex B HTML-like comments are recognized.
     allow_html_like_comments: bool,
     comment_mode: CommentMode,
     pub(crate) decode_jsx_html_entities: bool,
-    pub(crate) hashbang: Option<Hashbang>,
-
     pub(crate) config: C,
-    pub(crate) tokens: ArenaVec<'a, Token>,
-    pub(crate) comments: ArenaVec<'a, Comment>,
-    /// Annex B comments which become errors if an unambiguous program resolves
-    /// to a module.
-    pub(crate) module_mode_errors: ArenaVec<'a, Span>,
-    /// The first comment that may still need an attachment. Later comments
-    /// in this suffix may already be trailing.
-    pub(crate) processed_comments: usize,
-
-    pub(crate) cursor: u32,
-    pub(crate) state: LexerState,
 }
 
 impl<'a, C: ParserConfig> Lexer<'a, C> {

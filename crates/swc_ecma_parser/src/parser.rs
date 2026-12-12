@@ -440,7 +440,9 @@ impl Default for ReportOptions {
 /// Deferred early errors do not disqualify a speculative grammar interpretation.
 #[derive(Default)]
 struct ParserDiagnostics {
-    entries: Vec<DiagnosticEntry>,
+    // Boxed lazily so error-free parses keep `ParserDiagnostics` pointer-sized.
+    #[allow(clippy::box_collection)]
+    entries: Option<Box<Vec<DiagnosticEntry>>>,
 }
 
 enum DiagnosticEntry {
@@ -449,36 +451,65 @@ enum DiagnosticEntry {
 }
 
 impl ParserDiagnostics {
+    #[inline]
     fn len(&self) -> usize {
-        self.entries.len()
+        self.entries.as_deref().map_or(0, Vec::len)
     }
 
+    #[cfg(test)]
+    #[inline]
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    #[inline]
     fn truncate(&mut self, checkpoint: usize) {
-        self.entries.truncate(checkpoint);
+        if let Some(entries) = self.entries.as_deref_mut() {
+            entries.truncate(checkpoint);
+        } else {
+            debug_assert_eq!(checkpoint, 0);
+        }
     }
 
+    #[cold]
+    #[inline(never)]
     fn push(&mut self, diagnostic: Diagnostic) {
-        self.entries.push(DiagnosticEntry::Reported(diagnostic));
+        self.entries
+            .get_or_insert_with(Box::default)
+            .push(DiagnosticEntry::Reported(diagnostic));
     }
 
+    #[cold]
+    #[inline(never)]
     fn defer(&mut self, diagnostic: Diagnostic) {
-        self.entries.push(DiagnosticEntry::Deferred(diagnostic));
+        self.entries
+            .get_or_insert_with(Box::default)
+            .push(DiagnosticEntry::Deferred(diagnostic));
     }
 
+    #[inline]
     fn is_clean_since(&self, checkpoint: usize) -> bool {
-        self.entries[checkpoint..].iter().all(|entry| match entry {
+        let Some(entries) = self.entries.as_deref() else {
+            debug_assert_eq!(checkpoint, 0);
+            return true;
+        };
+        entries[checkpoint..].iter().all(|entry| match entry {
             DiagnosticEntry::Reported(_) => false,
             DiagnosticEntry::Deferred(_) => true,
         })
     }
 
+    #[inline]
     fn has_errors(&self) -> bool {
         !self.is_clean_since(0)
     }
 
     fn finish(self) -> Vec<Diagnostic> {
-        let mut diagnostics = Vec::new();
-        for entry in self.entries {
+        let Some(entries) = self.entries else {
+            return Vec::new();
+        };
+        let mut diagnostics = Vec::with_capacity(entries.len());
+        for entry in *entries {
             let diagnostic = match entry {
                 DiagnosticEntry::Reported(diagnostic) | DiagnosticEntry::Deferred(diagnostic) => {
                     diagnostic
@@ -669,9 +700,14 @@ struct ArrowBodyResult {
 /// Sparse evidence retained until expression syntax is resolved as a value or pattern.
 /// An ordered table owns both candidate spans and their scope boundaries; a consumed
 /// candidate stays in place until its scope ends. One journal restores metadata mutations.
-/// Node scratch storage is reset at each conversion boundary.
+/// Allocated lazily on the first recorded cover evidence so ordinary parses stay compact.
 #[derive(Default)]
 struct CoverState {
+    evidence: Option<Box<CoverEvidence>>,
+}
+
+#[derive(Default)]
+struct CoverEvidence {
     initialized_names: IndexMap<NodeId, Option<Span>, FxBuildHasher>,
     /// Commas which become errors only if their spread nodes become rest elements.
     trailing_commas: FxHashMap<NodeId, Span>,
@@ -679,7 +715,6 @@ struct CoverState {
     /// The same targets must be rejected if later resolved as bindings.
     parenthesized_targets: FxHashSet<NodeId>,
     changes: Vec<CoverChange>,
-    scratch: ScratchBuffer,
 }
 
 #[derive(Clone, Copy)]
@@ -692,10 +727,104 @@ enum CoverChange {
 }
 
 impl CoverState {
-    fn start_expression(&self) -> usize {
-        self.initialized_names.len()
+    #[cold]
+    #[inline(never)]
+    fn alloc_evidence() -> Box<CoverEvidence> {
+        Box::default()
     }
 
+    #[inline]
+    fn evidence_mut(&mut self) -> &mut CoverEvidence {
+        self.evidence.get_or_insert_with(Self::alloc_evidence)
+    }
+
+    #[inline]
+    fn start_expression(&self) -> usize {
+        self.evidence
+            .as_deref()
+            .map_or(0, |evidence| evidence.initialized_names.len())
+    }
+
+    #[inline]
+    fn commit_expression(&mut self, start: usize, diagnostics: &mut ParserDiagnostics) {
+        if let Some(evidence) = self.evidence.as_deref_mut() {
+            evidence.commit_expression(start, diagnostics);
+        } else {
+            debug_assert_eq!(start, 0);
+        }
+    }
+
+    #[inline]
+    fn checkpoint(&self) -> usize {
+        self.evidence
+            .as_deref()
+            .map_or(0, |evidence| evidence.changes.len())
+    }
+
+    #[inline]
+    fn has_changes(&self) -> bool {
+        self.evidence
+            .as_deref()
+            .is_some_and(|evidence| !evidence.changes.is_empty())
+    }
+
+    #[inline]
+    fn is_initialized_names_empty(&self) -> bool {
+        self.evidence
+            .as_deref()
+            .is_none_or(|evidence| evidence.initialized_names.is_empty())
+    }
+
+    #[inline]
+    fn is_parenthesized_target(&self, target: NodeId) -> bool {
+        self.evidence
+            .as_deref()
+            .is_some_and(|evidence| evidence.parenthesized_targets.contains(&target))
+    }
+
+    /// Only the program driver retires evidence, after committing a whole statement.
+    #[inline]
+    fn commit_program_statement(&mut self, diagnostics: &mut ParserDiagnostics) {
+        if let Some(evidence) = self.evidence.as_deref_mut() {
+            evidence.commit_program_statement(diagnostics);
+        }
+    }
+
+    fn record_initialized_name(&mut self, property: NodeId, span: Span) {
+        self.evidence_mut().record_initialized_name(property, span);
+    }
+
+    #[inline]
+    fn consume_initialized_name(&mut self, property: NodeId) {
+        if let Some(evidence) = self.evidence.as_deref_mut() {
+            evidence.consume_initialized_name(property);
+        }
+    }
+
+    fn record_trailing_comma(&mut self, spread: NodeId, comma: Span) {
+        self.evidence_mut().record_trailing_comma(spread, comma);
+    }
+
+    #[inline]
+    fn consume_trailing_comma(&mut self, spread: NodeId) -> Option<Span> {
+        self.evidence.as_deref_mut()?.consume_trailing_comma(spread)
+    }
+
+    fn record_parenthesized_target(&mut self, target: NodeId) {
+        self.evidence_mut().record_parenthesized_target(target);
+    }
+
+    #[inline]
+    fn rewind(&mut self, checkpoint: usize) {
+        if let Some(evidence) = self.evidence.as_deref_mut() {
+            evidence.rewind(checkpoint);
+        } else {
+            debug_assert_eq!(checkpoint, 0);
+        }
+    }
+}
+
+impl CoverEvidence {
     #[inline]
     fn commit_expression(&mut self, start: usize, diagnostics: &mut ParserDiagnostics) {
         debug_assert!(start <= self.initialized_names.len());
@@ -704,6 +833,8 @@ impl CoverState {
         }
     }
 
+    #[cold]
+    #[inline(never)]
     fn commit_initialized_names(&mut self, start: usize, diagnostics: &mut ParserDiagnostics) {
         while self.initialized_names.len() > start {
             let (property, span) = self
@@ -728,7 +859,8 @@ impl CoverState {
         }
     }
 
-    /// Only the program driver retires evidence, after committing a whole statement.
+    #[cold]
+    #[inline(never)]
     fn commit_program_statement(&mut self, diagnostics: &mut ParserDiagnostics) {
         self.commit_expression(0, diagnostics);
         self.changes.clear();
@@ -777,6 +909,8 @@ impl CoverState {
         }
     }
 
+    #[cold]
+    #[inline(never)]
     fn rewind(&mut self, checkpoint: usize) {
         debug_assert!(checkpoint <= self.changes.len());
         while self.changes.len() > checkpoint {
@@ -1208,48 +1342,64 @@ impl From<MethodDefinitionKind> for PropertyOrMethodKind {
     }
 }
 
-/// Parser state and typed AST writer.
-pub struct Parser<'a, C: ParserConfig = NoTokenParserConfig> {
-    ast: Ast<'a>,
-    source: &'a str,
-    source_type: SourceType,
-    lang: Lang,
-    preserve_parens: bool,
-    comment_mode: CommentMode,
-    boundary_context: BoundaryContext,
-    lexer: Lexer<'a, C>,
-    diagnostics: ParserDiagnostics,
-    current_token: Token,
-    scratch_statements: ScratchBuffer,
-    scratch_decorators: ScratchBuffer,
-    /// General-purpose scratch buffers used when two extra-data lists are
-    /// assembled at the same time.
-    scratch_a: ScratchBuffer,
-    scratch_b: ScratchBuffer,
-    scratch_string: Wtf8Buf,
-    export_specifier_tags: Vec<TokenTag>,
-    context: Context,
-    statement_context: StatementContext,
-    ts_context: TsContext,
-    module_detection: ModuleDetection,
-    cover: CoverState,
+/// Cold TypeScript speculation and lookahead memoization caches, allocated
+/// lazily so plain JavaScript and simple TypeScript parses pay no init/drop cost.
+#[derive(Default)]
+struct TsSpeculationState {
     /// TypeScript grammar alternatives rejected in a particular parse context.
     ///
     /// Failures survive [`Checkpoint`] rollback so enclosing speculation can
     /// skip equivalent retries, but a different context may still succeed.
-    ts_rejected_speculations: FxHashSet<TsSpeculationKey>,
-    /// Span of the first identifier whose validity depends on a pending async arrow head.
-    /// Nested covers restore this value when they become separate functions.
-    await_identifier_in_async_head: Option<Span>,
+    rejected_speculations: FxHashSet<TsSpeculationKey>,
     /// Rule failures survive rollback, but are only reused in speculation so
     /// committed type parses still produce their diagnostics and recovery.
     failed_type_arguments: FxHashMap<SpeculationKey, TypeArgumentFailures>,
+    type_argument_lookahead: TypeArgumentLookahead,
+    computed_key_lookahead: ComputedKeyLookahead,
+}
+
+/// Cold scratch buffers for infrequent constructs (decorators, escaped strings,
+/// export specifier lists), allocated lazily on first use.
+#[derive(Default)]
+struct ColdScratch {
+    decorators: ScratchBuffer,
+    string: Wtf8Buf,
+    export_specifier_tags: Vec<TokenTag>,
+}
+
+/// Parser state and typed AST writer.
+#[repr(C)]
+pub struct Parser<'a, C: ParserConfig = NoTokenParserConfig> {
+    current_token: Token,
+    lang: Lang,
+    context: Context,
+    ts_context: TsContext,
+    statement_context: StatementContext,
+    boundary_context: BoundaryContext,
+    source_type: SourceType,
+    preserve_parens: bool,
+    comment_mode: CommentMode,
+    source: &'a str,
+    cover: CoverState,
+    ts_speculation: Option<Box<TsSpeculationState>>,
+    diagnostics: ParserDiagnostics,
+    lexer: Lexer<'a, C>,
+    ast: Ast<'a>,
+    /// General-purpose scratch buffers used when two extra-data lists are
+    /// assembled at the same time.
+    scratch_a: ScratchBuffer,
+    scratch_b: ScratchBuffer,
+    scratch_statements: ScratchBuffer,
+    scratch_cover: ScratchBuffer,
+    cold_scratch: Option<Box<ColdScratch>>,
+    module_detection: ModuleDetection,
+    /// Span of the first identifier whose validity depends on a pending async arrow head.
+    /// Nested covers restore this value when they become separate functions.
+    await_identifier_in_async_head: Option<Span>,
     type_argument_speculation_depth: u32,
     /// Start of a `(` that begins a list entry; its parenthesized type checks
     /// the first token inside for a type start.
     type_start_paren: Option<u32>,
-    type_argument_lookahead: TypeArgumentLookahead,
-    computed_key_lookahead: ComputedKeyLookahead,
 }
 
 pub struct ParseReturn<'a> {
@@ -1552,39 +1702,73 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         lexer.decode_jsx_html_entities = options.decode_jsx_html_entities;
         let initial_token = Token::eof(lexer.state.prev_token_end);
         Self {
-            lexer,
-            ast,
-            source,
-            source_type: options.source_type,
-            lang: options.lang,
-            preserve_parens: options.preserve_parens,
-            comment_mode: options.comments,
-            boundary_context: BoundaryContext::empty(),
-            diagnostics: ParserDiagnostics::default(),
             current_token: initial_token,
-            scratch_statements: ScratchBuffer::default(),
-            scratch_decorators: ScratchBuffer::default(),
-            scratch_a: ScratchBuffer::default(),
-            scratch_b: ScratchBuffer::default(),
-            scratch_string: Wtf8Buf::new(),
-            export_specifier_tags: Vec::new(),
+            lang: options.lang,
             context: Context::default(),
-            statement_context: StatementContext::default(),
             ts_context: {
                 let mut context = TsContext::default();
                 context.set(TsContext::AMBIENT, options.lang == Lang::Dts);
                 context
             },
-            module_detection: ModuleDetection::new(options.source_type),
+            statement_context: StatementContext::default(),
+            boundary_context: BoundaryContext::empty(),
+            source_type: options.source_type,
+            preserve_parens: options.preserve_parens,
+            comment_mode: options.comments,
+            source,
             cover: CoverState::default(),
-            ts_rejected_speculations: FxHashSet::default(),
+            ts_speculation: None,
+            diagnostics: ParserDiagnostics::default(),
+            lexer,
+            ast,
+            scratch_a: ScratchBuffer::default(),
+            scratch_b: ScratchBuffer::default(),
+            scratch_statements: ScratchBuffer::default(),
+            scratch_cover: ScratchBuffer::default(),
+            cold_scratch: None,
+            module_detection: ModuleDetection::new(options.source_type),
             await_identifier_in_async_head: None,
-            failed_type_arguments: FxHashMap::default(),
             type_argument_speculation_depth: 0,
             type_start_paren: None,
-            type_argument_lookahead: TypeArgumentLookahead::default(),
-            computed_key_lookahead: ComputedKeyLookahead::default(),
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn alloc_ts_speculation() -> Box<TsSpeculationState> {
+        Box::default()
+    }
+
+    #[inline]
+    fn ts_speculation_mut(&mut self) -> &mut TsSpeculationState {
+        self.ts_speculation
+            .get_or_insert_with(Self::alloc_ts_speculation)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn alloc_cold_scratch() -> Box<ColdScratch> {
+        Box::default()
+    }
+
+    #[inline]
+    fn cold_scratch_mut(&mut self) -> &mut ColdScratch {
+        self.cold_scratch
+            .get_or_insert_with(Self::alloc_cold_scratch)
+    }
+
+    #[inline]
+    fn is_ts_speculation_rejected(&self, key: &TsSpeculationKey) -> bool {
+        self.ts_speculation
+            .as_deref()
+            .is_some_and(|ts| ts.rejected_speculations.contains(key))
+    }
+
+    #[inline]
+    fn is_computed_key_lookahead_active(&self) -> bool {
+        self.ts_speculation
+            .as_deref()
+            .is_some_and(|ts| ts.computed_key_lookahead.active)
     }
 
     pub fn parse(mut self) -> ParseReturn<'a> {
@@ -1667,7 +1851,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn finish_program(mut self, parsed_body: Option<ParsedBody>) -> ParseReturn<'a> {
-        debug_assert!(self.cover.initialized_names.is_empty());
+        debug_assert!(self.cover.is_initialized_names_empty());
         self.report_module_mode_errors();
         let mut diagnostics = self.diagnostics.finish();
         if parsed_body.is_none() && diagnostics.is_empty() {
@@ -1802,7 +1986,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         mut self,
         expr: Option<Expr>,
     ) -> Result<AstCtx<'a>, Vec<Diagnostic>> {
-        debug_assert!(self.cover.initialized_names.is_empty());
+        debug_assert!(self.cover.is_initialized_names_empty());
         if self.current_token.tag() != TokenTag::Eof {
             self.report_expected(
                 self.current_token.span(),
@@ -2022,14 +2206,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn decode_escaped_string(&mut self, start: u32, end: u32) -> AstWtf8 {
-        self.scratch_string.clear();
-        self.scratch_string
-            .reserve(((end - start) as usize).max(64));
-        decode_string_escapes(
-            &self.source[start as usize..end as usize],
-            &mut self.scratch_string,
-        );
-        self.ast.add_wtf8(&self.scratch_string)
+        let scratch_string = &mut self
+            .cold_scratch
+            .get_or_insert_with(Self::alloc_cold_scratch)
+            .string;
+        scratch_string.clear();
+        scratch_string.reserve(((end - start) as usize).max(64));
+        decode_string_escapes(&self.source[start as usize..end as usize], scratch_string);
+        self.ast.add_wtf8(scratch_string)
     }
 
     fn describe_token(&self, token: Token) -> Cow<'a, str> {
@@ -2076,8 +2260,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     where
         N: AstNode,
     {
-        debug_assert!(scratch_checkpoint <= self.cover.scratch.items.len());
-        let ids = &self.cover.scratch.items[scratch_checkpoint..];
+        debug_assert!(scratch_checkpoint <= self.scratch_cover.items.len());
+        let ids = &self.scratch_cover.items[scratch_checkpoint..];
         // SAFETY: Every scratch entry since `scratch_checkpoint` was appended as `N`.
         let range = unsafe { self.ast.add_sub_range_from_raw_ids(ids) };
         debug_assert_eq!(range.len(), ids.len());
@@ -2088,8 +2272,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     where
         N: AstNode,
     {
-        debug_assert!(scratch_checkpoint <= self.scratch_decorators.items.len());
-        let ids = &self.scratch_decorators.items[scratch_checkpoint..];
+        let ids = self.cold_scratch.as_deref().map_or(&[][..], |cold| {
+            debug_assert!(scratch_checkpoint <= cold.decorators.items.len());
+            &cold.decorators.items[scratch_checkpoint..]
+        });
         // SAFETY: Every scratch entry since `scratch_checkpoint` was appended as `N`.
         let range = unsafe { self.ast.add_sub_range_from_raw_ids(ids) };
         debug_assert_eq!(range.len(), ids.len());
@@ -2137,7 +2323,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             statement_context: self.statement_context,
             ts_context: self.ts_context,
             module_detection: self.module_detection,
-            cover_checkpoint: self.cover.changes.len(),
+            cover_checkpoint: self.cover.checkpoint(),
             boundary_context: self.boundary_context,
             await_identifier_in_async_head: self.await_identifier_in_async_head,
         }
@@ -2150,7 +2336,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn reject_ts_speculation(&mut self, key: TsSpeculationKey) {
-        let inserted = self.ts_rejected_speculations.insert(key);
+        let inserted = self.ts_speculation_mut().rejected_speculations.insert(key);
         debug_assert!(inserted, "TypeScript speculation was already rejected");
     }
 
@@ -2233,7 +2419,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_program_body(&mut self) -> Option<ParsedBody> {
         let body = self.parse_body_with(None, self.source_type.into(), |parser, statement| {
             parser.record_statement_module_syntax(statement);
-            if !parser.cover.changes.is_empty() {
+            if parser.cover.has_changes() {
                 parser
                     .cover
                     .commit_program_statement(&mut parser.diagnostics);
@@ -2452,17 +2638,17 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             if decorators.is_empty() {
                 decorators = following;
             } else {
-                let checkpoint = self.scratch_decorators.begin();
+                let checkpoint = self.cold_scratch_mut().decorators.begin();
                 for id in decorators.iter() {
-                    self.scratch_decorators
-                        .append(self.ast.get_node_in_sub_range(id));
+                    let node = self.ast.get_node_in_sub_range(id);
+                    self.cold_scratch_mut().decorators.append(node);
                 }
                 for id in following.iter() {
-                    self.scratch_decorators
-                        .append(self.ast.get_node_in_sub_range(id));
+                    let node = self.ast.get_node_in_sub_range(id);
+                    self.cold_scratch_mut().decorators.append(node);
                 }
                 decorators = self.add_extra_from_scratch_decorators(checkpoint);
-                self.scratch_decorators.reset(checkpoint);
+                self.cold_scratch_mut().decorators.reset(checkpoint);
             }
             if !is_default && self.eat(TokenTag::Default)? {
                 self.report(
@@ -4242,15 +4428,15 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn parse_decorators(&mut self) -> Option<(u32, SubRange<Decorator>)> {
         let start = self.current_token.start();
-        let checkpoint = self.scratch_decorators.begin();
+        let checkpoint = self.cold_scratch_mut().decorators.begin();
         let result = (|| {
             while self.current_token.tag() == TokenTag::At {
                 let decorator = self.parse_decorator()?;
-                self.scratch_decorators.append(decorator);
+                self.cold_scratch_mut().decorators.append(decorator);
             }
             Some((start, self.add_extra_from_scratch_decorators(checkpoint)))
         })();
-        self.scratch_decorators.reset(checkpoint);
+        self.cold_scratch_mut().decorators.reset(checkpoint);
         result
     }
 
@@ -5636,12 +5822,15 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             return None;
         }
         let checkpoint = self.scratch_a.begin();
-        self.export_specifier_tags.clear();
+        if let Some(cold) = self.cold_scratch.as_deref_mut() {
+            cold.export_specifier_tags.clear();
+        }
         let result = (|| {
             while self.current_token.tag() != TokenTag::RightBrace
                 && self.current_token.tag() != TokenTag::Eof
             {
-                self.export_specifier_tags.push(self.current_token.tag());
+                let tag = self.current_token.tag();
+                self.cold_scratch_mut().export_specifier_tags.push(tag);
                 let specifier = self.parse_export_specifier()?;
                 self.scratch_a.append(specifier);
                 if !self.eat(TokenTag::Comma)? {
@@ -5678,8 +5867,16 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         &mut self,
         specifiers: SubRange<ExportSpecifier>,
     ) -> Option<()> {
-        for index in 0..self.export_specifier_tags.len() {
-            let local_tag = self.export_specifier_tags[index];
+        let len = self
+            .cold_scratch
+            .as_deref()
+            .map_or(0, |cold| cold.export_specifier_tags.len());
+        for index in 0..len {
+            let local_tag = self
+                .cold_scratch
+                .as_deref()
+                .expect("export specifier tags were populated")
+                .export_specifier_tags[index];
             let specifier = specifiers
                 .get_node(&self.ast, index)
                 .expect("export specifier range contains its nodes");
@@ -7455,7 +7652,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
         let key = TsSpeculationKey::InferConstraint(self.speculation_key());
         let conditional_allowed = !self.ts_context.disallow_conditional_types();
-        if conditional_allowed && self.ts_rejected_speculations.contains(&key) {
+        if conditional_allowed && self.is_ts_speculation_rejected(&key) {
             return Some(None);
         }
 
@@ -7524,7 +7721,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     fn is_function_type_after_pattern(&mut self) -> Option<bool> {
         let checkpoint = self.checkpoint();
-        let active = mem::replace(&mut self.computed_key_lookahead.active, true);
+        let active = mem::replace(
+            &mut self.ts_speculation_mut().computed_key_lookahead.active,
+            true,
+        );
         let result = (|| {
             self.advance()?;
             let Some(has_initializer) = self.with_type_binding_context(Self::probe_binding_pattern)
@@ -7547,7 +7747,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             })
         })();
         self.rewind(checkpoint);
-        self.computed_key_lookahead.active = active;
+        self.ts_speculation_mut().computed_key_lookahead.active = active;
         result
     }
 
@@ -10403,7 +10603,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftParen);
         let start = self.current_token.start();
         self.advance_without_escape_check()?;
-        let checkpoint = self.cover.scratch.begin();
+        let checkpoint = self.scratch_cover.begin();
         let grammar_context = enter_grammar_context![&mut self.context, +In, ?Yield, ?Await];
         let ts_context = self.ts_context;
         self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
@@ -10433,7 +10633,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                         let suffix = self.parse_parameter_suffix::<true>(None)?;
                         let end = self.lexer.state.prev_token_end;
                         suffixes.push(CoverParameterSuffix {
-                            index: self.cover.scratch.items.len() - checkpoint,
+                            index: self.scratch_cover.items.len() - checkpoint,
                             end,
                             suffix,
                         });
@@ -10461,7 +10661,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     ),
                     None => Argument::Expr(expression),
                 };
-                self.cover.scratch.append(element);
+                self.scratch_cover.append(element);
                 if self.eat(TokenTag::Comma)? {
                     has_trailing_comma = self.current_token.tag() == TokenTag::RightParen;
                 } else if self.current_token.tag() != TokenTag::RightParen {
@@ -10504,7 +10704,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         })();
         self.ts_context = ts_context;
         self.context = grammar_context;
-        self.cover.scratch.reset(checkpoint);
+        self.scratch_cover.reset(checkpoint);
         result
     }
 
@@ -10524,13 +10724,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 ReportOptions::default(),
             );
         }
-        let checkpoint = self.cover.scratch.begin();
+        let checkpoint = self.scratch_cover.begin();
         let expression_result = (|| {
             for id in cover.elements.iter() {
                 let argument = self.ast.get_node_in_sub_range(id);
                 match self.ast.argument_data(argument) {
                     ArgumentData::Expr(expression) => {
-                        self.cover.scratch.append(expression);
+                        self.scratch_cover.append(expression);
                     }
                     ArgumentData::SpreadElement(spread) => {
                         self.report(
@@ -10542,16 +10742,15 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     }
                 }
             }
-            Some(if self.cover.scratch.items.len() - checkpoint == 1 {
-                unsafe { Expr::from_node_id_unchecked(self.cover.scratch.items[checkpoint]) }
+            Some(if self.scratch_cover.items.len() - checkpoint == 1 {
+                unsafe { Expr::from_node_id_unchecked(self.scratch_cover.items[checkpoint]) }
             } else {
                 let first =
-                    unsafe { Expr::from_node_id_unchecked(self.cover.scratch.items[checkpoint]) };
+                    unsafe { Expr::from_node_id_unchecked(self.scratch_cover.items[checkpoint]) };
                 let last = unsafe {
                     Expr::from_node_id_unchecked(
                         *self
-                            .cover
-                            .scratch
+                            .scratch_cover
                             .items
                             .last()
                             .expect("a sequence expression contains its last expression"),
@@ -10564,7 +10763,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 )
             })
         })();
-        self.cover.scratch.reset(checkpoint);
+        self.scratch_cover.reset(checkpoint);
         let expression = expression_result?;
         Some(
             self.ast
@@ -10584,7 +10783,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         cover: ParenthesizedCover,
         mut suffixes: &[CoverParameterSuffix],
     ) -> Option<FormalParameters> {
-        let checkpoint = self.cover.scratch.begin();
+        let checkpoint = self.scratch_cover.begin();
         let result = (|| {
             let mut rest = None;
             for (index, id) in cover.elements.iter().enumerate() {
@@ -10612,7 +10811,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                             return None;
                         }
                         let parameter = self.expression_to_parameter(expression, suffix)?;
-                        self.cover.scratch.append(parameter);
+                        self.scratch_cover.append(parameter);
                     }
                     ArgumentData::SpreadElement(spread) => {
                         if index + 1 != cover.elements.len() {
@@ -10682,7 +10881,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 FormalParameterKind::ArrowFormalParameters,
             ))
         })();
-        self.cover.scratch.reset(checkpoint);
+        self.scratch_cover.reset(checkpoint);
         result
     }
 
@@ -10885,7 +11084,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             context: self.speculation_key(),
             is_async,
         };
-        if self.ts_rejected_speculations.contains(&key) {
+        if self.is_ts_speculation_rejected(&key) {
             return Some(None);
         }
 
@@ -11347,7 +11546,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         span: Span,
         context: PatternContext,
     ) -> Option<ArrayPattern> {
-        let checkpoint = self.cover.scratch.begin();
+        let checkpoint = self.scratch_cover.begin();
         let result = (|| {
             let source_elements_len = elements_range.len();
             let none = NodeId::from_raw_unchecked(u32::MAX);
@@ -11355,13 +11554,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             for index in 0..source_elements_len {
                 let argument = elements_range.get_node(&self.ast, index).unwrap();
                 let Some(argument) = argument else {
-                    self.cover.scratch.items.push(none);
+                    self.scratch_cover.items.push(none);
                     continue;
                 };
                 match self.ast.argument_data(argument) {
                     ArgumentData::Expr(expression) => {
                         let pattern = self.expression_to_pattern(expression, context)?;
-                        self.cover.scratch.append(pattern);
+                        self.scratch_cover.append(pattern);
                     }
                     ArgumentData::SpreadElement(spread) => {
                         if let Some(comma) = self.cover.consume_trailing_comma(spread.node_id()) {
@@ -11409,7 +11608,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                         if index + 1 == source_elements_len {
                             rest = Some(rest_element);
                         } else {
-                            self.cover.scratch.append(rest_element);
+                            self.scratch_cover.append(rest_element);
                         }
                     }
                 }
@@ -11418,11 +11617,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             // the `u32::MAX` sentinel representing `None`.
             let elements: SubRange<Option<BindingPattern>> = unsafe {
                 self.ast
-                    .add_sub_range_from_raw_ids(&self.cover.scratch.items[checkpoint..])
+                    .add_sub_range_from_raw_ids(&self.scratch_cover.items[checkpoint..])
             };
             Some(self.ast.array_pattern(span, elements, rest))
         })();
-        self.cover.scratch.reset(checkpoint);
+        self.scratch_cover.reset(checkpoint);
         result
     }
 
@@ -11457,7 +11656,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         span: Span,
         context: PatternContext,
     ) -> Option<ObjectPattern> {
-        let checkpoint = self.cover.scratch.begin();
+        let checkpoint = self.scratch_cover.begin();
         let result = (|| {
             let source_properties_len = properties_range.len();
             let mut rest = None;
@@ -11502,7 +11701,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                             property.computed(&self.ast),
                         );
 
-                        self.cover.scratch.append(property);
+                        self.scratch_cover.append(property);
                     }
                     ObjectPropertyKindData::SpreadElement(spread) => {
                         if let Some(comma) = self.cover.consume_trailing_comma(spread.node_id()) {
@@ -11569,7 +11768,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             let properties = self.add_extra_from_scratch_cover(checkpoint);
             Some(self.ast.object_pattern(span, properties, rest))
         })();
-        self.cover.scratch.reset(checkpoint);
+        self.scratch_cover.reset(checkpoint);
         result
     }
 
@@ -11676,16 +11875,16 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 ))
             }
             BindingPatternData::ArrayPattern(array) => {
-                let checkpoint = self.cover.scratch.begin();
+                let checkpoint = self.scratch_cover.begin();
                 let result = (|| {
                     let elements = array.elements(&self.ast);
                     let none = NodeId::from_raw_unchecked(u32::MAX);
                     for index in 0..elements.len() {
                         if let Some(element) = elements.get_node(&self.ast, index).unwrap() {
                             let element = self.assignment_pattern_to_binding_pattern(element)?;
-                            self.cover.scratch.append(element);
+                            self.scratch_cover.append(element);
                         } else {
-                            self.cover.scratch.items.push(none);
+                            self.scratch_cover.items.push(none);
                         }
                     }
                     let rest = if let Some(rest) = array.rest(&self.ast) {
@@ -11702,7 +11901,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     // or the `u32::MAX` sentinel representing `None`.
                     let elements: SubRange<Option<BindingPattern>> = unsafe {
                         self.ast
-                            .add_sub_range_from_raw_ids(&self.cover.scratch.items[checkpoint..])
+                            .add_sub_range_from_raw_ids(&self.scratch_cover.items[checkpoint..])
                     };
                     Some(BindingPattern::ArrayPattern(self.ast.array_pattern(
                         array.span(&self.ast),
@@ -11710,11 +11909,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                         rest,
                     )))
                 })();
-                self.cover.scratch.reset(checkpoint);
+                self.scratch_cover.reset(checkpoint);
                 result
             }
             BindingPatternData::ObjectPattern(object) => {
-                let checkpoint = self.cover.scratch.begin();
+                let checkpoint = self.scratch_cover.begin();
                 let result = (|| {
                     let properties = object.properties(&self.ast);
                     for index in 0..properties.len() {
@@ -11728,7 +11927,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                             property.shorthand(&self.ast),
                             property.computed(&self.ast),
                         );
-                        self.cover.scratch.append(property);
+                        self.scratch_cover.append(property);
                     }
                     let rest = if let Some(rest) = object.rest(&self.ast) {
                         let argument =
@@ -11747,14 +11946,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                         rest,
                     )))
                 })();
-                self.cover.scratch.reset(checkpoint);
+                self.scratch_cover.reset(checkpoint);
                 result
             }
         }
     }
 
     fn report_parenthesized_target_in_binding(&mut self, node: NodeId) {
-        if self.cover.parenthesized_targets.contains(&node) {
+        if self.cover.is_parenthesized_target(node) {
             self.report_parenthesized_binding(self.ast.span(node));
         }
     }
@@ -11813,7 +12012,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBracket);
         let start = self.current_token.start();
         self.advance_without_escape_check()?;
-        let checkpoint = self.cover.scratch.begin();
+        let checkpoint = self.scratch_cover.begin();
         let grammar_context = enter_grammar_context![&mut self.context, +In];
         let ts_context = self.ts_context;
         self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
@@ -11823,8 +12022,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 && self.current_token.tag() != TokenTag::Eof
             {
                 if self.eat(TokenTag::Comma)? {
-                    self.cover
-                        .scratch
+                    self.scratch_cover
                         .items
                         .push(NodeId::from_raw_unchecked(u32::MAX));
                     continue;
@@ -11838,7 +12036,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     Argument::Expr(self.parse_assignment_expression_in_cover()?)
                 };
                 end = argument.span(&self.ast).end;
-                self.cover.scratch.append(argument);
+                self.scratch_cover.append(argument);
                 let comma = self.current_token.span();
                 if self.eat(TokenTag::Comma)? {
                     if self.current_token.tag() == TokenTag::RightBracket
@@ -11878,7 +12076,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             // `u32::MAX` sentinel representing `None`.
             let elements: SubRange<Option<Argument>> = unsafe {
                 self.ast
-                    .add_sub_range_from_raw_ids(&self.cover.scratch.items[checkpoint..])
+                    .add_sub_range_from_raw_ids(&self.scratch_cover.items[checkpoint..])
             };
             Some(ArrayCover {
                 elements,
@@ -11888,7 +12086,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         })();
         self.ts_context = ts_context;
         self.context = grammar_context;
-        self.cover.scratch.reset(checkpoint);
+        self.scratch_cover.reset(checkpoint);
         result
     }
 
@@ -11916,7 +12114,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBrace);
         let start = self.current_token.start();
         self.advance_without_escape_check()?;
-        let checkpoint = self.cover.scratch.begin();
+        let checkpoint = self.scratch_cover.begin();
         let grammar_context = enter_grammar_context![&mut self.context, +In];
         let ts_context = self.ts_context;
         self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
@@ -11942,7 +12140,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     self.parse_cover_property()?
                 };
                 end = property.span(&self.ast).end;
-                self.cover.scratch.append(property);
+                self.scratch_cover.append(property);
                 let comma = self.current_token.span();
                 if self.eat(TokenTag::Comma)? {
                     if self.current_token.tag() == TokenTag::RightBrace
@@ -11987,7 +12185,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         })();
         self.ts_context = ts_context;
         self.context = grammar_context;
-        self.cover.scratch.reset(checkpoint);
+        self.scratch_cover.reset(checkpoint);
         result
     }
 
@@ -12331,7 +12529,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
                 self.ts_context.remove(TsContext::IN_TYPE_BINDING);
                 let expression = (|| {
-                    let expression = if self.computed_key_lookahead.active {
+                    let expression = if self.is_computed_key_lookahead_active() {
                         self.parse_computed_key_lookahead()
                     } else {
                         self.parse_value_expression(Precedence::Assignment)
@@ -12408,14 +12606,18 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     #[cold]
     #[inline(never)]
     fn parse_computed_key_lookahead(&mut self) -> Option<Expr> {
-        debug_assert!(self.computed_key_lookahead.active);
+        debug_assert!(self.is_computed_key_lookahead_active());
         let key = ComputedKeyContext {
             grammar: self.speculation_key(),
             type_argument_depth: self.type_argument_speculation_depth,
             source_type: self.source_type as u8,
             await_identifier: self.await_identifier_in_async_head,
         };
-        if let Some(cached) = self.computed_key_lookahead.expressions.get(&key).copied() {
+        if let Some(cached) = self
+            .ts_speculation
+            .as_deref()
+            .and_then(|ts| ts.computed_key_lookahead.expressions.get(&key).copied())
+        {
             self.lexer.cursor = cached.lexer_cursor;
             self.lexer.state = cached.lexer_state;
             self.current_token = cached.next;
@@ -12435,15 +12637,16 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             && self.module_detection == module_detection
             && self.await_identifier_in_async_head == key.await_identifier
         {
-            self.computed_key_lookahead.expressions.insert(
-                key,
-                ComputedKeyBoundary {
-                    expression_span: expression.span(&self.ast),
-                    next: self.current_token,
-                    lexer_cursor: self.lexer.cursor,
-                    lexer_state: self.lexer.state,
-                },
-            );
+            let boundary = ComputedKeyBoundary {
+                expression_span: expression.span(&self.ast),
+                next: self.current_token,
+                lexer_cursor: self.lexer.cursor,
+                lexer_state: self.lexer.state,
+            };
+            self.ts_speculation_mut()
+                .computed_key_lookahead
+                .expressions
+                .insert(key, boundary);
         }
         Some(expression)
     }
@@ -13934,14 +14137,19 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
         // Exact lists are only tried by this rule. A Peel failure also rules
         // them out, so one lookup covers both the grammar and follow check.
-        if !self.failed_type_arguments.is_empty()
-            && self.has_failed_type_arguments(
-                &self.speculation_key(),
-                TypeArgumentFailures::EXPRESSION | TypeArgumentFailures::PEEL,
-            )
-            || self
-                .type_argument_lookahead
-                .cannot_close(self.current_token.start())
+        if let Some(ts) = self.ts_speculation.as_deref()
+            && ((!ts.failed_type_arguments.is_empty()
+                && ts
+                    .failed_type_arguments
+                    .get(&self.speculation_key())
+                    .is_some_and(|failed| {
+                        failed.intersects(
+                            TypeArgumentFailures::EXPRESSION | TypeArgumentFailures::PEEL,
+                        )
+                    }))
+                || ts
+                    .type_argument_lookahead
+                    .cannot_close(self.current_token.start()))
         {
             return Some(None);
         }
@@ -13983,13 +14191,19 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn has_failed_type_arguments(&self, key: &SpeculationKey, rules: TypeArgumentFailures) -> bool {
-        self.failed_type_arguments
-            .get(key)
-            .is_some_and(|failed| failed.intersects(rules))
+        self.ts_speculation.as_deref().is_some_and(|ts| {
+            ts.failed_type_arguments
+                .get(key)
+                .is_some_and(|failed| failed.intersects(rules))
+        })
     }
 
     fn cache_type_argument_failure(&mut self, key: SpeculationKey, rule: TypeArgumentFailures) {
-        *self.failed_type_arguments.entry(key).or_default() |= rule;
+        *self
+            .ts_speculation_mut()
+            .failed_type_arguments
+            .entry(key)
+            .or_default() |= rule;
     }
 
     fn speculation_key(&self) -> SpeculationKey {
@@ -14004,13 +14218,16 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn type_arguments_can_close(&mut self) -> bool {
-        let mut lookahead = mem::take(&mut self.type_argument_lookahead);
+        let mut ts = self
+            .ts_speculation
+            .take()
+            .unwrap_or_else(Self::alloc_ts_speculation);
         let token = self.current_token;
         let jsx = self.lang.is_jsx();
         let mut peek = self.begin_peek();
-        let can_close = lookahead.can_close(token, &mut peek, jsx);
+        let can_close = ts.type_argument_lookahead.can_close(token, &mut peek, jsx);
         peek.end();
-        self.type_argument_lookahead = lookahead;
+        self.ts_speculation = Some(ts);
         can_close
     }
 
@@ -15642,12 +15859,12 @@ mod tests {
             parsed.advance_if_next_on_same_line(TokenTag::Class),
             Some(false)
         );
-        assert!(parsed.diagnostics.entries.is_empty());
+        assert!(parsed.diagnostics.is_empty());
         assert_eq!(
             parsed.advance_if_next_on_same_line(TokenTag::Function),
             Some(true)
         );
-        assert_eq!(parsed.diagnostics.entries.len(), 1);
+        assert_eq!(parsed.diagnostics.len(), 1);
 
         let mut parsed = parser("head /*");
         assert_eq!(
@@ -15657,9 +15874,9 @@ mod tests {
         assert_eq!(parsed.current_token.span(), Span::new(0, 4));
         assert_eq!(token_texts(parsed.source, &parsed.lexer.tokens), ["head"]);
         assert!(parsed.lexer.comments.is_empty());
-        assert!(parsed.diagnostics.entries.is_empty());
+        assert!(parsed.diagnostics.is_empty());
         assert!(parsed.advance().is_none());
-        assert!(!parsed.diagnostics.entries.is_empty());
+        assert!(!parsed.diagnostics.is_empty());
 
         let source = "type F = ({[x as ({[/* key */ y as U]: A})]: a}) => void;";
         let parsed = parse_tokens(&allocator, source);
