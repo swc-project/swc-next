@@ -1,5 +1,7 @@
-//! Constant folding for string literal properties, string methods, adjacent
-//! string additions, and `.concat(...)` template restoration.
+//! Constant folding (`evaluate`) for string properties and methods,
+//! `String.fromCharCode` / `String.fromCodePoint`, adjacent string additions,
+//! array literal `.join(...)` calls, partial template literals, and ES2015+
+//! `.concat(...)` template restoration.
 //!
 //! ```js
 //! // Before

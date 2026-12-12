@@ -4,7 +4,7 @@
 //! `/* #__NOINLINE__ */`.
 //!
 //! ```js
-//! // Before
+//! // Before (inside a function or with `top_level: true`, `inline: false`)
 //! function f(a) { return a + 1; }
 //! f(x);
 //!

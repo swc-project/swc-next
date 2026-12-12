@@ -1,4 +1,5 @@
-//! Folds exact constant `Math` calls and rewrites `Math.pow(a, b)` to `a ** b`.
+//! Folds exact constant `Math` calls (`evaluate`) and rewrites
+//! `Math.pow(a, b)` to `a ** b` at ES2016+.
 //!
 //! Applies when `Math` is an unshadowed, unpatched global (`pristine_globals`).
 //! Only ECMAScript / IEEE-754 exact methods are folded; transcendental methods
@@ -7,12 +8,12 @@
 //! ```js
 //! // Before
 //! function f(x) {
-//!     return Math.pow(x, 2) + Math.floor(3.8) + Math.max(1, 2, 3);
+//!     return Math.floor(3.8) + Math.max(1, 2, 3) + Math.pow(x, 2);
 //! }
 //!
 //! // After
 //! function f(x) {
-//!     return x ** 2 + 6;
+//!     return 6 + x ** 2;
 //! }
 //! ```
 

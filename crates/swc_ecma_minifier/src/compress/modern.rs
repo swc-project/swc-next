@@ -1,12 +1,13 @@
-//! Restores optional chains, nullish coalescing, and logical assignments.
+//! Restores optional chains and nullish coalescing (ES2020) and logical
+//! assignments (ES2021) when `conditionals` is enabled.
 //!
 //! ```js
-//! // Before
+//! // Before (for a local binding `x`)
 //! x === null || x === void 0 ? void 0 : x.m();
 //! x !== null && x !== void 0 ? x : fallback();
 //! x || (x = init());
 //!
-//! // After (ES2021)
+//! // After (ES2020 / ES2021)
 //! x?.m();
 //! x ?? fallback();
 //! x ||= init();

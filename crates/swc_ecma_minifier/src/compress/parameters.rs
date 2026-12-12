@@ -1,9 +1,9 @@
-//! Drops unused or unpassed trailing function parameters (`iife_params`,
-//! `keep_fargs: false`).
+//! Drops unused or unpassed function parameters (`iife_params`,
+//! `keep_fargs: false`) and unused pure call arguments (`side_effects`).
 //!
-//! For IIFEs, unused trailing parameters and unpassed parameters (replacing
-//! reads with `void 0` when shorter) are removed. Other functions keep their
-//! parameters unless `keep_fargs` is disabled.
+//! For IIFEs, unused trailing and middle parameters and unpassed parameters
+//! (replacing reads with `void 0` when shorter) are removed. Other functions
+//! keep their parameters unless `keep_fargs` is disabled.
 //!
 //! ```js
 //! // Before
