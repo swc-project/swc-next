@@ -71,6 +71,62 @@ struct Read {
 }
 
 impl Inline {
+    /// Registers `cloned` as an additional read of the same parameter when a
+    /// rewrite duplicates `original`.
+    pub(super) fn record_cloned_read(&mut self, original: NodeId, cloned: NodeId) {
+        if let Some((&binding, &Some(orig))) = self
+            .reads
+            .iter()
+            .find(|&(_, read)| read.is_some_and(|r| r.node == original))
+        {
+            self.reads.remove(&binding);
+            self.pairs.insert(
+                binding,
+                (
+                    orig,
+                    Read {
+                        node: cloned,
+                        nested: orig.nested,
+                    },
+                ),
+            );
+            return;
+        }
+        if let Some((&binding, &(r1, r2))) = self
+            .pairs
+            .iter()
+            .find(|&(_, &(r1, r2))| r1.node == original || r2.node == original)
+        {
+            let nested = if r1.node == original {
+                r1.nested
+            } else {
+                r2.nested
+            };
+            self.pairs.remove(&binding);
+            self.many.insert(
+                binding,
+                vec![
+                    r1,
+                    r2,
+                    Read {
+                        node: cloned,
+                        nested,
+                    },
+                ],
+            );
+            return;
+        }
+        for reads in self.many.values_mut() {
+            if let Some(&orig) = reads.iter().find(|r| r.node == original) {
+                reads.push(Read {
+                    node: cloned,
+                    nested: orig.nested,
+                });
+                return;
+            }
+        }
+    }
+
     /// Finds the parameters of function expressions and arrow functions,
     /// and of the function declarations that `reduce_funcs` can move.
     pub(super) fn build(
@@ -108,7 +164,7 @@ impl Inline {
             if let NodeKindData::CallExpression(call) = ast.kind_data(node) {
                 let callee = skip_parentheses(ast, call.callee(ast));
                 candidates.push(callee.node_id());
-                if !call.optional(ast) && inlinable(ast, callee).is_some() {
+                if !call.optional(ast) && inlinable_body(ast, callee).is_some() {
                     transparent.insert(callee.node_id());
                 }
             }
@@ -140,23 +196,14 @@ impl Inline {
                     {
                         continue;
                     }
-                    let body = function.body(ast);
-                    if body.body(ast).is_empty() {
-                        continue;
-                    }
-                    (function.params(ast), Some(body))
+                    (function.params(ast), Some(function.body(ast)))
                 }
                 NodeKindData::ArrowFunctionExpression(arrow) => {
                     if arrow.r#async(ast) {
                         continue;
                     }
                     let body = match ast.arrow_function_body_data(arrow.body(ast)) {
-                        ArrowFunctionBodyData::FunctionBody(body) => {
-                            if body.body(ast).is_empty() {
-                                continue;
-                            }
-                            Some(body)
-                        }
+                        ArrowFunctionBodyData::FunctionBody(body) => Some(body),
                         ArrowFunctionBodyData::Expr(_) => None,
                     };
                     (arrow.params(ast), body)
@@ -192,7 +239,7 @@ impl Inline {
                     continue;
                 };
                 if let Some(body) = body_to_check.take()
-                    && !may_return_only_value(ast, body)
+                    && !may_inline_body(ast, body)
                 {
                     break;
                 }
@@ -353,12 +400,71 @@ fn read_nesting(
     None
 }
 
-/// Whether `body` could compress into a single `return <expr>;` statement.
-/// Rejects bodies without a value-returning `return` statement or with a
-/// top-level statement before any value-returning statement that compression
-/// never eliminates or merges into a return expression.
-fn may_return_only_value(ast: &Ast<'_>, body: FunctionBody) -> bool {
-    block_may_return_only_value(ast, body.body(ast))
+/// Whether `body` could compress into a single `return <expr>;`, a single
+/// expression statement, or an empty body.
+fn may_inline_body(ast: &Ast<'_>, body: FunctionBody) -> bool {
+    if !body.directives(ast).is_empty() {
+        return false;
+    }
+    let statements = body.body(ast);
+    statements.is_empty()
+        || block_may_return_only_value(ast, statements)
+        || block_may_collapse_to_void(ast, statements)
+}
+
+fn block_may_collapse_to_void(ast: &Ast<'_>, statements: SubRange<Stmt>) -> bool {
+    for id in statements.iter() {
+        match ast.stmt_data(ast.get_node_in_sub_range(id)) {
+            StmtData::BlockStatement(block) => {
+                if !block_may_collapse_to_void(ast, block.body(ast)) {
+                    return false;
+                }
+            }
+            StmtData::IfStatement(if_stmt) => {
+                if !stmt_may_collapse_to_void(ast, if_stmt.consequent(ast))
+                    || if_stmt
+                        .alternate(ast)
+                        .is_some_and(|alt| !stmt_may_collapse_to_void(ast, alt))
+                {
+                    return false;
+                }
+            }
+            StmtData::SwitchStatement(sw) => {
+                if sw.cases(ast).iter().any(|id| {
+                    !block_may_collapse_to_void(ast, ast.get_node_in_sub_range(id).consequent(ast))
+                }) {
+                    return false;
+                }
+            }
+            StmtData::ExpressionStatement(_)
+            | StmtData::EmptyStatement(_)
+            | StmtData::ReturnStatement(_)
+            | StmtData::BreakStatement(_)
+            | StmtData::Declaration(_) => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn stmt_may_collapse_to_void(ast: &Ast<'_>, statement: Stmt) -> bool {
+    match ast.stmt_data(statement) {
+        StmtData::BlockStatement(block) => block_may_collapse_to_void(ast, block.body(ast)),
+        StmtData::IfStatement(if_stmt) => {
+            stmt_may_collapse_to_void(ast, if_stmt.consequent(ast))
+                && if_stmt
+                    .alternate(ast)
+                    .is_none_or(|alt| stmt_may_collapse_to_void(ast, alt))
+        }
+        StmtData::SwitchStatement(sw) => sw.cases(ast).iter().all(|id| {
+            block_may_collapse_to_void(ast, ast.get_node_in_sub_range(id).consequent(ast))
+        }),
+        StmtData::ExpressionStatement(_)
+        | StmtData::EmptyStatement(_)
+        | StmtData::ReturnStatement(_)
+        | StmtData::BreakStatement(_) => true,
+        _ => false,
+    }
 }
 
 fn block_may_return_only_value(ast: &Ast<'_>, statements: SubRange<Stmt>) -> bool {
@@ -394,8 +500,14 @@ fn block_may_return_only_value(ast: &Ast<'_>, statements: SubRange<Stmt>) -> boo
                     return true;
                 }
             }
+            StmtData::SwitchStatement(sw) => {
+                if sw.cases(ast).iter().any(|id| {
+                    block_may_return_only_value(ast, ast.get_node_in_sub_range(id).consequent(ast))
+                }) {
+                    return true;
+                }
+            }
             StmtData::TryStatement(_)
-            | StmtData::SwitchStatement(_)
             | StmtData::ThrowStatement(_)
             | StmtData::WithStatement(_)
             | StmtData::LabeledStatement(_)
@@ -423,7 +535,71 @@ fn contains_return_value(ast: &Ast<'_>, statement: Stmt) -> bool {
         StmtData::DoWhileStatement(stmt) => contains_return_value(ast, stmt.body(ast)),
         StmtData::ForStatement(stmt) => contains_return_value(ast, stmt.body(ast)),
         StmtData::WhileStatement(stmt) => contains_return_value(ast, stmt.body(ast)),
+        StmtData::SwitchStatement(sw) => sw.cases(ast).iter().any(|id| {
+            ast.get_node_in_sub_range(id)
+                .consequent(ast)
+                .iter()
+                .any(|stmt_id| contains_return_value(ast, ast.get_node_in_sub_range(stmt_id)))
+        }),
         _ => false,
+    }
+}
+
+/// Outcome of a single-step inlinable function body.
+enum InlinedBody {
+    /// Body evaluates and returns `expr`.
+    Value(Expr),
+    /// Body evaluates `expr` and implicitly returns `undefined`.
+    VoidExpr(Expr),
+    /// Body does nothing and returns `undefined`.
+    Empty,
+}
+
+fn body_outcome(ast: &Ast<'_>, body: FunctionBody) -> Option<InlinedBody> {
+    if !body.directives(ast).is_empty() {
+        return None;
+    }
+    let statements = body.body(ast);
+    match statements.len() {
+        0 => Some(InlinedBody::Empty),
+        1 => match ast.stmt_data(statements.get_node(ast, 0)?) {
+            StmtData::ReturnStatement(statement) => match statement.argument(ast) {
+                Some(expr) => Some(InlinedBody::Value(expr)),
+                None => Some(InlinedBody::Empty),
+            },
+            StmtData::ExpressionStatement(statement) => {
+                Some(InlinedBody::VoidExpr(statement.expression(ast)))
+            }
+            StmtData::EmptyStatement(_) => Some(InlinedBody::Empty),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The parameters and body outcome of a callee that `inline_call` can inline,
+/// including void-returning single-expression and empty bodies.
+fn inlinable_body(ast: &Ast<'_>, callee: Expr) -> Option<(FormalParameters, InlinedBody)> {
+    match ast.expr_data(callee) {
+        ExprData::Function(function)
+            if function.id(ast).is_none() && !function.generator(ast) && !function.r#async(ast) =>
+        {
+            let body = body_outcome(ast, function.body(ast))?;
+            if uses_function_context(ast, function) {
+                return None;
+            }
+            Some((function.params(ast), body))
+        }
+        ExprData::ArrowFunctionExpression(arrow) if !arrow.r#async(ast) => {
+            let body = match ast.arrow_function_body_data(arrow.body(ast)) {
+                ArrowFunctionBodyData::Expr(value) => InlinedBody::Value(value),
+                ArrowFunctionBodyData::FunctionBody(body) => body_outcome(ast, body)?,
+            };
+            let mut finder = Names { ast, found: false };
+            callee.visit_with(&mut finder);
+            (!finder.found).then_some((arrow.params(ast), body))
+        }
+        _ => None,
     }
 }
 
@@ -519,9 +695,15 @@ pub(super) fn uses_function_context(ast: &Ast<'_>, function: Function) -> bool {
 }
 
 impl Compressor {
-    /// Replaces a call of a function that only returns a value with the
-    /// value, with each parameter read replaced with its argument.
-    pub(super) fn inline_call(&mut self, ast: &mut Ast<'_>, call: CallExpression) -> Option<Expr> {
+    /// Replaces a call of a function that only returns a value, executes a
+    /// single expression, or has an empty body with the corresponding
+    /// expression, replacing each parameter read with its argument.
+    pub(super) fn inline_call(
+        &mut self,
+        ast: &mut Ast<'_>,
+        call: CallExpression,
+        unused: bool,
+    ) -> Option<Expr> {
         if call.optional(ast) {
             return None;
         }
@@ -534,19 +716,44 @@ impl Compressor {
         {
             return None;
         }
-        let (params, value) = inlinable(ast, callee)?;
+        let (params, body) = inlinable_body(ast, callee)?;
         if params.rest(ast).is_some() {
+            return None;
+        }
+        // Keep `/* @__PURE__ */` calls intact when their result is unused or
+        // void so `drop_value` can eliminate the call and its body together.
+        if (unused || !matches!(body, InlinedBody::Value(_)))
+            && (super::effects::pure_arguments(ast, Expr::CallExpression(call)).is_some()
+                || self.candidates.pure_calls.contains(call.node_id()))
+        {
             return None;
         }
         let items = params.items(ast);
         let arguments = call.arguments(ast);
         let is_arrow = matches!(ast.expr_data(callee), ExprData::ArrowFunctionExpression(_));
-        let wrapper_savings: isize =
-            if is_arrow || (self.options.arrows && self.options.target >= 2015) {
-                6
-            } else {
-                20
-            };
+        let arrow_like = is_arrow || (self.options.arrows && self.options.target >= 2015);
+        let wrapper_savings: isize = match body {
+            InlinedBody::Value(_) => {
+                if arrow_like {
+                    6
+                } else {
+                    20
+                }
+            }
+            InlinedBody::VoidExpr(_) | InlinedBody::Empty => {
+                if unused && self.options.side_effects {
+                    if arrow_like { 8 } else { 14 }
+                } else if arrow_like {
+                    2
+                } else {
+                    8
+                }
+            }
+        };
+        let value_expr = match body {
+            InlinedBody::Value(expr) | InlinedBody::VoidExpr(expr) => Some(expr),
+            InlinedBody::Empty => None,
+        };
         let mut extra_cost: isize = 0;
         let mut planned: Vec<(SurvivingReads, Option<Expr>)> = Vec::new();
         for index in 0..items.len().max(arguments.len()) {
@@ -567,6 +774,9 @@ impl Compressor {
             };
             let (binding, reads) = self.parameter_reads(ast, item)?;
             let slice = reads.as_slice();
+            if value_expr.is_none() && !slice.is_empty() {
+                return None;
+            }
             match (argument, slice) {
                 (None, []) => {}
                 (Some(argument), []) => {
@@ -578,6 +788,7 @@ impl Compressor {
                     planned.push((reads, None));
                 }
                 (Some(argument), &[read]) => {
+                    let value = value_expr?;
                     if read.nested && !is_constant(ast, argument) && runs_later_in(ast, value, read)
                         || !self.is_movable_argument(ast, argument)
                     {
@@ -593,6 +804,7 @@ impl Compressor {
                     planned.push((reads, None));
                 }
                 (Some(argument), many) => {
+                    let value = value_expr?;
                     if !self.is_movable_argument(ast, argument) {
                         return None;
                     }
@@ -615,6 +827,9 @@ impl Compressor {
         if extra_cost > wrapper_savings {
             return None;
         }
+        let Some(value) = value_expr else {
+            return Some(undefined(ast, ast.span(call.node_id())));
+        };
         // A value that moves out of its function must not give
         // `collapse_vars` a read that only a second pass would take.
         let mut finder = Blocked {
@@ -626,32 +841,53 @@ impl Compressor {
         if finder.found {
             return None;
         }
-        if planned.is_empty() {
-            return Some(value);
-        }
-        let mut replacements = FxHashMap::default();
-        for (reads, argument) in planned {
-            for (index, &read) in reads.as_slice().iter().enumerate() {
-                let expr = match argument {
-                    None => undefined(ast, ast.span(read.node)),
-                    Some(argument) if index == 0 => argument,
-                    Some(argument) => self.clone_movable(ast, argument, ast.span(read.node)),
-                };
-                replacements.insert(read.node, expr);
+        let substituted = if planned.is_empty() {
+            value
+        } else {
+            let mut replacements = FxHashMap::default();
+            for (reads, argument) in planned {
+                for (index, &read) in reads.as_slice().iter().enumerate() {
+                    let expr = match argument {
+                        None => undefined(ast, ast.span(read.node)),
+                        Some(argument) if index == 0 => argument,
+                        Some(argument) => self.clone_movable(ast, argument, ast.span(read.node)),
+                    };
+                    replacements.insert(read.node, expr);
+                }
             }
-        }
-        let mut substitute = Substitute {
-            compressor: self,
-            replacements,
-            changed: Vec::new(),
+            let mut substitute = Substitute {
+                compressor: self,
+                replacements,
+                changed: Vec::new(),
+            };
+            let mut ctx = TraverseMutCtx::new(ast, ());
+            match value.traverse_mut_with(&mut substitute, &mut ctx) {
+                TraverseAction::ReplaceSkip(new)
+                | TraverseAction::ReplaceContinue(new)
+                | TraverseAction::ReplaceStop(new) => new,
+                _ => value,
+            }
         };
-        let mut ctx = TraverseMutCtx::new(ast, ());
-        Some(match value.traverse_mut_with(&mut substitute, &mut ctx) {
-            TraverseAction::ReplaceSkip(new)
-            | TraverseAction::ReplaceContinue(new)
-            | TraverseAction::ReplaceStop(new) => new,
-            _ => value,
-        })
+        match body {
+            InlinedBody::Value(_) => Some(substituted),
+            InlinedBody::VoidExpr(_) => {
+                let span = ast.span(call.node_id());
+                let inner = if self.options.side_effects {
+                    match self.drop_value(ast, substituted) {
+                        Some(kept) => kept,
+                        None => return Some(undefined(ast, span)),
+                    }
+                } else {
+                    substituted
+                };
+                Some(Expr::UnaryExpression(ast.unary_expression(
+                    span,
+                    inner,
+                    UnaryOperator::Void,
+                )))
+            }
+            InlinedBody::Empty => unreachable!(),
+        }
     }
 
     /// The surviving reads of a parameter after traversal rewrites, along with

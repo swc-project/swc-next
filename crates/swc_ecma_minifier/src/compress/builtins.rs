@@ -33,7 +33,7 @@ use swc_next_ecma_ast::{
 use super::{
     Compressor,
     booleans::Context,
-    calls, dead_code,
+    calls, dead_code, quoted_length,
     types::{PrimitiveType, primitive_type},
     unbound_value,
     value::{self, Value, skip_parentheses},
@@ -66,7 +66,7 @@ const MAX_SAFE_INTEGER: f64 = MAX_SAFE_INTEGER_U64 as f64;
 /// calls can be shortened.
 const BOOLEAN: usize = 24;
 pub(super) const NUMBER: usize = 25;
-const STRING: usize = 26;
+pub(super) const STRING: usize = 26;
 
 /// Global numeric functions that are not constructors (`new` is never dropped).
 const IS_NAN: usize = 27;
@@ -210,8 +210,17 @@ impl Compressor {
             }
             return None;
         }
-        if index == REGEXP && !regexp_arguments(ast, new) {
-            return None;
+        if index == REGEXP {
+            if self.options.evaluate
+                && new.type_arguments(ast).is_none()
+                && let Some(regex) =
+                    self.fold_regexp_literal(ast, node.span(ast), new.arguments(ast), true)
+            {
+                return Some(regex);
+            }
+            if !regexp_arguments(ast, new) {
+                return None;
+            }
         }
         let span = node.span(ast);
         let arguments = new.arguments(ast);
@@ -247,6 +256,9 @@ impl Compressor {
             b"Boolean" => self.shorten_boolean_call(ast, span, arguments, context),
             b"Number" => self.shorten_number_call(ast, span, arguments),
             b"String" => self.shorten_string_call(ast, span, arguments),
+            b"RegExp" if self.options.evaluate => {
+                self.fold_regexp_literal(ast, span, arguments, false)
+            }
             b"isNaN" if self.options.evaluate => self.fold_is_nan(ast, span, arguments),
             b"isFinite" if self.options.evaluate => self.fold_is_finite(ast, span, arguments),
             b"parseInt" if self.options.evaluate => self.fold_parse_int(ast, span, arguments),
@@ -598,6 +610,498 @@ impl Compressor {
         self.value_expr(ast, span, Value::Number(parsed))
     }
 
+    fn fold_regexp_literal(
+        &self,
+        ast: &mut Ast<'_>,
+        span: Span,
+        arguments: SubRange<Argument>,
+        is_new: bool,
+    ) -> Option<Expr> {
+        if arguments.len() > 2 {
+            return None;
+        }
+        let mut iter = arguments.iter();
+        let mut orig_cost = if is_new {
+            "new RegExp()".len()
+        } else {
+            "RegExp()".len()
+        };
+        let pattern = match iter.next() {
+            None => "",
+            Some(id) => {
+                let ArgumentData::Expr(expr) = ast.argument_data(ast.get_node_in_sub_range(id))
+                else {
+                    return None;
+                };
+                match Value::of(ast, expr)? {
+                    Value::Undefined => {
+                        orig_cost += "void 0".len();
+                        ""
+                    }
+                    Value::String(text) => {
+                        orig_cost += quoted_length(text);
+                        text.as_str()?
+                    }
+                    _ => return None,
+                }
+            }
+        };
+        let flags = match iter.next() {
+            None => "",
+            Some(id) => {
+                let ArgumentData::Expr(expr) = ast.argument_data(ast.get_node_in_sub_range(id))
+                else {
+                    return None;
+                };
+                orig_cost += 1; // comma
+                match Value::of(ast, expr)? {
+                    Value::Undefined => {
+                        orig_cost += "void 0".len();
+                        ""
+                    }
+                    Value::String(text) => {
+                        orig_cost += quoted_length(text);
+                        text.as_str()?
+                    }
+                    _ => return None,
+                }
+            }
+        };
+        if !valid_regexp_flags(flags, self.options.target) {
+            return None;
+        }
+        let escaped = validate_and_escape_regexp(pattern)?;
+        let literal_len = 2 + escaped.len() + flags.len();
+        if literal_len > orig_cost {
+            return None;
+        }
+        let pat = ast.add_utf8(&escaped);
+        let flg = ast.add_utf8(flags);
+        Some(ast.expr_reg_exp_literal(span, pat, flg))
+    }
+}
+
+/// Validates `RegExp` flags for uniqueness and ECMAScript target support.
+/// Excludes `u` and `v` modes, which enforce stricter Unicode pattern syntax.
+fn valid_regexp_flags(flags: &str, target: u16) -> bool {
+    let mut seen = 0u32;
+    for b in flags.bytes() {
+        let bit = match b {
+            b'g' => 1 << 0,
+            b'i' => 1 << 1,
+            b'm' => 1 << 2,
+            b'y' if target >= 2015 => 1 << 3,
+            b's' if target >= 2018 => 1 << 4,
+            b'd' if target >= 2022 => 1 << 5,
+            _ => return false,
+        };
+        if seen & bit != 0 {
+            return false;
+        }
+        seen |= bit;
+    }
+    true
+}
+
+/// Strictly validates an ES5 regular expression pattern and escapes `/` and
+/// line terminators for emission as a `RegExpLiteral`.
+///
+/// Rejects Annex B quirks, ES2018+ lookbehinds/named groups/Unicode property
+/// escapes, and ambiguous octal escapes so a runtime `SyntaxError` is never
+/// turned into a parse-time error.
+fn validate_and_escape_regexp(pattern: &str) -> Option<String> {
+    if pattern.is_empty() {
+        return Some("(?:)".to_owned());
+    }
+    let mut parser = RegExpValidator {
+        src: pattern,
+        bytes: pattern.as_bytes(),
+        pos: 0,
+        out: String::with_capacity(pattern.len()),
+        captures: 0,
+        max_backref: 0,
+        depth: 0,
+    };
+    parser.parse_disjunction()?;
+    if parser.pos != parser.bytes.len() || parser.max_backref > parser.captures {
+        return None;
+    }
+    Some(parser.out)
+}
+
+struct RegExpValidator<'a> {
+    src: &'a str,
+    bytes: &'a [u8],
+    pos: usize,
+    out: String,
+    captures: u32,
+    max_backref: u32,
+    depth: u32,
+}
+
+impl<'a> RegExpValidator<'a> {
+    fn peek(&self) -> Option<u8> {
+        self.bytes.get(self.pos).copied()
+    }
+
+    fn parse_disjunction(&mut self) -> Option<()> {
+        if self.depth >= 64 {
+            return None;
+        }
+        self.depth += 1;
+        self.parse_alternative()?;
+        while self.peek() == Some(b'|') {
+            self.pos += 1;
+            self.out.push('|');
+            self.parse_alternative()?;
+        }
+        self.depth -= 1;
+        Some(())
+    }
+
+    fn parse_alternative(&mut self) -> Option<()> {
+        while let Some(b) = self.peek() {
+            if matches!(b, b'|' | b')') {
+                break;
+            }
+            self.parse_term()?;
+        }
+        Some(())
+    }
+
+    fn parse_term(&mut self) -> Option<()> {
+        match self.peek()? {
+            b'^' | b'$' => {
+                self.out.push(self.bytes[self.pos] as char);
+                self.pos += 1;
+                Some(())
+            }
+            b'\\' => {
+                if matches!(self.bytes.get(self.pos + 1), Some(b'b' | b'B')) {
+                    self.out.push('\\');
+                    self.out.push(self.bytes[self.pos + 1] as char);
+                    self.pos += 2;
+                    return Some(());
+                }
+                self.parse_atom_escape()?;
+                self.parse_optional_quantifier()
+            }
+            b'(' => {
+                self.pos += 1;
+                self.out.push('(');
+                let is_assertion = if self.peek() == Some(b'?') {
+                    self.pos += 1;
+                    self.out.push('?');
+                    match self.peek()? {
+                        b':' => {
+                            self.pos += 1;
+                            self.out.push(':');
+                            false
+                        }
+                        b'=' | b'!' => {
+                            self.out.push(self.bytes[self.pos] as char);
+                            self.pos += 1;
+                            true
+                        }
+                        _ => return None,
+                    }
+                } else {
+                    self.captures += 1;
+                    false
+                };
+                self.parse_disjunction()?;
+                if self.peek() != Some(b')') {
+                    return None;
+                }
+                self.pos += 1;
+                self.out.push(')');
+                if is_assertion {
+                    Some(())
+                } else {
+                    self.parse_optional_quantifier()
+                }
+            }
+            b'[' => {
+                self.parse_char_class()?;
+                self.parse_optional_quantifier()
+            }
+            b'.' => {
+                self.pos += 1;
+                self.out.push('.');
+                self.parse_optional_quantifier()
+            }
+            b'*' | b'+' | b'?' | b'{' | b'}' | b']' => None,
+            b'/' => {
+                self.pos += 1;
+                self.out.push_str("\\/");
+                self.parse_optional_quantifier()
+            }
+            _ => {
+                self.push_char()?;
+                self.parse_optional_quantifier()
+            }
+        }
+    }
+
+    fn parse_optional_quantifier(&mut self) -> Option<()> {
+        match self.peek() {
+            Some(b'*' | b'+' | b'?') => {
+                self.out.push(self.bytes[self.pos] as char);
+                self.pos += 1;
+            }
+            Some(b'{') => {
+                self.pos += 1;
+                self.out.push('{');
+                let min = self.parse_decimal()?;
+                if self.peek() == Some(b',') {
+                    self.pos += 1;
+                    self.out.push(',');
+                    if self.peek().is_some_and(|b| b.is_ascii_digit()) {
+                        let max = self.parse_decimal()?;
+                        if max < min {
+                            return None;
+                        }
+                    }
+                }
+                if self.peek() != Some(b'}') {
+                    return None;
+                }
+                self.pos += 1;
+                self.out.push('}');
+            }
+            _ => return Some(()),
+        }
+        if self.peek() == Some(b'?') {
+            self.pos += 1;
+            self.out.push('?');
+        }
+        // Reject stacked quantifiers like `a++` or `a*?+`.
+        if matches!(self.peek(), Some(b'*' | b'+' | b'?' | b'{')) {
+            return None;
+        }
+        Some(())
+    }
+
+    fn parse_decimal(&mut self) -> Option<u64> {
+        let start = self.pos;
+        let mut value: u64 = 0;
+        while let Some(b) = self.peek() {
+            if !b.is_ascii_digit() {
+                break;
+            }
+            self.pos += 1;
+            self.out.push(b as char);
+            value = value.checked_mul(10)?.checked_add(u64::from(b - b'0'))?;
+        }
+        (self.pos > start).then_some(value)
+    }
+
+    fn parse_atom_escape(&mut self) -> Option<()> {
+        self.pos += 1; // consume '\'
+        let next = self.peek()?;
+        match next {
+            b'd' | b'D' | b's' | b'S' | b'w' | b'W' | b'f' | b'n' | b'r' | b't' | b'v' | b'^'
+            | b'$' | b'\\' | b'.' | b'*' | b'+' | b'?' | b'(' | b')' | b'[' | b']' | b'{'
+            | b'}' | b'|' | b'/' => {
+                self.pos += 1;
+                self.out.push('\\');
+                self.out.push(next as char);
+                Some(())
+            }
+            b'0' => {
+                if self.bytes.get(self.pos + 1).is_some_and(u8::is_ascii_digit) {
+                    return None;
+                }
+                self.pos += 1;
+                self.out.push_str("\\0");
+                Some(())
+            }
+            b'1'..=b'9' => {
+                if self.bytes.get(self.pos + 1).is_some_and(u8::is_ascii_digit) {
+                    return None;
+                }
+                self.pos += 1;
+                self.out.push('\\');
+                self.out.push(next as char);
+                self.max_backref = self.max_backref.max(u32::from(next - b'0'));
+                Some(())
+            }
+            b'c' => {
+                let ctrl = *self.bytes.get(self.pos + 1)?;
+                if !ctrl.is_ascii_alphabetic() {
+                    return None;
+                }
+                self.pos += 2;
+                self.out.push_str("\\c");
+                self.out.push(ctrl as char);
+                Some(())
+            }
+            b'x' => self.parse_hex_escape(2, 'x').map(|_| ()),
+            b'u' => self.parse_hex_escape(4, 'u').map(|_| ()),
+            _ => None,
+        }
+    }
+
+    fn parse_hex_escape(&mut self, digits: usize, prefix: char) -> Option<u32> {
+        let start = self.pos + 1;
+        let end = start + digits;
+        let slice = self.bytes.get(start..end)?;
+        let mut value = 0u32;
+        for &b in slice {
+            let d = match b {
+                b'0'..=b'9' => u32::from(b - b'0'),
+                b'a'..=b'f' => u32::from(b - b'a' + 10),
+                b'A'..=b'F' => u32::from(b - b'A' + 10),
+                _ => return None,
+            };
+            value = (value << 4) | d;
+        }
+        self.pos = end;
+        self.out.push('\\');
+        self.out.push(prefix);
+        self.out.push_str(std::str::from_utf8(slice).ok()?);
+        Some(value)
+    }
+
+    fn parse_char_class(&mut self) -> Option<()> {
+        self.pos += 1; // consume '['
+        self.out.push('[');
+        if self.peek() == Some(b'^') {
+            self.pos += 1;
+            self.out.push('^');
+        }
+        // Track whether the previous item was a single code unit that can start
+        // a range `a-b`, or a shorthand class (`\d`, `\s`, `\w`, etc.).
+        enum Prev {
+            None,
+            Char(u32),
+            Class,
+        }
+        let mut prev = Prev::None;
+        while let Some(b) = self.peek() {
+            if b == b']' {
+                self.pos += 1;
+                self.out.push(']');
+                return Some(());
+            }
+            if b == b'-'
+                && !matches!(prev, Prev::None)
+                && self.bytes.get(self.pos + 1) != Some(&b']')
+            {
+                let Prev::Char(lo) = prev else {
+                    return None;
+                };
+                self.pos += 1;
+                self.out.push('-');
+                let hi = self.parse_class_atom()?.ok()?;
+                if lo > hi {
+                    return None;
+                }
+                prev = Prev::None;
+                continue;
+            }
+            prev = match self.parse_class_atom()? {
+                Ok(ch) => Prev::Char(ch),
+                Err(()) => Prev::Class,
+            };
+        }
+        None
+    }
+
+    /// Parses one atom inside `[...]`. Returns `Ok(code_unit)` for a single
+    /// character or `Err(())` for a shorthand character class (`\d`, `\s`, `\w`).
+    fn parse_class_atom(&mut self) -> Option<Result<u32, ()>> {
+        if self.peek()? == b'\\' {
+            self.pos += 1;
+            let next = self.peek()?;
+            return match next {
+                b'd' | b'D' | b's' | b'S' | b'w' | b'W' => {
+                    self.pos += 1;
+                    self.out.push('\\');
+                    self.out.push(next as char);
+                    Some(Err(()))
+                }
+                b'b' => {
+                    self.pos += 1;
+                    self.out.push_str("\\b");
+                    Some(Ok(0x08))
+                }
+                b'f' => {
+                    self.pos += 1;
+                    self.out.push_str("\\f");
+                    Some(Ok(0x0C))
+                }
+                b'n' => {
+                    self.pos += 1;
+                    self.out.push_str("\\n");
+                    Some(Ok(0x0A))
+                }
+                b'r' => {
+                    self.pos += 1;
+                    self.out.push_str("\\r");
+                    Some(Ok(0x0D))
+                }
+                b't' => {
+                    self.pos += 1;
+                    self.out.push_str("\\t");
+                    Some(Ok(0x09))
+                }
+                b'v' => {
+                    self.pos += 1;
+                    self.out.push_str("\\v");
+                    Some(Ok(0x0B))
+                }
+                b'0' => {
+                    if self.bytes.get(self.pos + 1).is_some_and(u8::is_ascii_digit) {
+                        return None;
+                    }
+                    self.pos += 1;
+                    self.out.push_str("\\0");
+                    Some(Ok(0))
+                }
+                b'c' => {
+                    let ctrl = *self.bytes.get(self.pos + 1)?;
+                    if !ctrl.is_ascii_alphabetic() {
+                        return None;
+                    }
+                    self.pos += 2;
+                    self.out.push_str("\\c");
+                    self.out.push(ctrl as char);
+                    Some(Ok(u32::from(ctrl % 32)))
+                }
+                b'x' => self.parse_hex_escape(2, 'x').map(Ok),
+                b'u' => self.parse_hex_escape(4, 'u').map(Ok),
+                b'^' | b'$' | b'\\' | b'.' | b'*' | b'+' | b'?' | b'(' | b')' | b'[' | b']'
+                | b'{' | b'}' | b'|' | b'/' | b'-' => {
+                    self.pos += 1;
+                    self.out.push('\\');
+                    self.out.push(next as char);
+                    Some(Ok(u32::from(next)))
+                }
+                _ => None,
+            };
+        }
+        let ch = self.push_char()?;
+        // Non-BMP code points span two UTF-16 code units in non-unicode mode.
+        if ch as u32 > 0xFFFF {
+            return None;
+        }
+        Some(Ok(ch as u32))
+    }
+
+    fn push_char(&mut self) -> Option<char> {
+        let rest = self.src.get(self.pos..)?;
+        let ch = rest.chars().next()?;
+        self.pos += ch.len_utf8();
+        match ch {
+            '\n' => self.out.push_str("\\n"),
+            '\r' => self.out.push_str("\\r"),
+            '\u{2028}' => self.out.push_str("\\u2028"),
+            '\u{2029}' => self.out.push_str("\\u2029"),
+            _ => self.out.push(ch),
+        }
+        Some(ch)
+    }
 }
 
 /// Whether `arguments` produces a fresh empty object when passed to `Object(...)`
@@ -1482,6 +1986,135 @@ mod tests {
         assert_eq!(
             minify("function f(parseInt){return parseInt('10')}"),
             "function f(parseInt){return parseInt(\"10\")}"
+        );
+    }
+
+    #[test]
+    fn regexp_literals() {
+        let es5 = CompressOptions {
+            target: 5,
+            ..CompressOptions::default()
+        };
+        let es2022 = CompressOptions {
+            target: 2022,
+            ..CompressOptions::default()
+        };
+
+        assert_eq!(
+            minify("function f(){return new RegExp('foo','g')}"),
+            "function f(){return/foo/g}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('foo','gi')}"),
+            "function f(){return/foo/gi}"
+        );
+
+        assert_eq!(
+            minify("function f(){return new RegExp()}"),
+            "function f(){return/(?:)/}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('')}"),
+            "function f(){return/(?:)/}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('a/b','i')}"),
+            "function f(){return/a\\/b/i}"
+        );
+
+        assert_eq!(
+            minify(r"function f(){return RegExp('a\\\\/b')}"),
+            r"function f(){return/a\\\/b/}"
+        );
+
+        assert_eq!(
+            minify(r"function f(){return RegExp('a\\/b')}"),
+            r"function f(){return/a\/b/}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('a[a/b]c')}"),
+            "function f(){return/a[a/b]c/}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('a\\nb')}"),
+            "function f(){return/a\\nb/}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('(a)\\\\1')}"),
+            "function f(){return/(a)\\1/}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('a\\\\1')}"),
+            "function f(){return RegExp(\"a\\\\1\")}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('(?<=a)')}"),
+            "function f(){return RegExp(\"(?<=a)\")}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('[')}"),
+            "function f(){return RegExp(\"[\")}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('a','gg')}"),
+            "function f(){return RegExp(\"a\",\"gg\")}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('a','u')}"),
+            "function f(){return RegExp(\"a\",\"u\")}"
+        );
+
+        assert_eq!(
+            minify_with(
+                "function f(){return RegExp('a','s')}",
+                SourceType::Module,
+                es5.clone()
+            ),
+            "function f(){return RegExp(\"a\",\"s\")}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('a','s')}"),
+            "function f(){return/a/s}"
+        );
+
+        assert_eq!(
+            minify_with(
+                "function f(){return RegExp('a','d')}",
+                SourceType::Module,
+                es2022
+            ),
+            "function f(){return/a/d}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('a','d')}"),
+            "function f(){return RegExp(\"a\",\"d\")}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('a/b/c/d/e/f/g/h/i/j')}"),
+            "function f(){return RegExp(\"a/b/c/d/e/f/g/h/i/j\")}"
+        );
+
+        assert_eq!(
+            minify_with(
+                "function f(){return new RegExp('a','g')}",
+                SourceType::Module,
+                no_pristine()
+            ),
+            "function f(){return new RegExp(\"a\",\"g\")}"
         );
     }
 }
