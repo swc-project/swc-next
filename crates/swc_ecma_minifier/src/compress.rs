@@ -3487,6 +3487,14 @@ impl Compressor {
                     right_val,
                 );
             }
+            if matches!(
+                operator,
+                BinaryOperator::BitwiseOr | BinaryOperator::BitwiseXor | BinaryOperator::BitwiseAnd
+            ) {
+                return fold_redundant_int32(
+                    ast, operator, left_expr, right_expr, left_val, right_val,
+                );
+            }
             return None;
         }
         match operator {
@@ -3511,6 +3519,15 @@ impl Compressor {
                     None,
                     Some(right_val),
                 )
+            }
+            BinaryOperator::BitwiseOr
+            | BinaryOperator::BitwiseXor
+            | BinaryOperator::BitwiseAnd
+            | BinaryOperator::LeftShift
+            | BinaryOperator::RightShift => {
+                let right_expr = binary.right(ast);
+                let right_val = Value::of(ast, right_expr)?;
+                fold_redundant_int32(ast, operator, left_expr, right_expr, None, Some(right_val))
             }
             _ => None,
         }
@@ -5497,6 +5514,11 @@ impl Compressor {
                 {
                     return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
                 }
+                if self.options.comparisons
+                    && let Some(replacement) = fold_bool_comparison(ast, binary)
+                {
+                    return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
+                }
                 None
             }
             ExprData::AssignmentExpression(assignment) => {
@@ -6547,6 +6569,13 @@ impl Compressor {
         }
         self.logical_assignment(ast, logical)
             .or_else(|| {
+                (self.options.booleans || self.options.conditionals)
+                    .then(|| {
+                        self.compress_duplicate_logical(ast, node, logical, reference_position)
+                    })
+                    .flatten()
+            })
+            .or_else(|| {
                 self.options
                     .comparisons
                     .then(|| self.compress_nullish_check(ast, logical))
@@ -6597,7 +6626,51 @@ impl Compressor {
         {
             return self.value_expr(ast, span, value);
         }
-        self.fold_partial_template(ast, span, template)
+        if let Some(folded) = self.fold_partial_template(ast, span, template) {
+            return Some(folded);
+        }
+        unwrap_single_string_template(ast, template)
+    }
+
+    /// Simplifies duplicate local reads in `x && x`, `x || x`, `x ?? x`, and
+    /// left-associated chains such as `a && x && x` -> `a && x`.
+    fn compress_duplicate_logical(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        logical: LogicalExpression,
+        reference_position: bool,
+    ) -> Option<Expr> {
+        let left = logical.left(ast);
+        let right = skip_parentheses(ast, logical.right(ast));
+        if !self.candidates.local_references.contains(right.node_id()) {
+            return None;
+        }
+        let left_inner = skip_parentheses(ast, left);
+        if booleans::same_read(ast, &self.candidates.local_references, left_inner, right)
+            && !self
+                .candidates
+                .two_use_functions
+                .contains(left_inner.node_id())
+        {
+            self.removed_reads.borrow_mut().push(right.node_id());
+            return Some(Self::kept_branch(ast, node, left, reference_position));
+        }
+        if let ExprData::LogicalExpression(prev) = ast.expr_data(left_inner)
+            && prev.operator(ast) == logical.operator(ast)
+        {
+            let prev_right = skip_parentheses(ast, prev.right(ast));
+            if booleans::same_read(ast, &self.candidates.local_references, prev_right, right)
+                && !self
+                    .candidates
+                    .two_use_functions
+                    .contains(prev_right.node_id())
+            {
+                self.removed_reads.borrow_mut().push(right.node_id());
+                return Some(left);
+            }
+        }
+        None
     }
 
     /// Folds reads of known array literal elements (`[a(), b()][1]` ->
@@ -7027,6 +7100,139 @@ fn is_empty_class_constructor(ast: &Ast<'_>, method: swc_next_ecma_ast::MethodDe
         }
 }
 
+/// Simplifies comparisons between a known boolean expression and a boolean
+/// constant: `b === true` / `b == !0` / `b !== false` -> `b`, and
+/// `b === false` / `b == !1` / `b !== true` -> `negate(b)`.
+fn fold_bool_comparison(ast: &mut Ast<'_>, binary: BinaryExpression) -> Option<Expr> {
+    let equal = match binary.operator(ast) {
+        BinaryOperator::Equal | BinaryOperator::StrictEqual => true,
+        BinaryOperator::NotEqual | BinaryOperator::StrictNotEqual => false,
+        _ => return None,
+    };
+    let (left, right) = (binary.left(ast), binary.right(ast));
+    let (other, flag) = match (Value::of(ast, left), Value::of(ast, right)) {
+        (Some(Value::Boolean(b)), None) => (right, b),
+        (None, Some(Value::Boolean(b))) => (left, b),
+        _ => return None,
+    };
+    if types::primitive_type(ast, other) != Some(types::PrimitiveType::Boolean) {
+        return None;
+    }
+    if equal == flag {
+        Some(other)
+    } else {
+        Some(booleans::negate(ast, other, false))
+    }
+}
+
+/// Drops redundant signed 32-bit integer coercions (`x | 0`, `x ^ 0`, `x << 0`,
+/// `x >> 0`, `x & -1`) when `x` is already guaranteed to evaluate to an `Int32`.
+fn fold_redundant_int32(
+    ast: &Ast<'_>,
+    operator: BinaryOperator,
+    left_expr: Expr,
+    right_expr: Expr,
+    left_val: Option<Value<'_>>,
+    right_val: Option<Value<'_>>,
+) -> Option<Expr> {
+    let candidate = match operator {
+        BinaryOperator::BitwiseOr | BinaryOperator::BitwiseXor => {
+            if right_val == Some(Value::Number(0.0)) {
+                left_expr
+            } else if left_val == Some(Value::Number(0.0)) {
+                right_expr
+            } else {
+                return None;
+            }
+        }
+        BinaryOperator::LeftShift | BinaryOperator::RightShift => {
+            if right_val == Some(Value::Number(0.0)) {
+                left_expr
+            } else {
+                return None;
+            }
+        }
+        BinaryOperator::BitwiseAnd => {
+            if right_val == Some(Value::Number(-1.0)) {
+                left_expr
+            } else if left_val == Some(Value::Number(-1.0)) {
+                right_expr
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    is_int32_expr(ast, candidate, 0).then_some(candidate)
+}
+
+fn is_non_bigint_operand(ast: &Ast<'_>, expr: Expr) -> bool {
+    types::primitive_type(ast, expr).is_some()
+        || matches!(Value::of(ast, expr), Some(Value::Null | Value::Undefined))
+}
+
+/// Whether `expr` is guaranteed to produce a signed 32-bit integer `Number`
+/// (never a `BigInt`, `-0`, `NaN`, or out-of-range float) or throw.
+fn is_int32_expr(ast: &Ast<'_>, expr: Expr, depth: u32) -> bool {
+    if depth >= 8 {
+        return false;
+    }
+    let expr = skip_parentheses(ast, expr);
+    match ast.expr_data(expr) {
+        ExprData::NumericLiteral(n) => {
+            let v = n.value(ast);
+            v.is_finite()
+                && v.fract() == 0.0
+                && (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&v)
+                && !(v == 0.0 && v.is_sign_negative())
+        }
+        ExprData::UnaryExpression(u) if u.operator(ast) == UnaryOperator::BitwiseNot => {
+            is_non_bigint_operand(ast, u.argument(ast))
+        }
+        ExprData::BinaryExpression(b) => match b.operator(ast) {
+            BinaryOperator::BitwiseOr
+            | BinaryOperator::BitwiseAnd
+            | BinaryOperator::BitwiseXor
+            | BinaryOperator::LeftShift
+            | BinaryOperator::RightShift => {
+                is_non_bigint_operand(ast, b.left(ast)) || is_non_bigint_operand(ast, b.right(ast))
+            }
+            BinaryOperator::UnsignedRightShift => {
+                matches!(
+                    Value::of(ast, b.right(ast)),
+                    Some(Value::Number(n)) if (value::to_uint32(n) & 31) >= 1
+                )
+            }
+            _ => false,
+        },
+        ExprData::ConditionalExpression(c) => {
+            is_int32_expr(ast, c.consequent(ast), depth + 1)
+                && is_int32_expr(ast, c.alternate(ast), depth + 1)
+        }
+        _ => false,
+    }
+}
+
+/// Unwraps `` `${s}` `` to `s` when `s` is already guaranteed to be a string.
+fn unwrap_single_string_template(ast: &Ast<'_>, template: TemplateLiteral) -> Option<Expr> {
+    let exprs = template.expressions(ast);
+    let quasis = template.quasis(ast);
+    if exprs.len() != 1 || quasis.len() != 2 {
+        return None;
+    }
+    let mut q_iter = quasis.iter();
+    let q0 = ast.get_node_in_sub_range(q_iter.next()?);
+    let q1 = ast.get_node_in_sub_range(q_iter.next()?);
+    if q0.is_cooked_undefined(ast)
+        || q1.is_cooked_undefined(ast)
+        || !ast.get_wtf8(q0.cooked(ast)).is_empty()
+        || !ast.get_wtf8(q1.cooked(ast)).is_empty()
+    {
+        return None;
+    }
+    let expr = ast.get_node_in_sub_range(exprs.iter().next()?);
+    (types::primitive_type(ast, expr) == Some(types::PrimitiveType::String)).then_some(expr)
+}
 #[cfg(test)]
 mod tests {
     use swc_next_allocator::Allocator;
@@ -9319,5 +9525,60 @@ mod tests {
             &no_mangle,
         );
         assert_eq!(output, "function f(r,e){return e+=r!=null?\"a\":\"b\"}");
+    }
+    #[test]
+    fn bool_cmp_int32_duplicate_logical_and_string_template() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable(
+            "function f(a,B){return(a instanceof B)===false}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(a,B){return!(a instanceof B)}");
+
+        let output = minify_stable("function f(a,B){return(a instanceof B)==true}", &no_mangle);
+        assert_eq!(output, "function f(a,B){return a instanceof B}");
+
+        let output = minify_stable("function f(x){return!!x==!0}", &no_mangle);
+        assert_eq!(output, "function f(x){return!!x}");
+
+        let output = minify_stable("function f(x){return x===true}", &no_mangle);
+        assert_eq!(output, "function f(x){return x===!0}");
+
+        let output = minify_stable("function f(x){return(x&255)>>0}", &no_mangle);
+        assert_eq!(output, "function f(x){return x&255}");
+
+        let output = minify_stable("function f(x){return x&65535|0}", &no_mangle);
+        assert_eq!(output, "function f(x){return x&65535}");
+
+        let output = minify_stable("function f(x){return(x>>>1)|0}", &no_mangle);
+        assert_eq!(output, "function f(x){return x>>>1}");
+
+        let output = minify_stable("function f(x){return(x>>>0)|0}", &no_mangle);
+        assert_eq!(output, "function f(x){return x>>>0|0}");
+
+        let output = minify_stable("function f(x,y){return(x&y)|0}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x&y|0}");
+
+        let output = minify_stable("function f(x){return x&&x}", &no_mangle);
+        assert_eq!(output, "function f(x){return x}");
+
+        let output = minify_stable("function f(x){return x||x}", &no_mangle);
+        assert_eq!(output, "function f(x){return x}");
+
+        let output = minify_stable("function f(a,x){return a&&x&&x}", &no_mangle);
+        assert_eq!(output, "function f(a,x){return a&&x}");
+
+        let output = minify_stable("function f(){return g&&g}", &no_mangle);
+        assert_eq!(output, "function f(){return g&&g}");
+
+        let output = minify_stable("function f(x){return delete(x&&x)}", &no_mangle);
+        assert_eq!(output, "function f(x){return delete(0,x)}");
+
+        let output = minify_stable("function f(x){return`${typeof x}`}", &no_mangle);
+        assert_eq!(output, "function f(x){return typeof x}");
+
+        let output = minify_stable("function f(x){return`${x}`}", &no_mangle);
+        assert_eq!(output, "function f(x){return`${x}`}");
     }
 }
