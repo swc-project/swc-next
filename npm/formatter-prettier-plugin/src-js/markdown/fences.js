@@ -30,7 +30,13 @@ export async function embedBlock(block, options, textToDoc) {
       });
       return printFrontMatter(block, formatted);
     }
-    const guest = utils.replaceEndOfLine(doc);
+    // Prettier restores the saved indentation on dedentToRoot. Save it again
+    // so a subsequent literal line still sees the container's quote/list prefix.
+    const guest = utils.mapDoc(utils.replaceEndOfLine(doc), (part) =>
+      part.type === "align" && part.n === Number.NEGATIVE_INFINITY
+        ? builders.dedentToRoot(builders.markAsRoot(part.contents))
+        : part,
+    );
     const info =
       block.sourceInfo ??
       (block.meta ? `${block.language} ${block.meta}` : block.language);

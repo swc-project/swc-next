@@ -199,6 +199,14 @@ test("keeps the opening fence on one line when replacing the guest Doc", async (
   );
 });
 
+test("retains container prefixes on literal lines in embedded documents", async () => {
+  const quoted = "> ```yaml\n> message: |+\n>   value\n>\n> ```\n";
+  assert.equal(await formatWithPrettierGuests(quoted), quoted);
+
+  const root = "```yaml\nmessage: |+\n  value\n\n```\n";
+  assert.equal(await formatWithPrettierGuests(root), root);
+});
+
 test("passes a complete front matter document to the guest", async () => {
   const sequence = "---\n  - a\n  - b\n---\n";
   assert.equal(
