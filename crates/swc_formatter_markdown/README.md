@@ -27,7 +27,7 @@ With `ProseWrap::Always`, SWC may exceed the print width to keep a literal backs
 
 Markdown prints the delimiters and indentation for code fences and front matter. The native host installs an `EmbeddedDispatcher` to select a formatter and supply the child Doc. For a code fence, the dispatcher receives the decoded language and logical code body. Markdown prints the fence metadata and retains the source spelling of the info string when printing the decoded text would change how it parses. The deferred Prettier path exposes the decoded metadata as `FenceSlot::meta`. When embedding is disabled or the host declines a language, Markdown preserves the body and reapplies the surrounding indentation. Ignored blocks and opaque syntax retain their source content.
 
-The native formatter and the Prettier plugin share the same fence layout. If a guest Doc contains the fence marker, SWC prints it once at the width available inside the Markdown container. The fence uses at least three markers and is longer than the longest run in that output. Other guest Docs can reflow when the parent is printed at a different width.
+The native formatter and the Prettier plugin share the same fence layout. If a guest Doc contains the fence marker, SWC prints it once at the width available inside the Markdown container. The fence uses at least three markers and is longer than the longest run in that output. Quoted footnotes also use a fixed layout to preserve indentation on blank lines. Other guest Docs can reflow when the parent is printed at a different width.
 
 ## Testing
 

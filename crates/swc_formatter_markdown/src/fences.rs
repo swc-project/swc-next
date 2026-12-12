@@ -5,8 +5,8 @@ use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{Block, Code, Fence};
 
 use crate::{
-    DeferredBlock, EmbeddedBlock, FenceSlot, Formatter, Prefix, blocks::write_source_lines,
-    link_text,
+    BlankPrefix, DeferredBlock, EmbeddedBlock, FenceSlot, Formatter, Prefix,
+    blocks::write_source_lines, link_text,
 };
 
 #[derive(Clone, Copy)]
@@ -48,6 +48,8 @@ pub enum FenceBlankLines {
     Unindented,
     /// Ordinary line breaks trim trailing spaces. Literal lines keep them.
     Trim,
+    /// Quoted footnotes require their full indentation even on empty lines.
+    Preserve,
 }
 
 /// The parent owns both the fence syntax and the lines around the guest.
@@ -79,7 +81,11 @@ impl<'a> FenceLayout<'a> {
             self.info.write(writer, delimiter, |writer| {
                 writer.hard_line();
                 guest(writer);
-                writer.hard_line();
+                if self.blank_lines == FenceBlankLines::Preserve {
+                    writer.literal_line_with_indent();
+                } else {
+                    writer.hard_line();
+                }
             });
         });
     }
@@ -173,10 +179,10 @@ impl<'a> Formatter<'a, '_, '_> {
             body_width: usize::from(self.context.print_options().line_width)
                 .saturating_sub(self.prefix_columns)
                 .max(1) as u16,
-            blank_lines: if self.prefix_columns > 0 {
-                FenceBlankLines::Trim
-            } else {
-                FenceBlankLines::Unindented
+            blank_lines: match self.blank_prefix {
+                BlankPrefix::QuotedFootnote => FenceBlankLines::Preserve,
+                _ if self.prefix_columns > 0 => FenceBlankLines::Trim,
+                _ => FenceBlankLines::Unindented,
             },
         };
         if let Some(slots) = self.slots.as_mut() {
@@ -207,8 +213,10 @@ impl<'a> Formatter<'a, '_, '_> {
             DispatchOutcome::Formatted(guest) => {
                 let guest = guest.strip_trailing_hardline().replace_end_of_line();
                 // Measure and emit the same layout when the guest can produce
-                // a delimiter.
-                if guest.any_text(|text| text.as_bytes().contains(&info.marker)) {
+                // a delimiter. Literal lines also keep required blank prefixes.
+                if layout.blank_lines == FenceBlankLines::Preserve
+                    || guest.any_text(|text| text.as_bytes().contains(&info.marker))
+                {
                     self.printed_fence(writer, layout, guest);
                 } else {
                     layout.write(

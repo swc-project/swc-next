@@ -67,10 +67,13 @@ test("returns labeled documents and UTF-16 fence spans", () => {
 });
 
 test("passes the available width and blank prefix policy to deferred fences", () => {
-  const source = "> ```js\n> second\n> ```\n";
+  const source =
+    "> [^x]:\n>     ```js\n>     first\n>     ```\n\n> ```js\n> second\n> ```\n";
   const { embeds } = formatDocSync(source, { lineWidth: 20 });
-  assert.equal(embeds[0].bodyWidth, 18);
-  assert.equal(embeds[0].blankLines, "trim");
+  assert.equal(embeds[0].bodyWidth, 14);
+  assert.equal(embeds[0].blankLines, "preserve");
+  assert.equal(embeds[1].bodyWidth, 18);
+  assert.equal(embeds[1].blankLines, "trim");
 });
 
 test("checks the bounds of deferred fence templates", () => {

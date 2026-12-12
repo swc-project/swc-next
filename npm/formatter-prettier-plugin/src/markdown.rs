@@ -192,6 +192,7 @@ fn encode_block<'a>(
         let blank_lines: u32 = match layout.blank_lines {
             FenceBlankLines::Unindented => 0,
             FenceBlankLines::Trim => 1,
+            FenceBlankLines::Preserve => 2,
         };
         record.extend(blank_lines.to_le_bytes());
         // Keep the template's label namespace independent of the outer Doc.

@@ -65,7 +65,8 @@ function prepareFence(doc, minimum, block, options) {
       ? builders.dedentToRoot(builders.markAsRoot(part.contents))
       : part;
   });
-  if (!hasMarker) return { body, delimiter: minimum };
+  if (!hasMarker && block.blankLines !== "preserve")
+    return { body, delimiter: minimum };
 
   // One temporary space distinguishes trimmed rows from literal ones.
   // The parent supplies the real prefix after the guest is printed.

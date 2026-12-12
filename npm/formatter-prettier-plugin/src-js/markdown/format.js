@@ -1,7 +1,7 @@
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const proseWrapModes = ["preserve", "always", "never"];
 const lineEndings = ["lf", "crlf", "cr"];
-const fenceBlankLines = ["unindented", "trim"];
+const fenceBlankLines = ["unindented", "trim", "preserve"];
 const invalidBlock = () => new Error("Invalid Markdown embedded block");
 
 export function formatMarkdownDocBuffer(
