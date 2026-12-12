@@ -9710,48 +9710,65 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
+    // Keep infix dispatch in one small tail-calling function so expression loops
+    // share a single copy in L1i and single-caller infix parsers do not bloat
+    // its prologue or stack frame.
+    #[inline(never)]
     fn parse_infix(&mut self, precedence: Precedence, left: Expr) -> Option<Expr> {
-        let token = self.current_token;
-        match token.tag() {
+        let tag = self.current_token.tag();
+        match tag {
             TokenTag::Arrow => self.parse_simple_arrow_function(left),
-            TokenTag::Increment | TokenTag::Decrement => {
-                self.parse_update_expression(false, Some(left))
-            }
+            TokenTag::Increment | TokenTag::Decrement => self.parse_postfix_update_expression(left),
             TokenTag::Question => self.parse_conditional_expression(left),
             TokenTag::Comma => self.parse_sequence_expression(precedence, left),
             TokenTag::As | TokenTag::Satisfies if self.lang.is_typescript() => {
-                self.parse_as_or_satisfies_expression(left, token.tag())
+                self.parse_as_or_satisfies_expression(left, tag)
             }
             // `infix_precedence` only yields non-Lowest precedence for `!` in TypeScript
             // without a preceding line terminator.
-            TokenTag::LogicalNot => self.parse_postfix_expression::<false>(left),
-            _ => {
-                let found = self.describe_token(token);
-                self.report(
-                    token.span(),
-                    Cow::Owned(format!(
-                        "Unexpected token '{}' in expression",
-                        found.as_ref()
-                    )),
-                    ReportOptions {
-                        help: Some(Cow::Borrowed(
-                            "This token cannot be used here. Expected an operator, semicolon, or end of expression.",
-                        )),
-                        ..ReportOptions::default()
-                    },
-                );
-                None
-            }
+            _ => self.parse_infix_fallback(left),
         }
     }
 
+    #[inline(never)]
+    fn parse_infix_fallback(&mut self, left: Expr) -> Option<Expr> {
+        if self.current_token.tag() == TokenTag::LogicalNot {
+            return self.parse_postfix_expression::<false>(left);
+        }
+        self.report_unexpected_infix_token();
+        None
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_unexpected_infix_token(&mut self) {
+        let token = self.current_token;
+        let found = self.describe_token(token);
+        self.report(
+            token.span(),
+            Cow::Owned(format!(
+                "Unexpected token '{}' in expression",
+                found.as_ref()
+            )),
+            ReportOptions {
+                help: Some(Cow::Borrowed(
+                    "This token cannot be used here. Expected an operator, semicolon, or end of expression.",
+                )),
+                ..ReportOptions::default()
+            },
+        );
+    }
+
+    // Keep prefix dispatch in one small tail-calling function so expression
+    // heads share a single copy in L1i and single-caller prefix parsers do not
+    // bloat its prologue or stack frame.
+    #[inline(never)]
     fn parse_prefix(
         &mut self,
         allow_type_binding_identifiers: bool,
         minimum: Precedence,
     ) -> Option<(Expr, Precedence)> {
-        let token = self.current_token;
-        let tag = token.tag();
+        let tag = self.current_token.tag();
         debug_assert!(!matches!(
             tag,
             TokenTag::Identifier
@@ -9772,158 +9789,211 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 // Select the grammar mode before parsing the cover so `minimum` does not
                 // need to remain live across the parse.
                 if minimum <= Precedence::Assignment {
-                    let expr = self.parse_parenthesized_or_arrow_function::<true>()?;
-                    let prec = max_left_precedence(expr, &self.ast);
-                    Some((expr, prec))
+                    self.parse_parenthesized_or_arrow_function::<true>()
                 } else {
-                    Some((
-                        self.parse_parenthesized_or_arrow_function::<false>()?,
-                        Precedence::Primary,
-                    ))
+                    self.parse_parenthesized_or_arrow_function::<false>()
                 }
             }
-            TokenTag::LeftBracket => Some((self.parse_array_expression()?, Precedence::Primary)),
-            TokenTag::LeftBrace => Some((self.parse_object_expression()?, Precedence::Primary)),
+            TokenTag::LeftBracket => self.parse_array_expression(),
+            TokenTag::LeftBrace => self.parse_object_expression(),
             TokenTag::Plus
             | TokenTag::Minus
             | TokenTag::LogicalNot
             | TokenTag::BitwiseNot
             | TokenTag::Typeof
             | TokenTag::Delete
-            | TokenTag::Void => Some((self.parse_unary_expression()?, Precedence::Prefix)),
-            TokenTag::Increment | TokenTag::Decrement => Some((
-                self.parse_update_expression(true, None)?,
-                Precedence::Prefix,
-            )),
-            TokenTag::New => Some((self.parse_new_expression()?, Precedence::Primary)),
-            TokenTag::Function => Some((
-                Expr::Function(
-                    self.parse_function(
-                        ParseFunctionOpts {
-                            is_expression: true,
-                            ..ParseFunctionOpts::default()
-                        },
-                        None,
-                    )?
-                    .into_function_expression(),
-                ),
-                Precedence::Primary,
-            )),
-            TokenTag::NoSubstitutionTemplate => Some((
-                Expr::TemplateLiteral(self.parse_no_substitution_template(false)?),
-                Precedence::Primary,
-            )),
-            TokenTag::TemplateHead => Some((
-                Expr::TemplateLiteral(self.parse_template_literal(false)?),
-                Precedence::Primary,
-            )),
+            | TokenTag::Void => self.parse_unary_expression(),
+            TokenTag::Increment | TokenTag::Decrement => self.parse_prefix_update_expression(),
+            TokenTag::New => self.parse_prefix_new_expression(),
+            TokenTag::Function => self.parse_function_expression(),
+            TokenTag::NoSubstitutionTemplate => self.parse_prefix_no_substitution_template(),
+            TokenTag::TemplateHead => self.parse_prefix_template_literal(),
             TokenTag::Await if self.context.contains(Context::AWAIT) => {
-                if allow_type_binding_identifiers && self.ts_context.in_type_binding() {
-                    return Some((self.parse_identifier()?, Precedence::Primary));
-                }
-                let can_classify_as_module = self
-                    .boundary_context
-                    .contains(BoundaryContext::DETECT_MODULE_AWAIT);
-                self.advance_without_escape_check()?;
-                self.report_if_escaped_keyword(token);
-                let ambiguous_script_different_ast =
-                    can_classify_as_module && self.is_ambiguous_await_prefix();
-                let diagnostics_len = self.diagnostics.len();
-                let expression = self.parse_await_expression(token.start())?;
-                if can_classify_as_module {
-                    // A recovered operand cannot establish that `await` is a keyword.
-                    let ambiguous = ambiguous_script_different_ast
-                        || !self.diagnostics.is_clean_since(diagnostics_len);
-                    if let Some(first) = self.module_detection.record_await(ambiguous) {
-                        self.diagnostics.defer(first.diagnostic());
-                    }
-                }
-                Some((expression, Precedence::Prefix))
+                self.parse_prefix_await(allow_type_binding_identifiers)
             }
             TokenTag::Yield
                 if self.context.contains(Context::YIELD) && minimum < Precedence::Add =>
             {
-                if allow_type_binding_identifiers && self.ts_context.in_type_binding() {
-                    return Some((self.parse_identifier()?, Precedence::Primary));
-                }
-                Some((self.parse_yield_expression()?, Precedence::Comma))
+                self.parse_prefix_yield(allow_type_binding_identifiers)
             }
-            TokenTag::Async => {
-                let expr = self.parse_async_function_or_arrow(minimum)?;
-                let prec = max_left_precedence(expr, &self.ast);
-                Some((expr, prec))
+            TokenTag::Async => self.parse_async_function_or_arrow(minimum),
+            TokenTag::Class => self.parse_class_expression(),
+            TokenTag::LessThan if self.lang.is_typescript() || self.lang.is_jsx() => {
+                self.parse_prefix_less_than()
             }
-            TokenTag::Class => Some((
-                Expr::Class(self.parse_class(
-                    ParseClassOpts {
-                        is_expression: true,
-                        ..ParseClassOpts::default()
-                    },
-                    None,
-                )?),
-                Precedence::Primary,
-            )),
-            TokenTag::LessThan if self.lang.is_typescript() => {
-                let start = token.start();
-                if let Some(arrow) = self.try_parse_generic_arrow(false, start)? {
-                    return Some((arrow, Precedence::Comma));
-                }
-                if !self.lang.is_jsx() {
-                    return Some((self.parse_type_assertion()?, Precedence::Prefix));
-                }
-                Some((self.parse_jsx_expression()?, Precedence::Primary))
-            }
-            TokenTag::LessThan if self.lang.is_jsx() => {
-                Some((self.parse_jsx_expression()?, Precedence::Primary))
-            }
-            TokenTag::Slash | TokenTag::SlashAssign => {
-                Some((self.parse_regexp_literal()?, Precedence::Primary))
-            }
-            TokenTag::Super => Some((self.parse_super_expression()?, Precedence::Primary)),
+            TokenTag::Slash | TokenTag::SlashAssign => self.parse_regexp_literal(),
+            TokenTag::Super => self.parse_super_expression(),
             // `import.meta` is a PrimaryExpression and can therefore be the
             // constructor target in `new import.meta()`. Import calls share
             // this parser entry and are rejected by `parse_new_expression`.
-            TokenTag::Import => Some((self.parse_import_expression()?, Precedence::Primary)),
-            TokenTag::At => {
-                let (start, decorators) = self.parse_decorators()?;
-                Some((
-                    Expr::Class(self.parse_class_decorated(
-                        ParseClassOpts {
-                            is_expression: true,
-                            ..ParseClassOpts::default()
-                        },
-                        Some(start),
-                        decorators,
-                    )?),
-                    Precedence::Primary,
-                ))
-            }
-            TokenTag::PrivateIdentifier => {
-                let private = self.parse_private_identifier()?;
-                if self.current_token.tag() != TokenTag::In || minimum > Precedence::Compare {
-                    self.report(
-                        token.span(),
-                        "Private names are only valid in property accesses (`obj.#field`) or `in` expressions (`#field in obj`)",
-                        ReportOptions::default(),
-                    );
-                }
-                Some((Expr::PrivateIdentifier(private), Precedence::Primary))
-            }
-            TokenTag::Await | TokenTag::Yield => {
-                let expr = self.parse_recovered_await_or_yield(minimum)?;
-                let prec = max_left_precedence(expr, &self.ast);
-                Some((expr, prec))
-            }
-            tag if tag.is_identifier_like() => {
-                Some((self.parse_identifier()?, Precedence::Primary))
-            }
-            _ => {
-                self.report_unexpected_expression_token(token);
-                None
-            }
+            TokenTag::Import => self.parse_prefix_import_expression(),
+            TokenTag::At => self.parse_decorated_class_expression(),
+            TokenTag::PrivateIdentifier => self.parse_prefix_private_identifier(minimum),
+            TokenTag::Await | TokenTag::Yield => self.parse_recovered_await_or_yield(minimum),
+            _ => self.parse_prefix_fallback(),
         }
     }
 
+    #[inline(never)]
+    fn parse_prefix_new_expression(&mut self) -> Option<(Expr, Precedence)> {
+        Some((self.parse_new_expression()?, Precedence::Primary))
+    }
+
+    #[inline(never)]
+    fn parse_function_expression(&mut self) -> Option<(Expr, Precedence)> {
+        Some((
+            Expr::Function(
+                self.parse_function(
+                    ParseFunctionOpts {
+                        is_expression: true,
+                        ..ParseFunctionOpts::default()
+                    },
+                    None,
+                )?
+                .into_function_expression(),
+            ),
+            Precedence::Primary,
+        ))
+    }
+
+    #[inline(never)]
+    fn parse_prefix_no_substitution_template(&mut self) -> Option<(Expr, Precedence)> {
+        Some((
+            Expr::TemplateLiteral(self.parse_no_substitution_template(false)?),
+            Precedence::Primary,
+        ))
+    }
+
+    #[inline(never)]
+    fn parse_prefix_template_literal(&mut self) -> Option<(Expr, Precedence)> {
+        Some((
+            Expr::TemplateLiteral(self.parse_template_literal(false)?),
+            Precedence::Primary,
+        ))
+    }
+
+    #[inline(never)]
+    fn parse_prefix_await(
+        &mut self,
+        allow_type_binding_identifiers: bool,
+    ) -> Option<(Expr, Precedence)> {
+        if allow_type_binding_identifiers && self.ts_context.in_type_binding() {
+            return Some((self.parse_identifier()?, Precedence::Primary));
+        }
+        let token = self.current_token;
+        let can_classify_as_module = self
+            .boundary_context
+            .contains(BoundaryContext::DETECT_MODULE_AWAIT);
+        self.advance_without_escape_check()?;
+        self.report_if_escaped_keyword(token);
+        let ambiguous_script_different_ast =
+            can_classify_as_module && self.is_ambiguous_await_prefix();
+        let diagnostics_len = self.diagnostics.len();
+        let expression = self.parse_await_expression(token.start())?;
+        if can_classify_as_module {
+            // A recovered operand cannot establish that `await` is a keyword.
+            let ambiguous =
+                ambiguous_script_different_ast || !self.diagnostics.is_clean_since(diagnostics_len);
+            if let Some(first) = self.module_detection.record_await(ambiguous) {
+                self.diagnostics.defer(first.diagnostic());
+            }
+        }
+        Some((expression, Precedence::Prefix))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_prefix_yield(
+        &mut self,
+        allow_type_binding_identifiers: bool,
+    ) -> Option<(Expr, Precedence)> {
+        if allow_type_binding_identifiers && self.ts_context.in_type_binding() {
+            return Some((self.parse_identifier()?, Precedence::Primary));
+        }
+        Some((self.parse_yield_expression()?, Precedence::Comma))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_class_expression(&mut self) -> Option<(Expr, Precedence)> {
+        Some((
+            Expr::Class(self.parse_class(
+                ParseClassOpts {
+                    is_expression: true,
+                    ..ParseClassOpts::default()
+                },
+                None,
+            )?),
+            Precedence::Primary,
+        ))
+    }
+
+    #[inline(never)]
+    fn parse_prefix_less_than(&mut self) -> Option<(Expr, Precedence)> {
+        if self.lang.is_typescript() {
+            let start = self.current_token.start();
+            if let Some(arrow) = self.try_parse_generic_arrow(false, start)? {
+                return Some((arrow, Precedence::Comma));
+            }
+            if !self.lang.is_jsx() {
+                return Some((self.parse_type_assertion()?, Precedence::Prefix));
+            }
+        }
+        Some((self.parse_jsx_expression()?, Precedence::Primary))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_prefix_import_expression(&mut self) -> Option<(Expr, Precedence)> {
+        Some((self.parse_import_expression()?, Precedence::Primary))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_decorated_class_expression(&mut self) -> Option<(Expr, Precedence)> {
+        let (start, decorators) = self.parse_decorators()?;
+        Some((
+            Expr::Class(self.parse_class_decorated(
+                ParseClassOpts {
+                    is_expression: true,
+                    ..ParseClassOpts::default()
+                },
+                Some(start),
+                decorators,
+            )?),
+            Precedence::Primary,
+        ))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_prefix_private_identifier(
+        &mut self,
+        minimum: Precedence,
+    ) -> Option<(Expr, Precedence)> {
+        let token = self.current_token;
+        let private = self.parse_private_identifier()?;
+        if self.current_token.tag() != TokenTag::In || minimum > Precedence::Compare {
+            self.report(
+                token.span(),
+                "Private names are only valid in property accesses (`obj.#field`) or `in` expressions (`#field in obj`)",
+                ReportOptions::default(),
+            );
+        }
+        Some((Expr::PrivateIdentifier(private), Precedence::Primary))
+    }
+
+    #[inline(never)]
+    fn parse_prefix_fallback(&mut self) -> Option<(Expr, Precedence)> {
+        let token = self.current_token;
+        if token.tag().is_identifier_like() {
+            return Some((self.parse_identifier()?, Precedence::Primary));
+        }
+        self.report_unexpected_expression_token(token);
+        None
+    }
+
+    #[inline(never)]
     fn parse_primary_expression(&mut self) -> Option<Expr> {
         let token = self.current_token;
         match token.tag() {
@@ -9935,27 +10005,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             TokenTag::True | TokenTag::False => self.parse_boolean_literal(),
             TokenTag::NullLiteral => self.parse_null_literal(),
             TokenTag::This => self.parse_this_expression(),
-            TokenTag::Async => {
-                self.consume_identifier(IdentifierRole::Reference)?;
-                if self.current_token.tag() == TokenTag::Function
-                    && !self.current_token.has_line_terminator_before()
-                {
-                    return self.parse_async_function_expression(token);
-                }
-                let name = self.identifier_name(token);
-                Some(self.ast.expr_identifier_reference(token.span(), name))
-            }
-            TokenTag::LessThan if self.lang.is_jsx() => {
-                let expression = self.parse_jsx_expression()?;
-                if self.lang.is_typescript() {
-                    self.report(
-                        expression.span(&self.ast),
-                        "JSX expressions must be parenthesized in this position in TypeScript",
-                        ReportOptions::default(),
-                    );
-                }
-                Some(expression)
-            }
+            TokenTag::Async => self.parse_primary_async(),
+            TokenTag::LessThan if self.lang.is_jsx() => self.parse_primary_jsx(),
             TokenTag::Await
             | TokenTag::Yield
             | TokenTag::New
@@ -9981,6 +10032,34 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     #[cold]
     #[inline(never)]
+    fn parse_primary_async(&mut self) -> Option<Expr> {
+        let token = self.current_token;
+        self.consume_identifier(IdentifierRole::Reference)?;
+        if self.current_token.tag() == TokenTag::Function
+            && !self.current_token.has_line_terminator_before()
+        {
+            return self.parse_async_function_expression(token);
+        }
+        let name = self.identifier_name(token);
+        Some(self.ast.expr_identifier_reference(token.span(), name))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_primary_jsx(&mut self) -> Option<Expr> {
+        let expression = self.parse_jsx_expression()?;
+        if self.lang.is_typescript() {
+            self.report(
+                expression.span(&self.ast),
+                "JSX expressions must be parenthesized in this position in TypeScript",
+                ReportOptions::default(),
+            );
+        }
+        Some(expression)
+    }
+
+    #[cold]
+    #[inline(never)]
     fn report_unexpected_expression_token(&mut self, token: Token) {
         let found = self.describe_token(token);
         self.report(
@@ -10000,16 +10079,20 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     #[cold]
-    fn parse_recovered_await_or_yield(&mut self, minimum: Precedence) -> Option<Expr> {
+    #[inline(never)]
+    fn parse_recovered_await_or_yield(
+        &mut self,
+        minimum: Precedence,
+    ) -> Option<(Expr, Precedence)> {
         let tag = self.current_token.tag();
         if minimum > Precedence::Prefix || minimum >= Precedence::Add && tag == TokenTag::Yield {
-            return self.parse_identifier();
+            return Some((self.parse_identifier()?, Precedence::Primary));
         }
         let can_recover = self
             .can_recover_await_or_yield_expression()
             .unwrap_or(false);
         if !can_recover {
-            return self.parse_identifier();
+            return Some((self.parse_identifier()?, Precedence::Primary));
         }
 
         let token = self.current_token;
@@ -10032,7 +10115,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 ReportOptions::default(),
             );
         }
-        Some(expression)
+        let prec = max_left_precedence(expression, &self.ast);
+        Some((expression, prec))
     }
 
     // INLINE: This is a small and hot function.
@@ -10085,7 +10169,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(self.ast.expr_this_expression(token.span()))
     }
 
-    fn parse_super_expression(&mut self) -> Option<Expr> {
+    #[inline(never)]
+    fn parse_super_expression(&mut self) -> Option<(Expr, Precedence)> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Super);
         let token = self.current_token;
         self.advance()?;
@@ -10099,7 +10184,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 ReportOptions::default(),
             );
         }
-        Some(self.ast.expr_super(token.span()))
+        Some((self.ast.expr_super(token.span()), Precedence::Primary))
     }
 
     fn parse_boolean_literal(&mut self) -> Option<Expr> {
@@ -10184,7 +10269,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(self.ast.string_literal(token.span(), value, raw))
     }
 
-    fn parse_regexp_literal(&mut self) -> Option<Expr> {
+    #[inline(never)]
+    fn parse_regexp_literal(&mut self) -> Option<(Expr, Precedence)> {
         debug_assert!(matches!(
             self.current_token.tag(),
             TokenTag::Slash | TokenTag::SlashAssign
@@ -10215,7 +10301,10 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 AstUtf8::from_source_range(self.source, result.flags.start, result.flags.end),
             )
         };
-        Some(self.ast.expr_reg_exp_literal(result.span, pattern, flags))
+        Some((
+            self.ast.expr_reg_exp_literal(result.span, pattern, flags),
+            Precedence::Primary,
+        ))
     }
 
     fn parse_no_substitution_template(&mut self, tagged: bool) -> Option<TemplateLiteral> {
@@ -10369,20 +10458,30 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
-    fn parse_parenthesized_or_arrow_function<const CAN_BE_ARROW: bool>(&mut self) -> Option<Expr> {
+    #[inline(never)]
+    fn parse_parenthesized_or_arrow_function<const CAN_BE_ARROW: bool>(
+        &mut self,
+    ) -> Option<(Expr, Precedence)> {
         let start = self.current_token.start();
-        if CAN_BE_ARROW && self.lang.is_typescript() {
-            return self.parse_parenthesized_head(start, true, None);
-        }
-        self.with_resolved_cover(|parser| {
-            let cover = parser.parse_parenthesized_cover()?;
-            if CAN_BE_ARROW && parser.current_token.tag() == TokenTag::Arrow {
-                let params = parser.convert_to_formal_parameters(cover, &[])?;
-                parser.build_arrow_function(start, params, false, None, None)
-            } else {
-                parser.cover_to_parenthesized_expression(cover)
-            }
-        })
+        let expr = if CAN_BE_ARROW && self.lang.is_typescript() {
+            self.parse_parenthesized_head(start, true, None)?
+        } else {
+            self.with_resolved_cover(|parser| {
+                let cover = parser.parse_parenthesized_cover()?;
+                if CAN_BE_ARROW && parser.current_token.tag() == TokenTag::Arrow {
+                    let params = parser.convert_to_formal_parameters(cover, &[])?;
+                    parser.build_arrow_function(start, params, false, None, None)
+                } else {
+                    parser.cover_to_parenthesized_expression(cover)
+                }
+            })?
+        };
+        let prec = if CAN_BE_ARROW {
+            max_left_precedence(expr, &self.ast)
+        } else {
+            Precedence::Primary
+        };
+        Some((expr, prec))
     }
 
     // CoverParenthesizedExpressionAndArrowParameterList[Yield, Await] :
@@ -10699,16 +10798,17 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(Expr::Function(function.into_function_expression()))
     }
 
-    fn parse_async_function_or_arrow(&mut self, minimum: Precedence) -> Option<Expr> {
+    #[inline(never)]
+    fn parse_async_function_or_arrow(&mut self, minimum: Precedence) -> Option<(Expr, Precedence)> {
         let token = self.current_token;
         let async_identifier = self.parse_identifier()?;
 
         if self.current_token.has_line_terminator_before() {
-            return Some(async_identifier);
+            return Some((async_identifier, Precedence::Primary));
         }
 
-        match self.current_token.tag() {
-            TokenTag::Function => self.parse_async_function_expression(token),
+        let expr = match self.current_token.tag() {
+            TokenTag::Function => self.parse_async_function_expression(token)?,
             TokenTag::LeftParen => self.parse_parenthesized_head(
                 token.start(),
                 minimum <= Precedence::Assignment,
@@ -10716,7 +10816,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     identifier: async_identifier,
                     escaped: token.is_escaped(),
                 }),
-            ),
+            )?,
             TokenTag::LessThan
                 if self.lang.is_typescript() && minimum <= Precedence::Assignment =>
             {
@@ -10724,21 +10824,26 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     if token.is_escaped() {
                         self.report_escaped_keyword(token.span());
                     }
-                    return Some(arrow);
+                    return Some((arrow, Precedence::Comma));
                 }
-                Some(async_identifier)
+                async_identifier
             }
             tag if tag.is_identifier_like() && minimum <= Precedence::Assignment => {
                 let parameter = self.current_token;
                 if self
                     .advance_if_next_without_escape_check(|next| next.tag() == TokenTag::Arrow)?
                 {
-                    return self.parse_async_arrow_from_parameter(token, parameter);
+                    return Some((
+                        self.parse_async_arrow_from_parameter(token, parameter)?,
+                        Precedence::Comma,
+                    ));
                 }
-                Some(async_identifier)
+                async_identifier
             }
-            _ => Some(async_identifier),
-        }
+            _ => async_identifier,
+        };
+        let prec = max_left_precedence(expr, &self.ast);
+        Some((expr, prec))
     }
 
     #[inline(never)]
@@ -10862,6 +10967,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.build_arrow_function(arrow_start, parameters, async_function, None, None)
     }
 
+    #[inline(never)]
     fn parse_simple_arrow_function(&mut self, left: Expr) -> Option<Expr> {
         if self.ast.node_kind(left.node_id()) != NodeKind::IdentifierReference {
             self.report(
@@ -11773,20 +11879,24 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.cover.record_trailing_comma(spread.node_id(), comma);
     }
 
-    fn parse_array_expression(&mut self) -> Option<Expr> {
+    #[inline(never)]
+    fn parse_array_expression(&mut self) -> Option<(Expr, Precedence)> {
         let cover = self.parse_array_cover()?;
-        Some(
+        Some((
             self.ast
                 .expr_array_expression(Span::new(cover.start, cover.end), cover.elements),
-        )
+            Precedence::Primary,
+        ))
     }
 
-    fn parse_object_expression(&mut self) -> Option<Expr> {
+    #[inline(never)]
+    fn parse_object_expression(&mut self) -> Option<(Expr, Precedence)> {
         let cover = self.parse_object_cover()?;
-        Some(
+        Some((
             self.ast
                 .expr_object_expression(Span::new(cover.start, cover.end), cover.properties),
-        )
+            Precedence::Primary,
+        ))
     }
 
     // ArrayLiteral[Yield, Await] :
@@ -14014,6 +14124,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         can_close
     }
 
+    #[inline(never)]
     fn parse_type_assertion(&mut self) -> Option<Expr> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LessThan);
         let start = self.current_token.start();
@@ -14052,6 +14163,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
+    #[inline(never)]
     fn parse_as_or_satisfies_expression(&mut self, left: Expr, tag: TokenTag) -> Option<Expr> {
         debug_assert!(matches!(tag, TokenTag::As | TokenTag::Satisfies));
         self.advance()?;
@@ -14136,7 +14248,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )
     }
 
-    fn parse_unary_expression(&mut self) -> Option<Expr> {
+    #[inline(never)]
+    fn parse_unary_expression(&mut self) -> Option<(Expr, Precedence)> {
         debug_assert!(self.current_token.tag().is_unary_operator());
         let token = self.current_token;
         self.advance()?;
@@ -14151,30 +14264,51 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             TokenTag::Delete => UnaryOperator::Delete,
             _ => unreachable!(),
         };
-        Some(self.ast.expr_unary_expression(
-            Span::new(token.start(), argument.span(&self.ast).end),
-            argument,
-            operator,
+        Some((
+            self.ast.expr_unary_expression(
+                Span::new(token.start(), argument.span(&self.ast).end),
+                argument,
+                operator,
+            ),
+            Precedence::Prefix,
         ))
     }
 
-    fn parse_update_expression(&mut self, prefix: bool, left: Option<Expr>) -> Option<Expr> {
+    #[inline(never)]
+    fn parse_prefix_update_expression(&mut self) -> Option<(Expr, Precedence)> {
         debug_assert!(matches!(
             self.current_token.tag(),
             TokenTag::Increment | TokenTag::Decrement
         ));
         let token = self.current_token;
         self.advance_without_escape_check()?;
-        let argument = if prefix {
-            self.parse_expr(Precedence::Prefix, ParseExpressionOpts::default())?
-        } else {
-            left.expect("a postfix update expression has a left operand")
-        };
-        let start = if prefix {
-            token.start()
-        } else {
-            argument.span(&self.ast).start
-        };
+        let argument = self.parse_expr(Precedence::Prefix, ParseExpressionOpts::default())?;
+        let span = Span::new(token.start(), argument.span(&self.ast).end);
+        Some((
+            self.finish_update_expression(token, argument, span, true)?,
+            Precedence::Prefix,
+        ))
+    }
+
+    #[inline(never)]
+    fn parse_postfix_update_expression(&mut self, left: Expr) -> Option<Expr> {
+        debug_assert!(matches!(
+            self.current_token.tag(),
+            TokenTag::Increment | TokenTag::Decrement
+        ));
+        let token = self.current_token;
+        self.advance_without_escape_check()?;
+        let span = Span::new(left.span(&self.ast).start, self.lexer.state.prev_token_end);
+        self.finish_update_expression(token, left, span, false)
+    }
+
+    fn finish_update_expression(
+        &mut self,
+        token: Token,
+        argument: Expr,
+        span: Span,
+        prefix: bool,
+    ) -> Option<Expr> {
         let Some(target) = self.try_expression_to_simple_assignment_target(argument) else {
             self.report(
                 argument.span(&self.ast),
@@ -14193,14 +14327,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         } else {
             UpdateOperator::Decrement
         };
-        let end = if prefix {
-            argument.span(&self.ast).end
-        } else {
-            self.lexer.state.prev_token_end
-        };
         Some(
             self.ast
-                .expr_update_expression(Span::new(start, end), target, operator, prefix),
+                .expr_update_expression(span, target, operator, prefix),
         )
     }
 
@@ -14329,6 +14458,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     // ConditionalExpression[In, Yield, Await] :
     //   ShortCircuitExpression[?In, ?Yield, ?Await]
     //   ShortCircuitExpression[?In, ?Yield, ?Await] `?` AssignmentExpression[+In, ?Yield, ?Await] `:` AssignmentExpression[?In, ?Yield, ?Await]
+    #[inline(never)]
     fn parse_conditional_expression(&mut self, test: Expr) -> Option<Expr> {
         let start = test.span(&self.ast).start;
         debug_assert_eq!(self.current_token.tag(), TokenTag::Question);
@@ -14358,6 +14488,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ))
     }
 
+    #[inline(never)]
     fn parse_sequence_expression(&mut self, precedence: Precedence, left: Expr) -> Option<Expr> {
         let start = left.span(&self.ast).start;
         let checkpoint = self.scratch_a.begin();
