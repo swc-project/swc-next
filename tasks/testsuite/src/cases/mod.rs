@@ -1,16 +1,15 @@
 use std::path::{Path, PathBuf};
 
-use swc_core::ecma::transforms::base::assumptions::Assumptions;
-use swc_next::js::{JsTransformApiOptions, transformer::JsAssumptions};
+use swc_next::js::JsTransformApiOptions;
 use swc_next_ecma_ast::{Lang, SourceType};
 use swc_next_ecma_minifier::MinifierOptions;
 
 use crate::util::crate_root;
 
 pub mod babel;
-pub mod babel_parser;
-pub mod minifier;
-pub mod swc_transform;
+pub mod swc;
+pub mod terser;
+mod terser_options;
 pub mod test262;
 pub mod typescript;
 
@@ -107,17 +106,4 @@ pub trait MinifierExecCase: Case {
 
 pub fn fixtures() -> PathBuf {
     crate_root().join("fixtures")
-}
-
-pub(super) fn assumptions(options: Assumptions) -> JsAssumptions {
-    JsAssumptions {
-        constant_super: Some(options.constant_super),
-        ignore_function_length: Some(options.ignore_function_length),
-        no_document_all: Some(options.no_document_all),
-        object_rest_no_symbols: Some(options.object_rest_no_symbols),
-        private_fields_as_properties: Some(options.private_fields_as_properties),
-        pure_getters: Some(options.pure_getters),
-        set_public_class_fields: Some(options.set_public_class_fields),
-        set_spread_properties: Some(options.set_spread_properties),
-    }
 }

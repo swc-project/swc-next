@@ -9,11 +9,8 @@ use rayon::prelude::*;
 use serde::Deserialize;
 use swc_next_ecma_ast::{Lang, SourceType};
 
-use crate::cases::{
-    Case,
-    babel::{INPUT_FILE_NAMES, lang, options::BabelOptions, source_type},
-    fixtures,
-};
+use super::{INPUT_FILE_NAMES, lang, options::BabelOptions, source_type};
+use crate::cases::{Case, fixtures};
 
 const UNSUPPORTED_PARSER_PATHS: &[&str] = &[
     "/experimental/",
