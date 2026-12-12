@@ -73,54 +73,101 @@ impl Compressor {
         list: SubRange<Stmt>,
         jump: Jump,
     ) -> Option<SubRange<Stmt>> {
-        if list.is_empty() {
+        if list.is_empty() || !self.list_may_have_tail_work(ast, list, jump) {
             return None;
-        }
-        if list.len() == 1 {
-            let stmt = ast.get_node_in_sub_range(list.first().unwrap());
-            let may_change = match ast.stmt_data(stmt) {
-                StmtData::ReturnStatement(ret) => {
-                    jump == Jump::Return
-                        && ret.argument(ast).is_none_or(|arg| {
-                            !self.async_generator()
-                                && (matches!(
-                                    ast.expr_data(arg),
-                                    ExprData::SequenceExpression(_)
-                                        | ExprData::ParenthesizedExpression(_)
-                                ) || matches!(
-                                    ast.expr_data(arg),
-                                    ExprData::UnaryExpression(unary)
-                                        if unary.operator(ast) == UnaryOperator::Void
-                                ))
-                        })
-                }
-                StmtData::ContinueStatement(cont) => {
-                    jump == Jump::Continue && cont.label(ast).is_none()
-                }
-                StmtData::BlockStatement(_) | StmtData::IfStatement(_) => true,
-                StmtData::EmptyStatement(_) => self.options.blocks,
-                StmtData::Declaration(decl) => {
-                    self.options.join_vars
-                        && self.hoisting_vars()
-                        && matches!(
-                            ast.decl_data(decl),
-                            DeclData::VariableDeclaration(vd)
-                                if vd.kind(ast) == VariableKind::Var
-                        )
-                }
-                _ => false,
-            };
-            if !may_change {
-                return None;
-            }
         }
         let mut statements = std::mem::take(&mut self.function_tail);
         statements.clear();
         let mut changed = self.flatten_held_blocks(ast, list, &mut statements);
-        changed |= self.compress_tail_statements(ast, &mut statements, jump);
+        changed |= self.compress_tail_statements(ast, &mut statements, jump, false);
         let body = changed.then(|| statements::replace_list(ast, list, &statements));
         self.function_tail = statements;
         body
+    }
+
+    /// Read-only pre-scan for `compress_tail`: returns `false` when `list`
+    /// has no tail jump, jump guard, splittable `if`/`else`, merged block, or
+    /// uninitialized `var` that `compress_tail` needs to process before
+    /// `StatementList::compress`.
+    fn list_may_have_tail_work(&self, ast: &Ast<'_>, list: SubRange<Stmt>, jump: Jump) -> bool {
+        let allow_return_void = jump == Jump::Return && !self.async_generator();
+        let blocks = self.options.blocks;
+        let conditionals = self.options.conditionals;
+        let var_target = if self.options.join_vars {
+            match self.var_scopes.last() {
+                Some(Some(scope)) => Some(scope.target),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let len = list.len();
+        let mut last_may_change = false;
+        for (index, id) in list.iter().enumerate() {
+            let stmt = ast.get_node_in_sub_range(id);
+            match ast.stmt_data(stmt) {
+                StmtData::BlockStatement(_) => {
+                    if blocks || index + 1 == len {
+                        return true;
+                    }
+                    last_may_change = true;
+                }
+                StmtData::EmptyStatement(_) if blocks => {}
+                StmtData::IfStatement(branch) => {
+                    if index + 1 == len {
+                        return true;
+                    }
+                    if branch.alternate(ast).is_some() {
+                        if conditionals {
+                            return true;
+                        }
+                    } else {
+                        let consequent = branch.consequent(ast);
+                        let guard_stmt = match ast.stmt_data(consequent) {
+                            StmtData::BlockStatement(block) => block
+                                .body(ast)
+                                .iter()
+                                .next_back()
+                                .map(|id| ast.get_node_in_sub_range(id)),
+                            _ => Some(consequent),
+                        };
+                        if guard_stmt
+                            .is_some_and(|s| may_be_tail_jump(ast, s, jump, allow_return_void))
+                        {
+                            return true;
+                        }
+                    }
+                    last_may_change = true;
+                }
+                StmtData::Declaration(decl) if let Some(target) = var_target => {
+                    if let DeclData::VariableDeclaration(vd) = ast.decl_data(decl)
+                        && vd.kind(ast) == VariableKind::Var
+                        && !vd.declare(ast)
+                        && target != Some(vd)
+                        && vd
+                            .declarators(ast)
+                            .iter()
+                            .all(|id| ast.get_node_in_sub_range(id).init(ast).is_none())
+                    {
+                        return true;
+                    }
+                    last_may_change = false;
+                }
+                StmtData::ReturnStatement(ret) => {
+                    last_may_change = jump == Jump::Return
+                        && ret
+                            .argument(ast)
+                            .is_none_or(|arg| allow_return_void && expr_may_return_void(ast, arg));
+                }
+                StmtData::ContinueStatement(cont) => {
+                    last_may_change = jump == Jump::Continue && cont.label(ast).is_none();
+                }
+                _ => {
+                    last_may_change = false;
+                }
+            }
+        }
+        last_may_change
     }
 
     /// Rewrites the body of a loop that `exit_stmt` leaves; see
@@ -168,6 +215,7 @@ impl Compressor {
         ast: &mut Ast<'_>,
         statements: &mut Vec<Stmt>,
         jump: Jump,
+        check_return_chain: bool,
     ) -> bool {
         let mut changed = false;
         if let Some(&last) = statements.last()
@@ -229,7 +277,7 @@ impl Compressor {
             } else {
                 let span = Span::new(statements[index].span(ast).start, end);
                 // The statements before the jump end the body too.
-                self.compress_tail_statements(ast, &mut body, jump);
+                self.compress_tail_statements(ast, &mut body, jump, false);
                 let consequent = self.new_block(ast, span, &body, jump);
                 let alternate = tail.map(|tail| self.new_block(ast, span, &tail, jump));
                 let statement = ast.if_statement(span, test, consequent, alternate);
@@ -242,7 +290,7 @@ impl Compressor {
             changed = true;
         }
         // `join_tail_returns` joins them once the list is compressed.
-        if jump == Jump::Return && return_chain(ast, statements).is_some() {
+        if check_return_chain && jump == Jump::Return && return_chain(ast, statements).is_some() {
             changed = true;
         }
         changed
@@ -269,7 +317,7 @@ impl Compressor {
             StmtData::BlockStatement(block) => {
                 let mut statements = Vec::new();
                 self.flatten_held_blocks(ast, block.body(ast), &mut statements);
-                if !self.compress_tail_statements(ast, &mut statements, jump) {
+                if !self.compress_tail_statements(ast, &mut statements, jump, true) {
                     return None;
                 }
                 Some(self.new_block(ast, span, &statements, jump))
@@ -440,12 +488,41 @@ impl Compressor {
                 true
             }
             StmtData::EmptyStatement(_) if self.options.blocks => true,
-            _ if self.hoist_uninitialized(ast, statement) => true,
+            StmtData::Declaration(declaration)
+                if self.hoist_uninitialized_decl(ast, declaration) =>
+            {
+                true
+            }
             _ => {
                 statements.push(statement);
                 false
             }
         }
+    }
+}
+
+/// Whether `expr` may strip a trailing `void` in `return_void_expr`.
+#[inline]
+fn expr_may_return_void(ast: &Ast<'_>, arg: Expr) -> bool {
+    matches!(
+        ast.expr_data(arg),
+        ExprData::SequenceExpression(_) | ExprData::ParenthesizedExpression(_)
+    ) || matches!(
+        ast.expr_data(arg),
+        ExprData::UnaryExpression(unary) if unary.operator(ast) == UnaryOperator::Void
+    )
+}
+
+/// Whether `stmt` can be removed or rewritten as a tail jump (`return;`,
+/// `return void ...;`, or unlabeled `continue;`).
+#[inline]
+fn may_be_tail_jump(ast: &Ast<'_>, stmt: Stmt, jump: Jump, allow_return_void: bool) -> bool {
+    match (jump, ast.stmt_data(stmt)) {
+        (Jump::Return, StmtData::ReturnStatement(ret)) => ret
+            .argument(ast)
+            .is_none_or(|arg| allow_return_void && expr_may_return_void(ast, arg)),
+        (Jump::Continue, StmtData::ContinueStatement(cont)) => cont.label(ast).is_none(),
+        _ => false,
     }
 }
 

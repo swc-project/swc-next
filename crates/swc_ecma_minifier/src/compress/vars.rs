@@ -124,27 +124,33 @@ pub(super) fn uninitialized(
     {
         return false;
     }
-    let declarators: Vec<_> = declaration
-        .declarators(ast)
-        .iter()
-        .map(|id| ast.get_node_in_sub_range(id))
-        .collect();
-    if !hoistable(ast, &declarators, false) {
-        return false;
-    }
-    self::names(ast, &declarators, names);
-    true
-}
-
-/// Appends the names that `declarators` bind to `names`. The declarators
-/// must be `hoistable`.
-fn names(ast: &Ast<'_>, declarators: &[VariableDeclarator], names: &mut Vec<BindingIdentifier>) {
-    names.extend(declarators.iter().filter_map(|declarator| {
-        match ast.binding_pattern_data(declarator.id(ast)) {
-            BindingPatternData::BindingIdentifier(binding) => Some(binding),
-            _ => None,
+    let declarators = declaration.declarators(ast);
+    for id in declarators.iter() {
+        let declarator = ast.get_node_in_sub_range(id);
+        if declarator.init(ast).is_some() {
+            return false;
         }
-    }));
+        let BindingPatternData::BindingIdentifier(binding) =
+            ast.binding_pattern_data(declarator.id(ast))
+        else {
+            return false;
+        };
+        if matches!(
+            ast.get_utf8(binding.name(ast)).as_bytes(),
+            b"arguments" | b"eval"
+        ) {
+            return false;
+        }
+    }
+    for id in declarators.iter() {
+        let declarator = ast.get_node_in_sub_range(id);
+        if let BindingPatternData::BindingIdentifier(binding) =
+            ast.binding_pattern_data(declarator.id(ast))
+        {
+            names.push(binding);
+        }
+    }
+    true
 }
 
 /// The `var` declaration of a `for (var a in b)` or `for (var a of b)` head
