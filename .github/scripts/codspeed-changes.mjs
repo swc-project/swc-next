@@ -20,7 +20,9 @@
 //   CodSpeed workflow affect every target.
 //
 // Changes to files that cannot change the benchmark results do not select a
-// target: Markdown files, and the `tests` directories of the crates.
+// target: Markdown files, and the `tests` directories of the crates. A file
+// that a target includes is an exception: its change always affects the
+// target, also when it is in a `tests` directory.
 //
 // `--all` selects every target. The CodSpeed workflow uses it for events other
 // than `pull_request`, for example a push to `main`, so that CodSpeed has a
@@ -168,7 +170,9 @@ export function selectBenchmarks({ files, packages, targets, manifest, lock, all
 
   return TARGETS.filter((name) => {
     const target = targets.get(name)
-    const file = own.find((f) => target.files.has(f))
+    // Compare with all changed files: a target can include a file of another
+    // package, also a file that IGNORED matches.
+    const file = files.find((f) => target.files.has(f))
     const dep = [...target.deps].sort().find((d) => result.changed.has(d))
     const cause = file ?? (dep && `${dep} (${result.changed.get(dep)})`)
     log(cause ? `${name}: affected by ${cause}` : `${name}: not affected`)
