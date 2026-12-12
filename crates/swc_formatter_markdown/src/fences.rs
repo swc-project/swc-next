@@ -4,13 +4,70 @@ use swc_next_formatter_core::{Doc, LabelId, LineEnding, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{Block, Code, Fence};
 
-use crate::{EmbeddedBlock, FenceSlot, Formatter, Prefix, link_text};
+use crate::{DeferredBlock, EmbeddedBlock, FenceSlot, Formatter, Prefix, link_text};
 
 #[derive(Clone, Copy)]
 struct FenceInfo<'source> {
     head: &'source str,
     meta: Option<&'source str>,
     marker: u8,
+}
+
+impl<'a> FenceInfo<'a> {
+    fn short(self) -> &'static str {
+        if self.marker == b'`' { "```" } else { "~~~" }
+    }
+
+    fn write(
+        self,
+        writer: &mut Writer<'a>,
+        delimiter: impl Fn(&mut Writer<'a>),
+        body: impl FnOnce(&mut Writer<'a>),
+    ) {
+        delimiter(writer);
+        if self.head.starts_with(char::from(self.marker)) {
+            writer.space();
+        }
+        writer.text(self.head);
+        if let Some(meta) = self.meta {
+            writer.space();
+            writer.text(meta);
+        }
+        body(writer);
+        delimiter(writer);
+    }
+}
+
+/// The parent owns both the fence syntax and the lines around the guest.
+#[derive(Clone, Copy)]
+pub struct FenceLayout<'a> {
+    info: FenceInfo<'a>,
+}
+
+impl<'a> FenceLayout<'a> {
+    /// Labels are local to this template. Both delimiters use 0, the guest uses 1.
+    pub fn write_template(self, writer: &mut Writer<'a>) {
+        self.write(
+            writer,
+            |writer| writer.label(LabelId(0), |writer| writer.text(self.info.short())),
+            |writer| writer.label(LabelId(1), |_| {}),
+        );
+    }
+
+    fn write(
+        self,
+        writer: &mut Writer<'a>,
+        delimiter: impl Fn(&mut Writer<'a>),
+        guest: impl FnOnce(&mut Writer<'a>),
+    ) {
+        writer.mark_as_root(|writer| {
+            self.info.write(writer, delimiter, |writer| {
+                writer.hard_line();
+                guest(writer);
+                writer.hard_line();
+            });
+        });
+    }
 }
 
 impl<'a> Formatter<'a, '_, '_> {
@@ -77,16 +134,20 @@ impl<'a> Formatter<'a, '_, '_> {
             return Ok(());
         }
 
+        let layout = FenceLayout { info };
         if let Some(slots) = self.slots.as_mut() {
             let id = LabelId(u32::try_from(slots.len()).map_err(EmbeddedError::new)?);
-            slots.push(EmbeddedBlock::Fence(FenceSlot {
-                start: block.span.start,
-                end: block.span.end,
-                language: language.to_string(),
-                meta: meta.map(str::to_string),
-                source_info: source_info.map(str::to_owned),
-                body: code.value.clone(),
-            }));
+            slots.push(DeferredBlock {
+                block: EmbeddedBlock::Fence(FenceSlot {
+                    start: block.span.start,
+                    end: block.span.end,
+                    language: language.to_string(),
+                    meta: meta.map(str::to_string),
+                    source_info: source_info.map(str::to_owned),
+                    body: code.value.clone(),
+                }),
+                fence: Some(layout),
+            });
             writer.label(id, |writer| {
                 self.source_fence(writer, info, code);
             });
@@ -100,14 +161,13 @@ impl<'a> Formatter<'a, '_, '_> {
             })? {
             DispatchOutcome::Formatted(guest) => {
                 let guest = guest.strip_trailing_hardline().replace_end_of_line();
-                let minimum = self.guest_maximum_run(&guest, info.marker) + 1;
-                writer.mark_as_root(|writer| {
-                    self.write_fence(writer, info, minimum, |writer| {
-                        writer.hard_line();
-                        writer.write_doc(&guest);
-                        writer.hard_line();
-                    });
-                });
+                let longest = self.guest_maximum_run(&guest, info.marker);
+                let delimiter = self.delimiter(info, longest);
+                layout.write(
+                    writer,
+                    |writer| writer.text(delimiter),
+                    |writer| writer.write_doc(&guest),
+                );
             }
             DispatchOutcome::Fallback(_) => {
                 self.source_fence(writer, info, code);
@@ -143,10 +203,12 @@ impl<'a> Formatter<'a, '_, '_> {
     }
 
     fn source_fence(&self, writer: &mut Writer<'a>, info: FenceInfo<'a>, code: &Code) {
-        let minimum = maximum_run(&code.value, info.marker) + 1;
-        self.write_fence(writer, info, minimum, |writer| {
-            self.write_code_lines(writer, code, CodeLayout::Fence)
-        });
+        let delimiter = self.delimiter(info, maximum_run(&code.value, info.marker));
+        info.write(
+            writer,
+            |writer| writer.text(delimiter),
+            |writer| self.write_code_lines(writer, code, CodeLayout::Fence),
+        );
     }
 
     pub(super) fn indented_code(&mut self, code: &Code, writer: &mut Writer<'a>) {
@@ -156,34 +218,15 @@ impl<'a> Formatter<'a, '_, '_> {
         });
     }
 
-    fn write_fence(
-        &self,
-        writer: &mut Writer<'a>,
-        info: FenceInfo<'a>,
-        minimum: usize,
-        body: impl FnOnce(&mut Writer<'a>),
-    ) {
-        let (marker, short) = if info.marker == b'`' {
-            ("`", "```")
-        } else {
-            ("~", "~~~")
-        };
-        let delimiter = if minimum <= short.len() {
+    fn delimiter(&self, info: FenceInfo<'_>, longest: usize) -> &'a str {
+        let short = info.short();
+        if longest < short.len() {
             short
         } else {
-            self.context.allocator().alloc_str(&marker.repeat(minimum))
-        };
-        writer.text(delimiter);
-        if info.head.starts_with(marker) {
-            writer.space();
+            self.context
+                .allocator()
+                .alloc_str(&short[..1].repeat(longest + 1))
         }
-        writer.text(info.head);
-        if let Some(meta) = info.meta {
-            writer.space();
-            writer.text(meta);
-        }
-        body(writer);
-        writer.text(delimiter);
     }
 
     fn write_code_lines(&self, writer: &mut Writer<'a>, code: &Code, layout: CodeLayout) {
