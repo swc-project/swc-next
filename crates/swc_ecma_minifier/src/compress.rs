@@ -3503,63 +3503,80 @@ impl Compressor {
     fn fold_binary(&self, ast: &mut Ast<'_>, node: Expr, binary: BinaryExpression) -> Option<Expr> {
         let operator = binary.operator(ast);
         let left_expr = binary.left(ast);
-        let left_val = Value::of(ast, left_expr);
-        if let Some(left) = left_val {
-            let right_expr = binary.right(ast);
+        let right_expr = binary.right(ast);
+        if let Some(left) = Value::of(ast, left_expr) {
             let right_val = Value::of(ast, right_expr);
-            if let Some(right) = right_val
-                && let Some(value) = Value::binary(ast, operator, left, right)
-            {
-                let cost = self.cost(left) + binary_operator_cost(operator) + self.cost(right);
-                if self.cost(value) < cost {
-                    let span = node.span(ast);
-                    return self.value_expr(ast, span, value);
-                }
+            self.fold_binary_with_left(ast, node, operator, left_expr, right_expr, left, right_val)
+        } else {
+            self.fold_binary_without_left(ast, node, operator, left_expr, right_expr)
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn fold_binary_with_left(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        operator: BinaryOperator,
+        left_expr: Expr,
+        right_expr: Expr,
+        left: Value<'_>,
+        right_val: Option<Value<'_>>,
+    ) -> Option<Expr> {
+        if let Some(right) = right_val
+            && let Some(value) = Value::binary(ast, operator, left, right)
+        {
+            let cost = self.cost(left) + binary_operator_cost(operator) + self.cost(right);
+            if self.cost(value) < cost {
+                let span = node.span(ast);
+                return self.value_expr(ast, span, value);
             }
-            if operator == BinaryOperator::Add {
+        }
+        match operator {
+            BinaryOperator::Add => {
                 if left == Value::String(Wtf8::from_str(""))
                     && types::primitive_type(ast, right_expr) == Some(types::PrimitiveType::String)
                 {
                     return Some(right_expr);
                 }
-                return self.fold_string_add_chain(ast, node, binary);
+                self.fold_string_add_chain(ast, node, left_expr, right_expr, Some(left), right_val)
             }
-            if matches!(
-                operator,
-                BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Subtract
-            ) {
-                return self.fold_numeric_identity(
+            BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Subtract => self
+                .fold_numeric_identity(
                     ast,
                     node.span(ast),
                     operator,
                     left_expr,
                     right_expr,
-                    left_val,
+                    Some(left),
                     right_val,
-                );
+                ),
+            BinaryOperator::BitwiseOr | BinaryOperator::BitwiseXor | BinaryOperator::BitwiseAnd => {
+                fold_redundant_int32(ast, operator, left_expr, right_expr, Some(left), right_val)
             }
-            if matches!(
-                operator,
-                BinaryOperator::BitwiseOr | BinaryOperator::BitwiseXor | BinaryOperator::BitwiseAnd
-            ) {
-                return fold_redundant_int32(
-                    ast, operator, left_expr, right_expr, left_val, right_val,
-                );
-            }
-            return None;
+            _ => None,
         }
+    }
+
+    fn fold_binary_without_left(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        operator: BinaryOperator,
+        left_expr: Expr,
+        right_expr: Expr,
+    ) -> Option<Expr> {
         match operator {
             BinaryOperator::Add => {
-                let right_expr = binary.right(ast);
-                if Value::of(ast, right_expr) == Some(Value::String(Wtf8::from_str("")))
+                let right_val = Value::of(ast, right_expr)?;
+                if right_val == Value::String(Wtf8::from_str(""))
                     && types::primitive_type(ast, left_expr) == Some(types::PrimitiveType::String)
                 {
                     return Some(left_expr);
                 }
-                self.fold_string_add_chain(ast, node, binary)
+                self.fold_string_add_chain(ast, node, left_expr, right_expr, None, Some(right_val))
             }
             BinaryOperator::Multiply | BinaryOperator::Divide | BinaryOperator::Subtract => {
-                let right_expr = binary.right(ast);
                 let right_val = Value::of(ast, right_expr)?;
                 self.fold_numeric_identity(
                     ast,
@@ -3576,7 +3593,6 @@ impl Compressor {
             | BinaryOperator::BitwiseAnd
             | BinaryOperator::LeftShift
             | BinaryOperator::RightShift => {
-                let right_expr = binary.right(ast);
                 let right_val = Value::of(ast, right_expr)?;
                 fold_redundant_int32(ast, operator, left_expr, right_expr, None, Some(right_val))
             }
@@ -5895,15 +5911,17 @@ impl Compressor {
                 None
             }
             ExprData::BinaryExpression(binary) => {
-                let left = binary.left(ast);
+                let mut left = binary.left(ast);
                 if let Some(replacement) = self.traverse_expr(ast, left, 0) {
                     binary.set_left(ast, replacement);
+                    left = replacement;
                 }
-                let right = binary.right(ast);
+                let mut right = binary.right(ast);
                 if let Some(replacement) = self.traverse_expr(ast, right, 0) {
                     binary.set_right(ast, replacement);
+                    right = replacement;
                 }
-                let operator = binary.operator(ast);
+                let mut operator = binary.operator(ast);
                 if !self.candidates.property_renames.is_empty()
                     && operator == BinaryOperator::In
                     && !self
@@ -5911,9 +5929,7 @@ impl Compressor {
                         .property_renames
                         .is_external_read(node.node_id())
                 {
-                    self.candidates
-                        .property_renames
-                        .rename_string(ast, binary.left(ast));
+                    self.candidates.property_renames.rename_string(ast, left);
                 }
                 if matches!(
                     operator,
@@ -5923,16 +5939,65 @@ impl Compressor {
                         | BinaryOperator::NotEqual
                         | BinaryOperator::LessThan
                         | BinaryOperator::GreaterThan
-                ) {
-                    self.compress_binary_with_op(ast, binary, operator);
-                }
-                if self.options.evaluate
-                    && let Some(replacement) = self.fold_binary(ast, node, binary)
+                ) && self.compress_binary_with_op(ast, binary, operator)
                 {
-                    return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
+                    left = binary.left(ast);
+                    right = binary.right(ast);
+                    operator = binary.operator(ast);
                 }
-                if self.options.comparisons
-                    && let Some(replacement) = fold_bool_comparison(ast, binary)
+                if self.options.evaluate {
+                    if let Some(left_const) = Value::of(ast, left) {
+                        let right_val = Value::of(ast, right);
+                        if let Some(replacement) = self.fold_binary_with_left(
+                            ast, node, operator, left, right, left_const, right_val,
+                        ) {
+                            return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
+                        }
+                        if self.options.comparisons
+                            && let Value::Boolean(flag) = left_const
+                            && right_val.is_none()
+                            && matches!(
+                                operator,
+                                BinaryOperator::Equal
+                                    | BinaryOperator::NotEqual
+                                    | BinaryOperator::StrictEqual
+                                    | BinaryOperator::StrictNotEqual
+                            )
+                            && let Some(replacement) =
+                                fold_bool_comparison_operand(ast, operator, right, flag)
+                        {
+                            return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
+                        }
+                    } else {
+                        if let Some(replacement) =
+                            self.fold_binary_without_left(ast, node, operator, left, right)
+                        {
+                            return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
+                        }
+                        if self.options.comparisons
+                            && matches!(
+                                operator,
+                                BinaryOperator::Equal
+                                    | BinaryOperator::NotEqual
+                                    | BinaryOperator::StrictEqual
+                                    | BinaryOperator::StrictNotEqual
+                            )
+                            && let Some(Value::Boolean(flag)) = Value::of(ast, right)
+                            && let Some(replacement) =
+                                fold_bool_comparison_operand(ast, operator, left, flag)
+                        {
+                            return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
+                        }
+                    }
+                } else if self.options.comparisons
+                    && matches!(
+                        operator,
+                        BinaryOperator::Equal
+                            | BinaryOperator::NotEqual
+                            | BinaryOperator::StrictEqual
+                            | BinaryOperator::StrictNotEqual
+                    )
+                    && let Some(replacement) = fold_bool_comparison(ast, operator, left, right)
                 {
                     return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
                 }
@@ -6797,29 +6862,32 @@ impl Compressor {
         ast: &mut Ast<'_>,
         node: BinaryExpression,
         operator: BinaryOperator,
-    ) {
+    ) -> bool {
         match operator {
             BinaryOperator::StrictEqual | BinaryOperator::StrictNotEqual => {
-                if self.options.typeofs {
-                    self.compress_typeof_undefined(ast, node);
+                if self.options.typeofs && self.compress_typeof_undefined(ast, node) {
+                    return true;
                 }
                 if self.options.comparisons {
-                    self.loosen_equality(ast, node);
-                    comparisons::order_operands(ast, node);
+                    let loosened = self.loosen_equality(ast, node);
+                    let ordered = comparisons::order_operands(ast, node);
+                    return loosened || ordered;
                 }
+                false
             }
             BinaryOperator::Equal | BinaryOperator::NotEqual => {
-                if self.options.typeofs {
-                    self.compress_typeof_undefined(ast, node);
+                if self.options.typeofs && self.compress_typeof_undefined(ast, node) {
+                    return true;
                 }
                 if self.options.comparisons {
-                    comparisons::order_operands(ast, node);
+                    return comparisons::order_operands(ast, node);
                 }
+                false
             }
             BinaryOperator::LessThan | BinaryOperator::GreaterThan if self.options.typeofs => {
-                self.compress_typeof_undefined(ast, node);
+                self.compress_typeof_undefined(ast, node)
             }
-            _ => {}
+            _ => false,
         }
     }
 
@@ -7124,39 +7192,54 @@ impl Compressor {
         context: Context,
         reference_position: bool,
     ) -> Option<Expr> {
-        let removed = if self.options.dead_code {
-            self.logical(ast, node, logical, reference_position)
-        } else {
-            None
-        };
-        if let Some(removed) = removed {
+        if self.options.dead_code
+            && let Some(removed) = self.logical(ast, node, logical, reference_position)
+        {
             return Some(removed);
         }
         if self.options.booleans || self.options.conditionals {
             flatten_logical_right(ast, logical);
         }
-        self.logical_assignment(ast, logical)
-            .or_else(|| {
-                (self.options.booleans || self.options.conditionals)
-                    .then(|| {
-                        self.compress_duplicate_logical(ast, node, logical, reference_position)
-                    })
-                    .flatten()
-            })
-            .or_else(|| {
-                self.options
-                    .comparisons
-                    .then(|| self.compress_nullish_check(ast, logical))
-                    .flatten()
-            })
-            .or_else(|| {
-                if self.options.comparisons {
-                    self.compress_typeof_null(ast, logical, context);
+        let operator = logical.operator(ast);
+        let right_inner = skip_parentheses(ast, logical.right(ast));
+        match ast.expr_data(right_inner) {
+            ExprData::AssignmentExpression(_)
+                if self.options.conditionals && self.options.target >= 2021 =>
+            {
+                if let Some(expr) = self.logical_assignment(ast, logical) {
+                    return Some(expr);
                 }
-                (self.options.booleans && context.unused)
-                    .then(|| booleans::flip_unused_logical(ast, node, logical))
-                    .flatten()
-            })
+            }
+            ExprData::IdentifierReference(_)
+                if self.options.booleans || self.options.conditionals =>
+            {
+                if let Some(expr) = self.compress_duplicate_logical(
+                    ast,
+                    node,
+                    logical,
+                    right_inner,
+                    reference_position,
+                ) {
+                    return Some(expr);
+                }
+            }
+            ExprData::BinaryExpression(right_binary)
+                if self.options.comparisons && operator != LogicalOperator::NullishCoalescing =>
+            {
+                if let Some(expr) =
+                    self.compress_nullish_check(ast, logical, operator, right_binary)
+                {
+                    return Some(expr);
+                }
+                self.compress_typeof_null(ast, logical, operator, right_binary, context);
+            }
+            _ => {}
+        }
+        if self.options.booleans && context.unused && operator != LogicalOperator::NullishCoalescing
+        {
+            return booleans::flip_unused_logical(ast, node, logical);
+        }
+        None
     }
 
     fn compress_template(
@@ -7207,13 +7290,13 @@ impl Compressor {
         ast: &mut Ast<'_>,
         node: Expr,
         logical: LogicalExpression,
+        right: Expr,
         reference_position: bool,
     ) -> Option<Expr> {
-        let left = logical.left(ast);
-        let right = skip_parentheses(ast, logical.right(ast));
         if !self.candidates.local_references.contains(right.node_id()) {
             return None;
         }
+        let left = logical.left(ast);
         let left_inner = skip_parentheses(ast, left);
         if booleans::same_read(ast, &self.candidates.local_references, left_inner, right)
             && !self
@@ -7671,16 +7754,29 @@ fn is_empty_class_constructor(ast: &Ast<'_>, method: swc_next_ecma_ast::MethodDe
 /// Simplifies comparisons between a known boolean expression and a boolean
 /// constant: `b === true` / `b == !0` / `b !== false` -> `b`, and
 /// `b === false` / `b == !1` / `b !== true` -> `negate(b)`.
-fn fold_bool_comparison(ast: &mut Ast<'_>, binary: BinaryExpression) -> Option<Expr> {
-    let equal = match binary.operator(ast) {
-        BinaryOperator::Equal | BinaryOperator::StrictEqual => true,
-        BinaryOperator::NotEqual | BinaryOperator::StrictNotEqual => false,
-        _ => return None,
-    };
-    let (left, right) = (binary.left(ast), binary.right(ast));
+fn fold_bool_comparison(
+    ast: &mut Ast<'_>,
+    operator: BinaryOperator,
+    left: Expr,
+    right: Expr,
+) -> Option<Expr> {
     let (other, flag) = match (Value::of(ast, left), Value::of(ast, right)) {
         (Some(Value::Boolean(b)), None) => (right, b),
         (None, Some(Value::Boolean(b))) => (left, b),
+        _ => return None,
+    };
+    fold_bool_comparison_operand(ast, operator, other, flag)
+}
+
+fn fold_bool_comparison_operand(
+    ast: &mut Ast<'_>,
+    operator: BinaryOperator,
+    other: Expr,
+    flag: bool,
+) -> Option<Expr> {
+    let equal = match operator {
+        BinaryOperator::Equal | BinaryOperator::StrictEqual => true,
+        BinaryOperator::NotEqual | BinaryOperator::StrictNotEqual => false,
         _ => return None,
     };
     if types::primitive_type(ast, other) != Some(types::PrimitiveType::Boolean) {

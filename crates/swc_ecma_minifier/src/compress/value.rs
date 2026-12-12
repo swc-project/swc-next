@@ -4,7 +4,10 @@ use swc_next_allocator::{
     CloneIn,
     wtf8::{Wtf8, Wtf8Buf},
 };
-use swc_next_ecma_ast::{Ast, BinaryOperator, Expr, ExprData, TemplateLiteral, UnaryOperator};
+use swc_next_ecma_ast::{
+    Ast, BinaryExpression, BinaryOperator, Expr, ExprData, TemplateLiteral, UnaryExpression,
+    UnaryOperator,
+};
 
 /// A primitive value known without running code.
 ///
@@ -31,47 +34,89 @@ impl<'a> Value<'a> {
     /// The compressor folds children before their parents, so a foldable
     /// operand is already constant when its parent is inspected; recursive
     /// evaluation would instead make long operator chains quadratic.
-    pub(super) fn of(ast: &Ast<'a>, expr: Expr) -> Option<Self> {
-        let expr = skip_parentheses(ast, expr);
-        match ast.expr_data(expr) {
-            ExprData::BinaryExpression(binary) => Self::binary(
-                ast,
-                binary.operator(ast),
-                Self::operand(ast, binary.left(ast))?,
-                Self::operand(ast, binary.right(ast))?,
-            ),
-            _ => Self::operand(ast, expr),
-        }
-    }
-
-    fn operand(ast: &Ast<'a>, expr: Expr) -> Option<Self> {
-        let expr = skip_parentheses(ast, expr);
-        match ast.expr_data(expr) {
-            ExprData::UnaryExpression(unary) => Self::unary(
-                unary.operator(ast),
-                Self::literal(ast, unary.argument(ast))?,
-            ),
-            _ => Self::literal(ast, expr),
-        }
-    }
-
-    fn literal(ast: &Ast<'a>, expr: Expr) -> Option<Self> {
-        let expr = skip_parentheses(ast, expr);
-        Some(match ast.expr_data(expr) {
-            ExprData::StringLiteral(literal) => Self::String(ast.get_wtf8(literal.value(ast))),
-            ExprData::NumericLiteral(literal) => Self::Number(literal.value(ast)),
-            ExprData::BigIntLiteral(_) => Self::BigInt,
-            ExprData::BooleanLiteral(literal) => Self::Boolean(literal.value(ast)),
-            ExprData::NullLiteral(_) => Self::Null,
-            ExprData::TemplateLiteral(template) if template.expressions(ast).is_empty() => {
-                let quasi = ast.get_node_in_sub_range(template.quasis(ast).iter().next()?);
-                if quasi.is_cooked_undefined(ast) {
-                    return None;
+    #[inline]
+    pub(super) fn of(ast: &Ast<'a>, mut expr: Expr) -> Option<Self> {
+        loop {
+            return Some(match ast.expr_data(expr) {
+                ExprData::ParenthesizedExpression(parenthesized) => {
+                    expr = parenthesized.expression(ast);
+                    continue;
                 }
-                Self::String(ast.get_wtf8(quasi.cooked(ast)))
-            }
-            _ => return None,
-        })
+                ExprData::StringLiteral(literal) => Self::String(ast.get_wtf8(literal.value(ast))),
+                ExprData::NumericLiteral(literal) => Self::Number(literal.value(ast)),
+                ExprData::BigIntLiteral(_) => Self::BigInt,
+                ExprData::BooleanLiteral(literal) => Self::Boolean(literal.value(ast)),
+                ExprData::NullLiteral(_) => Self::Null,
+                ExprData::UnaryExpression(unary) => return Self::of_unary(ast, unary),
+                ExprData::BinaryExpression(binary) => return Self::of_binary(ast, binary),
+                ExprData::TemplateLiteral(template) => return Self::of_template(ast, template),
+                _ => return None,
+            });
+        }
+    }
+
+    fn of_unary(ast: &Ast<'a>, unary: UnaryExpression) -> Option<Self> {
+        Self::unary(
+            unary.operator(ast),
+            Self::literal(ast, unary.argument(ast))?,
+        )
+    }
+
+    fn of_binary(ast: &Ast<'a>, binary: BinaryExpression) -> Option<Self> {
+        Self::binary(
+            ast,
+            binary.operator(ast),
+            Self::operand(ast, binary.left(ast))?,
+            Self::operand(ast, binary.right(ast))?,
+        )
+    }
+
+    fn of_template(ast: &Ast<'a>, template: TemplateLiteral) -> Option<Self> {
+        if !template.expressions(ast).is_empty() {
+            return None;
+        }
+        let quasi = ast.get_node_in_sub_range(template.quasis(ast).iter().next()?);
+        if quasi.is_cooked_undefined(ast) {
+            return None;
+        }
+        Some(Self::String(ast.get_wtf8(quasi.cooked(ast))))
+    }
+
+    fn operand(ast: &Ast<'a>, mut expr: Expr) -> Option<Self> {
+        loop {
+            return Some(match ast.expr_data(expr) {
+                ExprData::ParenthesizedExpression(parenthesized) => {
+                    expr = parenthesized.expression(ast);
+                    continue;
+                }
+                ExprData::StringLiteral(literal) => Self::String(ast.get_wtf8(literal.value(ast))),
+                ExprData::NumericLiteral(literal) => Self::Number(literal.value(ast)),
+                ExprData::BigIntLiteral(_) => Self::BigInt,
+                ExprData::BooleanLiteral(literal) => Self::Boolean(literal.value(ast)),
+                ExprData::NullLiteral(_) => Self::Null,
+                ExprData::UnaryExpression(unary) => return Self::of_unary(ast, unary),
+                ExprData::TemplateLiteral(template) => return Self::of_template(ast, template),
+                _ => return None,
+            });
+        }
+    }
+
+    fn literal(ast: &Ast<'a>, mut expr: Expr) -> Option<Self> {
+        loop {
+            return Some(match ast.expr_data(expr) {
+                ExprData::ParenthesizedExpression(parenthesized) => {
+                    expr = parenthesized.expression(ast);
+                    continue;
+                }
+                ExprData::StringLiteral(literal) => Self::String(ast.get_wtf8(literal.value(ast))),
+                ExprData::NumericLiteral(literal) => Self::Number(literal.value(ast)),
+                ExprData::BigIntLiteral(_) => Self::BigInt,
+                ExprData::BooleanLiteral(literal) => Self::Boolean(literal.value(ast)),
+                ExprData::NullLiteral(_) => Self::Null,
+                ExprData::TemplateLiteral(template) => return Self::of_template(ast, template),
+                _ => return None,
+            });
+        }
     }
 
     /// The string that a template literal with constant expressions
