@@ -46507,7 +46507,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "// @ts-expect-error\n(missingSource as Service).select({ first: firstValue, second: secondValue, }).finish();\n",
+        "swcPlugin": "// @ts-expect-error\n(missingSource as Service).select({ first: firstValue, second: secondValue }).finish();\n",
         "prettierNative": "// @ts-expect-error\n(missingSource as Service)\n  .select({ first: firstValue, second: secondValue })\n  .finish();\n"
       },
       {
@@ -46515,7 +46515,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "// @ts-expect-error\n(missingSource as Service).select({ first: firstValue, second: secondValue, }).finish();\n",
+        "swcPlugin": "// @ts-expect-error\n(missingSource as Service).select({ first: firstValue, second: secondValue }).finish();\n",
         "prettierNative": "// @ts-expect-error\n(\n  missingSource as Service\n)\n  .select({\n    first:\n      firstValue,\n    second:\n      secondValue,\n  })\n  .finish();\n"
       }
     ],
@@ -46525,7 +46525,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "async function run() {\n  // @ts-expect-error\n  (await missingSource.load(request)).select({ first: firstValue, second: secondValue, }).finish();\n}\n",
+        "swcPlugin": "async function run() {\n  // @ts-expect-error\n  (await missingSource.load(request)).select({ first: firstValue, second: secondValue }).finish();\n}\n",
         "prettierNative": "async function run() {\n  // @ts-expect-error\n  (await missingSource.load(request))\n    .select({ first: firstValue, second: secondValue })\n    .finish();\n}\n"
       },
       {
@@ -46533,7 +46533,7 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "async function run() {\n  // @ts-expect-error\n  (await missingSource.load(request)).select({ first: firstValue, second: secondValue, }).finish();\n}\n",
+        "swcPlugin": "async function run() {\n  // @ts-expect-error\n  (await missingSource.load(request)).select({ first: firstValue, second: secondValue }).finish();\n}\n",
         "prettierNative": "async function run() {\n  // @ts-expect-error\n  (\n    await missingSource.load(\n      request,\n    )\n  )\n    .select({\n      first:\n        firstValue,\n      second:\n        secondValue,\n    })\n    .finish();\n}\n"
       }
     ],
@@ -46553,7 +46553,7 @@
           "lineWidth": 80,
           "indentStyle": "space"
         },
-        "swcPlugin": "// @ts-ignore\n(missingSource satisfies Service).select({ first: firstValue, second: secondValue, }).finish();\n",
+        "swcPlugin": "// @ts-ignore\n(missingSource satisfies Service).select({ first: firstValue, second: secondValue }).finish();\n",
         "prettierNative": "// @ts-ignore\n(missingSource satisfies Service)\n  .select({ first: firstValue, second: secondValue })\n  .finish();\n"
       },
       {
@@ -46561,8 +46561,26 @@
           "lineWidth": 20,
           "indentStyle": "space"
         },
-        "swcPlugin": "// @ts-ignore\n(missingSource satisfies Service).select({ first: firstValue, second: secondValue, }).finish();\n",
+        "swcPlugin": "// @ts-ignore\n(missingSource satisfies Service).select({ first: firstValue, second: secondValue }).finish();\n",
         "prettierNative": "// @ts-ignore\n(\n  missingSource satisfies Service\n)\n  .select({\n    first:\n      firstValue,\n    second:\n      secondValue,\n  })\n  .finish();\n"
+      }
+    ],
+    "ts/diagnostic-operand-boundary/inline-collections.ts": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "// @ts-expect-error\nconst result = createThing({ name: \"aaaaaaaaaaaaaaaaaaaa\", items: [first(), second(), third()], options: { deep: true } },\n);\n",
+        "prettierNative": "// @ts-expect-error\nconst result = createThing({\n  name: \"aaaaaaaaaaaaaaaaaaaa\",\n  items: [first(), second(), third()],\n  options: { deep: true },\n});\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "// @ts-expect-error\nconst result = createThing({ name: \"aaaaaaaaaaaaaaaaaaaa\", items: [first(), second(), third()], options: { deep: true } },\n);\n",
+        "prettierNative": "// @ts-expect-error\nconst result =\n  createThing({\n    name: \"aaaaaaaaaaaaaaaaaaaa\",\n    items: [\n      first(),\n      second(),\n      third(),\n    ],\n    options: {\n      deep: true,\n    },\n  });\n"
       }
     ],
     "ts/diagnostic-operand-boundary/input.ts": [
@@ -49817,6 +49835,84 @@
         },
         "swcPlugin": "export function getJSDocRoot(node: Node = () => { /* keep comment */ return source }): JSDoc | undefined { // eslint-disable-line no-restricted-syntax\n  return node\n}\n",
         "prettierNative": "export function getJSDocRoot(\n  node: Node = () => {\n    /* keep comment */ return source\n  },\n): JSDoc | undefined {\n  // eslint-disable-line no-restricted-syntax\n  return node\n}\n"
+      }
+    ],
+    "ts/lint-lines/call-type-arguments.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "const c = {\n  k: useState<string | undefined>(initialValueExpressionThatIsLong, anotherArgumentThatIsLong, third), // eslint-disable-line\n}\n",
+        "prettierNative": "const c = {\n  k: useState<\n    string | undefined\n  >(\n    initialValueExpressionThatIsLong,\n    anotherArgumentThatIsLong,\n    third,\n  ), // eslint-disable-line\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const c = {\n  k: useState<string | undefined>(initialValueExpressionThatIsLong, anotherArgumentThatIsLong, third), // eslint-disable-line\n};\n",
+        "prettierNative": "const c = {\n  k: useState<string | undefined>(\n    initialValueExpressionThatIsLong,\n    anotherArgumentThatIsLong,\n    third,\n  ), // eslint-disable-line\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 100,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "const c = {\n  k: useState<string | undefined>(initialValueExpressionThatIsLong, anotherArgumentThatIsLong, third), // eslint-disable-line\n};\n",
+        "prettierNative": "const c = {\n  k: useState<string | undefined>(\n    initialValueExpressionThatIsLong,\n    anotherArgumentThatIsLong,\n    third,\n  ), // eslint-disable-line\n};\n"
+      }
+    ],
+    "ts/lint-lines/interface-trailing.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "export interface Foo3<\n  TTTTTTTTTTTTT,\n  UUUUUUUUUUUUUUUU extends\n    object = {},\n> extends Bar<TTTTTTTTTTTTT> { // eslint-disable-line\n  a: 1\n}\n",
+        "prettierNative": "export interface Foo3<\n  TTTTTTTTTTTTT,\n  UUUUUUUUUUUUUUUU extends\n    object = {},\n> extends Bar<TTTTTTTTTTTTT> {\n  // eslint-disable-line\n  a: 1\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "export interface Foo3<\n  TTTTTTTTTTTTT,\n  UUUUUUUUUUUUUUUU extends object = {},\n> extends Bar<TTTTTTTTTTTTT> { // eslint-disable-line\n  a: 1;\n}\n",
+        "prettierNative": "export interface Foo3<\n  TTTTTTTTTTTTT,\n  UUUUUUUUUUUUUUUU extends object = {},\n> extends Bar<TTTTTTTTTTTTT> {\n  // eslint-disable-line\n  a: 1;\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 100,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "export interface Foo3<\n  TTTTTTTTTTTTT,\n  UUUUUUUUUUUUUUUU extends object = {},\n> extends Bar<TTTTTTTTTTTTT> { // eslint-disable-line\n  a: 1;\n}\n",
+        "prettierNative": "export interface Foo3<\n  TTTTTTTTTTTTT,\n  UUUUUUUUUUUUUUUU extends object = {},\n> extends Bar<TTTTTTTTTTTTT> {\n  // eslint-disable-line\n  a: 1;\n}\n"
+      }
+    ],
+    "ts/lint-lines/tuple-return.ts": [
+      {
+        "options": {
+          "lineWidth": 24,
+          "indentStyle": "space",
+          "semicolons": "as-needed"
+        },
+        "swcPlugin": "// eslint-disable-next-line\nexport function finishEdits(ast: AstView, options?: Partial<AstMeta>): [\n  Uint8Array,\n  Uint8Array,\n] {\n  return x\n}\n",
+        "prettierNative": "// eslint-disable-next-line\nexport function finishEdits(\n  ast: AstView,\n  options?: Partial<AstMeta>,\n): [\n  Uint8Array,\n  Uint8Array,\n] {\n  return x\n}\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "semicolons": "always"
+        },
+        "swcPlugin": "// eslint-disable-next-line\nexport function finishEdits(ast: AstView, options?: Partial<AstMeta>): [\n  Uint8Array,\n  Uint8Array,\n] {\n  return x;\n}\n",
+        "prettierNative": "// eslint-disable-next-line\nexport function finishEdits(\n  ast: AstView,\n  options?: Partial<AstMeta>,\n): [Uint8Array, Uint8Array] {\n  return x;\n}\n"
       }
     ],
     "ts/mapped-owners/annotation-comment.ts": [

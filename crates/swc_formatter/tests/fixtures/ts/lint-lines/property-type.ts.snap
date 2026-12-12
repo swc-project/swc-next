@@ -1,0 +1,52 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+interface A {
+  // eslint-disable-next-line
+  other?: Partial<Record<"ddddddddddddddd" | "eeeeeeeeeeeeeeeeeeeeee" | "ffffffffffffffffff" | "ggggggggggggggggg", string>>;
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+interface A {
+  // eslint-disable-next-line
+  other?: Partial<
+    Record<
+      | "ddddddddddddddd"
+      | "eeeeeeeeeeeeeeeeeeeeee"
+      | "ffffffffffffffffff"
+      | "ggggggggggggggggg",
+      string
+    >
+  >
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+interface A {
+  // eslint-disable-next-line
+  other?: Partial<
+    Record<
+      | "ddddddddddddddd"
+      | "eeeeeeeeeeeeeeeeeeeeee"
+      | "ffffffffffffffffff"
+      | "ggggggggggggggggg",
+      string
+    >
+  >;
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":100,"semicolons":"always"}
+---------- Output ----------
+interface A {
+  // eslint-disable-next-line
+  other?: Partial<
+    Record<
+      "ddddddddddddddd" | "eeeeeeeeeeeeeeeeeeeeee" | "ffffffffffffffffff" | "ggggggggggggggggg",
+      string
+    >
+  >;
+}

@@ -1575,7 +1575,13 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 |writer| {
                     let after = self.comments.claim_pending(after)?;
                     self.format_comment_run(after, value_head, writer)?;
-                    self.format_binding_value(value, mode, writer)
+                    if lint_owned {
+                        self.with_lint_continuation(colon.end, value_start, |formatter, _| {
+                            formatter.format_binding_value(value, mode, writer)
+                        })
+                    } else {
+                        self.format_binding_value(value, mode, writer)
+                    }
                 },
             )
         })

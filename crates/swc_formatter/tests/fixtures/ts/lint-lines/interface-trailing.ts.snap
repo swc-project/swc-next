@@ -1,0 +1,37 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+export interface Foo3<TTTTTTTTTTTTT, UUUUUUUUUUUUUUUU extends object = {}> extends Bar<TTTTTTTTTTTTT> { // eslint-disable-line
+  a: 1;
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+export interface Foo3<
+  TTTTTTTTTTTTT,
+  UUUUUUUUUUUUUUUU extends
+    object = {},
+> extends Bar<TTTTTTTTTTTTT> { // eslint-disable-line
+  a: 1
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+export interface Foo3<
+  TTTTTTTTTTTTT,
+  UUUUUUUUUUUUUUUU extends object = {},
+> extends Bar<TTTTTTTTTTTTT> { // eslint-disable-line
+  a: 1;
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":100,"semicolons":"always"}
+---------- Output ----------
+export interface Foo3<
+  TTTTTTTTTTTTT,
+  UUUUUUUUUUUUUUUU extends object = {},
+> extends Bar<TTTTTTTTTTTTT> { // eslint-disable-line
+  a: 1;
+}

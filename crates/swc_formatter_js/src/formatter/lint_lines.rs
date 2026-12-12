@@ -751,18 +751,16 @@ impl Formatter<'_, '_> {
         (lint, opening)
     }
 
-    /// The callee already starts the target line. Its independently laid out
-    /// arguments can move to a continuation. Markers in those arguments still
-    /// constrain their own lines.
+    /// Once the head starts the target line, an independently grouped continuation
+    /// can wrap. Directives inside that continuation still govern their own lines.
     #[cold]
-    pub(super) fn with_call_argument_lines<T>(
+    pub(super) fn with_lint_continuation<T>(
         &mut self,
-        callee_end: u32,
+        head_end: u32,
         opening: u32,
-        covered_opening: LineConstraint,
-        write: impl FnOnce(&mut Self, Option<LineConstraint>) -> T,
+        write: impl FnOnce(&mut Self, bool) -> T,
     ) -> T {
-        if let Some(line) = callee_end
+        if let Some(line) = head_end
             .checked_sub(1)
             .and_then(|offset| self.lint_lines.entry_at(offset))
             && line.kind == LintLineKind::NextLine
@@ -770,11 +768,11 @@ impl Formatter<'_, '_> {
             && opening < line.span.end
         {
             let previous = std::mem::replace(&mut self.lint_lines.layout_start, line.span.end);
-            let result = write(self, None);
+            let result = write(self, true);
             self.lint_lines.layout_start = previous;
             result
         } else {
-            write(self, Some(covered_opening))
+            write(self, false)
         }
     }
 
