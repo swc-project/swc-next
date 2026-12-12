@@ -268,14 +268,22 @@ impl Reduction {
                 .filter(|(_, declared, _)| {
                     declared.is_some_and(|declared| declared.node_id() == function.node_id())
                 });
+            let recursive = self.moved.recursive.contains(function.node_id());
             let iife = match declared {
                 Some((_, _, params)) => Some(parameters::Iife::moved(
                     call,
                     function.node_id(),
                     params.copy(&declarations.param_symbols, &mut moved.symbols),
                     callee_call.arguments,
+                    recursive,
                 )),
-                None => parameters::Iife::read(ast, semantic, call, function, &mut moved.symbols),
+                None => parameters::Iife::read(ast, semantic, call, function, &mut moved.symbols)
+                    .map(|mut iife| {
+                        if recursive {
+                            iife.mark_recursive();
+                        }
+                        iife
+                    }),
             };
             moved.calls.extend(iife);
         }

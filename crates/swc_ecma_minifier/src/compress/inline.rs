@@ -35,9 +35,12 @@ use crate::{id_set::IdSet, mangle::Renames};
 
 /// The uses of a binding outside removed code.
 #[derive(Clone, Copy)]
-pub(super) enum LiveUses {
+enum LiveUses {
     None,
     One(ReferenceId),
+    /// A `FunctionDeclaration` with one live use outside its own extent and
+    /// at least one live read-only self-reference inside its own extent.
+    OneRecursive(ReferenceId),
     Many,
 }
 
@@ -55,6 +58,10 @@ pub(super) struct MovedFunctions {
     pub(super) use_nodes: IdSet<NodeId>,
     /// Function declarations that are removed, by function node.
     pub(super) declarations: IdSet<NodeId>,
+    /// Moved function declarations that still have live self-references inside
+    /// their bodies and keep their names as named function expressions, by
+    /// function node.
+    pub(super) recursive: IdSet<NodeId>,
     /// Bindings whose declarators are removed.
     pub(super) declarators: IdSet<NodeId>,
     /// The only use of each function that may move, by function node. Only
@@ -68,6 +75,9 @@ pub(super) struct MovedFunctions {
     /// pass makes the same decision.
     pub(super) blockers: IdSet<NodeId>,
     candidates: Vec<Candidate>,
+    /// Whether any candidate in `candidates` came from a recursive function
+    /// declaration.
+    has_recursive_candidates: bool,
     /// Eligible single-use variable-declared functions indexed by their only
     /// use reference; see `candidate_function`.
     candidate_functions: FxHashMap<ReferenceId, Expr>,
@@ -175,7 +185,7 @@ impl MovedFunctions {
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
-        live: &dyn Fn(SymbolId) -> LiveUses,
+        is_removed: &dyn Fn(ReferenceId) -> bool,
         lost: &dyn Fn(SymbolId) -> bool,
     ) {
         let mut pending = std::mem::take(&mut self.pending);
@@ -184,29 +194,34 @@ impl MovedFunctions {
             if !*waits && !lost(symbol) {
                 return true;
             }
-            let use_id = match live(symbol) {
-                LiveUses::One(use_id) => use_id,
-                LiveUses::None => {
-                    self.may_move.remove(symbol);
-                    return false;
-                }
-                LiveUses::Many => {
-                    *waits = false;
-                    return true;
-                }
-            };
+            let (use_id, recursive) =
+                match live_uses(ast, context, declarations, is_removed, symbol) {
+                    LiveUses::One(use_id) => (use_id, false),
+                    LiveUses::OneRecursive(use_id) => (use_id, true),
+                    LiveUses::None => {
+                        self.may_move.remove(symbol);
+                        return false;
+                    }
+                    LiveUses::Many => {
+                        *waits = false;
+                        return true;
+                    }
+                };
             let found = candidate(
                 ast,
                 context,
                 declarations,
                 &self.loops,
                 &mut self.awaits,
-                live,
+                is_removed,
                 symbol,
                 use_id,
+                recursive,
             );
             match found {
                 Found::Candidate(candidate) => {
+                    self.nested_uses
+                        .remove(context.semantic.reference(candidate.use_id).node);
                     let function = candidate.function.node_id();
                     // An alias holds the function until its own use.
                     if candidate.source.is_some() {
@@ -215,6 +230,9 @@ impl MovedFunctions {
                         self.targets.entry(function).or_insert(candidate.use_id);
                     }
                     self.functions.insert(function);
+                    if candidate.recursive_symbol.is_some() {
+                        self.has_recursive_candidates = true;
+                    }
                     if let Some(func) = eligible_candidate_function(context.semantic, &candidate) {
                         self.candidate_functions.insert(candidate.use_id, func);
                     } else {
@@ -238,6 +256,14 @@ impl MovedFunctions {
                     self.nested_uses.insert(use_node);
                     self.may_move.remove(symbol);
                     false
+                }
+                Found::NestedRecursive {
+                    use_node,
+                    waits_on_alias,
+                } => {
+                    self.nested_uses.insert(use_node);
+                    *waits = waits_on_alias;
+                    true
                 }
                 Found::NotYet => {
                     *waits = true;
@@ -287,8 +313,36 @@ impl MovedFunctions {
         if state.is_none() && candidates.is_empty() {
             return true;
         }
-        let state = state.get_or_insert_with(|| Box::new(MoveDecisionState::default()));
+        let state = &mut **state.get_or_insert_with(|| Box::new(MoveDecisionState::default()));
+        let recursive_changed = if self.has_recursive_candidates {
+            let mut count = 0usize;
+            let mut current = IdSet::default();
+            for candidate in &candidates {
+                let Some(fn_symbol) = candidate.recursive_symbol else {
+                    continue;
+                };
+                if current.contains(fn_symbol) {
+                    continue;
+                }
+                let extent = candidate.extent;
+                let still_recursive = semantic.uses(fn_symbol).iter().any(|&id| {
+                    !replaced(id)
+                        && extent.contains(context.order.extent(semantic.reference(id).node))
+                });
+                if still_recursive {
+                    current.insert(fn_symbol);
+                    count += 1;
+                }
+            }
+            let changed = !candidates_unchanged || count != state.recursive_count;
+            state.recursive_symbols = current;
+            state.recursive_count = count;
+            changed
+        } else {
+            false
+        };
         let can_resume = candidates_unchanged
+            && !recursive_changed
             && self.kept_count == state.kept_count
             && state
                 .moving
@@ -312,13 +366,14 @@ impl MovedFunctions {
             // shadowed names, so this ends with decisions that agree with the
             // moves they assume.
             //
-            // With `keep_fn_names`, a moved function declaration keeps its name,
-            // which then binds inside the function and can shadow the free names
-            // of functions that move into it. Its name still counts in its
-            // scope, which holds the function's scope or is the declaration
-            // scope of the functions that move into it.
+            // With `keep_fn_names` or live self-references, a moved function
+            // declaration keeps its name, which then binds inside the function
+            // and can shadow the free names of functions that move into it. Its
+            // name still counts in its scope, which holds the function's scope
+            // or is the declaration scope of the functions that move into it.
+            let recursive_symbols = &state.recursive_symbols;
             let keeps_name = |symbol: SymbolId| {
-                context.options.keep_fn_names
+                (context.options.keep_fn_names || recursive_symbols.contains(symbol))
                     && semantic
                         .symbol(symbol)
                         .flags
@@ -439,6 +494,15 @@ impl MovedFunctions {
                 }
             }
             if !self.uses.keys().all(|node| uses.contains(*node)) {
+                if self.has_recursive_candidates {
+                    for candidate in &candidates {
+                        if let Some(fn_symbol) = candidate.recursive_symbol
+                            && !state.recursive_symbols.contains(fn_symbol)
+                        {
+                            self.recursive.remove(candidate.function.node_id());
+                        }
+                    }
+                }
                 state.valid = false;
                 self.candidates = candidates;
                 return false;
@@ -447,6 +511,7 @@ impl MovedFunctions {
         self.uses.clear();
         self.use_nodes = IdSet::default();
         self.declarations = IdSet::default();
+        self.recursive = IdSet::default();
         self.declarators = IdSet::default();
         self.blockers = IdSet::default();
         for shadow in state.shadowed.iter().flatten() {
@@ -455,7 +520,11 @@ impl MovedFunctions {
             }
         }
         for &index in &state.moving {
-            self.insert(semantic, &candidates[index]);
+            let candidate = &candidates[index];
+            let recursive = candidate
+                .recursive_symbol
+                .is_some_and(|symbol| state.recursive_symbols.contains(symbol));
+            self.insert(semantic, candidate, recursive);
         }
         state.candidates_len = candidates.len();
         state.kept_count = self.kept_count;
@@ -534,12 +603,15 @@ impl MovedFunctions {
         }
     }
 
-    fn insert(&mut self, semantic: &Semantic<'_>, candidate: &Candidate) {
+    fn insert(&mut self, semantic: &Semantic<'_>, candidate: &Candidate, recursive: bool) {
         let function = candidate.function;
         match candidate.declarator {
             Some(_) => self.declarators.insert(candidate.binding),
             None => self.declarations.insert(function.node_id()),
         };
+        if recursive {
+            self.recursive.insert(function.node_id());
+        }
         let node = semantic.reference(candidate.use_id).node;
         self.uses.insert(node, function);
         self.use_nodes.insert(node);
@@ -947,9 +1019,15 @@ struct Candidate {
     /// Whether the function is an arrow function with a name printed as
     /// `await` in its parameters.
     await_params: bool,
+    /// The `FunctionDeclaration` symbol when the function had live
+    /// self-references inside its body when collected.
+    recursive_symbol: Option<SymbolId>,
 }
 
 fn eligible_candidate_function(semantic: &Semantic<'_>, candidate: &Candidate) -> Option<Expr> {
+    if candidate.recursive_symbol.is_some() {
+        return None;
+    }
     let declarator = candidate.declarator?;
     let nested = candidate.between.iter().any(|&scope| {
         matches!(
@@ -961,6 +1039,68 @@ fn eligible_candidate_function(semantic: &Semantic<'_>, candidate: &Candidate) -
         )
     });
     (declarator.end <= candidate.use_extent.start && !nested).then_some(candidate.function)
+}
+
+/// Classifies the live uses of `symbol` outside removed code. A
+/// `FunctionDeclaration` with one live outside use and read-only resolved
+/// self-references inside its body is reported as `LiveUses::OneRecursive`.
+fn live_uses(
+    ast: &Ast<'_>,
+    context: &Context<'_, '_>,
+    declarations: &Declarations,
+    is_removed: &dyn Fn(ReferenceId) -> bool,
+    symbol: SymbolId,
+) -> LiveUses {
+    let semantic = context.semantic;
+    let mut uses = semantic
+        .uses(symbol)
+        .iter()
+        .copied()
+        .filter(|&id| !is_removed(id));
+    let Some(first) = uses.next() else {
+        return LiveUses::None;
+    };
+    let Some(second) = uses.next() else {
+        return LiveUses::One(first);
+    };
+    let symbol_data = semantic.symbol(symbol);
+    let flags = symbol_data.flags;
+    if !flags.contains(SymbolFlags::FUNCTION) || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) {
+        return LiveUses::Many;
+    }
+    let declaration = semantic.declaration(symbol_data.declaration);
+    let Some(function) = declarations.function(symbol, declaration.node) else {
+        return LiveUses::Many;
+    };
+    let scope = semantic.scope(declaration.scope);
+    if scope.kind != ScopeKind::Function || scope.node == function.node_id() {
+        return LiveUses::Many;
+    }
+    let extent = context.order.extent(function.node_id());
+    let mut outside = None;
+    let mut has_inside = false;
+    for id in [first, second].into_iter().chain(uses) {
+        let reference = semantic.reference(id);
+        if extent.contains(context.order.extent(reference.node)) {
+            if reference.resolution() != NameResolution::Resolved(symbol)
+                || !reference.flags.is_read_only()
+                || ast.node_kind(reference.node) != NodeKind::IdentifierReference
+            {
+                return LiveUses::Many;
+            }
+            has_inside = true;
+        } else {
+            if outside.is_some() {
+                return LiveUses::Many;
+            }
+            outside = Some(id);
+        }
+    }
+    match (outside, has_inside) {
+        (Some(id), true) => LiveUses::OneRecursive(id),
+        (Some(id), false) => LiveUses::One(id),
+        (None, _) => LiveUses::None,
+    }
 }
 
 /// Whether `symbol` is a local binding that is declared once and may name
@@ -1018,6 +1158,13 @@ enum Found {
     Never,
     /// The use, which is in a nested function or class.
     Nested(NodeId),
+    /// A recursive function declaration whose callee use is in a nested
+    /// function or class only because its own self-references expose its
+    /// identity; dead code could still remove those self-references.
+    NestedRecursive {
+        use_node: NodeId,
+        waits_on_alias: bool,
+    },
     /// The binding is an alias of a function whose binding has more than
     /// one use left.
     NotYet,
@@ -1033,9 +1180,10 @@ fn candidate(
     declarations: &Declarations,
     loops: &Loops,
     awaits: &mut Option<Vec<u32>>,
-    live: &dyn Fn(SymbolId) -> LiveUses,
+    is_removed: &dyn Fn(ReferenceId) -> bool,
     symbol: SymbolId,
     use_id: ReferenceId,
+    recursive: bool,
 ) -> Found {
     let semantic = context.semantic;
     let declaration = semantic.declaration(semantic.symbol(symbol).declaration);
@@ -1046,11 +1194,15 @@ fn candidate(
     {
         return Found::Never;
     }
-    let (function, declarator, source) =
-        match function_of(ast, context, declarations, live, symbol, 0) {
-            Ok(found) => found,
-            Err(found) => return found,
-        };
+    let ResolvedFunction {
+        function,
+        declarator,
+        source,
+        recursive_symbol,
+    } = match function_of(ast, context, declarations, is_removed, symbol, recursive, 0) {
+        Ok(found) => found,
+        Err(found) => return found,
+    };
     let extent = context.order.extent(function.node_id());
     let use_extent = context.order.extent(reference.node);
     // A recursive call keeps the function's name.
@@ -1085,23 +1237,30 @@ fn candidate(
         ast.expr_data(function),
         ExprData::ArrowFunctionExpression(_)
     );
+    let is_recursive = recursive_symbol.is_some();
+    let exposes = exposes_identity(ast, semantic, context.own_arguments, function);
     // An arrow function shares `this`, `arguments`, and `super` with the
     // enclosing function. A function used as a value must stay in a
     // function that creates it once, and so must a called function that can
     // see its own identity through its name or `arguments.callee`.
-    let boundary =
-        if callee && !arrow && !exposes_identity(ast, semantic, context.own_arguments, function) {
-            Boundary::Any
-        } else if callee && !arrow {
-            Boundary::None
-        } else if callee {
-            Boundary::Arrow
-        } else {
-            Boundary::None
-        };
+    let boundary = if callee && !arrow && !exposes && !is_recursive {
+        Boundary::Any
+    } else if callee && !arrow {
+        Boundary::None
+    } else if callee {
+        Boundary::Arrow
+    } else {
+        Boundary::None
+    };
     let Some(mut between) =
         scopes_between(ast, semantic, reference.scope, declaration.scope, boundary)
     else {
+        if is_recursive && callee && !arrow && !exposes {
+            return Found::NestedRecursive {
+                use_node: reference.node,
+                waits_on_alias: source.is_some(),
+            };
+        }
         return Found::Nested(reference.node);
     };
     // `await` in the parameters of an arrow function is an operator when the
@@ -1174,6 +1333,7 @@ fn candidate(
         crosses_class,
         private,
         await_params,
+        recursive_symbol,
     })
 }
 
@@ -1265,17 +1425,26 @@ fn await_names(ast: &Ast<'_>, context: &Context<'_, '_>) -> Vec<u32> {
     starts
 }
 
-/// The function that `symbol` names, the declarator that holds it, and the
-/// binding whose only use initializes `symbol` when `symbol` is
-/// an alias.
+/// The function that a candidate binding resolves to.
+struct ResolvedFunction {
+    function: Expr,
+    declarator: Option<Declarator>,
+    source: Option<SymbolId>,
+    recursive_symbol: Option<SymbolId>,
+}
+
+/// The function that `symbol` names, the declarator that holds it, the
+/// binding whose only use initializes `symbol` when `symbol` is an alias, and
+/// the recursive function declaration symbol if it has live self-references.
 fn function_of(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     declarations: &Declarations,
-    live: &dyn Fn(SymbolId) -> LiveUses,
+    is_removed: &dyn Fn(ReferenceId) -> bool,
     symbol: SymbolId,
+    recursive: bool,
     depth: u32,
-) -> Result<(Expr, Option<Declarator>, Option<SymbolId>), Found> {
+) -> Result<ResolvedFunction, Found> {
     let semantic = context.semantic;
     let symbol_data = semantic.symbol(symbol);
     let flags = symbol_data.flags;
@@ -1296,7 +1465,12 @@ fn function_of(
         if scope.kind != ScopeKind::Function || scope.node == function.node_id() {
             return Err(Found::Never);
         }
-        return Ok((Expr::Function(function), None, None));
+        return Ok(ResolvedFunction {
+            function: Expr::Function(function),
+            declarator: None,
+            source: None,
+            recursive_symbol: recursive.then_some(symbol),
+        });
     }
     let declarator = declarations
         .statement(symbol, declaration.node)
@@ -1332,9 +1506,12 @@ fn function_of(
     }
     let declarator = Some(declarator);
     match ast.expr_data(init) {
-        ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
-            Ok((init, declarator, None))
-        }
+        ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => Ok(ResolvedFunction {
+            function: init,
+            declarator,
+            source: None,
+            recursive_symbol: None,
+        }),
         // An alias of a function whose only use is this initializer.
         ExprData::IdentifierReference(_) if depth < 8 => {
             let reference = semantic.reference_of(init.node_id()).ok_or(Found::Never)?;
@@ -1342,13 +1519,27 @@ fn function_of(
             else {
                 return Err(Found::Never);
             };
-            match live(source) {
-                LiveUses::One(id) if id == reference => {}
+            let source_recursive = match live_uses(ast, context, declarations, is_removed, source) {
+                LiveUses::One(id) if id == reference => false,
+                LiveUses::OneRecursive(id) if id == reference => true,
                 LiveUses::Many => return Err(Found::NotYet),
                 _ => return Err(Found::Never),
-            }
-            let (function, ..) = function_of(ast, context, declarations, live, source, depth + 1)?;
-            Ok((function, declarator, Some(source)))
+            };
+            let resolved = function_of(
+                ast,
+                context,
+                declarations,
+                is_removed,
+                source,
+                source_recursive,
+                depth + 1,
+            )?;
+            Ok(ResolvedFunction {
+                function: resolved.function,
+                declarator,
+                source: Some(source),
+                recursive_symbol: resolved.recursive_symbol,
+            })
         }
         _ => Err(Found::Never),
     }
@@ -1530,6 +1721,8 @@ pub(super) struct MoveDecisionState<'a> {
     shadow_ctx: Option<Box<ShadowContext<'a>>>,
     candidates_len: usize,
     kept_count: usize,
+    recursive_symbols: IdSet<SymbolId>,
+    recursive_count: usize,
     valid: bool,
     still_shadowed: bool,
     shadowed: Vec<Option<Shadow>>,
@@ -2259,4 +2452,171 @@ struct Shadow {
     reference: usize,
     /// Whether the candidate had no nested candidate extents when shadowed.
     single_extent: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{minify_stable, no_mangle};
+    use crate::{CompressOptions, MinifierOptions};
+
+    #[test]
+    fn move_recursive_function_declarations() {
+        let opts = no_mangle();
+        let mangled = MinifierOptions::default();
+
+        let out = minify_stable(
+            "function m(ctx){function walk(x){return x?walk(x.next):x}ctx.s(['walk',walk])}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(ctx){ctx.s([\"walk\",function walk(x){return x&&walk(x.next)}])}"
+        );
+
+        let out = minify_stable(
+            "function m(ctx){function walk(x){return x?walk(x.next):x}const exported=walk;ctx.s(['walk',exported])}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(ctx){ctx.s([\"walk\",function walk(x){return x&&walk(x.next)}])}"
+        );
+
+        let out = minify_stable(
+            "function m(){function walk(a,b){return a?walk(a-1,1):b}return walk(2)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){return function walk(a,b){return a?walk(a-1,1):b}(2)}"
+        );
+
+        let out = minify_stable(
+            "function m(){function walk(a,b){return a?walk(a-1,1):b}const f=walk;return f(2)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){return function walk(a,b){return a?walk(a-1,1):b}(2)}"
+        );
+
+        let out = minify_stable(
+            "function m(){function walk(a,unused){return a?walk(a-1,1):a}const f=walk;return f(2,3)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){return function walk(a,unused){return a&&walk(a-1)}(2)}"
+        );
+
+        let out = minify_stable(
+            "function m(ctx){function walk(x){if(false)walk(x);return x+1}ctx.s(['walk',walk])}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(ctx){ctx.s([\"walk\",function(x){return x+1}])}"
+        );
+
+        let out = minify_stable(
+            "function m(){function walk(x){if(false)walk(x);return x+1}return function(){return walk(1)}}",
+            &opts,
+        );
+        assert_eq!(out, "function m(){return function(){return 2}}");
+
+        let out = minify_stable(
+            "function m(ctx){function walk(x){let y=x.v;return x.next?y+walk(x.next):y}ctx.s(['walk',walk])}",
+            &mangled,
+        );
+        assert!(
+            out.contains("function e(")
+                || out.contains("function n(")
+                || out.contains("function t(")
+        );
+        assert!(!out.contains("function walk("));
+    }
+
+    #[test]
+    fn move_recursive_function_declaration_guards() {
+        let opts = no_mangle();
+        let no_reduce_funcs = MinifierOptions {
+            compress: Some(CompressOptions {
+                reduce_funcs: false,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+
+        let out = minify_stable(
+            "function m(ctx){function walk(x){walk=()=>0;return walk(x)}ctx.s(['walk',walk])}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(ctx){function walk(x){return(walk=()=>0)(x)}ctx.s([\"walk\",walk])}"
+        );
+
+        let out = minify_stable(
+            "function m(ctx){var walk=function(x){return x?walk(x.next):x};ctx.s(['walk',walk])}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(ctx){var walk=function(x){return x&&walk(x.next)};ctx.s([\"walk\",walk])}"
+        );
+
+        let out = minify_stable(
+            "function m(xs){function walk(x){return x?walk(x.next):x}for(const x of xs)walk(x)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(xs){function walk(x){return x&&walk(x.next)}for(let x of xs)walk(x)}"
+        );
+
+        let out = minify_stable(
+            "function m(){function walk(x){return x?walk(x.next):x}return function(x){return walk(x)}}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){function walk(x){return x&&walk(x.next)}return function(x){return walk(x)}}"
+        );
+
+        let out = minify_stable(
+            "function m(){function walk(x){return x?walk(x.next):x}return function(){return walk(1)}()}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(){function walk(x){return x&&walk(x.next)}return(()=>walk(1))()}"
+        );
+
+        let out = minify_stable(
+            "function m(c,a,b){function walk(x){return x?walk(x.next):x}return c?walk(a):walk(b)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function m(c,a,b){function walk(x){return x&&walk(x.next)}return c?walk(a):walk(b)}"
+        );
+
+        let out = minify_stable(
+            "function outer(f){function g(){return f}return function m(ctx){function f(x){return x?f(x.next)+g():0}ctx.s(['f',f])}}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function outer(f){function g(){return f}return function(ctx){ctx.s([\"f\",function f(x){return x?f(x.next)+g():0}])}}"
+        );
+
+        let out = minify_stable(
+            "function m(ctx){function walk(x){return x?walk(x.next):x}ctx.s(['walk',walk])}",
+            &no_reduce_funcs,
+        );
+        assert_eq!(
+            out,
+            "function m(ctx){function walk(x){return x&&walk(x.next)}ctx.s([\"walk\",walk])}"
+        );
+    }
 }
