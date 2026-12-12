@@ -4366,6 +4366,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "swc_next_formatter_plugin"
+version = "0.10.1"
+dependencies = [
+ "serde_json",
+ "swc_next_formatter_core",
+ "swc_next_formatter_host",
+]
+
+[[package]]
 name = "swc_next_formatter_prettier_plugin_bridge"
 version = "0.10.1"
 dependencies = [

@@ -34,6 +34,7 @@ documents to native producers and both kinds of Wasm plugin.
 | dprint schema 4 | Preformatted UTF-8 text wrapped with `Writer::literal_text` |
 
 Use `WasmPlugin::info` to discover the plugin name and file associations.
+Use the [Rust SDK](../swc_formatter_plugin) to build a document producer.
 Use trusted whole-document plugins. See the [ABI and limits](src/wasm.rs).
 
 ## Testing
