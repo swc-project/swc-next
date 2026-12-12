@@ -175,8 +175,11 @@ fn encode_block(block: EmbeddedBlock) -> Result<Vec<u8>, String> {
                     fence.meta.as_deref().unwrap_or(""),
                 ],
             )?;
-            if let Some(info) = &fence.source_info {
-                write_text(&mut record, info)?;
+            if fence.source_info.is_some() || fence.literal_prefix_width.is_some() {
+                write_text(&mut record, fence.source_info.as_deref().unwrap_or(""))?;
+            }
+            if let Some(width) = fence.literal_prefix_width {
+                write_word(&mut record, width)?;
             }
             Ok(record)
         }

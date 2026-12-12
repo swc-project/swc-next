@@ -214,6 +214,13 @@ test("retains container prefixes on literal lines in embedded documents", async 
     "[^x]:\n    ```js\n    const t = `one\n    \n    two`;\n    ```\n",
   );
   assert.equal(await formatWithPlugin(formatted, options), formatted);
+
+  const nested =
+    "> [^x]:\n>     ```js\n>     const a=1\n>     \n>     const b=2\n>     ```\n";
+  const expected =
+    "> [^x]:\n>     ```js\n>     const a = 1;\n>     \n>     const b = 2;\n>     ```\n";
+  assert.equal(await formatWithPlugin(nested, options), expected);
+  assert.equal(await formatWithPlugin(expected, options), expected);
 });
 
 test("passes a complete front matter document to the guest", async () => {

@@ -54,6 +54,8 @@ pub struct FenceSlot {
     pub meta: Option<String>,
     /// Source spelling to print when the decoded info would reparse with different fields.
     pub source_info: Option<String>,
+    /// Reserved columns when even blank guest lines require a literal container prefix.
+    pub literal_prefix_width: Option<usize>,
     /// Logical code with LF line endings and no structural terminal newline.
     pub body: String,
 }

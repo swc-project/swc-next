@@ -30,9 +30,23 @@ export async function embedBlock(block, options, textToDoc) {
       });
       return printFrontMatter(block, formatted);
     }
+    // A hardline trims blank rows, including any required container
+    // prefixes. Print the guest at the available width before composing it
+    // with literal lines in containers where those columns are significant.
+    const literal = block.literalPrefixWidth !== undefined;
+    const body = literal
+      ? printer.printDocToString(doc, {
+          ...options,
+          printWidth: Math.max(
+            1,
+            options.printWidth - block.literalPrefixWidth,
+          ),
+          endOfLine: "lf",
+        }).formatted
+      : doc;
     // Prettier restores the saved indentation on dedentToRoot. Save it again
     // so a subsequent literal line still sees the container's quote/list prefix.
-    const guest = utils.mapDoc(utils.replaceEndOfLine(doc), (part) =>
+    const guest = utils.mapDoc(utils.replaceEndOfLine(body), (part) =>
       part.type === "align" && part.n === Number.NEGATIVE_INFINITY
         ? builders.dedentToRoot(builders.markAsRoot(part.contents))
         : part,
@@ -49,7 +63,7 @@ export async function embedBlock(block, options, textToDoc) {
       info,
       builders.hardline,
       guest,
-      builders.hardline,
+      literal ? builders.literalline : builders.hardline,
       delimiter,
     ]);
   } catch {

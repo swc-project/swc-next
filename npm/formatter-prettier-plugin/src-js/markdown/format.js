@@ -91,7 +91,8 @@ export function decodeEmbeddedBlocks(records, source) {
     };
     if (kind === 0) {
       block.meta = text() || undefined;
-      if (offset < bytes.length) block.sourceInfo = text();
+      if (offset < bytes.length) block.sourceInfo = text() || undefined;
+      if (offset < bytes.length) block.literalPrefixWidth = word();
     } else if (kind === 1) {
       block.opening = text();
       block.closing = text();

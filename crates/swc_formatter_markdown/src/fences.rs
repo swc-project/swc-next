@@ -4,7 +4,9 @@ use swc_next_formatter_core::{Doc, LabelId, LineEnding, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{Block, Code, Fence};
 
-use crate::{EmbeddedBlock, FenceSlot, Formatter, Prefix, link_text};
+use crate::{
+    BlankPrefix, EmbeddedBlock, FenceSlot, Formatter, Prefix, blocks::write_source_lines, link_text,
+};
 
 #[derive(Clone, Copy)]
 struct FenceInfo<'source> {
@@ -77,6 +79,8 @@ impl<'a> Formatter<'a, '_, '_> {
             return Ok(());
         }
 
+        let literal_prefix_width =
+            matches!(self.blank_prefix, BlankPrefix::QuotedFootnote).then_some(self.prefix_columns);
         if let Some(slots) = self.slots.as_mut() {
             let id = LabelId(u32::try_from(slots.len()).map_err(EmbeddedError::new)?);
             slots.push(EmbeddedBlock::Fence(FenceSlot {
@@ -85,6 +89,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 language: language.to_string(),
                 meta: meta.map(str::to_string),
                 source_info: source_info.map(str::to_owned),
+                literal_prefix_width,
                 body: code.value.clone(),
             }));
             writer.label(id, |writer| {
@@ -100,6 +105,22 @@ impl<'a> Formatter<'a, '_, '_> {
             })? {
             DispatchOutcome::Formatted(guest) => {
                 let guest = guest.strip_trailing_hardline().replace_end_of_line();
+                // A guest hard line trims its preceding indentation. Lay out
+                // the logical body first when that would terminate a container.
+                if let Some(prefix) = literal_prefix_width {
+                    let mut layout = self.context.print_options();
+                    layout.line_ending = LineEnding::Lf;
+                    layout.line_width =
+                        usize::from(layout.line_width).saturating_sub(prefix).max(1) as u16;
+                    let body = guest.print(layout);
+                    let minimum = maximum_run(&body, info.marker) + 1;
+                    self.write_fence(writer, info, minimum, |writer| {
+                        writer.hard_line();
+                        write_source_lines(writer, &body);
+                        writer.literal_line_with_indent();
+                    });
+                    return Ok(());
+                }
                 let minimum = self.guest_maximum_run(&guest, info.marker) + 1;
                 writer.mark_as_root(|writer| {
                     self.write_fence(writer, info, minimum, |writer| {
