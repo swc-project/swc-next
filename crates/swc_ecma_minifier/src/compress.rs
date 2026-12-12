@@ -4169,6 +4169,7 @@ impl Compressor {
                                 && !may_have_side_effects(ast, t0)))
                             && ident.name(ast).len() <= 10 =>
                     {
+                        self.candidates.collapse.invalidate_read(disc_inner.node_id());
                         ast.expr_identifier_reference(disc_inner.span(ast), ident.name(ast))
                     }
                     _ => return None,
@@ -9861,6 +9862,12 @@ mod tests {
         let input = "function f(){switch(g()){case 1:case 2:a()}}";
         let output = minify_stable(input, &no_mangle);
         assert_eq!(output, "function f(){switch(g()){case 1:case 2:a()}}");
+
+        let output = minify_stable(
+            "function f(){var x=g();switch(x){case 1:case 2:hit()}}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(){var x=g();x!==1&&x!==2||hit()}");
 
         let input = "function f(){switch(1){case 0:a();break;case 1:b();break;default:c()}}";
         let output = minify_stable(input, &no_mangle);
