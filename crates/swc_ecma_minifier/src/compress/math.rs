@@ -195,50 +195,8 @@ impl Compressor {
 
 #[cfg(test)]
 mod tests {
-    use swc_next_allocator::Allocator;
-    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
-    use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParseOptions, Parser};
-
-    use crate::{CompressOptions, Minifier, MinifierOptions};
-
-    fn minify_once(source: &str, compress: CompressOptions) -> String {
-        let allocator = Allocator::new();
-        let result = Parser::init(
-            &allocator,
-            source,
-            ParseOptions {
-                preserve_parens: false,
-                ..ParseOptions::default()
-            },
-            NoTokenParserConfig,
-        )
-        .parse();
-        assert!(result.diagnostics.is_empty());
-        let mut ast = result.ast;
-        let options = MinifierOptions {
-            compress: Some(compress),
-            mangle: None,
-        };
-        Minifier::minify(&mut ast, options);
-        generate(
-            &ast,
-            GeneratorOptions {
-                minify: true,
-                ..GeneratorOptions::default()
-            },
-        )
-        .code
-    }
-
-    fn minify_with(source: &str, compress: CompressOptions) -> String {
-        let output = minify_once(source, compress.clone());
-        assert_eq!(minify_once(&output, compress), output);
-        output
-    }
-
-    fn minify(source: &str) -> String {
-        minify_with(source, CompressOptions::default())
-    }
+    use super::super::tests::{minify_compress as minify, minify_compress_with as minify_with};
+    use crate::CompressOptions;
 
     #[test]
     fn math_pow() {

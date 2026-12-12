@@ -24,7 +24,7 @@ use swc_next_ecma_semantic::{NameResolution, ReferenceId, Semantic};
 use super::{
     order::{Extent, TreeOrder},
     reduce::{self, Constant},
-    value::skip_parentheses,
+    value::{has_spread, skip_parentheses},
 };
 use crate::{CompressOptions, dynamic::DynamicScopes, id_set::IdSet};
 
@@ -282,14 +282,9 @@ impl Iife {
     /// arguments.
     fn has_spread(&mut self, ast: &Ast<'_>) -> bool {
         let call = self.call;
-        *self.spread.get_or_insert_with(|| {
-            call.arguments(ast).iter().any(|id| {
-                matches!(
-                    ast.argument_data(ast.get_node_in_sub_range(id)),
-                    ArgumentData::SpreadElement(_)
-                )
-            })
-        })
+        *self
+            .spread
+            .get_or_insert_with(|| has_spread(ast, call.arguments(ast)))
     }
 
     /// Reads `call`, whose callee without parentheses is `callee`. Returns

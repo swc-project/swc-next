@@ -18,12 +18,12 @@ use std::cell::RefCell;
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentOperator, AssignmentTargetData, Ast,
-    AstUtf8, AstWtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class, CommentKind,
-    DeclData, Expr, ExprData, ForStatementInit, ForStatementInitData, ForStatementLeftData,
-    Function, IdentifierReference, LogicalOperator, NodeId, NodeKind, ObjectPropertyKindData,
-    PropertyKey, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Span, Stmt, StmtData,
-    SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind,
-    Visit, VisitWith, YieldExpression,
+    AstUtf8, AstWtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class, DeclData, Expr,
+    ExprData, ForStatementInit, ForStatementInitData, ForStatementLeftData, Function,
+    IdentifierReference, LogicalOperator, NodeId, NodeKind, ObjectPropertyKindData, PropertyKey,
+    PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Stmt, StmtData, SubRange, SymbolId,
+    UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
+    YieldExpression,
 };
 use swc_next_ecma_semantic::{
     Declaration, NameResolution, Reference, Semantic, SymbolFlags, scope::ScopeKind,
@@ -31,6 +31,7 @@ use swc_next_ecma_semantic::{
 
 use super::{
     Compressor, ParameterStarts, ScopeInfo,
+    annotations::has_comments,
     booleans::{
         self, AND_OPERAND, Context, Flags, KEPT_MEMBER, NAMING_POSITION, NEGATED,
         REFERENCE_POSITION, TRUTHY, TYPEOF_MEMBER, UNUSED,
@@ -2227,68 +2228,6 @@ impl Compressor {
         let replacement = self.compress_expr(ast, expr, context, flags)?;
         Some(self.keep_unnamed(ast, data, replacement, flags))
     }
-}
-
-/// Whether a value in `span` keeps its comments only where it is: a
-/// comment is in `span`, or a `/* #__PURE__ */` or
-/// `/* #__NO_SIDE_EFFECTS__ */` annotation comes directly before `start`,
-/// the start of the statement or item that the move removes. The code
-/// generator prints each comment before the first node that starts after
-/// it, so these comments would print in front of the target.
-fn has_comments(ast: &Ast<'_>, span: Span, start: u32) -> bool {
-    let comments = ast.comments();
-    if comments.is_empty() {
-        return false;
-    }
-    let first = comments.partition_point(|comment| comment.span.start < span.start);
-    if comments
-        .get(first)
-        .is_some_and(|comment| comment.span.end <= span.end)
-    {
-        return true;
-    }
-    // The comments directly before `start`, with only white space between.
-    let source = ast.source();
-    let mut end = start;
-    for comment in comments[..comments.partition_point(|comment| comment.span.end <= start)]
-        .iter()
-        .rev()
-    {
-        let gap = source.get(comment.span.end as usize..end as usize);
-        if !gap.is_some_and(|gap| gap.chars().all(char::is_whitespace)) {
-            break;
-        }
-        if comment.kind == CommentKind::Block
-            && matches!(
-                ast.get_utf8(comment.value(source.as_bytes())).trim(),
-                "@__PURE__" | "#__PURE__" | "@__NO_SIDE_EFFECTS__" | "#__NO_SIDE_EFFECTS__"
-            )
-        {
-            return true;
-        }
-        end = comment.span.start;
-    }
-    false
-}
-
-/// Whether a `/* #__PURE__ */` or `/* #__NO_SIDE_EFFECTS__ */` annotation
-/// is in `span`, as the code generator recognizes it.
-pub(super) fn has_annotation(ast: &Ast<'_>, span: Span) -> bool {
-    let comments = ast.comments();
-    if comments.is_empty() {
-        return false;
-    }
-    let first = comments.partition_point(|comment| comment.span.start < span.start);
-    comments[first..]
-        .iter()
-        .take_while(|comment| comment.span.end <= span.end)
-        .any(|comment| {
-            comment.kind == CommentKind::Block
-                && matches!(
-                    ast.get_utf8(comment.value(ast.source().as_bytes())).trim(),
-                    "@__PURE__" | "#__PURE__" | "@__NO_SIDE_EFFECTS__" | "#__NO_SIDE_EFFECTS__"
-                )
-        })
 }
 
 /// Whether a statement can hold a value that its later items read: a

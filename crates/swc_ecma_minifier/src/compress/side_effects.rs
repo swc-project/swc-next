@@ -23,7 +23,7 @@ use swc_next_ecma_ast::{
 
 use super::{
     Compressor, booleans, dead_code, effects, number, statements,
-    value::{self, Value},
+    value::{self, Value, has_spread},
 };
 use crate::CompressOptions;
 
@@ -489,13 +489,8 @@ impl Compressor {
                 if self.candidates.pure_calls.contains(expr.node_id()) =>
             {
                 let arguments = call.arguments(ast);
-                if arguments.iter().any(|id| {
-                    // Spread runs the iterator protocol.
-                    matches!(
-                        ast.argument_data(ast.get_node_in_sub_range(id)),
-                        ArgumentData::SpreadElement(_)
-                    )
-                }) {
+                // Spread runs the iterator protocol.
+                if has_spread(ast, arguments) {
                     effects.push(expr);
                     return;
                 }

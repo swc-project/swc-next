@@ -20,7 +20,10 @@ use swc_next_ecma_ast::{
     TemplateLiteral,
 };
 
-use super::{quoted_length, template_quasi_length, value::skip_parentheses};
+use super::{
+    quoted_length, template_quasi_length,
+    value::{skip_parentheses, static_template_cooked, string_literal},
+};
 
 /// Largest integer represented exactly as an IEEE-754 double (`2^53 - 1`).
 const MAX_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
@@ -69,14 +72,7 @@ fn template_literal_string<'a>(
     ast: &Ast<'a>,
     template: TemplateLiteral,
 ) -> Option<(&'a Wtf8, usize)> {
-    if !template.expressions(ast).is_empty() {
-        return None;
-    }
-    let quasi = ast.get_node_in_sub_range(template.quasis(ast).iter().next()?);
-    if quasi.is_cooked_undefined(ast) {
-        return None;
-    }
-    let cooked = ast.get_wtf8(quasi.cooked(ast));
+    let cooked = static_template_cooked(ast, template)?;
     Some((cooked, 2 + template_quasi_length(cooked)))
 }
 
@@ -133,9 +129,7 @@ fn uncomputable_key(
             }
             let span = inner.span(ast);
             let value = cooked.clone_in(ast.allocator());
-            let value = ast.add_wtf8(value);
-            let raw = ast.empty_utf8();
-            Some(Expr::StringLiteral(ast.string_literal(span, value, raw)))
+            Some(string_literal(ast, span, value))
         }
         ExprData::NumericLiteral(literal) => {
             let value = literal.value(ast);
@@ -211,23 +205,44 @@ pub(super) fn object_property(ast: &mut Ast<'_>, node: ObjectProperty) {
     object_property_slow(ast, node, key);
 }
 
-#[inline(never)]
-fn object_property_slow(ast: &mut Ast<'_>, node: ObjectProperty, mut key: PropertyKey) {
-    if node.computed(ast) {
-        let is_data = node.kind(ast) == PropertyKind::Init && !node.method(ast);
-        let Some(inner) = uncomputable_key(ast, key, |bytes| !is_data || bytes != b"__proto__")
-        else {
-            return;
+/// Computes the uncomputed/shortened `(new_key, became_uncomputed)` update for
+/// a property, method, class field, or binding property key.
+fn shorten_property_key(
+    ast: &mut Ast<'_>,
+    mut key: PropertyKey,
+    computed: bool,
+    allow_string: impl Fn(&[u8]) -> bool,
+) -> (Option<PropertyKey>, bool) {
+    let mut updated_key = None;
+    let mut uncomputed = false;
+    if computed {
+        let Some(inner) = uncomputable_key(ast, key, allow_string) else {
+            return (None, false);
         };
         let unwrapped = PropertyKey::Expr(inner);
         if unwrapped.node_id() != key.node_id() {
-            node.set_key(ast, unwrapped);
+            updated_key = Some(unwrapped);
             key = unwrapped;
         }
-        node.set_computed(ast, false);
+        uncomputed = true;
     }
     if let Some(short) = shorten_plain_key(ast, key) {
-        node.set_key(ast, short);
+        updated_key = Some(short);
+    }
+    (updated_key, uncomputed)
+}
+
+#[inline(never)]
+fn object_property_slow(ast: &mut Ast<'_>, node: ObjectProperty, key: PropertyKey) {
+    let is_data = node.kind(ast) == PropertyKind::Init && !node.method(ast);
+    let (new_key, uncomputed) = shorten_property_key(ast, key, node.computed(ast), |bytes| {
+        !is_data || bytes != b"__proto__"
+    });
+    if let Some(new_key) = new_key {
+        node.set_key(ast, new_key);
+    }
+    if uncomputed {
+        node.set_computed(ast, false);
     }
 }
 
@@ -248,28 +263,21 @@ pub(super) fn method_definition(ast: &mut Ast<'_>, node: MethodDefinition) {
 }
 
 #[inline(never)]
-fn method_definition_slow(ast: &mut Ast<'_>, node: MethodDefinition, mut key: PropertyKey) {
-    if node.computed(ast) {
-        let is_static = node.r#static(ast);
-        let Some(inner) = uncomputable_key(ast, key, |bytes| {
-            bytes != b"#constructor"
-                && if is_static {
-                    bytes != b"prototype"
-                } else {
-                    bytes != b"constructor"
-                }
-        }) else {
-            return;
-        };
-        let unwrapped = PropertyKey::Expr(inner);
-        if unwrapped.node_id() != key.node_id() {
-            node.set_key(ast, unwrapped);
-            key = unwrapped;
-        }
-        node.set_computed(ast, false);
+fn method_definition_slow(ast: &mut Ast<'_>, node: MethodDefinition, key: PropertyKey) {
+    let is_static = node.r#static(ast);
+    let (new_key, uncomputed) = shorten_property_key(ast, key, node.computed(ast), |bytes| {
+        bytes != b"#constructor"
+            && if is_static {
+                bytes != b"prototype"
+            } else {
+                bytes != b"constructor"
+            }
+    });
+    if let Some(new_key) = new_key {
+        node.set_key(ast, new_key);
     }
-    if let Some(short) = shorten_plain_key(ast, key) {
-        node.set_key(ast, short);
+    if uncomputed {
+        node.set_computed(ast, false);
     }
 }
 
@@ -290,25 +298,16 @@ pub(super) fn property_definition(ast: &mut Ast<'_>, node: PropertyDefinition) {
 }
 
 #[inline(never)]
-fn property_definition_slow(ast: &mut Ast<'_>, node: PropertyDefinition, mut key: PropertyKey) {
-    if node.computed(ast) {
-        let is_static = node.r#static(ast);
-        let Some(inner) = uncomputable_key(ast, key, |bytes| {
-            bytes != b"constructor"
-                && bytes != b"#constructor"
-                && (!is_static || bytes != b"prototype")
-        }) else {
-            return;
-        };
-        let unwrapped = PropertyKey::Expr(inner);
-        if unwrapped.node_id() != key.node_id() {
-            node.set_key(ast, unwrapped);
-            key = unwrapped;
-        }
-        node.set_computed(ast, false);
+fn property_definition_slow(ast: &mut Ast<'_>, node: PropertyDefinition, key: PropertyKey) {
+    let is_static = node.r#static(ast);
+    let (new_key, uncomputed) = shorten_property_key(ast, key, node.computed(ast), |bytes| {
+        bytes != b"constructor" && bytes != b"#constructor" && (!is_static || bytes != b"prototype")
+    });
+    if let Some(new_key) = new_key {
+        node.set_key(ast, new_key);
     }
-    if let Some(short) = shorten_plain_key(ast, key) {
-        node.set_key(ast, short);
+    if uncomputed {
+        node.set_computed(ast, false);
     }
 }
 
@@ -328,19 +327,12 @@ pub(super) fn binding_property(ast: &mut Ast<'_>, node: BindingProperty) {
 }
 
 #[inline(never)]
-fn binding_property_slow(ast: &mut Ast<'_>, node: BindingProperty, mut key: PropertyKey) {
-    if node.computed(ast) {
-        let Some(inner) = uncomputable_key(ast, key, |_| true) else {
-            return;
-        };
-        let unwrapped = PropertyKey::Expr(inner);
-        if unwrapped.node_id() != key.node_id() {
-            node.set_key(ast, unwrapped);
-            key = unwrapped;
-        }
-        node.set_computed(ast, false);
+fn binding_property_slow(ast: &mut Ast<'_>, node: BindingProperty, key: PropertyKey) {
+    let (new_key, uncomputed) = shorten_property_key(ast, key, node.computed(ast), |_| true);
+    if let Some(new_key) = new_key {
+        node.set_key(ast, new_key);
     }
-    if let Some(short) = shorten_plain_key(ast, key) {
-        node.set_key(ast, short);
+    if uncomputed {
+        node.set_computed(ast, false);
     }
 }

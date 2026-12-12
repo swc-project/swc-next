@@ -29,7 +29,7 @@ use swc_next_ecma_ast::{
 
 use super::{
     Compressor, calls, quoted_length, substitution_length, template_quasi_length, types,
-    value::{Value, is_white_space, skip_parentheses, to_uint32},
+    value::{Value, is_white_space, skip_parentheses, string_literal, to_uint32},
 };
 
 /// Maximum number of dynamic expressions allowed when flattening `.concat(...)`
@@ -865,9 +865,7 @@ impl Compressor {
             return None;
         }
         let span = node.span(ast);
-        let value = ast.add_wtf8(&out);
-        let raw = ast.empty_utf8();
-        Some(Expr::StringLiteral(ast.string_literal(span, value, raw)))
+        Some(string_literal(ast, span, &out))
     }
 
     /// Merges adjacent string constants across an addition chain:
@@ -904,9 +902,7 @@ impl Compressor {
                     + constant_length(c2, self.options.booleans);
                 if quoted_length(&merged) <= orig_cost {
                     let span = node.span(ast);
-                    let value = ast.add_wtf8(&merged);
-                    let raw = ast.empty_utf8();
-                    let right = Expr::StringLiteral(ast.string_literal(span, value, raw));
+                    let right = string_literal(ast, span, &merged);
                     let left = unwrap_add_parens(ast, a);
                     return Some(Expr::BinaryExpression(ast.binary_expression(
                         span,
@@ -940,9 +936,7 @@ impl Compressor {
                     + constant_length(c2, self.options.booleans);
                 if quoted_length(&merged) <= orig_cost {
                     let span = node.span(ast);
-                    let value = ast.add_wtf8(&merged);
-                    let raw = ast.empty_utf8();
-                    let left = Expr::StringLiteral(ast.string_literal(span, value, raw));
+                    let left = string_literal(ast, span, &merged);
                     return Some(Expr::BinaryExpression(ast.binary_expression(
                         span,
                         left,
@@ -1129,9 +1123,7 @@ impl Compressor {
                 }
             }
             if quoted_length(&joined) <= orig_cost {
-                let value = ast.add_wtf8(&joined);
-                let raw = ast.empty_utf8();
-                return Some(Expr::StringLiteral(ast.string_literal(span, value, raw)));
+                return Some(string_literal(ast, span, &joined));
             }
             if drop_default_arg {
                 call.set_arguments(ast, SubRange::empty());
@@ -1168,9 +1160,7 @@ impl Compressor {
                     }
                 }
                 if quoted_length(&merged) <= run_cost {
-                    let value = ast.add_wtf8(&merged);
-                    let raw = ast.empty_utf8();
-                    let lit = Expr::StringLiteral(ast.string_literal(span, value, raw));
+                    let lit = string_literal(ast, span, &merged);
                     new_elements.push(Some(Argument::Expr(lit)));
                     merged_any = true;
                     continue;
@@ -1240,9 +1230,7 @@ impl Compressor {
             return None;
         }
         let span = node.span(ast);
-        let value = ast.add_wtf8(&out);
-        let raw = ast.empty_utf8();
-        Some(Expr::StringLiteral(ast.string_literal(span, value, raw)))
+        Some(string_literal(ast, span, &out))
     }
 
     /// Folds a constant method call on a `StringLiteral` when shorter.
@@ -1310,9 +1298,7 @@ impl Compressor {
                 if quoted_length(&out) > orig_cost {
                     return None;
                 }
-                let value = ast.add_wtf8(&out);
-                let raw = ast.empty_utf8();
-                Some(Expr::StringLiteral(ast.string_literal(span, value, raw)))
+                Some(string_literal(ast, span, &out))
             }
             FoldedString::Number(n) => {
                 let value = Value::Number(n);
@@ -1528,9 +1514,7 @@ impl Compressor {
             let string_len = quoted_length(text);
             let template_len = 2 + template_quasi_length(text);
             if string_len <= template_len && string_len <= orig_overhead {
-                let value = ast.add_wtf8(text);
-                let raw = ast.empty_utf8();
-                return Some(Expr::StringLiteral(ast.string_literal(span, value, raw)));
+                return Some(string_literal(ast, span, text));
             }
             if template_len >= orig_overhead {
                 return None;
@@ -1598,49 +1582,15 @@ fn append_template(
 
 #[cfg(test)]
 mod tests {
-    use swc_next_allocator::Allocator;
-    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
-    use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParseOptions, Parser};
+    use swc_next_ecma_ast::SourceType;
 
-    use crate::{CompressOptions, Minifier, MinifierOptions};
+    use super::super::tests::{
+        minify_compress as minify, minify_compress_once, minify_compress_with as minify_with,
+    };
+    use crate::CompressOptions;
 
     fn minify_parsed(source: &str, compress: CompressOptions, preserve_parens: bool) -> String {
-        let allocator = Allocator::new();
-        let result = Parser::init(
-            &allocator,
-            source,
-            ParseOptions {
-                preserve_parens,
-                ..ParseOptions::default()
-            },
-            NoTokenParserConfig,
-        )
-        .parse();
-        assert!(result.diagnostics.is_empty());
-        let mut ast = result.ast;
-        let options = MinifierOptions {
-            compress: Some(compress),
-            mangle: None,
-        };
-        Minifier::minify(&mut ast, options);
-        generate(
-            &ast,
-            GeneratorOptions {
-                minify: true,
-                ..GeneratorOptions::default()
-            },
-        )
-        .code
-    }
-
-    fn minify_with(source: &str, compress: CompressOptions) -> String {
-        let output = minify_parsed(source, compress.clone(), false);
-        assert_eq!(minify_parsed(&output, compress, false), output);
-        output
-    }
-
-    fn minify(source: &str) -> String {
-        minify_with(source, CompressOptions::default())
+        minify_compress_once(source, SourceType::Module, compress, preserve_parens)
     }
 
     #[test]
