@@ -8,12 +8,12 @@ use swc_next_markdown_parser::{
 };
 
 use self::list::{ItemLayout, ListLayout};
-use crate::{Formatter, Prefix, ProseWrap};
+use crate::{BlankPrefix, Formatter, Prefix, ProseWrap};
 
 mod list;
 
 #[derive(Clone, Copy)]
-pub(super) enum Container {
+pub(super) enum Container<'a> {
     Document {
         keep_front_matter_open: bool,
     },
@@ -21,8 +21,17 @@ pub(super) enum Container {
         per_block_indent: bool,
         keep_quote_end: bool,
     },
-    Footnote,
+    Footnote(&'a [SourceLine]),
     Item(ItemLayout),
+}
+
+impl Container<'_> {
+    fn continuation_indent(self, first: bool) -> &'static str {
+        match self {
+            Self::Item(item) if !first => item.continuation_indent,
+            _ => "",
+        }
+    }
 }
 
 /// The block's position when its inline content begins.
@@ -109,7 +118,7 @@ impl<'a> Formatter<'a, '_, '_> {
         blocks: &[Block],
         window: Range<usize>,
         previous: Option<&Block>,
-        container: Container,
+        container: Container<'_>,
         alternate: bool,
         ignored: bool,
     ) -> BlockLayout {
@@ -142,7 +151,7 @@ impl<'a> Formatter<'a, '_, '_> {
     pub(super) fn blocks(
         &mut self,
         blocks: &[Block],
-        container: Container,
+        container: Container<'_>,
         writer: &mut Writer<'a>,
     ) -> Result<bool, EmbeddedError> {
         self.write_blocks(blocks, 0..blocks.len(), None, container, writer)
@@ -212,7 +221,7 @@ impl<'a> Formatter<'a, '_, '_> {
         blocks: &'b [Block],
         window: Range<usize>,
         preceding: Option<(&'b Block, bool)>,
-        mut container: Container,
+        mut container: Container<'_>,
         writer: &mut Writer<'a>,
     ) -> Result<bool, EmbeddedError> {
         let mut index = window.start;
@@ -282,7 +291,16 @@ impl<'a> Formatter<'a, '_, '_> {
                     if let Some(marker) = quote_prefix.strip_suffix(' ') {
                         writer.text(marker);
                     }
-                    self.blank_line(writer);
+                    // A quote marker alone and a full footnote indent can put
+                    // the next block on different sides of the definition.
+                    if let Container::Footnote(lines) = &mut container
+                        && matches!(self.blank_prefix, BlankPrefix::QuotedFootnote)
+                        && footnote_separator_is_empty(lines, before, block)
+                    {
+                        writer.hard_line();
+                    } else {
+                        self.blank_line(writer);
+                    }
                 }
             }
 
@@ -337,7 +355,7 @@ impl<'a> Formatter<'a, '_, '_> {
     fn present_block(
         &mut self,
         block: &Block,
-        container: Container,
+        container: Container<'_>,
         previous: Option<&Block>,
         layout: &BlockLayout,
         writer: &mut Writer<'a>,
@@ -350,7 +368,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     formatter.block(block, container, previous, layout, alignment, writer)
                 })
             }
-            Container::Footnote if previous.is_none() => {
+            Container::Footnote(_) if previous.is_none() => {
                 // Indented code needs its own line to retain its code-block indentation.
                 let must_break = matches!(block.kind, BlockKind::IndentedCode(_));
                 writer.group(must_break, |writer| {
@@ -365,7 +383,7 @@ impl<'a> Formatter<'a, '_, '_> {
     fn block(
         &mut self,
         block: &Block,
-        container: Container,
+        container: Container<'_>,
         previous: Option<&Block>,
         layout: &BlockLayout,
         alignment: &str,
@@ -480,14 +498,22 @@ impl<'a> Formatter<'a, '_, '_> {
                 write_source_lines(writer, &block.logical_text(self.document.source, span));
             }
             BlockKind::Extension(BlockExtension::Footnote { label, blocks }) => {
-                self.footnote(*label, blocks, &block.lines, writer)?;
+                self.footnote(
+                    *label,
+                    blocks,
+                    &block.lines,
+                    container.continuation_indent(first),
+                    writer,
+                )?;
             }
             BlockKind::Extension(BlockExtension::Math { meta, body, .. }) => {
-                let continuation = match container {
-                    Container::Item(item) if !first => item.continuation_indent,
-                    _ => "",
-                };
-                self.display_math(block, *meta, body, continuation, writer);
+                self.display_math(
+                    block,
+                    *meta,
+                    body,
+                    container.continuation_indent(first),
+                    writer,
+                );
             }
             BlockKind::FrontMatter(matter) => self.front_matter(block, matter, writer)?,
             BlockKind::Html
@@ -555,7 +581,7 @@ impl<'a> Formatter<'a, '_, '_> {
         siblings: &[Block],
         previous: &Block,
         next: &Block,
-        container: Container,
+        container: Container<'_>,
         ignored: bool,
     ) -> bool {
         let source_blank =
@@ -616,7 +642,7 @@ impl<'a> Formatter<'a, '_, '_> {
         true
     }
 
-    fn raw_block(&self, block: &Block, container: Container, writer: &mut Writer<'a>) {
+    fn raw_block(&self, block: &Block, container: Container<'_>, writer: &mut Writer<'a>) {
         if matches!(container, Container::Document { .. }) {
             write_borrowed_lines(writer, self.text(block.span));
         } else {
@@ -650,7 +676,7 @@ impl<'a> Formatter<'a, '_, '_> {
         block: &Block,
         opening: &SourceLine,
         blank: bool,
-        container: Container,
+        container: Container<'_>,
         quote_prefix: &'static str,
         writer: &mut Writer<'a>,
     ) {
@@ -772,6 +798,20 @@ fn indentation_before_code(block: &Block) -> usize {
         .map(|byte| if byte == b'\t' { 4 } else { 1 })
         .sum::<usize>();
     5 + extra
+}
+
+// Consult the lines before the parser stripped the footnote's four columns.
+// Advance the slice as we go so each source line is visited at most once.
+fn footnote_separator_is_empty(lines: &mut &[SourceLine], before: &Block, next: &Block) -> bool {
+    while let Some((line, rest)) = lines.split_first()
+        && line.raw.start < next.span.start
+    {
+        *lines = rest;
+        if line.raw.start > before.span.end && line.raw_content().is_empty() {
+            return true;
+        }
+    }
+    false
 }
 
 fn has_blank_line(gap: &str) -> bool {

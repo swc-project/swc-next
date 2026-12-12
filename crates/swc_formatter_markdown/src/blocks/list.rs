@@ -47,15 +47,13 @@ impl ItemLayout {
         }
 
         match kind {
-            // Verbatim blocks carry their source indent. Indented code and
-            // display math establish their own content columns.
+            // Verbatim blocks carry their source indent. Indented code, math
+            // and footnotes establish their own opening and body columns.
             kind if prints_verbatim(kind) => ("", ""),
-            BlockKind::IndentedCode(_) | BlockKind::Extension(BlockExtension::Math { .. }) => {
+            BlockKind::IndentedCode(_)
+            | BlockKind::Extension(BlockExtension::Math { .. } | BlockExtension::Footnote { .. }) => {
                 ("", "")
             }
-            // Footnotes strip four body columns from the enclosing item,
-            // regardless of the optional indent before the footnote marker.
-            BlockKind::Extension(BlockExtension::Footnote { .. }) => (self.continuation_indent, ""),
             _ => (self.continuation_indent, self.continuation_indent),
         }
     }
@@ -89,7 +87,7 @@ impl<'a> Formatter<'a, '_, '_> {
         blocks: &[Block],
         window: std::ops::Range<usize>,
         previous: Option<&Block>,
-        container: Container,
+        container: Container<'_>,
         previous_alternate: bool,
         ignored: bool,
     ) -> ListLayout {

@@ -178,8 +178,9 @@ enum Prefix<'a> {
     Footnote,
 }
 
-// A quote makes a blank line physically nonempty. Any footnote inside
-// that quote therefore needs its complete indentation even on blank rows.
+// A quote makes a blank line physically nonempty. Keep the full footnote
+// indent on generated blank rows. A source separator can have just the quote
+// marker, in which case the block formatter preserves that boundary.
 #[derive(Clone, Copy)]
 enum BlankPrefix {
     Empty,

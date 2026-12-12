@@ -559,6 +559,23 @@ fn footnotes() {
     let source = "- Notes\n\n  [^n]: Read `a\n      b`.\n";
     let result = format(source, wider, preserve);
     assert_eq!(result, "- Notes\n\n    [^n]:\n      Read `a\n      b`.\n");
+
+    let source = "> [^1]: a   b\n>\n>     c    d\n>     \n>     e   f\n";
+    let result = format(source, layout, preserve);
+    assert_eq!(result, "> [^1]: a b\n>\n>     c d\n>     \n>     e f\n");
+
+    let source = "- [^n]: first   paragraph\n  \n      second   paragraph\n";
+    let result = format(source, layout, preserve);
+    assert_eq!(
+        result,
+        "- [^n]: first paragraph\n\n      second paragraph\n"
+    );
+
+    let source = "> - More[^1]\n>\n>     [^1]: first\n>\n>       second\n";
+    assert_eq!(format(source, wider, preserve), source);
+
+    let source = "> - More[^1]\n>\n>     [^1]: first\n>    \n>       second\n";
+    assert_eq!(format(source, wider, preserve), source);
 }
 
 #[test]
