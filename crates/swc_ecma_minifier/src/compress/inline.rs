@@ -89,8 +89,8 @@ pub(super) struct MovedFunctions {
     pending: Vec<(SymbolId, bool)>,
     loops: Loops,
     /// Tree positions of the references and bindings named `await`,
-    /// sorted, computed lazily only when an arrow function with parameters is
-    /// inspected.
+    /// sorted, computed only for moves that can change the interpretation
+    /// of `await` in arrow parameters.
     awaits: Option<Vec<u32>>,
 }
 
@@ -1302,10 +1302,22 @@ fn candidate(
     else {
         return Found::Nested(reference.node);
     };
+    // Only the scopes entered by the move determine the immediate context.
+    let entered = between.len();
+    scopes_left(
+        semantic,
+        function,
+        reference.scope,
+        declaration.scope,
+        &mut between,
+    );
     // `await` in the parameters of an arrow function is an operator when the
-    // enclosing function is async.
+    // enclosing function is async. Only scan names if the new context can
+    // enable `await`, even assuming every enclosing arrow moves.
     let await_params = match ast.expr_data(function) {
-        ExprData::ArrowFunctionExpression(arrow) => {
+        ExprData::ArrowFunctionExpression(arrow)
+            if awaits_at(ast, context, &between, use_extent, &|_| true) =>
+        {
             let formal = arrow.params(ast);
             if formal.items(ast).is_empty() && formal.rest(ast).is_none() {
                 false
@@ -1322,16 +1334,9 @@ fn candidate(
         }
         _ => false,
     };
-    if await_params && awaits_at(ast, context, &between, use_extent, &|_| false) {
+    if await_params && awaits_at(ast, context, &between[..entered], use_extent, &|_| false) {
         return Found::Never;
     }
-    scopes_left(
-        semantic,
-        function,
-        reference.scope,
-        declaration.scope,
-        &mut between,
-    );
     // A private name resolves to the innermost class that declares it, so
     // the function must not move into another class.
     let crosses_class = between
