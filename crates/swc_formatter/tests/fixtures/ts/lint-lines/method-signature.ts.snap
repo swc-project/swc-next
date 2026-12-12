@@ -1,0 +1,39 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+interface I {
+  // eslint-disable-next-line
+  method(argumentNumberOne: string, argumentNumberTwo: number, argumentNumberThree: boolean): void;
+}
+---------- Options ----------
+{"indentStyle":"space","lineWidth":24,"semicolons":"as-needed"}
+---------- Output ----------
+interface I {
+  // eslint-disable-next-line
+  method(
+    argumentNumberOne: string,
+    argumentNumberTwo: number,
+    argumentNumberThree: boolean,
+  ): void
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80,"semicolons":"always"}
+---------- Output ----------
+interface I {
+  // eslint-disable-next-line
+  method(
+    argumentNumberOne: string,
+    argumentNumberTwo: number,
+    argumentNumberThree: boolean,
+  ): void;
+}
+
+---------- Options ----------
+{"indentStyle":"space","lineWidth":100,"semicolons":"always"}
+---------- Output ----------
+interface I {
+  // eslint-disable-next-line
+  method(argumentNumberOne: string, argumentNumberTwo: number, argumentNumberThree: boolean): void;
+}

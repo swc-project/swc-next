@@ -1,0 +1,19 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+export const c = (
+  // eslint-disable-next-line react/no-danger
+  <div dangerouslySetInnerHTML={{ __html: someVeryLongHtmlVariableName + anotherVeryLongHtmlVariableName }} />
+);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+export const c = (
+  // eslint-disable-next-line react/no-danger
+  <div
+    dangerouslySetInnerHTML={{
+      __html: someVeryLongHtmlVariableName + anotherVeryLongHtmlVariableName,
+    }}
+  />
+);

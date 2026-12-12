@@ -954,7 +954,14 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             }
             tail => tail,
         };
-        writer.group(false, |writer| {
+        // A retained newline does not break the parent. Expand the chain's
+        // own group when more operators follow the covered line.
+        let expand = !chain.ancestors.is_empty()
+            && self.has_lint_line_directives()
+            && self
+                .lint_next_line_at(chain.first.left_content_end.saturating_sub(1))
+                .is_some_and(|line| binary.right.span(self.ast).start >= line.end);
+        writer.group(expand, |writer| {
             let tail = self.format_binary_head(chain.first, head, &mut owner, writer)?;
             if inline || arrow_body {
                 self.format_binary_continuation(chain, context, tail, logical_tail, writer)

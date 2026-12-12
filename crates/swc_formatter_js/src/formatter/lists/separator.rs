@@ -338,6 +338,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                     .last()
                     .map_or(content_end, |comment| comment.span.end),
             )
+            // A plain list can break after its opener. Only a directive
+            // targeting the closer itself should constrain that edge.
+            .filter(|constraint| {
+                !matches!(closing, Some(DelimitedClose::Source))
+                    || *constraint != LineConstraint::SameLine
+            })
         } else {
             None
         };

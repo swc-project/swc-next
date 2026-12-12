@@ -78,11 +78,11 @@ pub enum LineEnding {
 }
 
 impl LineEnding {
-    pub(crate) const fn as_str(self) -> &'static str {
+    pub(crate) fn write_to(self, output: &mut String) {
         match self {
-            Self::Lf => "\n",
-            Self::CrLf => "\r\n",
-            Self::Cr => "\r",
+            Self::Lf => output.push('\n'),
+            Self::CrLf => output.push_str("\r\n"),
+            Self::Cr => output.push('\r'),
         }
     }
 }

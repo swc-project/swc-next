@@ -1713,7 +1713,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             };
             let expansion = match covered_opening {
                 Some(constraint) => {
-                    self.with_call_argument_lines(callee_span.end, opening, constraint, write)
+                    self.with_lint_continuation(callee_span.end, opening, |formatter, released| {
+                        write(formatter, (!released).then_some(constraint))
+                    })
                 }
                 None => write(self, None),
             }?;
