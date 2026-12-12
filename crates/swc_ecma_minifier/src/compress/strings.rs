@@ -21,8 +21,8 @@ use swc_next_allocator::{
     wtf8::{Wtf8, Wtf8Buf},
 };
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, Ast, BinaryExpression, BinaryOperator, CallExpression, Expr, ExprData,
-    GetSpan, MemberExpression, PropertyKeyData, SubRange, TemplateLiteral,
+    Argument, ArgumentData, Ast, BinaryOperator, CallExpression, Expr, ExprData, GetSpan,
+    MemberExpression, PropertyKeyData, SubRange, TemplateLiteral,
 };
 
 use super::{
@@ -473,13 +473,16 @@ impl Compressor {
         &self,
         ast: &mut Ast<'_>,
         node: Expr,
-        binary: BinaryExpression,
+        left_expr: Expr,
+        right_expr: Expr,
+        left_val: Option<Value<'_>>,
+        right_val: Option<Value<'_>>,
     ) -> Option<Expr> {
         // Left-nested: `(a + c1) + c2`
-        if let Some(c2) = Value::of(ast, binary.right(ast))
+        if let Some(c2) = right_val
             && c2 != Value::BigInt
             && let ExprData::BinaryExpression(inner) =
-                ast.expr_data(skip_parentheses(ast, binary.left(ast)))
+                ast.expr_data(skip_parentheses(ast, left_expr))
             && inner.operator(ast) == BinaryOperator::Add
             && let Some(c1) = Value::of(ast, inner.right(ast))
             && c1 != Value::BigInt
@@ -512,10 +515,10 @@ impl Compressor {
         }
 
         // Right-nested: `c1 + (c2 + b)`
-        if let Some(c1) = Value::of(ast, binary.left(ast))
+        if let Some(c1) = left_val
             && c1 != Value::BigInt
             && let ExprData::BinaryExpression(inner) =
-                ast.expr_data(skip_parentheses(ast, binary.right(ast)))
+                ast.expr_data(skip_parentheses(ast, right_expr))
             && inner.operator(ast) == BinaryOperator::Add
             && let Some(c2) = Value::of(ast, inner.left(ast))
             && c2 != Value::BigInt
