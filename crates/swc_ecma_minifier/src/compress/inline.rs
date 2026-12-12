@@ -876,8 +876,8 @@ struct Loops {
 
 impl Loops {
     fn new(loops: &[Extent]) -> Self {
-        let mut extents = loops.to_vec();
-        extents.sort_unstable_by_key(|extent| (extent.start, std::cmp::Reverse(extent.end)));
+        debug_assert!(loops.windows(2).all(|pair| pair[0].start < pair[1].start));
+        let extents = loops.to_vec();
         let mut parents = Vec::with_capacity(extents.len());
         let mut open: Vec<usize> = Vec::new();
         for (index, extent) in extents.iter().enumerate() {
