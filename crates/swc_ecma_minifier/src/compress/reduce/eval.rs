@@ -59,7 +59,7 @@ pub(super) enum Eval<'a> {
 impl Reduction {
     /// Lazily checks the cheap shape preconditions for `symbol` being an
     /// inlinable local function declaration, without walking its body or uses.
-    fn may_be_inlinable_function(
+    pub(super) fn may_be_inlinable_function(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,

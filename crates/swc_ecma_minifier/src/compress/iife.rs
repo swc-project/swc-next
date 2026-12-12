@@ -362,10 +362,10 @@ fn parameter_read(
     if dynamic.is_visible(declaration.scope) {
         return None;
     }
-    let read = |id| {
+    let read = |(id, is_aliased): (_, bool)| {
         let reference = semantic.reference(id);
         if !reference.flags.is_read_only()
-            || reference.resolution() != NameResolution::Resolved(symbol)
+            || (!is_aliased && reference.resolution() != NameResolution::Resolved(symbol))
             || deleted.contains(reference.node)
         {
             return None;
@@ -376,21 +376,43 @@ fn parameter_read(
             nested,
         })
     };
-    let mut uses = reduction.live_uses(semantic, symbol);
-    let reads = match (uses.next(), uses.next(), uses.next()) {
-        (None, _, _) => Reads::One(None),
-        (Some(first), None, _) => Reads::One(Some(read(first)?)),
-        (Some(first), Some(second), None) => Reads::Pair(read(first)?, read(second)?),
-        (Some(first), Some(second), Some(third)) => {
-            let start = many_reads.len();
-            for id in [first, second, third].into_iter().chain(uses) {
-                let Some(read) = read(id) else {
-                    many_reads.truncate(start);
-                    return None;
-                };
-                many_reads.push(read);
+    let reads = if reduction.alias_targets.contains(symbol) {
+        let mut uses = reduction.post_alias_live_uses(semantic, symbol);
+        match (uses.next(), uses.next(), uses.next()) {
+            (None, _, _) => Reads::One(None),
+            (Some(first), None, _) => Reads::One(Some(read(first)?)),
+            (Some(first), Some(second), None) => Reads::Pair(read(first)?, read(second)?),
+            (Some(first), Some(second), Some(third)) => {
+                let start = many_reads.len();
+                for item in [first, second, third].into_iter().chain(uses) {
+                    let Some(read) = read(item) else {
+                        many_reads.truncate(start);
+                        return None;
+                    };
+                    many_reads.push(read);
+                }
+                Reads::Many(start as u32, many_reads.len() as u32)
             }
-            Reads::Many(start as u32, many_reads.len() as u32)
+        }
+    } else {
+        let mut uses = reduction.live_uses(semantic, symbol);
+        match (uses.next(), uses.next(), uses.next()) {
+            (None, _, _) => Reads::One(None),
+            (Some(first), None, _) => Reads::One(Some(read((first, false))?)),
+            (Some(first), Some(second), None) => {
+                Reads::Pair(read((first, false))?, read((second, false))?)
+            }
+            (Some(first), Some(second), Some(third)) => {
+                let start = many_reads.len();
+                for id in [first, second, third].into_iter().chain(uses) {
+                    let Some(read) = read((id, false)) else {
+                        many_reads.truncate(start);
+                        return None;
+                    };
+                    many_reads.push(read);
+                }
+                Reads::Many(start as u32, many_reads.len() as u32)
+            }
         }
     };
     Some((binding.node_id(), reads))
