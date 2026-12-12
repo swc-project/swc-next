@@ -1199,11 +1199,6 @@ pub(super) fn compress(
     // SAFETY: Compression keeps all handles within their originating AST.
     let ast = unsafe { ast.ast_mut() };
     let program = ast.root_program();
-    let node_flags = if options.collapse_vars || options.inline {
-        vec![0; ast.node_count()]
-    } else {
-        Vec::new()
-    };
     let root_flags = if matches!(
         ast.source_type(),
         SourceType::Module | SourceType::Unambiguous
@@ -1228,7 +1223,6 @@ pub(super) fn compress(
         collapse_depth: 0,
         effects: Cell::default(),
         function_tail: Vec::new(),
-        node_flags,
         function_flags: root_flags,
         derived_this: false,
         removed_reads: RefCell::default(),
@@ -1284,14 +1278,6 @@ struct Compressor {
     effects: Cell<Vec<Expr>>,
     /// Buffer of `compress_tail`.
     function_tail: Vec<Stmt>,
-    /// Per-node persisted position flags (bits `4..=7`) indexed by node id,
-    /// populated only on surviving nodes that `collapse_vars` or
-    /// `iife::Substitute` may revisit:
-    /// - bit `4`: `REFERENCE_POSITION`
-    /// - bit `5`: `KEPT_MEMBER`
-    /// - bit `6`: `TYPEOF_MEMBER`
-    /// - bit `7`: `NAMING_POSITION`
-    node_flags: Vec<booleans::Flags>,
     /// Flags for the current execution context (program root, open function,
     /// or static block): `FUNCTION_ASYNC_GENERATOR`, `FUNCTION_CAN_SUSPEND`.
     function_flags: u8,
@@ -2403,43 +2389,6 @@ impl Compressor {
         }
     }
 
-    #[cold]
-    #[inline(never)]
-    fn grow_node_flags(&mut self, index: usize) {
-        self.node_flags.resize(index + 1, 0);
-    }
-
-    #[inline(always)]
-    pub(super) fn set_node_flag(&mut self, id: NodeId, flag: booleans::Flags) {
-        let index = id.index();
-        if index >= self.node_flags.len() {
-            self.grow_node_flags(index);
-        }
-        self.node_flags[index] |= flag;
-    }
-
-    #[inline(always)]
-    pub(super) fn node_flags_of(&self, id: NodeId) -> booleans::Flags {
-        self.node_flags.get(id.index()).copied().unwrap_or(0)
-    }
-
-    #[inline(always)]
-    pub(super) fn has_node_flag(&self, id: NodeId, flag: booleans::Flags) -> bool {
-        self.node_flags_of(id) & flag != 0
-    }
-
-    #[inline(always)]
-    pub(super) fn take_node_flag(&mut self, id: NodeId, flag: booleans::Flags) -> bool {
-        let Some(slot) = self.node_flags.get_mut(id.index()) else {
-            return false;
-        };
-        let had = *slot & flag != 0;
-        if had {
-            *slot &= !flag;
-        }
-        had
-    }
-
     #[inline]
     fn insert_extracted(&mut self, id: NodeId) {
         if self.extracted.insert(id) {
@@ -2808,45 +2757,6 @@ impl Compressor {
         self.value_expr(ast, span, value)
     }
 
-    /// Marks a conditional, logical, or sequence callee, tag, or operand,
-    /// whose kept branch or last item must not become a bare reference.
-    #[inline]
-    fn mark_reference_position(&mut self, ast: &Ast<'_>, mut expr: Expr) {
-        let mut data = ast.expr_data(expr);
-        while let ExprData::ParenthesizedExpression(parenthesized) = data {
-            expr = parenthesized.expression(ast);
-            data = ast.expr_data(expr);
-        }
-        let marked = match data {
-            ExprData::ConditionalExpression(_) => {
-                self.options.dead_code
-                    || self.options.conditionals
-                    || !self.candidates.nullish_rewrites.is_empty()
-                        && self
-                            .candidates
-                            .nullish_rewrites
-                            .contains_key(&expr.node_id())
-            }
-            ExprData::LogicalExpression(_) => {
-                self.options.dead_code
-                    || !self.candidates.nullish_rewrites.is_empty()
-                        && self
-                            .candidates
-                            .nullish_rewrites
-                            .contains_key(&expr.node_id())
-            }
-            ExprData::SequenceExpression(_) => {
-                self.options.side_effects || self.options.collapse_vars
-            }
-            // A call that `inline` replaces with a reference.
-            ExprData::CallExpression(_) => self.options.inline,
-            _ => false,
-        };
-        if marked {
-            self.set_node_flag(expr.node_id(), REFERENCE_POSITION);
-        }
-    }
-
     /// Records `delete` operands that must keep global/inlined reads intact.
     #[inline]
     fn enter_delete_operand(&mut self, ast: &Ast<'_>, mut argument: Expr) {
@@ -2882,9 +2792,9 @@ impl Compressor {
         unbound_value(ast, node.span(ast), kept)
     }
 
-    /// Returns the expression that replaces `node`, given the `replacement`
-    /// from compression. In a `NAMING_POSITION`, an anonymous function or
-    /// class that a fold or a moved function leaves, as in
+    /// Returns the expression that replaces a node with `data`, given the
+    /// `replacement` from compression. In a `NAMING_POSITION`, an anonymous
+    /// function or class that a fold or a moved function leaves, as in
     /// `const a = b ? () => 1 : 0`, becomes `(0, value)`, so it does not take
     /// the name that the source does not give it.
     ///
@@ -2894,46 +2804,23 @@ impl Compressor {
     /// gets no name, and folding it to `function () {}` would add one. Other
     /// replacements are guarded only when `keep_fn_names` or `keep_class_names`
     /// keeps names.
-    fn keep_unnamed(
-        &mut self,
-        ast: &mut Ast<'_>,
-        node: Expr,
-        replacement: Option<Expr>,
-        stored: booleans::Flags,
-    ) -> Option<Expr> {
-        if stored & NAMING_POSITION == 0 {
-            return replacement;
-        }
-        let data = ast.expr_data(node);
-        self.keep_unnamed_slow(ast, node, data, replacement, true)
-    }
-
     #[inline]
-    fn keep_unnamed_data(
+    pub(super) fn keep_unnamed(
         &mut self,
         ast: &mut Ast<'_>,
-        node: Expr,
         data: ExprData,
-        replacement: Option<Expr>,
-        ctx: booleans::Flags,
-    ) -> Option<Expr> {
-        if ctx & NAMING_POSITION == 0 {
+        replacement: Expr,
+        flags: booleans::Flags,
+    ) -> Expr {
+        if flags & NAMING_POSITION == 0 {
             return replacement;
         }
-        self.keep_unnamed_slow(ast, node, data, replacement, false)
+        self.keep_unnamed_slow(ast, data, replacement)
     }
 
     #[cold]
     #[inline(never)]
-    fn keep_unnamed_slow(
-        &mut self,
-        ast: &mut Ast<'_>,
-        node: Expr,
-        data: ExprData,
-        replacement: Option<Expr>,
-        clear_flag: bool,
-    ) -> Option<Expr> {
-        let value = replacement.unwrap_or(node);
+    fn keep_unnamed_slow(&mut self, ast: &mut Ast<'_>, data: ExprData, value: Expr) -> Expr {
         let folded = matches!(
             data,
             ExprData::SequenceExpression(_)
@@ -2947,24 +2834,19 @@ impl Compressor {
             self.options.keep_fn_names || folded,
             self.options.keep_class_names || folded,
         ) {
-            if clear_flag && replacement.is_some() {
-                self.take_node_flag(node.node_id(), NAMING_POSITION);
-            }
-            return replacement;
-        }
-        if clear_flag {
-            self.take_node_flag(node.node_id(), NAMING_POSITION);
+            return value;
         }
         let sequence = unbound_value(ast, value.span(ast), value);
         self.unnamed.insert(sequence.node_id());
-        Some(sequence)
+        sequence
     }
 
-    /// Returns the value that moves into `read`: a `(0, value)` sequence
-    /// from `keep_unnamed` becomes `value` where nothing gives it a name.
-    pub(super) fn move_unnamed(&self, ast: &Ast<'_>, value: Expr, read: Expr) -> Expr {
+    /// Returns the value that moves into a position with `flags`: a
+    /// `(0, value)` sequence from `keep_unnamed` becomes `value` where
+    /// nothing gives it a name.
+    pub(super) fn move_unnamed(&self, ast: &Ast<'_>, value: Expr, flags: booleans::Flags) -> Expr {
         if self.unnamed.contains(value.node_id())
-            && !self.has_node_flag(read.node_id(), NAMING_POSITION)
+            && flags & NAMING_POSITION == 0
             && let ExprData::SequenceExpression(sequence) = ast.expr_data(value)
             && let Some(id) = sequence.expressions(ast).iter().next_back()
         {
@@ -5273,10 +5155,7 @@ impl Compressor {
                 if self.candidates.replaced.contains(id)
                     && let Some(replacement) = self.global(ast, node)
                 {
-                    return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
-                }
-                if ctx & NAMING_POSITION != 0 && self.options.collapse_vars {
-                    self.set_node_flag(id, NAMING_POSITION);
+                    return Some(self.keep_unnamed(ast, data, replacement, ctx));
                 }
                 None
             }
@@ -5347,16 +5226,8 @@ impl Compressor {
                 } else {
                     None
                 };
-                if replacement.is_some() {
-                    return self.keep_unnamed_data(ast, node, data, replacement, ctx);
-                }
-                let persist = ctx & (KEPT_MEMBER | TYPEOF_MEMBER | NAMING_POSITION);
-                if persist != 0
-                    && self.options.evaluate
-                    && !optional
-                    && (self.options.collapse_vars || self.options.inline)
-                {
-                    self.set_node_flag(node.node_id(), persist);
+                if let Some(replacement) = replacement {
+                    return Some(self.keep_unnamed(ast, data, replacement, ctx));
                 }
                 None
             }
@@ -5456,24 +5327,8 @@ impl Compressor {
                     }
                     _ => None,
                 };
-                if replacement.is_some() {
-                    return self.keep_unnamed_data(ast, node, data, replacement, ctx);
-                }
-                let pos = ctx & (REFERENCE_POSITION | NAMING_POSITION);
-                if pos != 0 {
-                    let mut persist = 0;
-                    if pos & REFERENCE_POSITION != 0 && self.options.inline {
-                        persist |= REFERENCE_POSITION;
-                    }
-                    if pos & NAMING_POSITION != 0
-                        && (self.options.keep_fn_names || self.options.keep_class_names)
-                        && (self.options.collapse_vars || self.options.inline)
-                    {
-                        persist |= NAMING_POSITION;
-                    }
-                    if persist != 0 {
-                        self.set_node_flag(id, persist);
-                    }
+                if let Some(replacement) = replacement {
+                    return Some(self.keep_unnamed(ast, data, replacement, ctx));
                 }
                 None
             }
@@ -5512,12 +5367,12 @@ impl Compressor {
                 if self.options.evaluate
                     && let Some(replacement) = self.fold_binary(ast, node, binary)
                 {
-                    return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
+                    return Some(self.keep_unnamed(ast, data, replacement, ctx));
                 }
                 if self.options.comparisons
                     && let Some(replacement) = fold_bool_comparison(ast, binary)
                 {
-                    return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
+                    return Some(self.keep_unnamed(ast, data, replacement, ctx));
                 }
                 None
             }
@@ -5587,13 +5442,7 @@ impl Compressor {
                 };
                 if let Some(replacement) = self.compress_unary(ast, node, unary, operator, context)
                 {
-                    return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
-                }
-                if ctx & NAMING_POSITION != 0
-                    && (self.options.keep_fn_names || self.options.keep_class_names)
-                    && (self.options.collapse_vars || self.options.inline)
-                {
-                    self.set_node_flag(node.node_id(), NAMING_POSITION);
+                    return Some(self.keep_unnamed(ast, data, replacement, ctx));
                 }
                 None
             }
@@ -5636,11 +5485,7 @@ impl Compressor {
                     context,
                     ctx & REFERENCE_POSITION != 0,
                 ) {
-                    return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
-                }
-                let persist = ctx & (REFERENCE_POSITION | NAMING_POSITION);
-                if persist != 0 && (self.options.collapse_vars || self.options.inline) {
-                    self.set_node_flag(node.node_id(), persist);
+                    return Some(self.keep_unnamed(ast, data, replacement, ctx));
                 }
                 None
             }
@@ -5685,11 +5530,7 @@ impl Compressor {
                     context,
                     ctx & REFERENCE_POSITION != 0,
                 ) {
-                    return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
-                }
-                let persist = ctx & (REFERENCE_POSITION | NAMING_POSITION);
-                if persist != 0 && (self.options.collapse_vars || self.options.inline) {
-                    self.set_node_flag(node.node_id(), persist);
+                    return Some(self.keep_unnamed(ast, data, replacement, ctx));
                 }
                 None
             }
@@ -5720,11 +5561,7 @@ impl Compressor {
                 if let Some(replacement) =
                     self.compress_sequence_expr(ast, node, context, ctx & REFERENCE_POSITION != 0)
                 {
-                    return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
-                }
-                if ctx & NAMING_POSITION != 0 && (self.options.collapse_vars || self.options.inline)
-                {
-                    self.set_node_flag(node.node_id(), NAMING_POSITION);
+                    return Some(self.keep_unnamed(ast, data, replacement, ctx));
                 }
                 None
             }
@@ -5837,24 +5674,17 @@ impl Compressor {
             }
             let result = self.traverse_expr(ast, function, 0).unwrap_or(function);
             // A moved value takes the position of its read.
-            return self.keep_unnamed_data(
-                ast,
-                node,
-                ExprData::IdentifierReference(ident),
-                Some(result),
-                ctx,
-            );
+            return Some(self.keep_unnamed(ast, ExprData::IdentifierReference(ident), result, ctx));
         }
         if self.candidates.replaced.contains(id)
             && let Some(replacement) = self.global(ast, node)
         {
-            return self.keep_unnamed_data(
+            return Some(self.keep_unnamed(
                 ast,
-                node,
                 ExprData::IdentifierReference(ident),
-                Some(replacement),
+                replacement,
                 ctx,
-            );
+            ));
         }
         None
     }
@@ -6062,13 +5892,7 @@ impl Compressor {
         if self.options.pristine_globals
             && let Some(replacement) = self.compress_new(ast, node, new)
         {
-            return self.keep_unnamed_data(
-                ast,
-                node,
-                ExprData::NewExpression(new),
-                Some(replacement),
-                ctx,
-            );
+            return Some(self.keep_unnamed(ast, ExprData::NewExpression(new), replacement, ctx));
         }
         None
     }
@@ -6088,13 +5912,12 @@ impl Compressor {
         if self.options.evaluate
             && let Some(replacement) = self.compress_template(ast, node, template)
         {
-            return self.keep_unnamed_data(
+            return Some(self.keep_unnamed(
                 ast,
-                node,
                 ExprData::TemplateLiteral(template),
-                Some(replacement),
+                replacement,
                 ctx,
-            );
+            ));
         }
         None
     }
