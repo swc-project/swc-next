@@ -3232,20 +3232,20 @@ impl Compressor {
         Some((!prefix.is_empty()).then(|| dead_code::var_statement(ast, span, prefix)))
     }
 
-    /// Moves the names of a `var` statement without initializers to the
+    /// Moves the names of a `var` declaration without initializers to the
     /// innermost function, as its statement list would, and returns whether
     /// the statement can be removed.
-    fn hoist_uninitialized(&mut self, ast: &Ast<'_>, statement: Stmt) -> bool {
-        let (Some(Some(scope)), StmtData::Declaration(declaration)) =
-            (self.var_scopes.last_mut(), ast.stmt_data(statement))
-        else {
+    fn hoist_uninitialized_decl(&mut self, ast: &Ast<'_>, declaration: Decl) -> bool {
+        if !self.options.join_vars {
+            return false;
+        }
+        let Some(Some(scope)) = self.var_scopes.last_mut() else {
             return false;
         };
         let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
             return false;
         };
-        self.options.join_vars
-            && vars::uninitialized(ast, declaration, scope.target, &mut scope.names)
+        vars::uninitialized(ast, declaration, scope.target, &mut scope.names)
     }
 
     /// Records a `for-in` or `for-of` loop whose head declares lexical
@@ -7523,19 +7523,81 @@ impl Compressor {
         let reference_position = flags & REFERENCE_POSITION != 0;
         match ast.expr_data(node) {
             ExprData::CallExpression(call) => {
-                let replacement = if self.options.pristine_globals
-                    && let Some(replacement) = self.compress_builtin_call(ast, node, call, context)
-                {
-                    Some(replacement)
-                } else if self.options.inline {
-                    self.compress_call(ast, node, call, context, reference_position)
-                } else {
-                    None
-                };
-                if replacement.is_none() && self.options.arrows && self.options.target >= 2015 {
-                    self.iife_to_arrow(ast, call);
+                let callee = call.callee(ast);
+                let mut callee_inner = callee;
+                let mut callee_data = ast.expr_data(callee_inner);
+                while let ExprData::ParenthesizedExpression(parenthesized) = callee_data {
+                    callee_inner = parenthesized.expression(ast);
+                    callee_data = ast.expr_data(callee_inner);
                 }
-                replacement
+                match callee_data {
+                    ExprData::MemberExpression(member) => {
+                        if self.options.pristine_globals
+                            && !call.optional(ast)
+                            && !member.optional(ast)
+                        {
+                            self.compress_member_call(ast, node, call, member)
+                        } else {
+                            None
+                        }
+                    }
+                    ExprData::IdentifierReference(ident) => {
+                        if self.options.pristine_globals
+                            && !call.optional(ast)
+                            && ident.name(ast).len() >= 5
+                            && self
+                                .candidates
+                                .constructors
+                                .contains(callee_inner.node_id())
+                            && call.type_arguments(ast).is_none()
+                        {
+                            self.compress_builtin_ident_call(ast, node, call, ident, context)
+                        } else if self.options.inline
+                            && !self.candidates.wrapper_calls.is_empty()
+                            && let Some(&body) = self.candidates.wrapper_calls.get(&call.node_id())
+                        {
+                            let value = self.inline_wrapper_call(ast, call, body);
+                            let span = node.span(ast);
+                            value.set_span(ast, span);
+                            let value = self.compress_moved(ast, value, context.flags());
+                            Some(Self::kept_branch(ast, node, value, reference_position))
+                        } else {
+                            None
+                        }
+                    }
+                    ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
+                        let replacement = if self.options.inline {
+                            self.compress_call(ast, node, call, context, reference_position)
+                        } else {
+                            None
+                        };
+                        if replacement.is_none()
+                            && self.options.arrows
+                            && self.options.target >= 2015
+                        {
+                            self.iife_to_arrow(ast, call);
+                        }
+                        replacement
+                    }
+                    ExprData::CallExpression(_) => {
+                        if self.options.pristine_globals && !call.optional(ast) {
+                            self.unwrap_object_call(ast, call, callee, callee_inner);
+                        }
+                        let replacement = if self.options.inline {
+                            self.compress_call(ast, node, call, context, reference_position)
+                        } else {
+                            None
+                        };
+                        if replacement.is_none()
+                            && self.options.arrows
+                            && self.options.target >= 2015
+                        {
+                            self.iife_to_arrow(ast, call);
+                        }
+                        replacement
+                    }
+                    _ => None,
+                }
             }
             ExprData::IdentifierReference(_) => self.global(ast, node),
             ExprData::MemberExpression(member) => {

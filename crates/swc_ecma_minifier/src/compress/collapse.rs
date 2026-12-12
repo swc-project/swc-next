@@ -122,6 +122,11 @@ impl SingleWrites {
     }
 
     #[inline]
+    pub(super) fn is_empty(&self) -> bool {
+        self.bindings.is_empty()
+    }
+
+    #[inline]
     pub(super) fn has_declarator(&self, declarator: NodeId) -> bool {
         self.declarators.contains(declarator)
     }
@@ -733,18 +738,19 @@ impl Compressor {
         {
             return None;
         }
-        if !self.has_pending(ast, list) {
-            return None;
+        let mut start = self.first_pending(ast, list)?;
+        if start > 0 {
+            start = self.earliest_uninit_before(ast, list, start);
         }
         let mut buffers = std::mem::take(&mut self.collapse_buffers);
         buffers.clear();
         buffers.scope_list = scope_list;
-        self.flatten(ast, list, &mut buffers.statements);
+        self.flatten_from(ast, list, start, &mut buffers.statements);
         let mut changed = false;
         for index in 0..buffers.statements.len() {
             changed |= self.collapse_statement(ast, &mut buffers, index);
         }
-        let list = changed.then(|| rebuild(ast, &mut buffers));
+        let list = changed.then(|| rebuild(ast, list, start, self.options.blocks, &mut buffers));
         self.collapse_buffers = buffers;
         // A declaration whose declarators all moved is removed, so the `var`
         // names of the function cannot join it; see `vars::declare`.
@@ -817,52 +823,139 @@ impl Compressor {
         }
     }
 
-    /// Whether a statement of `list`, or of a block that it merges, holds a
-    /// value that later code could take. Most lists hold none.
-    fn has_pending(&self, ast: &Ast<'_>, list: SubRange<Stmt>) -> bool {
-        list.iter().any(|id| {
+    /// Returns the index in `list` of the first statement that holds a value
+    /// that later code can take, or `None` when none does.
+    fn first_pending(&self, ast: &Ast<'_>, list: SubRange<Stmt>) -> Option<usize> {
+        let len = list.len();
+        for (index, id) in list.iter().enumerate() {
             let statement = ast.get_node_in_sub_range(id);
-            match ast.stmt_data(statement) {
-                StmtData::ExpressionStatement(expression_statement) => {
-                    let expression = expression_statement.expression(ast);
-                    match ast.expr_data(expression) {
-                        ExprData::SequenceExpression(sequence) => {
-                            sequence.expressions(ast).iter().any(|id| {
-                                self.is_pending_assignment(ast, ast.get_node_in_sub_range(id))
-                            })
-                        }
-                        _ => self.is_pending_assignment(ast, expression),
-                    }
-                }
-                StmtData::Declaration(declaration) => {
-                    matches!(ast.decl_data(declaration), DeclData::VariableDeclaration(declaration)
-                    if declaration.declarators(ast).iter().any(|id| {
-                        matches!(
-                            ast.binding_pattern_data(ast.get_node_in_sub_range(id).id(ast)),
-                            BindingPatternData::BindingIdentifier(binding)
-                                if self.candidates.collapse.bindings.contains(binding.node_id())
-                        )
-                    }))
-                }
-                StmtData::BlockStatement(block) if self.options.blocks => {
-                    !statements::declares_lexical(ast, block)
-                        && self.has_pending(ast, block.body(ast))
-                }
-                _ => false,
+            if self.stmt_has_pending(ast, statement, index + 1 == len) {
+                return Some(index);
             }
-        })
+        }
+        None
     }
 
-    /// Appends the statements of `list`, with the statements of the blocks
-    /// that the statement list merges.
-    fn flatten(&self, ast: &Ast<'_>, list: SubRange<Stmt>, statements: &mut Vec<Option<Stmt>>) {
-        for id in list.iter() {
+    /// Whether `statement` holds a value that later code can take. When
+    /// `is_tail` is true, `statement` ends the whole list, so a trailing
+    /// expression statement or final declarator has nothing after it to
+    /// collapse into.
+    fn stmt_has_pending(&self, ast: &Ast<'_>, statement: Stmt, is_tail: bool) -> bool {
+        match ast.stmt_data(statement) {
+            StmtData::ExpressionStatement(expression_statement) => {
+                if is_tail {
+                    return false;
+                }
+                let expression = expression_statement.expression(ast);
+                match ast.expr_data(expression) {
+                    ExprData::SequenceExpression(sequence) => sequence
+                        .expressions(ast)
+                        .iter()
+                        .any(|id| self.is_pending_assignment(ast, ast.get_node_in_sub_range(id))),
+                    _ => self.is_pending_assignment(ast, expression),
+                }
+            }
+            StmtData::Declaration(declaration) => {
+                let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
+                    return false;
+                };
+                let declarators = declaration.declarators(ast);
+                let count = if is_tail {
+                    declarators.len().saturating_sub(1)
+                } else {
+                    declarators.len()
+                };
+                declarators.iter().take(count).any(|id| {
+                    matches!(
+                        ast.binding_pattern_data(ast.get_node_in_sub_range(id).id(ast)),
+                        BindingPatternData::BindingIdentifier(binding)
+                            if self.candidates.collapse.bindings.contains(binding.node_id())
+                    )
+                })
+            }
+            StmtData::BlockStatement(block)
+                if self.options.blocks && !statements::declares_lexical(ast, block) =>
+            {
+                let body = block.body(ast);
+                let body_len = body.len();
+                body.iter().enumerate().any(|(i, id)| {
+                    self.stmt_has_pending(
+                        ast,
+                        ast.get_node_in_sub_range(id),
+                        is_tail && i + 1 == body_len,
+                    )
+                })
+            }
+            _ => false,
+        }
+    }
+
+    /// If any statement in `list[..start]` (or a merged block within it)
+    /// contains an uninitialized declarator tracked by `single_writes`,
+    /// returns the index of the earliest such statement so `buffers.uninitialized`
+    /// records it before later assignments run.
+    fn earliest_uninit_before(&self, ast: &Ast<'_>, list: SubRange<Stmt>, start: usize) -> usize {
+        let single_writes = self.candidates.collapse.single_writes.borrow();
+        if single_writes.is_empty() {
+            return start;
+        }
+        for (index, id) in list.iter().take(start).enumerate() {
+            if self.stmt_has_tracked_uninit(ast, ast.get_node_in_sub_range(id), &single_writes) {
+                return index;
+            }
+        }
+        start
+    }
+
+    fn stmt_has_tracked_uninit(
+        &self,
+        ast: &Ast<'_>,
+        statement: Stmt,
+        single_writes: &SingleWrites,
+    ) -> bool {
+        match ast.stmt_data(statement) {
+            StmtData::Declaration(declaration) => {
+                let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
+                    return false;
+                };
+                !declaration.declare(ast)
+                    && matches!(
+                        declaration.kind(ast),
+                        VariableKind::Var | VariableKind::Let | VariableKind::Const
+                    )
+                    && declaration.declarators(ast).iter().any(|id| {
+                        let declarator = ast.get_node_in_sub_range(id);
+                        declarator.init(ast).is_none()
+                            && single_writes.has_declarator(declarator.node_id())
+                    })
+            }
+            StmtData::BlockStatement(block)
+                if self.options.blocks && !statements::declares_lexical(ast, block) =>
+            {
+                block.body(ast).iter().any(|id| {
+                    self.stmt_has_tracked_uninit(ast, ast.get_node_in_sub_range(id), single_writes)
+                })
+            }
+            _ => false,
+        }
+    }
+
+    /// Appends the statements of `list` starting at `start`, with the
+    /// statements of blocks that the statement list merges.
+    fn flatten_from(
+        &self,
+        ast: &Ast<'_>,
+        list: SubRange<Stmt>,
+        start: usize,
+        statements: &mut Vec<Option<Stmt>>,
+    ) {
+        for id in list.iter().skip(start) {
             let statement = ast.get_node_in_sub_range(id);
             match ast.stmt_data(statement) {
                 StmtData::BlockStatement(block)
                     if self.options.blocks && !statements::declares_lexical(ast, block) =>
                 {
-                    self.flatten(ast, block.body(ast), statements);
+                    self.flatten_from(ast, block.body(ast), 0, statements);
                 }
                 _ => statements.push(Some(statement)),
             }
@@ -2451,10 +2544,39 @@ impl<'a> Visit<'a> for Suspends<'a, '_> {
     }
 }
 
+/// Appends the first `count` statements of `list` to `out`, flattening merged
+/// blocks the same way `flatten_from` does.
+fn flatten_prefix(
+    ast: &Ast<'_>,
+    list: SubRange<Stmt>,
+    count: usize,
+    blocks: bool,
+    out: &mut Vec<Stmt>,
+) {
+    for id in list.iter().take(count) {
+        let statement = ast.get_node_in_sub_range(id);
+        match ast.stmt_data(statement) {
+            StmtData::BlockStatement(block)
+                if blocks && !statements::declares_lexical(ast, block) =>
+            {
+                let body = block.body(ast);
+                flatten_prefix(ast, body, body.len(), blocks, out);
+            }
+            _ => out.push(statement),
+        }
+    }
+}
+
 /// Applies the moves of a scan to the declarations and expression statements
 /// that held the moved values, and returns the list without removed
 /// statements.
-fn rebuild(ast: &mut Ast<'_>, buffers: &mut Buffers) -> SubRange<Stmt> {
+fn rebuild(
+    ast: &mut Ast<'_>,
+    list: SubRange<Stmt>,
+    prefix_end: usize,
+    blocks: bool,
+    buffers: &mut Buffers,
+) -> SubRange<Stmt> {
     let mut start = 0;
     while start < buffers.items.len() {
         let owner = buffers.owners[start];
@@ -2505,5 +2627,12 @@ fn rebuild(ast: &mut Ast<'_>, buffers: &mut Buffers) -> SubRange<Stmt> {
         }
         start = end;
     }
-    ast.add_sub_range(buffers.statements.iter().flatten().copied())
+    if prefix_end == 0 {
+        ast.add_sub_range(buffers.statements.iter().flatten().copied())
+    } else {
+        let mut out = Vec::with_capacity(prefix_end + buffers.statements.len());
+        flatten_prefix(ast, list, prefix_end, blocks, &mut out);
+        out.extend(buffers.statements.iter().flatten().copied());
+        ast.add_sub_range(out)
+    }
 }

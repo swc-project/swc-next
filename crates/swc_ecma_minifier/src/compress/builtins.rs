@@ -384,46 +384,6 @@ impl Compressor {
         }
     }
 
-    /// Simplifies a call expression involving unshadowed global constructors:
-    /// - replaces `Array()` / `Array(0)` / safe `Array(...)` with an array literal,
-    /// - replaces `Object()` / `Object(null)` / `Object(void 0)` with `{}`,
-    /// - shortens `Boolean(...)`, `Number(...)`, and `String(...)` calls,
-    /// - unwraps `Object(expr)(...)` into `(0, expr)(...)` (or `expr(...)`).
-    pub(super) fn compress_builtin_call(
-        &mut self,
-        ast: &mut Ast<'_>,
-        node: Expr,
-        call: CallExpression,
-        context: Context,
-    ) -> Option<Expr> {
-        if call.optional(ast) {
-            return None;
-        }
-        let callee = call.callee(ast);
-        let inner = skip_parentheses(ast, callee);
-        match ast.expr_data(inner) {
-            ExprData::IdentifierReference(ident) => {
-                if ident.name(ast).len() < 5
-                    || !self.candidates.constructors.contains(inner.node_id())
-                    || call.type_arguments(ast).is_some()
-                {
-                    return None;
-                }
-                return self.compress_builtin_ident_call(ast, node, call, ident, context);
-            }
-            ExprData::MemberExpression(member) => {
-                if !member.optional(ast) {
-                    return self.compress_member_call(ast, node, call, member);
-                }
-                return None;
-            }
-            ExprData::CallExpression(_) => {}
-            _ => return None,
-        }
-        self.unwrap_object_call(ast, call, callee, inner);
-        None
-    }
-
     /// Unwraps `Object(expr)(...)` indirect calls into `(0, expr)(...)` (or
     /// `expr(...)`).
     pub(super) fn unwrap_object_call(
