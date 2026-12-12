@@ -33,9 +33,21 @@ serde_json         = { workspace = true }
 swc_next_allocator = { workspace = true }
 tempfile           = { workspace = true }
 
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dev-dependencies]
+swc_next_formatter_plugin = { workspace = true }
+
 [[example]]
 name = "directive_targets"
 test = true
+
+[[example]]
+crate-type        = ["cdylib"]
+name              = "swc_js_plugin"
+required-features = ["bridge"]
+
+[[example]]
+crate-type = ["cdylib"]
+name       = "swc_markdown_plugin"
 
 [[test]]
 name              = "fixtures"

@@ -4304,6 +4304,7 @@ dependencies = [
  "swc_next_formatter_host",
  "swc_next_formatter_js",
  "swc_next_formatter_markdown",
+ "swc_next_formatter_plugin",
  "swc_next_markdown_parser",
  "tempfile",
 ]
