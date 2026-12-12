@@ -17,8 +17,8 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, Expr, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId, VariableDeclarator,
-    VariableKind,
+    Ast, Expr, Function, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId,
+    VariableDeclarator, VariableKind,
 };
 use swc_next_ecma_semantic::{Declaration, NameResolution, ReferenceId, Semantic, SymbolFlags};
 
@@ -405,7 +405,16 @@ impl Reduction {
             let limit = live.len() * name + name + cost + 2;
             if live.len().saturating_mul(cost) > limit {
                 if !context.options.evaluate
-                    || !reads_follow(ast, context, &self.moved, live, symbol, scope, extent)
+                    || !reads_follow(
+                        ast,
+                        context,
+                        &self.moved,
+                        &self.removed_references,
+                        live,
+                        symbol,
+                        scope,
+                        extent,
+                    )
                 {
                     candidates[write] = candidate;
                     write += 1;
@@ -444,7 +453,16 @@ impl Reduction {
                     write += 1;
                     continue;
                 }
-            } else if !reads_follow(ast, context, &self.moved, live, symbol, scope, extent) {
+            } else if !reads_follow(
+                ast,
+                context,
+                &self.moved,
+                &self.removed_references,
+                live,
+                symbol,
+                scope,
+                extent,
+            ) {
                 candidates[write] = candidate;
                 write += 1;
                 continue;
@@ -478,15 +496,48 @@ impl Reduction {
     }
 }
 
+const MAX_VISITED_FUNCTIONS: usize = 16;
+
+struct VisitedFunctions {
+    symbols: [SymbolId; MAX_VISITED_FUNCTIONS],
+    len: usize,
+}
+
+impl Default for VisitedFunctions {
+    fn default() -> Self {
+        Self {
+            symbols: [SymbolId::from_usize(0); MAX_VISITED_FUNCTIONS],
+            len: 0,
+        }
+    }
+}
+
+impl VisitedFunctions {
+    fn contains(&self, symbol: SymbolId) -> bool {
+        self.symbols[..self.len].contains(&symbol)
+    }
+
+    fn insert(&mut self, symbol: SymbolId) -> bool {
+        if self.len >= MAX_VISITED_FUNCTIONS {
+            return false;
+        }
+        self.symbols[self.len] = symbol;
+        self.len += 1;
+        true
+    }
+}
+
 /// Whether every use of `symbol` is a read that runs after the
 /// declarator at `declarator`: it follows the declarator in the tree, and
-/// it is not in a function declaration hoisted above it. A read in a
-/// function that only its single use can call runs after that use, which
-/// counts when it is in the declaration scope.
+/// any enclosing hoisted function declaration only has live uses that follow
+/// the declarator. A read in a function that only its single use can call runs
+/// after that use, which counts when it is in the declaration scope.
+#[expect(clippy::too_many_arguments)]
 pub(in crate::compress) fn reads_follow(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     moved: &MovedFunctions,
+    removed_references: &IdSet<ReferenceId>,
     uses: &[ReferenceId],
     symbol: SymbolId,
     declaration_scope: ScopeId,
@@ -501,44 +552,199 @@ pub(in crate::compress) fn reads_follow(
         {
             return false;
         }
-        let mut position = order.start(reference.node);
-        let mut current = reference.scope;
-        // Following more uses than there are functions means that the
-        // functions contain each other's uses, so none of them runs.
-        let mut moves = moved.targets.len();
-        while current != declaration_scope {
-            let scope = semantic.scope(current);
-            // A function whose use is outside the declaration scope still
-            // runs after it is created. It can move there only when the read
-            // is replaced; see `inline::scopes_left`.
-            if moves != 0
-                && moved.functions.contains(scope.node)
-                && let Some(&target) = moved.targets.get(&scope.node)
-                && scope_extent.contains(order.extent(semantic.reference(target).node))
-            {
-                moves -= 1;
-                let target = semantic.reference(target);
-                position = order.start(target.node);
-                current = target.scope;
-                continue;
-            }
-            let Some(parent) = scope.parent else {
-                return false;
-            };
-            // A function declaration is hoisted to the start of the scope
-            // that holds it, which can be before the declarator, as for a
-            // `var` in a block.
-            if let NodeKindData::Function(function) = ast.kind_data(scope.node)
-                && function.function_type(ast) == FunctionType::FunctionDeclaration
-                && (parent == declaration_scope
-                    || order
-                        .extent(semantic.scope(parent).node)
-                        .contains(declarator))
-            {
-                return false;
-            }
-            current = parent;
-        }
-        position >= declarator.end
+        reference_follows(
+            ast,
+            context,
+            moved,
+            removed_references,
+            reference.node,
+            reference.scope,
+            declaration_scope,
+            scope_extent,
+            declarator,
+            None,
+        )
     })
+}
+
+#[expect(clippy::too_many_arguments)]
+fn reference_follows(
+    ast: &Ast<'_>,
+    context: &Context<'_, '_>,
+    moved: &MovedFunctions,
+    removed_references: &IdSet<ReferenceId>,
+    node: NodeId,
+    scope: ScopeId,
+    declaration_scope: ScopeId,
+    scope_extent: Extent,
+    declarator: Extent,
+    visited: Option<&mut VisitedFunctions>,
+) -> bool {
+    let (semantic, order) = (context.semantic, context.order);
+    let mut position = order.start(node);
+    let mut current = scope;
+    // Following more uses than there are functions means that the
+    // functions contain each other's uses, so none of them runs.
+    let mut moves = moved.targets.len();
+    while current != declaration_scope {
+        let scope = semantic.scope(current);
+        // A function whose use is outside the declaration scope still
+        // runs after it is created. It can move there only when the read
+        // is replaced; see `inline::scopes_left`.
+        if moves != 0
+            && moved.functions.contains(scope.node)
+            && let Some(&target) = moved.targets.get(&scope.node)
+            && scope_extent.contains(order.extent(semantic.reference(target).node))
+        {
+            if removed_references.contains(target) {
+                return true;
+            }
+            moves -= 1;
+            let target = semantic.reference(target);
+            position = order.start(target.node);
+            current = target.scope;
+            continue;
+        }
+        let Some(parent) = scope.parent else {
+            return false;
+        };
+        // A function declaration is hoisted to the start of the scope
+        // that holds it, which can be before the declarator, as for a
+        // `var` in a block. It still runs after the declarator when all
+        // of its live non-self uses follow the declarator.
+        if let NodeKindData::Function(function) = ast.kind_data(scope.node)
+            && function.function_type(ast) == FunctionType::FunctionDeclaration
+            && (parent == declaration_scope
+                || order
+                    .extent(semantic.scope(parent).node)
+                    .contains(declarator))
+        {
+            return match visited {
+                Some(visited) => hoisted_function_follows(
+                    ast,
+                    context,
+                    moved,
+                    removed_references,
+                    function,
+                    parent,
+                    declaration_scope,
+                    scope_extent,
+                    declarator,
+                    visited,
+                ),
+                None => hoisted_function_follows_root(
+                    ast,
+                    context,
+                    moved,
+                    removed_references,
+                    function,
+                    parent,
+                    declaration_scope,
+                    scope_extent,
+                    declarator,
+                ),
+            };
+        }
+        current = parent;
+    }
+    position >= declarator.end
+}
+
+#[cold]
+#[inline(never)]
+#[expect(clippy::too_many_arguments)]
+fn hoisted_function_follows_root(
+    ast: &Ast<'_>,
+    context: &Context<'_, '_>,
+    moved: &MovedFunctions,
+    removed_references: &IdSet<ReferenceId>,
+    function: Function,
+    parent: ScopeId,
+    declaration_scope: ScopeId,
+    scope_extent: Extent,
+    declarator: Extent,
+) -> bool {
+    let mut visited = VisitedFunctions::default();
+    hoisted_function_follows(
+        ast,
+        context,
+        moved,
+        removed_references,
+        function,
+        parent,
+        declaration_scope,
+        scope_extent,
+        declarator,
+        &mut visited,
+    )
+}
+
+#[expect(clippy::too_many_arguments)]
+fn hoisted_function_follows(
+    ast: &Ast<'_>,
+    context: &Context<'_, '_>,
+    moved: &MovedFunctions,
+    removed_references: &IdSet<ReferenceId>,
+    function: Function,
+    parent: ScopeId,
+    declaration_scope: ScopeId,
+    scope_extent: Extent,
+    declarator: Extent,
+    visited: &mut VisitedFunctions,
+) -> bool {
+    let semantic = context.semantic;
+    let Some(id) = function.id(ast) else {
+        return false;
+    };
+    let Some(fn_symbol) = semantic.symbol_of(id.node_id()) else {
+        return false;
+    };
+    if visited.contains(fn_symbol) {
+        return true;
+    }
+    if !context.in_function.contains(fn_symbol)
+        || context.dynamic.contains(semantic, fn_symbol)
+        || context.dynamic.is_visible(parent)
+    {
+        return false;
+    }
+    let fn_info = semantic.symbol(fn_symbol);
+    if fn_info.flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+        || semantic.declarations(fn_symbol).len() != 1
+        || semantic.linked_symbols(fn_symbol).nth(1).is_some()
+    {
+        return false;
+    }
+    let fn_decl = semantic.declaration(fn_info.declaration);
+    if fn_decl.scope != parent || !visited.insert(fn_symbol) {
+        return false;
+    }
+    let fn_extent = context.order.extent(function.node_id());
+    for &use_id in semantic.uses(fn_symbol) {
+        if removed_references.contains(use_id) {
+            continue;
+        }
+        let use_ref = semantic.reference(use_id);
+        if use_ref.resolution() != NameResolution::Resolved(fn_symbol) {
+            return false;
+        }
+        if fn_extent.contains(context.order.extent(use_ref.node)) {
+            continue;
+        }
+        if !reference_follows(
+            ast,
+            context,
+            moved,
+            removed_references,
+            use_ref.node,
+            use_ref.scope,
+            declaration_scope,
+            scope_extent,
+            declarator,
+            Some(visited),
+        ) {
+            return false;
+        }
+    }
+    true
 }

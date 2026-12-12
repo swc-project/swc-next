@@ -709,6 +709,8 @@ impl Reduction {
                         .inlined_set
                         .contains(context.semantic.reference(id).node)
             },
+            &self.removed_references,
+            self.removed_count,
             state,
         );
         self.moved = moved;
@@ -864,14 +866,14 @@ mod tests {
 
     use crate::{CompressOptions, Minifier, MinifierOptions};
 
-    fn compress_script(source: &str, options: &CompressOptions) -> String {
+    fn compress_source(source: &str, source_type: SourceType, options: &CompressOptions) -> String {
         let run = |input: &str| {
             let allocator = Allocator::new();
             let parsed = Parser::init(
                 &allocator,
                 input,
                 Options {
-                    source_type: SourceType::Script,
+                    source_type,
                     lang: Lang::Js,
                     preserve_parens: false,
                     comments: CommentMode::Annotations,
@@ -901,6 +903,14 @@ mod tests {
         let output = run(source);
         assert_eq!(run(&output), output);
         output
+    }
+
+    fn compress_script(source: &str, options: &CompressOptions) -> String {
+        compress_source(source, SourceType::Script, options)
+    }
+
+    fn compress_module(source: &str, options: &CompressOptions) -> String {
+        compress_source(source, SourceType::Module, options)
     }
 
     #[test]
@@ -947,5 +957,107 @@ mod tests {
         let input = "function outer(x = 1) { function unused() {} return x; }";
         let default_param_unused = compress_script(input, &defaults);
         assert_eq!(default_param_unused, "function outer(x=1){return x}");
+    }
+
+    #[test]
+    fn hoisted_function_constant_inlining() {
+        let defaults = CompressOptions::default();
+        let top_level = CompressOptions {
+            top_level: true,
+            ..CompressOptions::default()
+        };
+
+        let input =
+            "function m(ctx){var FLAG=1;function check(bits){return bits&FLAG}return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(ctx){function check(bits){return bits&1}return[check,check]}"
+        );
+
+        let input = "function m(ctx){var TAG=\"[object Boolean]\";let byTag=function(x){switch(x){case TAG:return 1}};function run(v){return byTag(v)}return[run,run]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(ctx){function run(v){return(x=>{if(x===\"[object Boolean]\")return 1})(v)}return[run,run]}"
+        );
+
+        let input = "function m(a){var TAG=\"[object Boolean]\";let byTag=function(x){switch(x){case TAG:return a}};function run(a){return byTag(a)}return[run,run]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(a){function run(a){return byTag(a)}let byTag=function(x){if(x===\"[object Boolean]\")return a};return[run,run]}"
+        );
+
+        let input = "function m(ctx){var early=check(1);var FLAG=1;function check(bits){return bits&FLAG}return[early,check]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("var early=check(1),FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(ctx){var arr=[check];var FLAG=1;function check(bits){return bits&FLAG}return[arr,check]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(){var FLAG=1;function check(n){return n?check(n-1):FLAG}return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(){function check(n){return n?check(n-1):1}return[check,check]}"
+        );
+
+        let input = "function m(){var FLAG=1;function g(n){return n?h(n-1):0}function h(n){return n?g(n-1):FLAG}return[g,h]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(){function g(n){return n?h(n-1):0}function h(n){return n?g(n-1):1}return[g,h]}"
+        );
+
+        let input = "function m(){var early=g(1);var FLAG=1;function g(n){return n?h(n-1):0}function h(n){return n?g(n-1):FLAG}return[early,g,h]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("FLAG=1") && output.contains(":FLAG"));
+
+        let input = "function m(ctx){if(false)check(1);var FLAG=1;function check(bits){return bits&FLAG}return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(ctx){function check(bits){return bits&1}return[check,check]}"
+        );
+
+        let input = "function m(ctx){var FLAG=1;function check(bits){return bits&FLAG}eval(\"\");return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("var FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(o){var FLAG=1;function check(bits){return bits&FLAG}with(o){}return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("var FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "var FLAG=1;export function check(bits){return bits&FLAG}";
+        let output = compress_module(input, &top_level);
+        assert!(output.contains("var FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(ctx){var FLAG=1;function check(bits){return bits&FLAG}function check(bits){return bits&FLAG}return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("var FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(){\"use strict\";{const FLAG=1;function check(bits){return bits&FLAG}return[check,check]}}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(){\"use strict\";{function check(bits){return bits&1}return[check,check]}}"
+        );
+
+        let input = "function m(){\"use strict\";{var early=check(1);const FLAG=1;function check(bits){return bits&FLAG}return[early,check]}}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(){var early=run(1);let byTag=function(x){return x+1};function run(v){return byTag(v)}return[early,run]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("let byTag=") && output.contains("return byTag(v)"));
+
+        let input = "function m(){function drop(x){}drop(run);let byTag=function(x){return x+1};function run(v){return byTag(v)}return[run,run]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(){function run(v){return v+1}return[run,run]}"
+        );
     }
 }
