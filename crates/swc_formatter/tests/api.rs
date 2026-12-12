@@ -2241,6 +2241,12 @@ fn markdown_front_matter_dispatch() {
     let body = "key: |\n  ---\n  ...\n";
     assert_eq!(body_after_formatting(source, body), body);
 
+    let body = "message: |+\r  value\r\r";
+    assert_eq!(
+        body_after_formatting(source, body),
+        "message: |+\n  value\n\n"
+    );
+
     assert_eq!(body_after_formatting(source, "key: value"), "key: value\n");
 
     let source = "+++\nkey = 1\n+++\n";

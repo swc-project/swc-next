@@ -115,7 +115,7 @@ impl<'a> Formatter<'a, '_, '_> {
             writer.text(explicit);
             writer.hard_line();
             write_source_lines(writer, &formatted);
-            if !formatted.is_empty() && !formatted.ends_with('\n') {
+            if !formatted.is_empty() && !formatted.ends_with(['\r', '\n']) {
                 writer.literal_line();
             }
             writer.text(closing);
