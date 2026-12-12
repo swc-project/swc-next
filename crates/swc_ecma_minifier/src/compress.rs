@@ -380,10 +380,12 @@ impl Candidates {
     ) -> Self {
         let mut candidates = Self::default();
         if !options.global_defs
+            && !options.booleans
             && !options.collapse_vars
             && !options.comparisons
             && !options.conditionals
             && !options.const_to_let
+            && !options.evaluate
             && !options.iife_params
             && options.keep_fargs
             && !options.pristine_globals
@@ -689,7 +691,8 @@ impl Candidates {
             candidates.stable_bindings = StableBindings::with_capacity(stable_ref_count);
         }
         let track_local_refs =
-            (options.conditionals || options.comparisons || options.evaluate) && has_in_function;
+            (options.booleans || options.conditionals || options.comparisons || options.evaluate)
+                && has_in_function;
         if track_local_refs {
             candidates.local_references = IdSet::with_capacity(node_count);
         }
@@ -844,9 +847,9 @@ impl Candidates {
             }
         }
         candidates.string_prototype_used =
-            declarations.patched_globals & (1 << collapse::STRING_INDEX) != 0;
-        let mut number_static_safe = declarations.patched_globals & (1 << collapse::NUMBER_INDEX)
-            == 0
+            !track_globals || declarations.patched_globals & (1 << collapse::STRING_INDEX) != 0;
+        let mut number_static_safe = track_globals
+            && declarations.patched_globals & (1 << collapse::NUMBER_INDEX) == 0
             && dynamic.is_empty()
             && written_constructors & (1u32 << builtins::NUMBER) == 0;
         let mut string_static_safe = !candidates.string_prototype_used
@@ -2886,6 +2889,7 @@ impl Compressor {
             .iter()
             .map(|id| ast.get_node_in_sub_range(id))
             .collect();
+        let is_let = declaration.kind(ast) == VariableKind::Let;
         let mut effects = Vec::new();
         let mut kept = Vec::with_capacity(declarators.len());
         for declarator in declarators {
@@ -2899,13 +2903,23 @@ impl Compressor {
                 effects.extend(init);
                 continue;
             }
-            if !effects.is_empty()
-                && let Some(init) = declarator.init(ast)
-            {
-                effects.push(init);
-                let init = statements::sequence(ast, &effects);
-                declarator.set_init(ast, Some(init));
-                effects.clear();
+            if let Some(init) = declarator.init(ast) {
+                if !effects.is_empty() {
+                    effects.push(init);
+                    let init = statements::sequence(ast, &effects);
+                    declarator.set_init(ast, Some(init));
+                    effects.clear();
+                } else if is_let
+                    && self.options.side_effects
+                    && !self.trailing.contains(&declarator.node_id())
+                    && matches!(
+                        ast.binding_pattern_data(declarator.id(ast)),
+                        BindingPatternData::BindingIdentifier(_)
+                    )
+                    && Value::of(ast, init) == Some(Value::Undefined)
+                {
+                    declarator.set_init(ast, None);
+                }
             }
             kept.push(declarator);
         }
@@ -3726,7 +3740,7 @@ impl Compressor {
             BinaryOperator::Divide if right_val == Some(Value::Number(1.0)) => {
                 to_plus(ast, left_expr, true)
             }
-            BinaryOperator::Subtract if right_val == Some(Value::Number(0.0)) => {
+            BinaryOperator::Subtract if matches!(right_val, Some(Value::Number(n)) if n == 0.0 && !n.is_sign_negative()) => {
                 to_plus(ast, left_expr, true)
             }
             _ => None,
@@ -5489,30 +5503,45 @@ impl Compressor {
             _ => {}
         }
         let is_let = node.kind(ast) == VariableKind::Let;
+        let mut has_extracted_before = false;
         for slot in node.declarators(ast).iter() {
             let decl = ast.get_node_in_sub_range(slot);
+            let decl_id = decl.node_id();
+            let is_extracted = self.extracted.contains(decl_id);
+            let is_trailing = !self.trailing.is_empty() && self.trailing.contains(&decl_id);
             let init = decl.init(ast);
             if let Some(replacement) = self.walk_binding_pattern(ast, decl.id(ast)) {
                 decl.set_id(ast, replacement);
             }
             if let Some(mut init) = init {
-                if let Some(replacement) = self.traverse_expr(ast, init, NAMING_POSITION) {
+                let init_ctx = if is_extracted || is_trailing {
+                    UNUSED
+                } else {
+                    NAMING_POSITION
+                };
+                if let Some(replacement) = self.traverse_expr(ast, init, init_ctx) {
                     decl.set_init(ast, Some(replacement));
                     init = replacement;
                 }
-                let decl_id = decl.node_id();
-                if is_let
-                    && self.options.side_effects
-                    && !self.extracted.contains(decl_id)
-                    && !self.trailing.contains(&decl_id)
-                    && matches!(
-                        ast.binding_pattern_data(decl.id(ast)),
-                        BindingPatternData::BindingIdentifier(_)
-                    )
-                    && Value::of(ast, init) == Some(Value::Undefined)
-                {
-                    decl.set_init(ast, None);
+                if is_extracted {
+                    has_extracted_before = true;
+                } else {
+                    if is_let
+                        && !has_extracted_before
+                        && self.options.side_effects
+                        && !is_trailing
+                        && matches!(
+                            ast.binding_pattern_data(decl.id(ast)),
+                            BindingPatternData::BindingIdentifier(_)
+                        )
+                        && Value::of(ast, init) == Some(Value::Undefined)
+                    {
+                        decl.set_init(ast, None);
+                    }
+                    has_extracted_before = false;
                 }
+            } else if is_extracted {
+                has_extracted_before = true;
             }
         }
     }
@@ -6042,10 +6071,14 @@ impl Compressor {
                         self.walk_object_pattern(ast, object);
                     }
                 }
+                let dropped = self.candidates.dropped_writes.contains(node.node_id());
+                if dropped {
+                    right_ctx = ctx & UNUSED;
+                }
                 if let Some(replacement) = self.traverse_expr(ast, right, right_ctx) {
                     assignment.set_right(ast, replacement);
                 }
-                if self.candidates.dropped_writes.contains(node.node_id()) {
+                if dropped {
                     return Some(assignment.right(ast));
                 }
                 if assignment.operator(ast) == AssignmentOperator::Assign {
@@ -6176,7 +6209,7 @@ impl Compressor {
             ExprData::SequenceExpression(sequence) => {
                 let items = sequence.expressions(ast);
                 let mark = self.options.booleans || self.options.conditionals;
-                let non_last_ctx = if mark { TRUTHY | UNUSED } else { 0 };
+                let non_last_ctx = if mark { TRUTHY | UNUSED } else { UNUSED };
                 let last_ctx = if ctx & UNUSED != 0 {
                     TRUTHY | UNUSED
                 } else if ctx & TRUTHY != 0 {
@@ -6209,11 +6242,11 @@ impl Compressor {
                 None
             }
             ExprData::ArrayExpression(array) => {
-                self.walk_array_expr(ast, array);
+                self.walk_array_expr(ast, array, ctx & UNUSED);
                 None
             }
             ExprData::ObjectExpression(object) => {
-                self.walk_object_expr(ast, object);
+                self.walk_object_expr(ast, object, ctx & UNUSED);
                 None
             }
             ExprData::Function(function) => {
@@ -6417,8 +6450,23 @@ impl Compressor {
     }
 
     #[inline(never)]
-    fn walk_array_expr(&mut self, ast: &mut Ast<'_>, array: ArrayExpression) {
+    fn walk_array_expr(
+        &mut self,
+        ast: &mut Ast<'_>,
+        array: ArrayExpression,
+        unused: booleans::Flags,
+    ) {
         let elements = array.elements(ast);
+        let elem_ctx = if unused != 0
+            && !elements.iter().any(|slot| {
+                ast.get_node_in_sub_range(slot).is_some_and(|arg| {
+                    matches!(ast.argument_data(arg), ArgumentData::SpreadElement(_))
+                })
+            }) {
+            UNUSED
+        } else {
+            0
+        };
         let flatten_spreads = self.options.evaluate
             && self.options.pristine_globals
             && !self.candidates.array_prototype_used;
@@ -6429,7 +6477,7 @@ impl Compressor {
             };
             match ast.argument_data(arg) {
                 ArgumentData::Expr(expr) => {
-                    if let Some(replacement) = self.traverse_expr(ast, expr, 0) {
+                    if let Some(replacement) = self.traverse_expr(ast, expr, elem_ctx) {
                         elements.replace_slot(ast, slot, Some(Argument::Expr(replacement)));
                     }
                 }
@@ -6469,7 +6517,32 @@ impl Compressor {
     }
 
     #[inline(never)]
-    fn walk_object_expr(&mut self, ast: &mut Ast<'_>, object: ObjectExpression) {
+    fn walk_object_expr(
+        &mut self,
+        ast: &mut Ast<'_>,
+        object: ObjectExpression,
+        unused: booleans::Flags,
+    ) {
+        let value_ctx = if unused != 0
+            && object.properties(ast).iter().all(|slot| {
+                let ObjectPropertyKindData::ObjectProperty(prop) =
+                    ast.object_property_kind_data(ast.get_node_in_sub_range(slot))
+                else {
+                    return false;
+                };
+                if let PropertyKeyData::Expr(key) = ast.property_key_data(prop.key(ast))
+                    && Value::of(ast, key).is_none()
+                {
+                    return false;
+                }
+                !(prop.kind(ast) == PropertyKind::Init
+                    && !prop.method(ast)
+                    && self.keeps_discarded_named_value(ast, prop.value(ast)))
+            }) {
+            UNUSED
+        } else {
+            NAMING_POSITION
+        };
         let mut has_flattenable = false;
         for slot in object.properties(ast).iter() {
             match ast.object_property_kind_data(ast.get_node_in_sub_range(slot)) {
@@ -6483,7 +6556,7 @@ impl Compressor {
                             prop.set_key(ast, PropertyKey::Expr(replacement));
                         }
                     }
-                    if let Some(replacement) = self.traverse_expr(ast, value, NAMING_POSITION) {
+                    if let Some(replacement) = self.traverse_expr(ast, value, value_ctx) {
                         prop.set_value(ast, replacement);
                     }
                     // The value may have been replaced or renamed.
@@ -10654,5 +10727,81 @@ mod tests {
 
         let output = minify_stable("function f(){g=g||1;return g}", &es2021);
         assert_eq!(output, "function f(){return g=g||1,g}");
+    }
+
+    #[test]
+    fn compression_soundness_and_option_gating() {
+        let no_mangle = MinifierOptions {
+            mangle: None,
+            ..MinifierOptions::default()
+        };
+
+        let nested_iife = minify_stable("function f(a){return((x)=>((y)=>y+y)(x))(a)}", &no_mangle);
+        assert_eq!(nested_iife, "function f(a){return a+a}");
+
+        let var_iife = minify_stable("function f(){var x=get();return((y)=>y+y)(x)}", &no_mangle);
+        assert_eq!(var_iife, "function f(){var x=get();return x+x}");
+
+        let extracted_let = minify_stable(
+            "function f(x){let a=sideEffect(),b=void 0;if(x)b=1;return b}",
+            &no_mangle,
+        );
+        assert_eq!(
+            extracted_let,
+            "function f(x){let b=(sideEffect(),void 0);return x&&(b=1),b}"
+        );
+
+        let folded_extracted_let = minify_stable(
+            "function f(x){let a=false&&sideEffect(),b=void 0;if(x)b=1;return b}",
+            &no_mangle,
+        );
+        assert_eq!(
+            folded_extracted_let,
+            "function f(x){let b;return x&&(b=1),b}"
+        );
+
+        let string_proto_eval = minify_stable(
+            "function patch(){eval(\"\")}String.prototype.trim=function(){return\"hacked\"};console.log(\"  hi  \".trim())",
+            &no_mangle,
+        );
+        assert!(string_proto_eval.contains("\"  hi  \".trim()"));
+
+        let sub_neg_zero = minify_stable("function f(x){return x - -0}", &no_mangle);
+        assert_eq!(sub_neg_zero, "function f(x){return x- -0}");
+
+        let eval_only = MinifierOptions {
+            compress: Some(CompressOptions {
+                evaluate: true,
+                ..CompressOptions::disabled()
+            }),
+            mangle: None,
+        };
+        let self_add = minify_stable("function f(x,y){x=x+y;return x}", &eval_only);
+        assert_eq!(self_add, "function f(x,y){x+=y;return x}");
+
+        let bool_only = MinifierOptions {
+            compress: Some(CompressOptions {
+                booleans: true,
+                ..CompressOptions::disabled()
+            }),
+            mangle: None,
+        };
+        let dup_logical = minify_stable("function f(x){return x&&x}", &bool_only);
+        assert_eq!(dup_logical, "function f(x){return x}");
+
+        let input = "function outer(log){function secret(a){log(a);return 42}var u=/* #__PURE__ */((a)=>secret(a))(sideEffect())}";
+        let pure_iife_var = minify_stable(input, &no_mangle);
+        assert_eq!(pure_iife_var, "function outer(log){sideEffect()}");
+
+        let input = "var r=/* #__PURE__ */((x)=>x?a.b:1)(1);";
+        let pure_iife_live = minify_stable(input, &no_mangle);
+        assert_eq!(pure_iife_live, "var r=a.b;");
+
+        let input = "function outer(log){function secret(a){log(a);return 42}var u=[/* #__PURE__ */((a)=>secret(a))(sideEffect())],v={k:/* #__PURE__ */((a)=>secret(a))(other())}}";
+        let pure_iife_nested_unused = minify_stable(input, &no_mangle);
+        assert_eq!(
+            pure_iife_nested_unused,
+            "function outer(log){sideEffect(),other()}"
+        );
     }
 }

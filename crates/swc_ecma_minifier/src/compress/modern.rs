@@ -384,7 +384,7 @@ impl Compressor {
                 if bindings.get(&left.node_id()) != Some(symbol) {
                     return None;
                 }
-                None
+                Some(left.node_id())
             }
             SimpleAssignmentTargetData::MemberExpression(right_member) => {
                 let left_member = left.as_member_expression(ast)?;
