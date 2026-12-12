@@ -863,6 +863,36 @@ fn javascript_template_dispatch() {
 }
 
 #[test]
+fn markdown_template_layout() {
+    let parser = ParserOptions {
+        comments: CommentMode::Flat,
+        preserve_parens: true,
+        ..Default::default()
+    };
+    let options = FormatOptions::prettier();
+
+    let source = "md`\n  # Title\n`;";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, "md`\n  # Title\n`;\n");
+
+    let source = "markdown`\n  Hello world\n`;";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, "markdown`\n  Hello world\n`;\n");
+
+    let source = "md`---\ntitle: Example\n---\n\n# Heading\n`;";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, format!("{source}\n"));
+
+    let source = "md`+++\ntitle = \"Home\"\n+++\n\n# Welcome`;";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, format!("{source}\n"));
+
+    let source = "md`\n\tconst input = read();\n    const output = parse(input);\n`;";
+    let output = format_checked(source, parser, options);
+    assert_eq!(output, format!("{source}\n"));
+}
+
+#[test]
 fn javascript_template_host_errors() {
     use std::{error::Error, io};
     use swc_next_formatter::js::{format_range_with_dispatcher, format_with_dispatcher};

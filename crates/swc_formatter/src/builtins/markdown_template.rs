@@ -7,7 +7,8 @@ use swc_next_formatter_host::{
     DispatchOutcome, DispatchResult, FallbackReason, FormatContext, TemplateDocument,
     TemplateLayout, TemplateQuasi,
 };
-use swc_next_formatter_markdown::{MarkdownDocumentProducer, SyntaxOptions};
+use swc_next_formatter_markdown::{SyntaxOptions, ast_to_writer};
+use swc_next_markdown_parser::{BlockKind, parse};
 
 pub(super) fn format<'a>(
     context: FormatContext<'a, '_>,
@@ -36,21 +37,44 @@ pub(super) fn format<'a>(
     } else {
         text
     };
-    let doc = context
-        .produce(&MarkdownDocumentProducer, source, &options)?
+    let document = parse(source);
+    // When the entire guest is code without a common source prefix, normalizing
+    // tabs to spaces would turn its code indentation into a template margin.
+    if !indented
+        && document
+            .blocks
+            .iter()
+            .all(|block| matches!(block.kind, BlockKind::Blank | BlockKind::IndentedCode(_)))
+    {
+        return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
+    }
+    let front_matter = document
+        .blocks
+        .first()
+        .is_some_and(|block| matches!(block.kind, BlockKind::FrontMatter(_)));
+    let doc = ast_to_writer(&document, context, options)?
+        .finish()
         .strip_trailing_hardline()
         .map_text(escape_template_text);
     writer.text("`");
-    if indented {
+    if front_matter {
+        // Front matter is recognized only at the very start of the guest.
+        writer.dedent_to_root(|w| w.write_doc(&doc));
+        if source.ends_with('\n') {
+            writer.literal_line();
+        }
+    } else if indented {
+        // A flat first pass would discard the template margin.
         writer.indent(|w| {
-            w.soft_line();
+            w.hard_line();
             w.write_doc(&doc);
         });
+        writer.hard_line();
     } else {
         writer.literal_line();
         writer.dedent_to_root(|w| w.write_doc(&doc));
+        writer.soft_line();
     }
-    writer.soft_line();
     writer.text("`");
     Ok(DispatchOutcome::Formatted(TemplateDocument {
         doc: writer.finish(),
