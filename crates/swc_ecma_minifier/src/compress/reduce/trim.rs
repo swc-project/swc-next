@@ -385,6 +385,7 @@ impl Reduction {
                 .filter(|(_, declared, _)| {
                     declared.is_some_and(|declared| declared.node_id() == function.node_id())
                 });
+            let recursive = self.moved.recursive.contains(function.node_id());
             if let Some((_, _, params)) = declared {
                 if arguments > 0 || params.len() > 0 || params.has_rest() {
                     moved.declared.push(parameters::Iife::moved(
@@ -392,14 +393,18 @@ impl Reduction {
                         function.node_id(),
                         params,
                         arguments,
+                        recursive,
                     ));
                 }
                 continue;
             }
-            if let Some(iife) =
+            if let Some(mut iife) =
                 parameters::Iife::read(ast, semantic, call, function, &mut moved.symbols)
                 && (arguments > 0 || iife.list.len() > 0 || iife.list.has_rest())
             {
+                if recursive {
+                    iife.mark_recursive();
+                }
                 moved.exprs.push(iife);
             }
         }

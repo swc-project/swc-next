@@ -57,7 +57,7 @@ pub(in crate::compress) enum WrapperBody {
 
 #[derive(Clone, Copy)]
 pub(super) struct WrapperCandidate {
-    symbol: SymbolId,
+    pub(super) symbol: SymbolId,
     binding: NodeId,
     function: Function,
     kind: WrapperKind,
@@ -522,7 +522,14 @@ impl Reduction {
                             )
                         }))
             }
-            ExprData::MemberExpression(_) => context.globals_set.contains(expr.node_id()),
+            ExprData::MemberExpression(member) => {
+                let node = expr.node_id();
+                self.inlined_set.contains(node)
+                    || context.globals_set.contains(node)
+                    || self.has_record_candidates
+                        && !member.optional(ast)
+                        && self.may_inline_record_member(ast, member)
+            }
             ExprData::UnaryExpression(unary) => {
                 unary.operator(ast) != UnaryOperator::Delete
                     && self.may_be_wrapper_expr::<IN_CALL>(ast, context, unary.argument(ast))
