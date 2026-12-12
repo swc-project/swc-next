@@ -23,6 +23,7 @@ mod dead_code;
 mod declarations;
 mod eval;
 mod inline;
+mod records;
 mod scan;
 mod trim;
 mod unused;
@@ -41,6 +42,7 @@ use self::{
     declarations::Write,
     eval::InlinableFn,
     inline::{DormantWrittenInline, InlineCandidate},
+    records::RecordCandidate,
     trim::{MovedCalls, PrelimIife, PrelimIifeData, TrimState, merge_trimmed_args},
     unused::{RemovableKind, UnusedState, dropped_parts, removable_kind},
     wrappers::WrapperCandidate,
@@ -53,6 +55,7 @@ pub(super) use self::{
     wrappers::WrapperBody,
 };
 use super::{
+    ScopeInfo,
     inline::{LiveUses, MoveDecisionState, MovedFunctions},
     order::{Extent, TreeOrder},
     parameters,
@@ -122,6 +125,9 @@ pub(super) struct Reduction {
     pub(super) inlined: FxHashMap<NodeId, Constant>,
     /// Keys of `inlined`, tested before hashing during constant evaluation.
     pub(super) inlined_set: IdSet<NodeId>,
+    /// Whether `inlined` contains any `MemberExpression` nodes (from constant
+    /// record propagation).
+    pub(super) has_inlined_members: bool,
     /// Removed bindings whose initializers are constants written with reads,
     /// such as `a + 1` for an inlined `a`, or are in skipped code. The
     /// traversal removes them before it folds the initializers.
@@ -194,6 +200,17 @@ pub(super) struct Reduction {
     inline_candidate_reads: IdSet<NodeId>,
     /// Whether `inline_candidates` is non-empty.
     has_inline_candidates: bool,
+    /// Local constant object-literal bindings whose non-escaping property reads
+    /// may be propagated.
+    record_candidates: Vec<RecordCandidate>,
+    /// Symbols in `record_candidates`.
+    record_candidate_symbols: IdSet<SymbolId>,
+    /// Resolved `IdentifierReference` nodes of symbols in `record_candidates`,
+    /// populated lazily only when `record_candidates` is non-empty.
+    record_candidate_reads: IdSet<NodeId>,
+    /// Whether `record_candidates` is non-empty (remains true while
+    /// `record_candidates` is taken during `inline_records`).
+    has_record_candidates: bool,
     /// Inline candidates with a non-read-only use, parked lazily out of
     /// `inline_candidates` until all their non-read-only uses are removed.
     dormant_written: Option<Box<DormantWrittenInline>>,
@@ -263,6 +280,8 @@ pub(super) struct Context<'s, 'a> {
     pub(super) order: &'s TreeOrder,
     /// Symbols with a use that does not only read them, such as a write.
     pub(super) not_read_only: &'s IdSet<SymbolId>,
+    /// Precomputed per-scope metadata for O(1) boundary and function queries.
+    pub(super) scopes: &'s ScopeInfo,
 }
 
 impl Reduction {
@@ -363,7 +382,7 @@ impl Reduction {
                 reduction.collect_property_writes(ast, context, declarations);
             }
             if options.reduce_vars {
-                reduction.finish_inline_candidates(context);
+                reduction.finish_inline_candidates(ast, context, declarations);
             }
         } else if options.reduce_vars {
             reduction.collect_inline_candidates(ast, context, declarations);
@@ -710,6 +729,8 @@ impl Reduction {
                         .inlined_set
                         .contains(context.semantic.reference(id).node)
             },
+            &self.removed_references,
+            self.removed_count,
             state,
         );
         self.moved = moved;
@@ -886,14 +907,14 @@ mod tests {
 
     use crate::{CompressOptions, Minifier, MinifierOptions};
 
-    fn compress_script(source: &str, options: &CompressOptions) -> String {
+    fn compress_source(source: &str, source_type: SourceType, options: &CompressOptions) -> String {
         let run = |input: &str| {
             let allocator = Allocator::new();
             let parsed = Parser::init(
                 &allocator,
                 input,
                 Options {
-                    source_type: SourceType::Script,
+                    source_type,
                     lang: Lang::Js,
                     preserve_parens: false,
                     comments: CommentMode::Annotations,
@@ -923,6 +944,14 @@ mod tests {
         let output = run(source);
         assert_eq!(run(&output), output);
         output
+    }
+
+    fn compress_script(source: &str, options: &CompressOptions) -> String {
+        compress_source(source, SourceType::Script, options)
+    }
+
+    fn compress_module(source: &str, options: &CompressOptions) -> String {
+        compress_source(source, SourceType::Module, options)
     }
 
     #[test]
@@ -969,5 +998,107 @@ mod tests {
         let input = "function outer(x = 1) { function unused() {} return x; }";
         let default_param_unused = compress_script(input, &defaults);
         assert_eq!(default_param_unused, "function outer(x=1){return x}");
+    }
+
+    #[test]
+    fn hoisted_function_constant_inlining() {
+        let defaults = CompressOptions::default();
+        let top_level = CompressOptions {
+            top_level: true,
+            ..CompressOptions::default()
+        };
+
+        let input =
+            "function m(ctx){var FLAG=1;function check(bits){return bits&FLAG}return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(ctx){function check(bits){return bits&1}return[check,check]}"
+        );
+
+        let input = "function m(ctx){var TAG=\"[object Boolean]\";let byTag=function(x){switch(x){case TAG:return 1}};function run(v){return byTag(v)}return[run,run]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(ctx){function run(v){return(x=>{if(x===\"[object Boolean]\")return 1})(v)}return[run,run]}"
+        );
+
+        let input = "function m(a){var TAG=\"[object Boolean]\";let byTag=function(x){switch(x){case TAG:return a}};function run(a){return byTag(a)}return[run,run]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(a){function run(a){return byTag(a)}let byTag=function(x){if(x===\"[object Boolean]\")return a};return[run,run]}"
+        );
+
+        let input = "function m(ctx){var early=check(1);var FLAG=1;function check(bits){return bits&FLAG}return[early,check]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("var early=check(1),FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(ctx){var arr=[check];var FLAG=1;function check(bits){return bits&FLAG}return[arr,check]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(){var FLAG=1;function check(n){return n?check(n-1):FLAG}return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(){function check(n){return n?check(n-1):1}return[check,check]}"
+        );
+
+        let input = "function m(){var FLAG=1;function g(n){return n?h(n-1):0}function h(n){return n?g(n-1):FLAG}return[g,h]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(){function g(n){return n?h(n-1):0}function h(n){return n?g(n-1):1}return[g,h]}"
+        );
+
+        let input = "function m(){var early=g(1);var FLAG=1;function g(n){return n?h(n-1):0}function h(n){return n?g(n-1):FLAG}return[early,g,h]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("FLAG=1") && output.contains(":FLAG"));
+
+        let input = "function m(ctx){if(false)check(1);var FLAG=1;function check(bits){return bits&FLAG}return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(ctx){function check(bits){return bits&1}return[check,check]}"
+        );
+
+        let input = "function m(ctx){var FLAG=1;function check(bits){return bits&FLAG}eval(\"\");return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("var FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(o){var FLAG=1;function check(bits){return bits&FLAG}with(o){}return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("var FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "var FLAG=1;export function check(bits){return bits&FLAG}";
+        let output = compress_module(input, &top_level);
+        assert!(output.contains("var FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(ctx){var FLAG=1;function check(bits){return bits&FLAG}function check(bits){return bits&FLAG}return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("var FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(){\"use strict\";{const FLAG=1;function check(bits){return bits&FLAG}return[check,check]}}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(){\"use strict\";{function check(bits){return bits&1}return[check,check]}}"
+        );
+
+        let input = "function m(){\"use strict\";{var early=check(1);const FLAG=1;function check(bits){return bits&FLAG}return[early,check]}}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(){var early=run(1);let byTag=function(x){return x+1};function run(v){return byTag(v)}return[early,run]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("let byTag=") && output.contains("return byTag(v)"));
+
+        let input = "function m(){function drop(x){}drop(run);let byTag=function(x){return x+1};function run(v){return byTag(v)}return[run,run]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(){function run(v){return v+1}return[run,run]}"
+        );
     }
 }

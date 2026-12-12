@@ -112,6 +112,7 @@ const { code } = minifySync("if (process.env.NODE_ENV !== 'production') console.
 
 | Option | Type | Default | Behavior |
 | --- | --- | --- | --- |
+| `charFreq` | `boolean` | `true` | Order generated names by input character frequency. Set to `false` to generate names in a fixed order (`a`, `b`, `c`, ...) across inputs. |
 | `keepClassNames` | `boolean` | `false` | Keep class names. |
 | `keepFnNames` | `boolean` | `false` | Keep function names. |
 | `props` | `boolean \| ManglePropsConfig` | `false` | Mangle property names. `true` uses the default options. |

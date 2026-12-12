@@ -257,12 +257,15 @@ impl MovedFunctions {
     ///
     /// When moves were decided before, the new decision applies only if
     /// every function that moved still moves. Returns whether it applies.
+    #[expect(clippy::too_many_arguments)]
     pub(super) fn decide<'s, 'a>(
         &mut self,
         ast: &Ast<'a>,
         context: &Context<'s, 'a>,
         removed: &dyn Fn(SymbolId) -> bool,
         replaced: &dyn Fn(ReferenceId) -> bool,
+        removed_references: &IdSet<ReferenceId>,
+        removed_count: usize,
         state: &mut Option<Box<MoveDecisionState<'s>>>,
     ) -> bool {
         let semantic = context.semantic;
@@ -290,8 +293,10 @@ impl MovedFunctions {
             return true;
         }
         let state = state.get_or_insert_with(|| Box::new(MoveDecisionState::default()));
+        let recheck_order = state.blocked_by_order && state.removed_count != removed_count;
         let can_resume = candidates_unchanged
             && self.kept_count == state.kept_count
+            && !recheck_order
             && state
                 .moving
                 .iter()
@@ -359,6 +364,12 @@ impl MovedFunctions {
                 if !candidates_unchanged {
                     state.can_move.clear();
                     state.can_move.resize(candidates.len(), None);
+                } else if recheck_order {
+                    for entry in &mut state.can_move {
+                        if *entry == Some(false) {
+                            *entry = None;
+                        }
+                    }
                 }
                 state.moving.clear();
                 state.leaving.clear();
@@ -394,6 +405,7 @@ impl MovedFunctions {
                     ast,
                     context,
                     removed,
+                    removed_references,
                     &candidates,
                     &state.shadowed,
                     &mut state.can_move,
@@ -425,7 +437,9 @@ impl MovedFunctions {
                     self.blockers.insert(declaration.node);
                 }
             }
+            state.removed_count = removed_count;
             state.still_shadowed = still_shadowed;
+            state.blocked_by_order = state.can_move.contains(&Some(false));
             self.candidates = candidates;
             return true;
         }
@@ -461,7 +475,9 @@ impl MovedFunctions {
         }
         state.candidates_len = candidates.len();
         state.kept_count = self.kept_count;
+        state.removed_count = removed_count;
         state.still_shadowed = still_shadowed;
+        state.blocked_by_order = state.can_move.contains(&Some(false));
         state.valid = true;
         self.candidates = candidates;
         true
@@ -475,6 +491,7 @@ impl MovedFunctions {
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         removed: &dyn Fn(SymbolId) -> bool,
+        removed_references: &IdSet<ReferenceId>,
         candidates: &[Candidate],
         shadowed: &[Option<Shadow>],
         can_move: &mut [Option<bool>],
@@ -500,6 +517,7 @@ impl MovedFunctions {
                         ast,
                         context,
                         self,
+                        removed_references,
                         &[candidate.use_id],
                         candidate.symbol,
                         candidate.scope,
@@ -1541,8 +1559,10 @@ pub(super) struct MoveDecisionState<'a> {
     shadow_ctx: Option<Box<ShadowContext<'a>>>,
     candidates_len: usize,
     kept_count: usize,
+    removed_count: usize,
     valid: bool,
     still_shadowed: bool,
+    blocked_by_order: bool,
     shadowed: Vec<Option<Shadow>>,
     can_move: Vec<Option<bool>>,
     moving: Vec<usize>,
