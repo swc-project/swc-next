@@ -1,7 +1,3 @@
-pub mod swc_minifier;
-pub mod terser_exec;
-pub mod test262_exec;
-
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
@@ -10,9 +6,6 @@ use swc_core::ecma::minifier::option::terser::{
     TerserCompressorOptions, TerserInlineOption, TerserSequenceOptions, TerserTopLevelOptions,
 };
 use swc_next_ecma_minifier::{CompressOptions, DefineValue, MangleOptions, MinifierOptions};
-
-pub use swc_minifier::SwcMinifierCase;
-pub use terser_exec::TerserMinifierCase;
 
 #[derive(Deserialize)]
 #[serde(untagged)]

@@ -5,11 +5,11 @@
 //!
 //! ```js
 //! // Before (drop_console: true, pure_funcs: ["invariant"])
-//! console.log(debugInfo());
+//! const v = console.log(debugInfo());
 //! invariant(check(), "bad state");
 //!
 //! // After
-//! void 0;
+//! const v = void 0;
 //! check();
 //! ```
 

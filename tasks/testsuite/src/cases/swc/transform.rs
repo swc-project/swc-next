@@ -1,6 +1,12 @@
-use std::{collections::BTreeMap, io, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 use jsonc_parser::{ParseOptions, parse_to_serde_value};
+use jwalk::WalkDir;
+use rayon::prelude::*;
 use serde_json::Value;
 use swc_core::{
     base::config::{
@@ -11,7 +17,7 @@ use swc_core::{
         ast::EsVersion as SwcEsVersion,
         parser::Syntax,
         preset_env::{Caniuse, EnvConfig, Feature, FeatureOrModule, Mode},
-        transforms::react::Runtime,
+        transforms::{base::assumptions::Assumptions, react::Runtime},
     },
 };
 use swc_next::{
@@ -21,22 +27,148 @@ use swc_next::{
         generator::JsGeneratorConfig,
         parser::JsParserConfig,
         transformer::{
-            JsAmdModuleConfig, JsCommonJsModuleConfig, JsDecoratorConfig, JsDecoratorVersion,
-            JsDynamicImport, JsFeature, JsModule, JsModuleConfig, JsModuleInterop, JsModuleType,
-            JsPolyfillConfig, JsPolyfillMode, JsReactRefreshConfig, JsTarget, JsTransformerConfig,
-            JsTypeScriptConfig, JsUmdModuleConfig, JsxConfig, JsxRuntime,
+            JsAmdModuleConfig, JsAssumptions, JsCommonJsModuleConfig, JsDecoratorConfig,
+            JsDecoratorVersion, JsDynamicImport, JsFeature, JsModule, JsModuleConfig,
+            JsModuleInterop, JsModuleType, JsPolyfillConfig, JsPolyfillMode, JsReactRefreshConfig,
+            JsTarget, JsTransformerConfig, JsTypeScriptConfig, JsUmdModuleConfig, JsxConfig,
+            JsxRuntime,
         },
     },
 };
 use swc_next_ecma_ast::{Lang, SourceType};
 
-use crate::{cases::assumptions, util::read_optional};
+use crate::{
+    cases::{Case, TransformCase, fixtures},
+    util::{read_optional, with_suffix},
+};
 
 #[derive(Debug)]
-pub struct SwcCaseConfig {
-    pub config: Config,
-    pub env_target: Option<JsTarget>,
-    pub inline_helpers: bool,
+pub struct SwcTransformCase {
+    path: PathBuf,
+    name: String,
+    input: String,
+    output: String,
+    options: Option<SwcCaseConfig>,
+    unsupported_snapshot: bool,
+}
+
+impl SwcTransformCase {
+    fn try_read() -> io::Result<Vec<Self>> {
+        let root = fixtures().join("swc/crates/swc/tests/compile");
+        let mut paths = Vec::new();
+        for entry in WalkDir::new(&root) {
+            let entry = entry.map_err(io::Error::other)?;
+            if !entry.file_type().is_dir() || entry.file_name() != "input" {
+                continue;
+            }
+            let input_dir = entry.path();
+            // The fixture macro ignores hidden fixture directories, but the
+            // compiler walks every source inside a selected input directory.
+            for entry in WalkDir::new(&input_dir).skip_hidden(false) {
+                let entry = entry.map_err(io::Error::other)?;
+                let path = entry.path();
+                if !entry.file_type().is_file()
+                    || !matches!(
+                        path.extension().and_then(|v| v.to_str()),
+                        Some("js" | "jsx" | "ts" | "tsx")
+                    )
+                {
+                    continue;
+                }
+                let relative_path = path.strip_prefix(&input_dir).unwrap();
+                let output = input_dir
+                    .parent()
+                    .unwrap()
+                    .join("output")
+                    .join(relative_path);
+                paths.push((path, output));
+            }
+        }
+        let mut cases = paths
+            .into_par_iter()
+            .map(|(path, output)| {
+                let options = from_test_path(&path, &root)?;
+                // This suite compares emitted code. Diagnostics, source maps and
+                // additional compiler products need APIs that are not yet exposed.
+                let mut unsupported_snapshot = false;
+                for suffix in [".stderr", ".map", ".d.ts", ".extra.json"] {
+                    let snapshot = read_optional(&with_suffix(&output, suffix))?;
+                    unsupported_snapshot |= snapshot.is_some_and(|source| !source.is_empty());
+                }
+                let raw = with_suffix(&output, ".raw");
+                let output = if raw.is_file() { raw } else { output };
+                let output = read_optional(&output)?.unwrap_or_default();
+                let relative_path = path.strip_prefix(&root).unwrap();
+                Ok(Self {
+                    name: relative_path.to_string_lossy().replace('\\', "/"),
+                    input: fs::read_to_string(&path)?,
+                    path,
+                    output,
+                    options,
+                    unsupported_snapshot,
+                })
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        cases.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        Ok(cases)
+    }
+}
+
+impl Case for SwcTransformCase {
+    const NAME: &'static str = "swc";
+
+    fn read() -> Vec<Self> {
+        Self::try_read().unwrap()
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn code(&self) -> &str {
+        &self.input
+    }
+
+    fn source_type(&self) -> SourceType {
+        self.options
+            .as_ref()
+            .map_or(SourceType::Module, |case| source_type(&case.config))
+    }
+
+    fn lang(&self) -> Lang {
+        self.options
+            .as_ref()
+            .map_or(Lang::Js, |case| lang(&case.config))
+    }
+
+    fn expects_error(&self) -> bool {
+        false
+    }
+}
+
+impl TransformCase for SwcTransformCase {
+    fn supports_options(&self) -> bool {
+        !self.unsupported_snapshot && self.options.as_ref().is_some_and(supports_options)
+    }
+
+    fn expected_output(&self) -> Option<&str> {
+        Some(&self.output)
+    }
+
+    fn options(&self) -> JsTransformApiOptions {
+        options(self.options.as_ref().unwrap(), &self.path)
+    }
+}
+
+#[derive(Debug)]
+struct SwcCaseConfig {
+    config: Config,
+    env_target: Option<JsTarget>,
+    inline_helpers: bool,
 }
 
 const UNSUPPORTED_ENV_FEATURES: &[Feature] = &[
@@ -65,7 +197,7 @@ const UNSUPPORTED_ENV_FEATURES: &[Feature] = &[
 ];
 
 /// Select the nearest .swcrc; parent configurations are not merged.
-pub fn from_test_path(path: &Path, root: &Path) -> io::Result<Option<SwcCaseConfig>> {
+fn from_test_path(path: &Path, root: &Path) -> io::Result<Option<SwcCaseConfig>> {
     for dir in path.parent().unwrap().ancestors() {
         if let Some(source) = read_optional(&dir.join(".swcrc"))? {
             return Ok(from_source(&source, path));
@@ -150,7 +282,7 @@ fn from_source(source: &str, path: &Path) -> Option<SwcCaseConfig> {
     None
 }
 
-pub fn source_type(config: &Config) -> SourceType {
+fn source_type(config: &Config) -> SourceType {
     match config.is_module.unwrap_or_default() {
         IsModule::Bool(false) => SourceType::Script,
         IsModule::Bool(true) => SourceType::Module,
@@ -159,7 +291,7 @@ pub fn source_type(config: &Config) -> SourceType {
     }
 }
 
-pub fn lang(config: &Config) -> Lang {
+fn lang(config: &Config) -> Lang {
     match config.jsc.syntax.unwrap_or_default() {
         Syntax::Typescript(parser) if parser.dts => Lang::Dts,
         Syntax::Typescript(parser) if parser.tsx => Lang::Tsx,
@@ -310,7 +442,7 @@ fn map_module(config: &Config) -> Option<Option<JsModule>> {
     }
 }
 
-pub fn supports_options(case: &SwcCaseConfig) -> bool {
+fn supports_options(case: &SwcCaseConfig) -> bool {
     let config = &case.config;
     let jsc = &config.jsc;
     if case.inline_helpers
@@ -478,7 +610,7 @@ fn feature_overrides(config: &Config) -> Option<BTreeMap<JsFeature, bool>> {
     (!overrides.is_empty()).then_some(overrides)
 }
 
-pub fn options(case: &SwcCaseConfig, path: &Path) -> JsTransformApiOptions {
+fn options(case: &SwcCaseConfig, path: &Path) -> JsTransformApiOptions {
     let config = &case.config;
     let default_transform = TransformConfig::default();
     let transform = config.jsc.transform.as_ref().unwrap_or(&default_transform);
@@ -567,5 +699,18 @@ pub fn options(case: &SwcCaseConfig, path: &Path) -> JsTransformApiOptions {
             CommentsOption::None
         }),
         ..Default::default()
+    }
+}
+
+fn assumptions(options: Assumptions) -> JsAssumptions {
+    JsAssumptions {
+        constant_super: Some(options.constant_super),
+        ignore_function_length: Some(options.ignore_function_length),
+        no_document_all: Some(options.no_document_all),
+        object_rest_no_symbols: Some(options.object_rest_no_symbols),
+        private_fields_as_properties: Some(options.private_fields_as_properties),
+        pure_getters: Some(options.pure_getters),
+        set_public_class_fields: Some(options.set_public_class_fields),
+        set_spread_properties: Some(options.set_spread_properties),
     }
 }

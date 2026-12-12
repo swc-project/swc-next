@@ -5,8 +5,8 @@ use swc_next_allocator::{
     wtf8::{Wtf8, Wtf8Buf},
 };
 use swc_next_ecma_ast::{
-    Ast, BinaryExpression, BinaryOperator, Expr, ExprData, TemplateLiteral, UnaryExpression,
-    UnaryOperator,
+    Argument, ArgumentData, AssignmentOperator, Ast, BinaryExpression, BinaryOperator, Expr,
+    ExprData, Span, SubRange, TemplateLiteral, UnaryExpression, UnaryOperator,
 };
 
 /// A primitive value known without running code.
@@ -72,14 +72,7 @@ impl<'a> Value<'a> {
     }
 
     fn of_template(ast: &Ast<'a>, template: TemplateLiteral) -> Option<Self> {
-        if !template.expressions(ast).is_empty() {
-            return None;
-        }
-        let quasi = ast.get_node_in_sub_range(template.quasis(ast).iter().next()?);
-        if quasi.is_cooked_undefined(ast) {
-            return None;
-        }
-        Some(Self::String(ast.get_wtf8(quasi.cooked(ast))))
+        Some(Self::String(static_template_cooked(ast, template)?))
     }
 
     fn operand(ast: &Ast<'a>, mut expr: Expr) -> Option<Self> {
@@ -344,6 +337,52 @@ pub(crate) fn skip_parentheses(ast: &Ast<'_>, mut expr: Expr) -> Expr {
         expr = parenthesized.expression(ast);
     }
     expr
+}
+
+/// Builds a `StringLiteral` expression from a WTF-8 value with no raw text.
+#[inline]
+pub(super) fn string_literal(ast: &mut Ast<'_>, span: Span, value: &Wtf8) -> Expr {
+    let value = ast.add_wtf8(value);
+    let raw = ast.empty_utf8();
+    Expr::StringLiteral(ast.string_literal(span, value, raw))
+}
+
+/// Extracts the cooked WTF-8 string of a no-expression template literal.
+#[inline]
+pub(super) fn static_template_cooked<'a>(
+    ast: &Ast<'a>,
+    template: TemplateLiteral,
+) -> Option<&'a Wtf8> {
+    if !template.expressions(ast).is_empty() {
+        return None;
+    }
+    let quasi = ast.get_node_in_sub_range(template.quasis(ast).iter().next()?);
+    if quasi.is_cooked_undefined(ast) {
+        return None;
+    }
+    Some(ast.get_wtf8(quasi.cooked(ast)))
+}
+
+/// Whether `arguments` contains any `...spread` element.
+#[inline]
+pub(super) fn has_spread(ast: &Ast<'_>, arguments: SubRange<Argument>) -> bool {
+    arguments.iter().any(|id| {
+        matches!(
+            ast.argument_data(ast.get_node_in_sub_range(id)),
+            ArgumentData::SpreadElement(_)
+        )
+    })
+}
+
+/// Whether `operator` is a short-circuiting logical assignment (`&&=`, `||=`, `??=`).
+#[inline]
+pub(super) fn is_logical_assign(operator: AssignmentOperator) -> bool {
+    matches!(
+        operator,
+        AssignmentOperator::LogicalAndAssign
+            | AssignmentOperator::LogicalOrAssign
+            | AssignmentOperator::NullishAssign
+    )
 }
 
 /// ECMAScript `Number::toString` with radix 10.

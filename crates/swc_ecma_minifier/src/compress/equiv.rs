@@ -395,6 +395,8 @@ struct ReadCollector<'a, 'b> {
 }
 
 impl<'a> Visit<'a> for ReadCollector<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
     fn ast(&self) -> &Ast<'a> {
         self.ast
     }
