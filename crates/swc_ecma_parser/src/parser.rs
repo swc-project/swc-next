@@ -2264,41 +2264,92 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         // `parse_body` is shared by ScriptBody, ModuleBody, FunctionBody, and
         // TypeScript module blocks, all of which preserve their initial string
         // literal ExpressionStatements as directives in the AST.
-        let statements_checkpoint = self.scratch_statements.begin();
-        let mut directives_end = statements_checkpoint;
         let result = (|| {
-            while self.current_token.tag() == TokenTag::StringLiteral {
-                let start = self.current_token.start();
-                // The program or function/static block entry already establishes +In.
-                let expression =
-                    self.parse_expr(Precedence::Lowest, ParseExpressionOpts::default())?;
-                if let ExprData::StringLiteral(string_literal) = self.ast.expr_data(expression) {
-                    let directive =
-                        self.parse_directive(string_literal, string_literal.span(&self.ast))?;
-                    self.scratch_statements.append(directive);
-                    directives_end = self.scratch_statements.items.len();
-                    continue;
+            let statements_checkpoint = self.scratch_statements.begin();
+            let directives_end;
+            if self.current_token.tag() == TokenTag::StringLiteral {
+                let Some((end, first_statement)) = self.parse_body_leading_directives() else {
+                    self.scratch_statements.reset(statements_checkpoint);
+                    return None;
+                };
+                directives_end = end;
+                if let Some(statement) = first_statement {
+                    on_statement(self, statement);
+                    self.scratch_statements.append(statement);
                 }
-                let statement =
-                    self.parse_expression_statement_with_expression(start, expression)?;
-                on_statement(self, statement);
-                self.scratch_statements.append(statement);
-                break;
+            } else {
+                if self.is_at_body_end(terminator) {
+                    return Some(ParsedBody {
+                        directives: SubRange::empty(),
+                        body: SubRange::empty(),
+                    });
+                }
+                let first = self.parse_statement_inner()?;
+                on_statement(self, first);
+                if self.is_at_body_end(terminator) {
+                    return Some(ParsedBody {
+                        directives: SubRange::empty(),
+                        body: self.ast.add_sub_range([first]),
+                    });
+                }
+                directives_end = statements_checkpoint;
+                self.scratch_statements.append(first);
             }
-            while !self.is_at_body_end(terminator) {
-                let statement = self.parse_statement_inner()?;
-                on_statement(self, statement);
-                self.scratch_statements.append(statement);
-            }
-            let statements_end = self.scratch_statements.items.len();
-            let directives =
-                self.add_extra_from_scratch_statements_range(statements_checkpoint, directives_end);
-            let body = self.add_extra_from_scratch_statements_range(directives_end, statements_end);
-            Some(ParsedBody { directives, body })
+            let result = (|| {
+                while !self.is_at_body_end(terminator) {
+                    let statement = self.parse_statement_inner()?;
+                    on_statement(self, statement);
+                    self.scratch_statements.append(statement);
+                }
+                let statements_end = self.scratch_statements.items.len();
+                let directives = if directives_end == statements_checkpoint {
+                    SubRange::empty()
+                } else {
+                    self.add_extra_from_scratch_directives(statements_checkpoint, directives_end)
+                };
+                let body = if statements_end == directives_end {
+                    SubRange::empty()
+                } else {
+                    self.add_extra_from_scratch_statements_range(directives_end, statements_end)
+                };
+                Some(ParsedBody { directives, body })
+            })();
+            self.scratch_statements.reset(statements_checkpoint);
+            result
         })();
-        self.scratch_statements.reset(statements_checkpoint);
         self.statement_context = statement_context;
         result
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn add_extra_from_scratch_directives(
+        &mut self,
+        scratch_start: usize,
+        scratch_end: usize,
+    ) -> SubRange<Directive> {
+        self.add_extra_from_scratch_statements_range(scratch_start, scratch_end)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_body_leading_directives(&mut self) -> Option<(usize, Option<Stmt>)> {
+        let mut directives_end = self.scratch_statements.items.len();
+        while self.current_token.tag() == TokenTag::StringLiteral {
+            let start = self.current_token.start();
+            // The program or function/static block entry already establishes +In.
+            let expression = self.parse_expr(Precedence::Lowest, ParseExpressionOpts::default())?;
+            if let ExprData::StringLiteral(string_literal) = self.ast.expr_data(expression) {
+                let directive =
+                    self.parse_directive(string_literal, string_literal.span(&self.ast))?;
+                self.scratch_statements.append(directive);
+                directives_end = self.scratch_statements.items.len();
+                continue;
+            }
+            let statement = self.parse_expression_statement_with_expression(start, expression)?;
+            return Some((directives_end, Some(statement)));
+        }
+        Some((directives_end, None))
     }
 
     fn record_statement_module_syntax(&mut self, statement: Stmt) {
@@ -2685,33 +2736,59 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ) {
             return None;
         }
+        let body = if self.current_token.tag() == TokenTag::RightBrace {
+            SubRange::empty()
+        } else {
+            self.parse_block_statement_body()?
+        };
+        let end = self.current_token.end();
+        if !self.expect(
+            TokenTag::RightBrace,
+            "Expected '}' to close block statement",
+            Some(
+                "Add a closing brace '}' to complete the block statement, or check for unbalanced braces inside.",
+            ),
+        ) {
+            return None;
+        }
+        Some(self.ast.block_statement(Span::new(start, end), body))
+    }
+
+    fn parse_block_statement_body(&mut self) -> Option<SubRange<Stmt>> {
+        if self.current_token.tag() == TokenTag::Eof {
+            return Some(SubRange::empty());
+        }
         let statement_context = mem::replace(
             &mut self.statement_context,
             StatementContext::StatementListItem,
         );
-        let checkpoint = self.scratch_statements.begin();
         let result = (|| {
-            while !matches!(
-                self.current_token.tag(),
-                TokenTag::RightBrace | TokenTag::Eof
-            ) {
-                let statement = self.parse_statement_inner()?;
-                self.scratch_statements.append(statement);
+            let first = self.parse_statement_inner()?;
+            match self.current_token.tag() {
+                TokenTag::RightBrace => return Some(self.ast.add_sub_range([first])),
+                TokenTag::Eof => return Some(SubRange::empty()),
+                _ => {}
             }
-            let end = self.current_token.end();
-            if !self.expect(
-                TokenTag::RightBrace,
-                "Expected '}' to close block statement",
-                Some(
-                    "Add a closing brace '}' to complete the block statement, or check for unbalanced braces inside.",
-                ),
-            ) {
-                return None;
-            }
-            let body = self.add_extra_from_scratch_statements(checkpoint);
-            Some(self.ast.block_statement(Span::new(start, end), body))
+            let checkpoint = self.scratch_statements.begin();
+            self.scratch_statements.append(first);
+            let result = (|| {
+                while !matches!(
+                    self.current_token.tag(),
+                    TokenTag::RightBrace | TokenTag::Eof
+                ) {
+                    let statement = self.parse_statement_inner()?;
+                    self.scratch_statements.append(statement);
+                }
+                let body = if self.current_token.tag() == TokenTag::RightBrace {
+                    self.add_extra_from_scratch_statements(checkpoint)
+                } else {
+                    SubRange::empty()
+                };
+                Some(body)
+            })();
+            self.scratch_statements.reset(checkpoint);
+            result
         })();
-        self.scratch_statements.reset(checkpoint);
         self.statement_context = statement_context;
         result
     }
@@ -2831,8 +2908,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let start = self.current_token.start();
         self.advance()?;
         if !self.context.contains(Context::RETURN) {
-            let syntax = CommonJsUse::Return(Span::new(start, self.lexer.state.prev_token_end));
-            self.check_commonjs_syntax(syntax);
+            self.check_disallowed_return(start);
         }
         let argument = if self.current_token.has_line_terminator_before()
             || matches!(
@@ -2851,6 +2927,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )
     }
 
+    #[cold]
+    #[inline(never)]
+    fn check_disallowed_return(&mut self, start: u32) {
+        let syntax = CommonJsUse::Return(Span::new(start, self.lexer.state.prev_token_end));
+        self.check_commonjs_syntax(syntax);
+    }
+
     // ThrowStatement[Yield, Await] :
     //   `throw` [no LineTerminator here] Expression[+In, ?Yield, ?Await] `;`
     #[inline(never)]
@@ -2859,11 +2942,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let start = self.current_token.start();
         self.advance()?;
         if self.current_token.has_line_terminator_before() {
-            self.report(
-                self.current_token.span(),
-                "Illegal newline after throw",
-                ReportOptions::default(),
-            );
+            self.report_at_current_token("Illegal newline after throw");
         }
         // The program or function/static block entry already establishes +In.
         let argument = self.parse_expr(Precedence::Comma, ParseExpressionOpts::default())?;
@@ -2973,21 +3052,40 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         start: u32,
         expression: Expr,
     ) -> Option<Stmt> {
-        let end = self.lexer.state.prev_token_end;
-        let next = self.current_token;
-        let end = self.eat_semicolon(end).or_else(|| {
-            // A rejected continuation can start a new statement in a statement
-            // list. Keep single-statement bodies intact, including an if's else.
-            (self.statement_context.permits_declaration()
-                && self.infix_precedence(next) > max_left_precedence(expression, &self.ast)
-                && is_start_of_expression(next.tag())
-                && !next.tag().is_unconditionally_reserved())
-            .then_some(end)
-        })?;
+        let end = if self.current_token.tag() == TokenTag::Semicolon {
+            let semicolon_end = self.current_token.end();
+            self.advance_without_escape_check()?;
+            semicolon_end
+        } else {
+            let end = self.lexer.state.prev_token_end;
+            if self.can_insert_implicit_semicolon(self.current_token) {
+                end
+            } else {
+                self.recover_expression_statement_semicolon(end, expression)?
+            }
+        };
         Some(
             self.ast
                 .stmt_expression_statement(Span::new(start, end), expression),
         )
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn recover_expression_statement_semicolon(
+        &mut self,
+        end: u32,
+        expression: Expr,
+    ) -> Option<u32> {
+        let next = self.current_token;
+        self.report_missing_semicolon();
+        // A rejected continuation can start a new statement in a statement
+        // list. Keep single-statement bodies intact, including an if's else.
+        (self.statement_context.permits_declaration()
+            && self.infix_precedence(next) > max_left_precedence(expression, &self.ast)
+            && is_start_of_expression(next.tag())
+            && !next.tag().is_unconditionally_reserved())
+        .then_some(end)
     }
 
     fn parse_labeled_statement(&mut self, identifier: Expr) -> Option<Stmt> {
@@ -4702,6 +4800,15 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             Some("Function bodies must be enclosed in braces: function name() { ... }"),
         ) {
             return None;
+        }
+        if self.current_token.tag() == TokenTag::RightBrace {
+            let end = self.current_token.end();
+            self.advance_without_escape_check()?;
+            return Some(self.ast.function_body(
+                Span::new(start, end),
+                SubRange::empty(),
+                SubRange::empty(),
+            ));
         }
         let grammar_context = enter_grammar_context![&mut self.context, +In, +Return];
         let ts_context = self.ts_context;
@@ -8961,29 +9068,33 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let start = self.current_token.start();
         self.advance()?;
         if self.current_token.tag() == TokenTag::Await {
-            if !self.context.contains(Context::AWAIT) {
-                self.report(
-                    self.current_token.span(),
-                    "'for await' is only valid in async functions or at the top level of modules",
-                    ReportOptions::default(),
-                );
-            }
-            if self
-                .boundary_context
-                .contains(BoundaryContext::DETECT_MODULE_AWAIT)
-            {
-                self.record_module_syntax();
-            }
-            self.advance()?;
-            if !self.expect(TokenTag::LeftParen, "Expected '(' after 'for await'", None) {
-                return None;
-            }
-            return self.parse_for_head(start, true);
+            return self.parse_for_await_statement(start);
         }
         if !self.expect(TokenTag::LeftParen, "Expected '(' after 'for'", None) {
             return None;
         }
         self.parse_for_head(start, false)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_for_await_statement(&mut self, start: u32) -> Option<Stmt> {
+        if !self.context.contains(Context::AWAIT) {
+            self.report_at_current_token(
+                "'for await' is only valid in async functions or at the top level of modules",
+            );
+        }
+        if self
+            .boundary_context
+            .contains(BoundaryContext::DETECT_MODULE_AWAIT)
+        {
+            self.record_module_syntax();
+        }
+        self.advance()?;
+        if !self.expect(TokenTag::LeftParen, "Expected '(' after 'for await'", None) {
+            return None;
+        }
+        self.parse_for_head(start, true)
     }
 
     fn parse_for_head(&mut self, start: u32, is_for_await: bool) -> Option<Stmt> {
@@ -9056,19 +9167,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         match self.current_token.tag() {
             TokenTag::In => {
                 if matches!(kind, VariableKind::Using | VariableKind::AwaitUsing) {
-                    self.report(
-                        declaration.span(&self.ast),
-                        Cow::Owned(format!(
-                            "The left-hand side of a for...in statement cannot be an {} declaration.",
-                            kind.as_str()
-                        )),
-                        ReportOptions {
-                            help: Some(Cow::Borrowed(
-                                "Did you mean to use a for...of statement?",
-                            )),
-                            ..ReportOptions::default()
-                        },
-                    );
+                    self.report_for_in_using_declaration(declaration, kind);
                 }
                 self.parse_for_in_statement_rest(
                     start,
@@ -9144,6 +9243,26 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         })
     }
 
+    #[cold]
+    #[inline(never)]
+    fn report_for_in_using_declaration(
+        &mut self,
+        declaration: VariableDeclaration,
+        kind: VariableKind,
+    ) {
+        self.report(
+            declaration.span(&self.ast),
+            Cow::Owned(format!(
+                "The left-hand side of a for...in statement cannot be an {} declaration.",
+                kind.as_str()
+            )),
+            ReportOptions {
+                help: Some(Cow::Borrowed("Did you mean to use a for...of statement?")),
+                ..ReportOptions::default()
+            },
+        );
+    }
+
     // ForStatement[Yield, Await, Return] :
     //   `for` `(` [lookahead != `let` `[`] Expression[~In, ?Yield, ?Await]? `;` Expression[+In, ?Yield, ?Await]? `;` Expression[+In, ?Yield, ?Await]? `)` Statement[?Yield, ?Await, ?Return]
     //   `for` `(` `var` VariableDeclarationList[~In, ?Yield, ?Await] `;` Expression[+In, ?Yield, ?Await]? `;` Expression[+In, ?Yield, ?Await]? `)` Statement[?Yield, ?Await, ?Return]
@@ -9155,15 +9274,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         is_for_await: bool,
     ) -> Option<Stmt> {
         if is_for_await {
-            return {
-                let span = self.current_token.span();
-                self.report(
-                    span,
-                    "'for await' is only valid with for-of loops",
-                    ReportOptions::default(),
-                );
-                None
-            };
+            self.report_at_current_token("'for await' is only valid with for-of loops");
+            return None;
         }
         if !self.expect(
             TokenTag::Semicolon,
@@ -9217,15 +9329,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         is_for_await: bool,
     ) -> Option<Stmt> {
         if is_for_await {
-            return {
-                let span = self.current_token.span();
-                self.report(
-                    span,
-                    "'for await' requires 'of', not 'in'",
-                    ReportOptions::default(),
-                );
-                None
-            };
+            self.report_at_current_token("'for await' requires 'of', not 'in'");
+            return None;
         }
         self.report_if_escaped_keyword(self.current_token);
         self.advance_without_escape_check()?;
@@ -14892,7 +14997,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.advance()
     }
 
-    #[inline(always)]
+    #[inline]
     fn expect(&mut self, tag: TokenTag, message: &'static str, help: Option<&'static str>) -> bool {
         if self.current_token.tag() == tag {
             return if tag.is_keyword() {
@@ -14902,6 +15007,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             };
         }
 
+        self.expect_failed(message, help)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn expect_failed(&mut self, message: &'static str, help: Option<&'static str>) -> bool {
         self.report_expected(
             self.current_token.span(),
             message,
@@ -14922,27 +15033,21 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         help: Option<&'static str>,
     ) -> Option<()> {
         if !self.eat(tag)? {
-            self.report_expected(
-                self.current_token.span(),
-                message,
-                ReportOptions {
-                    help: help.map(Cow::Borrowed),
-                    ..ReportOptions::default()
-                },
-            );
+            self.expect_failed(message, help);
         }
         Some(())
     }
 
     /// Implements the ECMAScript
     /// [automatic semicolon insertion rules](https://tc39.es/ecma262/#sec-rules-of-automatic-semicolon-insertion).
+    #[inline]
     fn can_insert_implicit_semicolon(&self, token: Token) -> bool {
         token.tag() == TokenTag::Eof
             || token.has_line_terminator_before()
             || token.tag() == TokenTag::RightBrace
     }
 
-    #[inline(always)]
+    #[inline]
     fn eat_semicolon(&mut self, end: u32) -> Option<u32> {
         if self.current_token.tag() == TokenTag::Semicolon {
             let semicolon_end = self.current_token.end();
@@ -14950,17 +15055,29 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             return Some(semicolon_end);
         }
         if !self.can_insert_implicit_semicolon(self.current_token) {
-            self.report_expected(
-                self.current_token.span(),
-                "Expected a semicolon or an implicit semicolon after a statement",
-                ReportOptions {
-                    help: Some(Cow::Borrowed("Try inserting a semicolon here")),
-                    ..ReportOptions::default()
-                },
-            );
-            return None;
+            return self.report_missing_semicolon();
         }
         Some(end)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_missing_semicolon(&mut self) -> Option<u32> {
+        self.report_expected(
+            self.current_token.span(),
+            "Expected a semicolon or an implicit semicolon after a statement",
+            ReportOptions {
+                help: Some(Cow::Borrowed("Try inserting a semicolon here")),
+                ..ReportOptions::default()
+            },
+        );
+        None
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_at_current_token(&mut self, message: &'static str) {
+        self.report(self.current_token.span(), message, ReportOptions::default());
     }
 
     #[cold]
