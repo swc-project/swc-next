@@ -10650,4 +10650,36 @@ mod tests {
         let output = minify_stable("function f(){g=g||1;return g}", &es2021);
         assert_eq!(output, "function f(){return g=g||1,g}");
     }
+
+    #[test]
+    fn written_inline_promotion_and_unreachable() {
+        let no_mangle = MinifierOptions {
+            compress: Some(CompressOptions::default()),
+            mangle: None,
+        };
+
+        let output = minify_stable(
+            "function f(){var flag=false,a=1;if(flag)a=2;var b=a+1;if(a===1)ok1();if(b===2)ok2();return b}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(){return ok1(),ok2(),2}");
+
+        let output = minify_stable(
+            "function f(){var a=1;function dead(){a=2}function g(x){}g(dead);return(function(){function w(){return a}return w()+w()})()}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(){return 2}");
+
+        let output = minify_stable(
+            "function f(){var flag=true;if(flag){return 1}dead();return 2}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(){return 1}");
+
+        let output = minify_stable(
+            "function f(){switch(1){case 1:return 1}dead();return 2}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(){return 1}");
+    }
 }

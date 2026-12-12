@@ -25,19 +25,19 @@ use swc_next_ecma_ast::{
     ArgumentData, ArrayPattern, ArrowFunctionBodyData, ArrowFunctionExpression,
     AssignmentExpression, AssignmentOperator, AssignmentPattern, AssignmentTargetData, Ast,
     AstWtf8, BinaryExpression, BinaryOperator, BindingIdentifier, BindingPattern,
-    BindingPatternData, BindingProperty, BindingRestElement, BlockStatement, CallExpression,
-    CatchClause, Class, ClassBody, ClassType, CommentKind, ConditionalExpression, DeclData,
-    Decorator, DoWhileStatement, ExportDefaultDeclaration, ExportNamedDeclaration, ExportSpecifier,
-    Expr, ExprData, ExpressionStatement, ForInStatement, ForOfStatement, ForStatement,
-    ForStatementInitData, ForStatementLeft, ForStatementLeftData, FormalParameterItemData,
-    FormalParameterPatternData, FormalParameters, Function, FunctionBody, FunctionType,
-    IdentifierReference, IfStatement, JsxIdentifier, LabeledStatement, LogicalExpression,
-    LogicalOperator, MemberExpression, NewExpression, NodeId, NodeKind, NodeKindData,
-    ObjectPropertyKindData, PrivateIdentifier, Program, PropertyKeyData, ReturnStatement, ScopeId,
-    SequenceExpression, SimpleAssignmentTargetData, StaticBlock, Stmt, StmtData, SubRange,
-    SwitchCase, SwitchStatement, SymbolId, TryStatement, UnaryExpression, UnaryOperator,
-    UpdateExpression, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
-    WhileStatement, WithStatement,
+    BindingPatternData, BindingProperty, BindingRestElement, BlockStatement, BreakStatement,
+    CallExpression, CatchClause, Class, ClassBody, ClassType, CommentKind, ConditionalExpression,
+    ContinueStatement, DeclData, Decorator, DoWhileStatement, ExportDefaultDeclaration,
+    ExportNamedDeclaration, ExportSpecifier, Expr, ExprData, ExpressionStatement, ForInStatement,
+    ForOfStatement, ForStatement, ForStatementInitData, ForStatementLeft, ForStatementLeftData,
+    FormalParameterItemData, FormalParameterPatternData, FormalParameters, Function, FunctionBody,
+    FunctionType, IdentifierReference, IfStatement, JsxIdentifier, LabeledStatement,
+    LogicalExpression, LogicalOperator, MemberExpression, NewExpression, NodeId, NodeKind,
+    NodeKindData, ObjectPropertyKindData, PrivateIdentifier, Program, PropertyKeyData,
+    ReturnStatement, ScopeId, SequenceExpression, SimpleAssignmentTargetData, StaticBlock, Stmt,
+    StmtData, SubRange, SwitchCase, SwitchStatement, SymbolId, ThrowStatement, TryStatement,
+    UnaryExpression, UnaryOperator, UpdateExpression, VariableDeclaration, VariableDeclarator,
+    VariableKind, Visit, VisitWith, WhileStatement, WithStatement,
 };
 use swc_next_ecma_semantic::{
     Declaration, NameResolution, ReferenceId, Semantic, Symbol, SymbolFlags, scope::ScopeKind,
@@ -413,6 +413,9 @@ pub(super) struct Reduction {
     inline_candidate_reads: IdSet<NodeId>,
     /// Whether `inline_candidates` is non-empty.
     has_inline_candidates: bool,
+    /// Inline candidates with a non-read-only use, parked lazily out of
+    /// `inline_candidates` until all their non-read-only uses are removed.
+    dormant_written: Option<Box<DormantWrittenInline>>,
     /// Reads that an equality comparison with a constant holds, as `a` in
     /// `a === "b"`, with the operator and the constant. Inlining a constant
     /// that folds the comparison there costs nothing; see `inline`.
@@ -432,13 +435,13 @@ pub(super) struct Reduction {
     /// in their list, which the traversal removes; see
     /// `remove_unreachable`.
     pub(super) unreachable: IdSet<NodeId>,
-    /// Number of decided `if` branches in `branches`; `always_jumps` only
-    /// reads `IfStatement` entries.
-    decided_if_count: usize,
+    /// Pre-order start positions of decided `if` branches in `branches`;
+    /// `always_jumps` only reads `IfStatement` entries.
+    decided_if_starts: Vec<u32>,
     /// Number of decided `if` branches when statement lists were last checked for jumps.
     unreachable_branches: Option<usize>,
-    /// Branches whose tests are not constant yet.
-    pending_branches: Vec<NodeId>,
+    /// Branches whose tests are not constant yet, with their pre-order start positions.
+    pending_branches: Vec<(NodeId, u32)>,
     /// Function extents whose trailing parameters were newly inlined, requiring
     /// branches inside them to be rechecked.
     recheck_extents: Vec<Extent>,
@@ -448,6 +451,16 @@ pub(super) struct Reduction {
     /// The number of inlined reads when branches were last decided, plus
     /// one. Tests read only constants, so they change only with new ones.
     decided_with: usize,
+}
+
+/// Inline candidates with a non-read-only use, kept off the hot path until
+/// all their non-read-only uses are removed.
+#[derive(Default)]
+struct DormantWrittenInline {
+    candidates: Vec<InlineCandidate>,
+    symbols: IdSet<SymbolId>,
+    promoted: Vec<SymbolId>,
+    dropped: Vec<InlineCandidate>,
 }
 
 /// Lazily cached eligibility of a function declaration for `call_constant`.
@@ -584,8 +597,17 @@ const DECL_TAG_CLASS: u32 = 4 << 29;
 /// in the arena, but they are not found.
 #[derive(Default)]
 pub(super) struct Declarations {
-    /// Nested statement lists in tree order, for unreachable-code and return-guard analysis.
+    /// Nested statement lists in tree order, for return-guard analysis.
     pub(super) statement_lists: Vec<StatementListInfo>,
+    /// Statement lists (`len >= 2`) with at least one non-final statement that
+    /// can always jump without any newly decided `if` branch.
+    always_jump_lists: Vec<SubRange<Stmt>>,
+    /// Statement lists (`len >= 2`) with at least one non-final statement that
+    /// can jump only if an `if` branch inside its extent is decided.
+    conditional_jump_lists: Vec<(SubRange<Stmt>, Extent)>,
+    /// Equality `BinaryExpression`s with at least one identifier (or
+    /// parenthesized) operand, for `Reduction::collect_compared_reads`.
+    eq_binaries: Vec<BinaryExpression>,
     /// Per-symbol tagged index into `declarator_list`, `function_list`, or
     /// `class_list`, or `DECL_OVERFLOW` when a symbol has multiple declarations
     /// and falls back to the `overflow_*` maps.
@@ -729,6 +751,14 @@ const SCAN_TRACK_GLOBALS: u16 = 1 << 10;
 const SCAN_LOOPS: u16 = 1 << 11;
 const SCAN_RETURN_GUARDS: u16 = 1 << 12;
 const SCAN_TYPEOFS: u16 = 1 << 13;
+const SCAN_EQ_BINARIES: u16 = 1 << 14;
+
+/// Whether a statement can cause `always_jumps` to return `true`.
+const JUMP_NONE: u8 = 0;
+/// Only if an `if` statement within the statement is decided.
+const JUMP_IF_DECIDED: u8 = 1;
+/// Even when no `if` statement has been decided.
+const JUMP_ALWAYS: u8 = 2;
 
 /// Walks the tree for `Declarations::scan`.
 struct Scan<'a, 'b> {
@@ -738,6 +768,7 @@ struct Scan<'a, 'b> {
     flags: u16,
     top_level_state: TopLevelState,
     async_generator: bool,
+    last_stmt_may_jump: u8,
     enclosing_fn: Option<NodeId>,
     /// Assignments whose values are unused, pushed in reverse child order on
     /// entering the enclosing expression statement or sequence so each sits on
@@ -915,7 +946,52 @@ impl Scan<'_, '_> {
     }
 
     #[inline]
-    fn visit_safe_global_expr(&mut self, expr: Expr) {
+    fn record_unreachable_list(&mut self, list: SubRange<Stmt>, extent: Extent, jump: u8) {
+        match jump {
+            JUMP_ALWAYS => self.declarations.always_jump_lists.push(list),
+            JUMP_IF_DECIDED => self
+                .declarations
+                .conditional_jump_lists
+                .push((list, extent)),
+            _ => {}
+        }
+    }
+
+    /// Visits `list` and returns `(non_final_jump, any_jump)`.
+    fn visit_stmt_list<const NEED_ANY: bool>(&mut self, list: SubRange<Stmt>) -> (u8, u8) {
+        let len = list.len();
+        if len == 0 {
+            return (JUMP_NONE, JUMP_NONE);
+        }
+        let ast = self.ast;
+        if !self.flag(SCAN_STATEMENT_LISTS) || (!NEED_ANY && len < 2) {
+            for id in list.iter() {
+                ast.get_node_in_sub_range(id).visit_with(self);
+            }
+            return (JUMP_NONE, JUMP_NONE);
+        }
+        let mut non_final_jump = JUMP_NONE;
+        let mut any_jump = JUMP_NONE;
+        let last = len - 1;
+        for (index, id) in list.iter().enumerate() {
+            self.last_stmt_may_jump = JUMP_NONE;
+            ast.get_node_in_sub_range(id).visit_with(self);
+            let jump = self.last_stmt_may_jump;
+            if jump > any_jump {
+                any_jump = jump;
+            }
+            if index < last && jump > non_final_jump {
+                non_final_jump = jump;
+            }
+        }
+        (non_final_jump, any_jump)
+    }
+
+    /// Visits `expr` and returns whether it is an `IdentifierReference` or
+    /// `ParenthesizedExpression` (reused by `visit_binary_expression` without
+    /// a second `node_kind` lookup).
+    #[inline]
+    fn visit_safe_global_expr(&mut self, expr: Expr) -> bool {
         let ast = self.ast;
         let id = expr.node_id();
         match ast.node_kind(id) {
@@ -924,20 +1000,23 @@ impl Scan<'_, '_> {
                 if self.flag(SCAN_TRACK_GLOBALS) {
                     self.declarations.safe_global_reads.insert(id);
                 }
+                true
             }
             NodeKind::NumericLiteral
             | NodeKind::StringLiteral
             | NodeKind::BooleanLiteral
             | NodeKind::NullLiteral
-            | NodeKind::ThisExpression => {}
+            | NodeKind::ThisExpression => false,
             NodeKind::ParenthesizedExpression => {
                 expr.visit_with(self);
                 if self.flag(SCAN_TRACK_GLOBALS) {
                     self.declarations.mark_safe_global(ast, expr);
                 }
+                true
             }
             _ => {
                 expr.visit_with(self);
+                false
             }
         }
     }
@@ -1168,9 +1247,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
     fn visit_function_body(&mut self, body: FunctionBody) {
         let start = self.order.tick();
         let stmts = body.body(self.ast);
-        if (self.flag(SCAN_RETURN_GUARDS) && !stmts.is_empty())
-            || (self.flag(SCAN_STATEMENT_LISTS) && stmts.len() >= 2)
-        {
+        if self.flag(SCAN_RETURN_GUARDS) && !stmts.is_empty() {
             self.declarations.statement_lists.push(StatementListInfo {
                 list: stmts,
                 function_body: true,
@@ -1179,68 +1256,90 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         }
         let saved = self.top_level_state;
         self.top_level_state = TopLevelState::TopLevel;
-        body.visit_children_with(self);
+        let (non_final_jump, _) = self.visit_stmt_list::<false>(stmts);
         self.top_level_state = saved;
-        self.order.finish(body.node_id(), start);
+        let extent = self.order.finish(body.node_id(), start);
+        self.record_unreachable_list(stmts, extent, non_final_jump);
     }
 
     fn visit_block_statement(&mut self, block: BlockStatement) {
         let start = self.order.tick();
         let body = block.body(self.ast);
-        if (self.flag(SCAN_RETURN_GUARDS) && !body.is_empty())
-            || (self.flag(SCAN_STATEMENT_LISTS) && body.len() >= 2)
-        {
+        if self.flag(SCAN_RETURN_GUARDS) && !body.is_empty() {
             self.declarations.statement_lists.push(StatementListInfo {
                 list: body,
                 function_body: false,
                 async_generator: self.async_generator,
             });
         }
-        block.visit_children_with(self);
-        self.order.finish(block.node_id(), start);
+        let (non_final_jump, any_jump) = self.visit_stmt_list::<true>(body);
+        let extent = self.order.finish(block.node_id(), start);
+        self.record_unreachable_list(body, extent, non_final_jump);
+        self.last_stmt_may_jump = any_jump;
     }
 
     fn visit_static_block(&mut self, block: StaticBlock) {
         let start = self.order.tick();
         let body = block.body(self.ast);
-        if self.flag(SCAN_STATEMENT_LISTS) && body.len() >= 2 {
-            self.declarations.statement_lists.push(StatementListInfo {
-                list: body,
-                function_body: false,
-                async_generator: false,
-            });
-        }
         let saved = self.top_level_state;
         let saved_async_gen = self.async_generator;
         self.top_level_state = TopLevelState::None;
         self.async_generator = false;
-        block.visit_children_with(self);
+        let (non_final_jump, _) = self.visit_stmt_list::<false>(body);
         self.top_level_state = saved;
         self.async_generator = saved_async_gen;
-        self.order.finish(block.node_id(), start);
+        let extent = self.order.finish(block.node_id(), start);
+        self.record_unreachable_list(body, extent, non_final_jump);
     }
 
     fn visit_switch_statement(&mut self, statement: SwitchStatement) {
+        let ast = self.ast;
         let start = self.order.tick();
         let saved = self.top_level_state;
         self.top_level_state = TopLevelState::None;
-        statement.visit_children_with(self);
+        let discriminant = statement.discriminant(ast);
+        discriminant.visit_with(self);
+        let const_disc = self.flag(SCAN_STATEMENT_LISTS)
+            && matches!(Value::of(ast, discriminant), Some(v) if v != Value::BigInt);
+        let mut any_case_jump = JUMP_NONE;
+        for id in statement.cases(ast).iter() {
+            let case = ast.get_node_in_sub_range(id);
+            self.last_stmt_may_jump = JUMP_NONE;
+            self.visit_switch_case(case);
+            if self.last_stmt_may_jump > any_case_jump {
+                any_case_jump = self.last_stmt_may_jump;
+            }
+        }
         self.top_level_state = saved;
+        self.last_stmt_may_jump = if const_disc { any_case_jump } else { JUMP_NONE };
         self.order.finish(statement.node_id(), start);
     }
 
     fn visit_switch_case(&mut self, case: SwitchCase) {
-        let consequent = case.consequent(self.ast);
-        if (self.flag(SCAN_RETURN_GUARDS) && !consequent.is_empty())
-            || (self.flag(SCAN_STATEMENT_LISTS) && consequent.len() >= 2)
-        {
+        let ast = self.ast;
+        let consequent = case.consequent(ast);
+        if self.flag(SCAN_RETURN_GUARDS) && !consequent.is_empty() {
             self.declarations.statement_lists.push(StatementListInfo {
                 list: consequent,
                 function_body: false,
                 async_generator: self.async_generator,
             });
         }
-        case.visit_children_with(self);
+        if let Some(test) = case.test(ast) {
+            test.visit_with(self);
+        }
+        let list_start = self.order.end();
+        let (non_final_jump, any_jump) = self.visit_stmt_list::<true>(consequent);
+        let list_end = self.order.end();
+        self.record_unreachable_list(
+            consequent,
+            Extent {
+                start: list_start,
+                end: list_end,
+            },
+            non_final_jump,
+        );
+        self.last_stmt_may_jump = any_jump;
     }
 
     fn visit_try_statement(&mut self, statement: TryStatement) {
@@ -1248,6 +1347,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         self.top_level_state = TopLevelState::None;
         statement.visit_children_with(self);
         self.top_level_state = saved;
+        self.last_stmt_may_jump = JUMP_NONE;
     }
 
     fn visit_labeled_statement(&mut self, statement: LabeledStatement) {
@@ -1255,6 +1355,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         self.top_level_state = TopLevelState::None;
         statement.visit_children_with(self);
         self.top_level_state = saved;
+        self.last_stmt_may_jump = JUMP_NONE;
     }
 
     fn visit_with_statement(&mut self, statement: WithStatement) {
@@ -1263,6 +1364,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         self.top_level_state = TopLevelState::None;
         statement.visit_children_with(self);
         self.top_level_state = saved;
+        self.last_stmt_may_jump = JUMP_NONE;
         self.order.finish(statement.node_id(), start);
     }
 
@@ -1331,6 +1433,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
             );
         }
         self.order.finish(function.node_id(), start);
+        self.last_stmt_may_jump = JUMP_NONE;
     }
 
     fn visit_arrow_function_expression(&mut self, arrow: ArrowFunctionExpression) {
@@ -1355,6 +1458,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
             maybe_collect_callable(self.ast, expr, &mut self.declarations.inline_candidates);
         }
         self.order.finish(arrow.node_id(), start);
+        self.last_stmt_may_jump = JUMP_NONE;
     }
 
     fn visit_class(&mut self, class: Class) {
@@ -1372,6 +1476,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
                 .record_class(self.semantic.symbol_of(binding_id), binding_id, class);
         }
         self.order.finish(class.node_id(), start);
+        self.last_stmt_may_jump = JUMP_NONE;
     }
 
     fn visit_class_body(&mut self, body: ClassBody) {
@@ -1539,6 +1644,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         {
             self.declarations.loop_heads.insert(declaration.node_id());
         }
+        self.last_stmt_may_jump = JUMP_NONE;
     }
 
     fn visit_for_in_statement(&mut self, statement: ForInStatement) {
@@ -1556,6 +1662,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
             statement.left(self.ast),
             self.flag(SCAN_TRACK_GLOBALS),
         );
+        self.last_stmt_may_jump = JUMP_NONE;
     }
 
     fn visit_for_of_statement(&mut self, statement: ForOfStatement) {
@@ -1573,6 +1680,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
             statement.left(self.ast),
             self.flag(SCAN_TRACK_GLOBALS),
         );
+        self.last_stmt_may_jump = JUMP_NONE;
     }
 
     fn visit_while_statement(&mut self, statement: WhileStatement) {
@@ -1595,6 +1703,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
                     .push((statement.node_id(), start));
             }
         }
+        self.last_stmt_may_jump = JUMP_NONE;
     }
 
     fn visit_do_while_statement(&mut self, statement: DoWhileStatement) {
@@ -1613,6 +1722,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
                 end: self.order.end(),
             });
         }
+        self.last_stmt_may_jump = JUMP_NONE;
     }
 
     fn visit_if_statement(&mut self, statement: IfStatement) {
@@ -1627,21 +1737,49 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         if saved == TopLevelState::TopLevel {
             self.declarations.top_level_ifs.insert(node);
         }
-        statement.test(ast).visit_with(self);
+        let test = statement.test(ast);
+        test.visit_with(self);
         let branch_state = if saved == TopLevelState::None {
             TopLevelState::None
         } else {
             TopLevelState::Joinable
         };
         self.top_level_state = branch_state;
+        let track_jumps = self.flag(SCAN_STATEMENT_LISTS);
+        self.last_stmt_may_jump = JUMP_NONE;
         statement.consequent(ast).visit_with(self);
-        if let Some(alternate) = statement.alternate(ast) {
+        let cons_jump = self.last_stmt_may_jump;
+        let alternate = statement.alternate(ast);
+        let alt_jump = if let Some(alternate) = alternate {
+            self.last_stmt_may_jump = JUMP_NONE;
             alternate.visit_with(self);
-        }
+            self.last_stmt_may_jump
+        } else {
+            JUMP_NONE
+        };
         self.top_level_state = saved;
         if self.flag(SCAN_BRANCHES) {
             self.declarations.branches.push((node, start));
         }
+        self.last_stmt_may_jump = if !track_jumps {
+            JUMP_NONE
+        } else if alternate.is_some() {
+            if cons_jump == JUMP_ALWAYS && alt_jump == JUMP_ALWAYS {
+                JUMP_ALWAYS
+            } else if cons_jump != JUMP_NONE || alt_jump != JUMP_NONE {
+                if Value::of(ast, test).is_some() {
+                    JUMP_ALWAYS
+                } else {
+                    JUMP_IF_DECIDED
+                }
+            } else {
+                JUMP_NONE
+            }
+        } else if cons_jump != JUMP_NONE {
+            JUMP_IF_DECIDED
+        } else {
+            JUMP_NONE
+        };
     }
 
     fn visit_conditional_expression(&mut self, expr: ConditionalExpression) {
@@ -1722,8 +1860,22 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
 
     fn visit_binary_expression(&mut self, binary: BinaryExpression) {
         let ast = self.ast;
-        self.visit_safe_global_expr(binary.left(ast));
-        self.visit_safe_global_expr(binary.right(ast));
+        let left = binary.left(ast);
+        let right = binary.right(ast);
+        let left_ident_or_paren = self.visit_safe_global_expr(left);
+        let right_ident_or_paren = self.visit_safe_global_expr(right);
+        if self.flag(SCAN_EQ_BINARIES)
+            && (left_ident_or_paren || right_ident_or_paren)
+            && matches!(
+                binary.operator(ast),
+                BinaryOperator::Equal
+                    | BinaryOperator::NotEqual
+                    | BinaryOperator::StrictEqual
+                    | BinaryOperator::StrictNotEqual
+            )
+        {
+            self.declarations.eq_binaries.push(binary);
+        }
     }
 
     fn visit_return_statement(&mut self, statement: ReturnStatement) {
@@ -1737,6 +1889,20 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
                 );
             }
         }
+        self.last_stmt_may_jump = JUMP_ALWAYS;
+    }
+
+    fn visit_throw_statement(&mut self, statement: ThrowStatement) {
+        statement.argument(self.ast).visit_with(self);
+        self.last_stmt_may_jump = JUMP_ALWAYS;
+    }
+
+    fn visit_break_statement(&mut self, _statement: BreakStatement) {
+        self.last_stmt_may_jump = JUMP_ALWAYS;
+    }
+
+    fn visit_continue_statement(&mut self, _statement: ContinueStatement) {
+        self.last_stmt_may_jump = JUMP_ALWAYS;
     }
 
     fn visit_unary_expression(&mut self, unary: UnaryExpression) {
@@ -1974,6 +2140,9 @@ impl Declarations {
         if options.typeofs {
             flags |= SCAN_TYPEOFS;
         }
+        if options.reduce_vars && options.evaluate {
+            flags |= SCAN_EQ_BINARIES;
+        }
         let mut scan = Scan {
             ast,
             semantic,
@@ -1981,6 +2150,7 @@ impl Declarations {
             flags,
             top_level_state: TopLevelState::None,
             async_generator: false,
+            last_stmt_may_jump: JUMP_NONE,
             enclosing_fn: None,
             unused_assignments: Vec::new(),
             namespace_object: None,
@@ -2899,13 +3069,20 @@ impl Reduction {
         // it.
         let mut removed_references = usize::MAX;
         loop {
+            if self
+                .dormant_written
+                .as_ref()
+                .is_some_and(|dormant| !dormant.promoted.is_empty())
+            {
+                self.promote_written_candidates(context);
+            }
             // A kept branch can move `var` declarations to the top level,
             // where they can be inlined.
             let joined = options.dead_code && self.decide_branches(ast, context, declarations);
             // A decided branch can always jump.
             if options.dead_code {
                 let mut ready = std::mem::take(&mut self.ready);
-                self.remove_unreachable(ast, context, &declarations.statement_lists, &mut ready);
+                self.remove_unreachable(ast, context, declarations, &mut ready);
                 self.ready = ready;
             }
             if options.unused {
@@ -2914,6 +3091,13 @@ impl Reduction {
             // Removed code can leave a function with one use.
             if options.reduce_funcs {
                 self.update_moved(ast, context, declarations);
+            }
+            if self
+                .dormant_written
+                .as_ref()
+                .is_some_and(|dormant| !dormant.promoted.is_empty())
+            {
+                self.promote_written_candidates(context);
             }
             if !options.reduce_vars || self.removed_count == removed_references && !joined {
                 break;
@@ -3117,7 +3301,7 @@ impl Reduction {
                         kind,
                         WrapperKind::Expr(expr)
                             if matches!(
-                                self.eval::<true, false>(ast, context, declarations, expr),
+                                self.eval::<true, false, true>(ast, context, declarations, expr),
                                 Eval::Never | Eval::Constant(Value::BigInt)
                             )
                     ) {
@@ -3303,7 +3487,7 @@ impl Reduction {
                     },
                     WrapperKind::Empty => WrapperBody::Constant(Constant::Undefined),
                     WrapperKind::Expr(expr) => {
-                        match self.eval::<true, false>(ast, context, declarations, expr) {
+                        match self.eval::<true, false, true>(ast, context, declarations, expr) {
                             Eval::Constant(value) => {
                                 let constant = match value {
                                     Value::Undefined => Constant::Undefined,
@@ -4605,6 +4789,19 @@ impl Reduction {
                 NameResolution::Unresolved => {}
             }
         }
+        if !reference.flags.is_read_only() && self.dormant_written.is_some() {
+            match reference.resolution() {
+                NameResolution::Resolved(symbol) => {
+                    self.maybe_queue_written_promotion(semantic, symbol);
+                }
+                NameResolution::Uncertain { .. } => {
+                    for symbol in semantic.reference_candidates(id) {
+                        self.maybe_queue_written_promotion(semantic, symbol);
+                    }
+                }
+                NameResolution::Unresolved => {}
+            }
+        }
         let Some(target) = reference.symbol else {
             return;
         };
@@ -4804,8 +5001,7 @@ impl Reduction {
             _ => (false, None),
         };
         if dominates && self.may_become_constant_init(ast, context, declarations, init) {
-            self.inline_candidate_symbols.insert(symbol);
-            self.inline_candidates.push(InlineCandidate {
+            let candidate = InlineCandidate {
                 holder: var_holder,
                 declarator: declarator.node,
                 extent: declarator.extent,
@@ -4813,7 +5009,103 @@ impl Reduction {
                 binding: declaration.node,
                 scope: declaration.scope,
                 init,
-            });
+            };
+            if context.not_read_only.contains(symbol) {
+                let dormant = self.dormant_written.get_or_insert_default();
+                dormant.symbols.insert(symbol);
+                dormant.candidates.push(candidate);
+            } else {
+                self.inline_candidate_symbols.insert(symbol);
+                self.inline_candidates.push(candidate);
+            }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn maybe_queue_written_promotion(&mut self, semantic: &Semantic<'_>, symbol: SymbolId) {
+        let Some(dormant) = self.dormant_written.as_deref_mut() else {
+            return;
+        };
+        if !dormant.symbols.contains(symbol) {
+            return;
+        }
+        if semantic.uses(symbol).iter().all(|&use_id| {
+            self.removed_references.contains(use_id)
+                || semantic.reference(use_id).flags.is_read_only()
+        }) {
+            dormant.symbols.remove(symbol);
+            dormant.promoted.push(symbol);
+        }
+    }
+
+    /// Promotes dormant written inline candidates whose non-read-only uses have
+    /// all been removed, restoring any active candidates dropped by `Eval::Never`
+    /// and scheduling branch rechecks in the promoted candidates' scopes.
+    #[cold]
+    #[inline(never)]
+    fn promote_written_candidates(&mut self, context: &Context<'_, '_>) {
+        let Some(mut dormant) = self.dormant_written.take() else {
+            return;
+        };
+        let promoted = std::mem::take(&mut dormant.promoted);
+        let semantic = context.semantic;
+        let dead_code = context.options.dead_code;
+        let need_recheck = dead_code && self.decided_with != 0;
+        let mut promoted_set = IdSet::default();
+        for &symbol in &promoted {
+            promoted_set.insert(symbol);
+        }
+        let mut moved_any = false;
+        let mut write = 0;
+        for read in 0..dormant.candidates.len() {
+            let candidate = dormant.candidates[read];
+            if promoted_set.contains(candidate.symbol) {
+                moved_any = true;
+                self.inline_candidates.push(candidate);
+                self.inline_candidate_symbols.insert(candidate.symbol);
+                if dead_code {
+                    let symbol = candidate.symbol;
+                    for &use_id in semantic.uses(symbol) {
+                        let reference = semantic.reference(use_id);
+                        if reference.resolution() == NameResolution::Resolved(symbol) {
+                            self.inline_candidate_reads.insert(reference.node);
+                        }
+                    }
+                    if need_recheck {
+                        let scope_node = semantic.scope(candidate.scope).node;
+                        let scope_extent = context.order.extent(scope_node);
+                        let extent = if scope_extent.start != 0 {
+                            scope_extent
+                        } else {
+                            Extent {
+                                start: 0,
+                                end: u32::MAX,
+                            }
+                        };
+                        if self.recheck_extents.last() != Some(&extent) {
+                            self.recheck_extents.push(extent);
+                        }
+                    }
+                }
+            } else {
+                dormant.candidates[write] = candidate;
+                write += 1;
+            }
+        }
+        dormant.candidates.truncate(write);
+        if moved_any {
+            if !dormant.dropped.is_empty() {
+                self.inline_candidates.append(&mut dormant.dropped);
+            }
+            self.inline_candidates
+                .sort_unstable_by_key(|candidate| candidate.extent.start);
+            self.has_inline_candidates = !self.inline_candidates.is_empty();
+            self.compared_reads_computed = false;
+            self.compared_reads.clear();
+        }
+        if !dormant.candidates.is_empty() {
+            self.dormant_written = Some(dormant);
         }
     }
 
@@ -4846,6 +5138,9 @@ impl Reduction {
         remaining: impl Iterator<Item = &'a InlineCandidate>,
     ) {
         self.compared_reads_computed = true;
+        if declarations.eq_binaries.is_empty() {
+            return;
+        }
         let semantic = context.semantic;
         let mut candidate_reads = IdSet::default();
         let mut any_reads = false;
@@ -4868,24 +5163,7 @@ impl Reduction {
         if !any_reads {
             return;
         }
-        for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
-            if kind != NodeKind::BinaryExpression {
-                continue;
-            }
-            let NodeKindData::BinaryExpression(binary) = ast.kind_data(NodeId::from_usize(index))
-            else {
-                unreachable!();
-            };
-            let operator = binary.operator(ast);
-            if !matches!(
-                operator,
-                BinaryOperator::Equal
-                    | BinaryOperator::NotEqual
-                    | BinaryOperator::StrictEqual
-                    | BinaryOperator::StrictNotEqual
-            ) {
-                continue;
-            }
+        for &binary in &declarations.eq_binaries {
             let left_raw = binary.left(ast);
             let right_raw = binary.right(ast);
             let left_id = left_raw.node_id();
@@ -4897,6 +5175,7 @@ impl Reduction {
             if !left_may && !right_may {
                 continue;
             }
+            let operator = binary.operator(ast);
             let (left, right) = (
                 skip_parentheses(ast, left_raw),
                 skip_parentheses(ast, right_raw),
@@ -4920,10 +5199,14 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
     ) -> bool {
+        if self.inline_candidates.is_empty() {
+            return false;
+        }
         let semantic = context.semantic;
         let mut changed = false;
         let mut uses = Vec::new();
         let mut candidates = std::mem::take(&mut self.inline_candidates);
+        let has_dormant = self.dormant_written.is_some();
         let mut write = 0;
         for read in 0..candidates.len() {
             let candidate = candidates[read];
@@ -4945,14 +5228,19 @@ impl Reduction {
                 continue;
             }
             // Cheap checks first: most initializers are not constant.
-            let value = match self.eval::<true, true>(ast, context, declarations, init) {
+            let value = match self.eval::<true, true, false>(ast, context, declarations, init) {
                 Eval::Constant(value) => value,
                 Eval::Pending => {
                     candidates[write] = candidate;
                     write += 1;
                     continue;
                 }
-                Eval::Never => continue,
+                Eval::Never => {
+                    if has_dormant && let Some(dormant) = self.dormant_written.as_deref_mut() {
+                        dormant.dropped.push(candidate);
+                    }
+                    continue;
+                }
             };
             let Some(cost) = cost(value, context.options.booleans) else {
                 continue;
@@ -4967,14 +5255,10 @@ impl Reduction {
             if live.is_empty() {
                 continue;
             }
-            if !live
-                .iter()
-                .all(|&id| semantic.reference(id).flags.is_read_only())
-            {
-                candidates[write] = candidate;
-                write += 1;
-                continue;
-            }
+            debug_assert!(
+                live.iter()
+                    .all(|&id| semantic.reference(id).flags.is_read_only())
+            );
             let name = (context.name_length)(ast, binding);
             // The declarator `a=value,` is removed.
             let limit = live.len() * name + name + cost + 2;
@@ -5084,7 +5368,7 @@ impl Reduction {
             };
         if fresh {
             let mut pending = Vec::new();
-            for &(node, _) in &declarations.branches {
+            for &(node, branch_start) in &declarations.branches {
                 match self.branch::<true>(
                     ast,
                     context,
@@ -5097,7 +5381,7 @@ impl Reduction {
                         if ast.node_kind(node) == NodeKind::LogicalExpression {
                             undecided_pending.insert(node);
                         }
-                        pending.push(node);
+                        pending.push((node, branch_start));
                     }
                     BranchDecision::Never => {
                         if ast.node_kind(node) == NodeKind::LogicalExpression {
@@ -5105,14 +5389,14 @@ impl Reduction {
                         }
                     }
                     BranchDecision::Decided { first, dead } => {
-                        decided.push((node, first, dead));
+                        decided.push((node, branch_start, first, dead));
                     }
                 }
             }
             self.pending_branches = pending;
         } else if !recheck_extents.is_empty() {
             let mut existing = IdSet::default();
-            for &node in &self.pending_branches {
+            for &(node, _) in &self.pending_branches {
                 existing.insert(node);
             }
             let mut pending = Vec::new();
@@ -5137,7 +5421,7 @@ impl Reduction {
                         if ast.node_kind(node) == NodeKind::LogicalExpression {
                             undecided_pending.insert(node);
                         }
-                        pending.push(node);
+                        pending.push((node, branch_start));
                     }
                     BranchDecision::Never => {
                         if ast.node_kind(node) == NodeKind::LogicalExpression {
@@ -5145,14 +5429,14 @@ impl Reduction {
                         }
                     }
                     BranchDecision::Decided { first, dead } => {
-                        decided.push((node, first, dead));
+                        decided.push((node, branch_start, first, dead));
                     }
                 }
             }
             self.pending_branches = pending;
         } else {
             let mut pending = std::mem::take(&mut self.pending_branches);
-            pending.retain(|&node| {
+            pending.retain(|&(node, branch_start)| {
                 match self.branch::<false>(
                     ast,
                     context,
@@ -5174,7 +5458,7 @@ impl Reduction {
                         false
                     }
                     BranchDecision::Decided { first, dead } => {
-                        decided.push((node, first, dead));
+                        decided.push((node, branch_start, first, dead));
                         false
                     }
                 }
@@ -5183,7 +5467,7 @@ impl Reduction {
         }
         let mut joined = false;
         let mut ready = std::mem::take(&mut self.ready);
-        for (node, first, dead) in decided {
+        for (node, branch_start, first, dead) in decided {
             // The removed statement, and the `if` statement whose kept
             // branch can join the top level.
             let (removed, statement) = match ast.kind_data(node) {
@@ -5213,7 +5497,7 @@ impl Reduction {
             }
             self.branches.insert(node, first);
             if self.branches_set.insert(node) && statement.is_some() {
-                self.decided_if_count += 1;
+                self.decided_if_starts.push(branch_start);
             }
             for skipped in dead.into_iter().flatten() {
                 self.remove_dead(ast, context, skipped, &mut ready);
@@ -5246,7 +5530,7 @@ impl Reduction {
         // A test that can never become constant is not inspected again.
         let test = |expr: Expr| {
             if FRESH {
-                match self.eval::<false, false>(ast, context, declarations, expr) {
+                match self.eval::<false, false, false>(ast, context, declarations, expr) {
                     Eval::Constant(value) => value.to_boolean().ok_or(BranchDecision::Never),
                     Eval::Pending => Err(BranchDecision::Pending),
                     Eval::Never => Err(BranchDecision::Never),
@@ -5322,7 +5606,7 @@ impl Reduction {
                     return BranchDecision::Pending;
                 }
                 let keep_left = if FRESH {
-                    match self.eval::<false, false>(ast, context, declarations, left) {
+                    match self.eval::<false, false, false>(ast, context, declarations, left) {
                         Eval::Constant(value) => {
                             let Some(keep) = keeps_left(logical.operator(ast), value) else {
                                 return BranchDecision::Never;
@@ -5361,22 +5645,29 @@ impl Reduction {
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
-        lists: &[StatementListInfo],
+        declarations: &Declarations,
         ready: &mut Vec<SymbolId>,
     ) {
         // The AST and the semantic model stay fixed during reduction. Only a
         // newly decided `if` branch can change which statements always jump.
-        if self.unreachable_branches.replace(self.decided_if_count) == Some(self.decided_if_count) {
+        let decided_if_count = self.decided_if_starts.len();
+        if self.unreachable_branches.replace(decided_if_count) == Some(decided_if_count) {
+            return;
+        }
+        let has_always = !declarations.always_jump_lists.is_empty();
+        let has_cond = decided_if_count > 0 && !declarations.conditional_jump_lists.is_empty();
+        if !has_always && !has_cond {
             return;
         }
         let semantic = context.semantic;
         // Each unreachable statement, with the references in it.
         let mut candidates = Vec::new();
-        for info in lists {
-            let list = info.list;
+        let branches = &self.branches;
+        let branches_set = &self.branches_set;
+        let mut scan_list = |list: SubRange<Stmt>| {
             let len = list.len();
             if len <= 1 {
-                continue;
+                return;
             }
             let mut iter = list.iter();
             let mut found_jump = false;
@@ -5384,13 +5675,13 @@ impl Reduction {
             for _ in 0..len - 1 {
                 let id = iter.next().unwrap();
                 let statement = ast.get_node_in_sub_range(id);
-                if always_jumps(ast, &self.branches, &self.branches_set, statement) {
+                if always_jumps(ast, branches, branches_set, statement) {
                     found_jump = true;
                     break;
                 }
             }
             if !found_jump {
-                continue;
+                return;
             }
             for id in iter {
                 let statement = ast.get_node_in_sub_range(id);
@@ -5407,6 +5698,28 @@ impl Reduction {
                         .map(|&id| semantic.reference(id).node)
                         .collect::<Vec<_>>();
                     candidates.push((statement, nodes));
+                }
+            }
+        };
+        for &list in &declarations.always_jump_lists {
+            scan_list(list);
+        }
+        if has_cond {
+            if self.decided_if_starts.len() <= 8 {
+                let starts = &self.decided_if_starts;
+                for &(list, extent) in &declarations.conditional_jump_lists {
+                    if starts.iter().any(|&start| extent.contains_start(start)) {
+                        scan_list(list);
+                    }
+                }
+            } else {
+                let mut starts = self.decided_if_starts.clone();
+                starts.sort_unstable();
+                for &(list, extent) in &declarations.conditional_jump_lists {
+                    let idx = starts.partition_point(|&start| start < extent.start);
+                    if starts.get(idx).is_some_and(|&start| start < extent.end) {
+                        scan_list(list);
+                    }
                 }
             }
         }
@@ -5770,13 +6083,15 @@ impl Reduction {
     }
 
     #[inline]
-    fn may_inline_identifier<const ALLOW_IIFE_PARAMS: bool>(
+    fn may_inline_identifier<const ALLOW_IIFE_PARAMS: bool, const INCLUDE_DORMANT: bool>(
         &self,
         context: &Context<'_, '_>,
         node: NodeId,
     ) -> bool {
         let allow_params = ALLOW_IIFE_PARAMS && context.options.iife_params;
-        if !self.has_inline_candidates && !allow_params {
+        let has_candidates =
+            self.has_inline_candidates || (INCLUDE_DORMANT && self.dormant_written.is_some());
+        if !has_candidates && !allow_params {
             return false;
         }
         let semantic = context.semantic;
@@ -5787,6 +6102,11 @@ impl Reduction {
             return false;
         };
         self.inline_candidate_symbols.contains(symbol)
+            || (INCLUDE_DORMANT
+                && self
+                    .dormant_written
+                    .as_ref()
+                    .is_some_and(|dormant| dormant.symbols.contains(symbol)))
             || (allow_params
                 && semantic
                     .symbol(symbol)
@@ -5797,7 +6117,12 @@ impl Reduction {
     /// Evaluates `expr` in a single pass, reporting whether it is currently a
     /// constant, may become constant once more bindings are inlined, or can
     /// never become constant.
-    fn eval<'a, const CALL_MAY_BECOME_CONSTANT: bool, const ALLOW_IIFE_PARAMS: bool>(
+    fn eval<
+        'a,
+        const CALL_MAY_BECOME_CONSTANT: bool,
+        const ALLOW_IIFE_PARAMS: bool,
+        const INCLUDE_DORMANT: bool,
+    >(
         &self,
         ast: &Ast<'a>,
         context: &Context<'_, '_>,
@@ -5807,7 +6132,7 @@ impl Reduction {
         let options = context.options;
         match ast.expr_data(expr) {
             ExprData::ParenthesizedExpression(parenthesized) => self
-                .eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                .eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                     ast,
                     context,
                     declarations,
@@ -5833,7 +6158,7 @@ impl Reduction {
                     return Eval::Constant(constant.value(ast));
                 }
                 let may_inline = if CALL_MAY_BECOME_CONSTANT {
-                    self.may_inline_identifier::<ALLOW_IIFE_PARAMS>(context, node)
+                    self.may_inline_identifier::<ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(context, node)
                 } else {
                     self.inline_candidate_reads.contains(node)
                 };
@@ -5857,7 +6182,7 @@ impl Reduction {
                 if operator == UnaryOperator::Delete {
                     Eval::Never
                 } else if options.evaluate {
-                    match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                    match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                         ast,
                         context,
                         declarations,
@@ -5877,7 +6202,7 @@ impl Reduction {
                 if matches!(operator, BinaryOperator::In | BinaryOperator::Instanceof) {
                     Eval::Never
                 } else if options.evaluate {
-                    match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                    match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                         ast,
                         context,
                         declarations,
@@ -5886,7 +6211,7 @@ impl Reduction {
                         Eval::Never => Eval::Never,
                         Eval::Pending => {
                             if matches!(
-                                self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                                self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                                     ast,
                                     context,
                                     declarations,
@@ -5900,7 +6225,7 @@ impl Reduction {
                             }
                         }
                         Eval::Constant(left) => {
-                            match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                            match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                                 ast,
                                 context,
                                 declarations,
@@ -5917,7 +6242,7 @@ impl Reduction {
                 }
             }
             ExprData::LogicalExpression(logical) if options.dead_code => {
-                match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                     ast,
                     context,
                     declarations,
@@ -5925,37 +6250,40 @@ impl Reduction {
                 ) {
                     Eval::Constant(left) => match keeps_left(logical.operator(ast), left) {
                         Some(true) => Eval::Constant(left),
-                        Some(false) => self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
-                            ast,
-                            context,
-                            declarations,
-                            logical.right(ast),
-                        ),
+                        Some(false) => self
+                            .eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
+                                ast,
+                                context,
+                                declarations,
+                                logical.right(ast),
+                            ),
                         None => Eval::Never,
                     },
                     other => other,
                 }
             }
             ExprData::ConditionalExpression(conditional) if options.dead_code => {
-                match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                     ast,
                     context,
                     declarations,
                     conditional.test(ast),
                 ) {
                     Eval::Constant(test) => match test.to_boolean() {
-                        Some(true) => self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
-                            ast,
-                            context,
-                            declarations,
-                            conditional.consequent(ast),
-                        ),
-                        Some(false) => self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
-                            ast,
-                            context,
-                            declarations,
-                            conditional.alternate(ast),
-                        ),
+                        Some(true) => self
+                            .eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
+                                ast,
+                                context,
+                                declarations,
+                                conditional.consequent(ast),
+                            ),
+                        Some(false) => self
+                            .eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
+                                ast,
+                                context,
+                                declarations,
+                                conditional.alternate(ast),
+                            ),
                         None => Eval::Never,
                     },
                     other => other,
@@ -5997,7 +6325,7 @@ impl Reduction {
                 let mut evaluated = 0usize;
                 let value = |expr| {
                     evaluated += 1;
-                    match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                    match self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                         ast,
                         context,
                         declarations,
@@ -6019,7 +6347,7 @@ impl Reduction {
                     None if saw_pending
                         && template.expressions(ast).iter().skip(evaluated).all(|id| {
                             !matches!(
-                                self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                                self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                                     ast,
                                     context,
                                     declarations,
@@ -6042,7 +6370,7 @@ impl Reduction {
                 if items.any(|id| may_have_side_effects(ast, ast.get_node_in_sub_range(id))) {
                     return Eval::Never;
                 }
-                self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS>(
+                self.eval::<CALL_MAY_BECOME_CONSTANT, ALLOW_IIFE_PARAMS, INCLUDE_DORMANT>(
                     ast,
                     context,
                     declarations,
