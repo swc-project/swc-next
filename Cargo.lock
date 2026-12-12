@@ -3867,6 +3867,7 @@ dependencies = [
 name = "swc_next_ecma_parser_v2"
 version = "0.0.0"
 dependencies = [
+ "bitflags",
  "memchr",
  "swc_next_allocator",
  "swc_next_ecma_ast",
