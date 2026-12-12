@@ -73,7 +73,10 @@ impl Reduction {
                 None => semantic.uses(symbol).len(),
             };
             if let Some(init) = declarator.init {
-                if live_count == 0 || live_count > max_uses {
+                // An alias target also gains the reads of its eliminated
+                // aliases, so its live count does not bound its reads.
+                let is_alias_target = self.alias_targets.contains(symbol);
+                if !is_alias_target && (live_count == 0 || live_count > max_uses) {
                     continue;
                 }
                 let info = semantic.symbol(symbol);
@@ -95,16 +98,31 @@ impl Reduction {
                 }
                 let declaration = iter.next().unwrap();
                 debug_assert_eq!(declaration.node, binding);
-                let raw_uses = semantic.uses(symbol);
-                let (read, second) = if raw_uses.len() == live_count {
-                    (raw_uses[0], raw_uses.get(1).copied())
-                } else {
-                    let mut uses = self.live_uses(semantic, symbol);
-                    let Some(first) = uses.next() else {
+                // Each read is paired with whether it is a redirected read of
+                // an eliminated alias, which resolves to the alias binding.
+                let (read, second) = if is_alias_target {
+                    let mut uses = self.post_alias_live_uses(semantic, symbol);
+                    let (Some(first), second, None) = (uses.next(), uses.next(), uses.next())
+                    else {
                         continue;
                     };
-                    (first, uses.next())
+                    if second.is_some() && max_uses < 2 {
+                        continue;
+                    }
+                    (first, second)
+                } else {
+                    let raw_uses = semantic.uses(symbol);
+                    if raw_uses.len() == live_count {
+                        ((raw_uses[0], false), raw_uses.get(1).map(|&id| (id, false)))
+                    } else {
+                        let mut uses = self.live_uses(semantic, symbol);
+                        let Some(first) = uses.next() else {
+                            continue;
+                        };
+                        ((first, false), uses.next().map(|id| (id, false)))
+                    }
                 };
+                let (read, read_aliased) = read;
                 let decl_boundary = context.scopes.enclosing_boundary(declaration.scope);
                 let is_nested = |reference: Reference| {
                     let nested = reference.scope != declaration.scope
@@ -118,7 +136,7 @@ impl Reduction {
                 };
                 let ref1 = semantic.reference(read);
                 let nested1 = is_nested(ref1);
-                let ref2 = second.map(|id| semantic.reference(id));
+                let ref2 = second.map(|(id, _)| semantic.reference(id));
                 let nested2 = ref2.is_some_and(is_nested);
                 if nested1 || nested2 {
                     let decl_container = super::enclosing_container(semantic, declaration.scope);
@@ -135,13 +153,13 @@ impl Reduction {
                 if nested1 || nested2 {
                     continue;
                 }
-                if ref1.resolution() != NameResolution::Resolved(symbol)
+                if (!read_aliased && ref1.resolution() != NameResolution::Resolved(symbol))
                     || !ref1.flags.is_read_only()
                 {
                     continue;
                 }
-                if let Some(ref2) = ref2
-                    && (ref2.resolution() != NameResolution::Resolved(symbol)
+                if let (Some(ref2), Some((_, second_aliased))) = (ref2, second)
+                    && ((!second_aliased && ref2.resolution() != NameResolution::Resolved(symbol))
                         || !ref2.flags.is_read_only())
                 {
                     continue;
