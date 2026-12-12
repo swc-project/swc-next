@@ -5,6 +5,7 @@ use swc_next_ecma_ast::{Lang, SourceType};
 use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options as ParserOptions, Parser};
 use swc_next_formatter::js::{
     FormatEdit, FormatRangeError, format, format_ast, format_ast_range, format_range,
+    parser_options_from_path,
 };
 use swc_next_formatter_core::{Doc, LineEnding, PrintOptions, Writer};
 use swc_next_formatter_host::{
@@ -65,6 +66,36 @@ fn layout_configuration() {
         ..js
     };
     assert!(FormatOptions::try_from(invalid).is_err());
+}
+
+#[test]
+fn parser_inference() {
+    let options = parser_options_from_path("src/input.TS").unwrap();
+    assert_eq!(
+        (options.lang, options.source_type),
+        (Lang::Ts, SourceType::Unambiguous)
+    );
+
+    let alias = parser_options_from_path("embedded.typescript").unwrap();
+    assert_eq!(alias, options);
+
+    let options = parser_options_from_path("input.js").unwrap();
+    let output = format("const el=<div/>", options, FormatOptions::prettier()).unwrap();
+    assert_eq!(output, "const el = <div />;\n");
+
+    let options = parser_options_from_path("input.CJS").unwrap();
+    assert_eq!(
+        (options.lang, options.source_type),
+        (Lang::Jsx, SourceType::CommonJs)
+    );
+
+    let options = parser_options_from_path("input.D.MTS").unwrap();
+    assert_eq!(
+        (options.lang, options.source_type),
+        (Lang::Dts, SourceType::Module)
+    );
+
+    assert!(parser_options_from_path("input.md").is_none());
 }
 
 #[test]
