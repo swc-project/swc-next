@@ -54,6 +54,9 @@ pub(super) struct Collapse {
     /// The two reads of each binding whose initializer can move into the
     /// first read once the traversal removed the second, by binding.
     pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    /// Lazily populated reverse index from each tracked read in `reads` or
+    /// `pairs` to its binding, built on the first `invalidate_read` call.
+    read_to_binding: Option<FxHashMap<NodeId, NodeId>>,
     /// The keys of `reads` and `pairs`. Most bindings are neither.
     bindings: IdSet<NodeId>,
     /// Reads that cannot throw, of bindings that no code assigns. A value
@@ -97,6 +100,7 @@ struct SingleReadWrite {
 pub(super) struct SingleWrites {
     bindings: FxHashMap<SymbolId, SingleReadWrite>,
     refs: FxHashMap<NodeId, SymbolId>,
+    reads: FxHashMap<NodeId, SymbolId>,
     declarators: IdSet<NodeId>,
 }
 
@@ -117,6 +121,7 @@ impl SingleWrites {
             },
         );
         self.declarators.insert(declarator);
+        self.reads.insert(read, symbol);
         for &write in writes {
             self.refs.insert(write, symbol);
         }
@@ -136,7 +141,7 @@ impl SingleWrites {
     /// assignments into one, keeping `left` and discarding `right`.
     #[inline]
     pub(super) fn merge(&mut self, left: NodeId, right: NodeId) {
-        if self.refs.is_empty() {
+        if self.bindings.is_empty() {
             return;
         }
         if let Some(&symbol) = self.refs.get(&left)
@@ -153,7 +158,7 @@ impl SingleWrites {
     /// live write of its tracked binding.
     #[inline]
     pub(super) fn sole_write(&self, write: NodeId) -> Option<(NodeId, NodeId)> {
-        if self.refs.is_empty() {
+        if self.bindings.is_empty() {
             return None;
         }
         let &symbol = self.refs.get(&write)?;
@@ -164,10 +169,13 @@ impl SingleWrites {
     /// Invalidates any tracked single-read binding whose sole read is `read`
     /// when a rewrite duplicates that read.
     pub(super) fn invalidate_read(&mut self, read: NodeId) {
-        if let Some((&symbol, &entry)) = self.bindings.iter().find(|&(_, e)| e.read == read) {
-            self.bindings.remove(&symbol);
+        if self.reads.is_empty() {
+            return;
+        }
+        if let Some(symbol) = self.reads.remove(&read)
+            && let Some(entry) = self.bindings.remove(&symbol)
+        {
             self.declarators.remove(entry.declarator);
-            self.refs.retain(|_, &mut s| s != symbol);
         }
     }
 }
@@ -254,23 +262,37 @@ impl Collapse {
         }
         self.reads = reads;
         self.pairs = pairs;
+        self.read_to_binding = None;
         self.single_writes = RefCell::new(single_writes);
     }
 
     /// Invalidates any single- or two-read collapse plan targeting `read` when
     /// a rewrite duplicates `read`.
     pub(super) fn invalidate_read(&mut self, read: NodeId) {
-        if let Some((&binding, _)) = self.reads.iter().find(|&(_, &r)| r == read) {
-            self.reads.remove(&binding);
-            self.bindings.remove(binding);
-        }
-        if let Some((&binding, _)) = self
-            .pairs
-            .iter()
-            .find(|&(_, &(r1, r2))| r1 == read || r2 == read)
-        {
-            self.pairs.remove(&binding);
-            self.bindings.remove(binding);
+        if !self.reads.is_empty() || !self.pairs.is_empty() {
+            let reverse = self.read_to_binding.get_or_insert_with(|| {
+                let mut map = FxHashMap::with_capacity_and_hasher(
+                    self.reads.len() + self.pairs.len() * 2,
+                    Default::default(),
+                );
+                for (&binding, &r) in &self.reads {
+                    map.insert(r, binding);
+                }
+                for (&binding, &(r1, r2)) in &self.pairs {
+                    map.insert(r1, binding);
+                    map.insert(r2, binding);
+                }
+                map
+            });
+            if let Some(binding) = reverse.remove(&read) {
+                self.bindings.remove(binding);
+                if self.reads.remove(&binding).is_none()
+                    && let Some((r1, r2)) = self.pairs.remove(&binding)
+                {
+                    let other = if r1 == read { r2 } else { r1 };
+                    reverse.remove(&other);
+                }
+            }
         }
         self.single_writes.get_mut().invalidate_read(read);
     }

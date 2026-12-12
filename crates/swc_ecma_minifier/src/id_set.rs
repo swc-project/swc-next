@@ -114,6 +114,12 @@ impl<I: Idx> IdSet<I> {
         self.words.fill(0);
     }
 
+    /// Whether the set has no members.
+    #[inline]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.words.iter().all(|&word| word == 0)
+    }
+
     /// Iterates the members in ascending id order.
     pub(crate) fn iter(&self) -> impl Iterator<Item = I> + '_ {
         self.words.iter().enumerate().flat_map(|(index, &word)| {
@@ -145,6 +151,7 @@ mod tests {
     #[test]
     fn membership() {
         let mut set = IdSet::default();
+        assert!(set.is_empty());
         assert!(!set.contains(NodeId::from_usize(200)));
         assert!(!set.remove(NodeId::from_usize(200)));
 
@@ -174,5 +181,7 @@ mod tests {
 
         assert!(set.remove(NodeId::from_usize(200)));
         assert!(!set.contains(NodeId::from_usize(200)));
+        set.clear();
+        assert!(set.is_empty());
     }
 }
