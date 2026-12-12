@@ -21,31 +21,31 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, ClassBody, ClassElementData, ExprData, NodeKindData, PrivateIdentifier, PropertyKey,
-    PropertyKeyData, Visit, VisitWith,
+    Ast, ClassBody, ClassElementData, ExprData, NodeId, NodeKindData, PrivateIdentifier,
+    PropertyKey, PropertyKeyData, Visit, VisitWith,
 };
-use swc_next_ecma_semantic::{Semantic, scope::ScopeKind};
 
 /// Characters that can start a name, then the characters that can follow.
 const FIRST: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$";
 const REST: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_$0123456789";
 
 /// Renames the private names of the program in place.
+///
+/// `class_nodes` must contain the AST node of every `ScopeKind::Class` scope.
 pub(crate) fn rename(
     ast: &mut Ast<'_>,
-    semantic: &Semantic<'_>,
+    class_nodes: &[NodeId],
     keep_fn_names: bool,
     keep_class_names: bool,
     reserved: &[String],
 ) {
     // Private identifiers only occur inside class bodies; skip the AST walk
     // when no class declares a private member.
-    let has_private = semantic.iter_scopes().any(|entry| {
-        entry.scope.kind == ScopeKind::Class
-            && matches!(
-                ast.kind_data(entry.scope.node),
-                NodeKindData::Class(class) if has_private_member(ast, class.body(ast))
-            )
+    let has_private = class_nodes.iter().any(|&node| {
+        matches!(
+            ast.kind_data(node),
+            NodeKindData::Class(class) if has_private_member(ast, class.body(ast))
+        )
     });
     if !has_private {
         return;

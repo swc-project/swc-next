@@ -362,14 +362,17 @@ impl Candidates {
         // Dynamic lookup can observe declarations absent from the static use index.
         let dynamic = DynamicScopes::build(ast, &semantic);
         let renames = if let Some(mangle) = mangle {
-            crate::mangle_private::rename(
-                ast,
-                &semantic,
-                mangle.keep_fn_names,
-                mangle.keep_class_names,
-                &mangle.reserved,
-            );
-            let renames = Renames::build(ast, &semantic, &dynamic, mangle);
+            let mut class_nodes = Vec::new();
+            let renames = Renames::build(ast, &semantic, &dynamic, mangle, &mut class_nodes);
+            if !class_nodes.is_empty() {
+                crate::mangle_private::rename(
+                    ast,
+                    &class_nodes,
+                    mangle.keep_fn_names,
+                    mangle.keep_class_names,
+                    &mangle.reserved,
+                );
+            }
             if let Some(props) = &mangle.props {
                 let keep_names = (mangle.keep_fn_names, mangle.keep_class_names);
                 candidates.property_renames =
