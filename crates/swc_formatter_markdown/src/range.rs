@@ -251,11 +251,13 @@ fn ignored_in_children(block: &Block, requested: &Range<usize>) -> bool {
                 blocks: children, ..
             },
         ) => contains_ignore(children),
-        BlockKind::List(list) => list.items.iter().any(|item| {
-            item.span.start <= requested.start
-                && requested.end <= item.span.end
-                && contains_ignore(&item.blocks)
-        }),
+        // The item span starts at its marker, after any outer prefixes.
+        // Let the child lines determine whether the selection starts inside.
+        BlockKind::List(list) => list
+            .items
+            .iter()
+            .find(|item| requested.end <= item.span.end)
+            .is_some_and(|item| contains_ignore(&item.blocks)),
         BlockKind::Extension(BlockExtension::DescriptionList { entries }) => {
             entries.iter().any(|entry| {
                 contains_ignore(&entry.terms)

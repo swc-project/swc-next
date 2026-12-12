@@ -2042,6 +2042,19 @@ fn markdown_range_boundaries() {
         source.replace("before   text", "before text")
     );
 
+    let source = "> - foo   bar\n> - <!-- prettier-ignore -->\n>   #   Title\n";
+    let selected = "> - <!-- prettier-ignore -->\n>   #   Title";
+    assert_eq!(markdown_edit(source, selected, options), None);
+
+    let selected = "- <!-- prettier-ignore -->\n>   #   Title";
+    assert_eq!(markdown_edit(source, selected, options), None);
+
+    let edit = markdown_edit(source, "foo   bar\n> - <!-- prettier-ignore -->", options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        source.replace("foo   bar", "foo bar")
+    );
+
     let source = "+  one  word\n\n  # Heading";
     let edit = markdown_edit(source, "one", options).unwrap();
     assert_eq!(apply_edit(source, edit), "-  one word\n\n  # Heading");
