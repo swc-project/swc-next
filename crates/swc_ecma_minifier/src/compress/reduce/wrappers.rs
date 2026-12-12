@@ -57,7 +57,7 @@ pub(in crate::compress) enum WrapperBody {
 
 #[derive(Clone, Copy)]
 pub(super) struct WrapperCandidate {
-    symbol: SymbolId,
+    pub(super) symbol: SymbolId,
     binding: NodeId,
     function: Function,
     kind: WrapperKind,

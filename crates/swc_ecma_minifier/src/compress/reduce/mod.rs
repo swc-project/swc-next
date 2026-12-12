@@ -18,11 +18,13 @@
 //! }
 //! ```
 
+mod alias;
 mod collapse;
 mod dead_code;
 mod declarations;
 mod eval;
 mod inline;
+mod records;
 mod scan;
 mod trim;
 mod unused;
@@ -37,15 +39,8 @@ use swc_next_ecma_ast::{
 };
 use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKind};
 
-use self::{
-    declarations::Write,
-    eval::InlinableFn,
-    inline::{DormantWrittenInline, InlineCandidate},
-    trim::{MovedCalls, PrelimIife, PrelimIifeData, TrimState, merge_trimmed_args},
-    unused::{RemovableKind, UnusedState, dropped_parts, removable_kind},
-    wrappers::WrapperCandidate,
-};
 pub(super) use self::{
+    alias::{AliasedRead, apply_aliases},
     declarations::{
         Declarations, Declarator, FunctionLikeDecl, StatementListInfo, collect_callable,
     },
@@ -54,8 +49,18 @@ pub(super) use self::{
     unused::keeps_heritage,
     wrappers::WrapperBody,
 };
+use self::{
+    declarations::Write,
+    eval::InlinableFn,
+    inline::{DormantWrittenInline, InlineCandidate},
+    records::RecordCandidate,
+    trim::{MovedCalls, PrelimIife, PrelimIifeData, TrimState, merge_trimmed_args},
+    unused::{RemovableKind, UnusedState, dropped_parts, removable_kind},
+    wrappers::WrapperCandidate,
+};
 use super::{
-    inline::{LiveUses, MoveDecisionState, MovedFunctions},
+    ScopeInfo,
+    inline::{MoveDecisionState, MovedFunctions},
     order::{Extent, TreeOrder},
     parameters,
     value::Value,
@@ -124,6 +129,9 @@ pub(super) struct Reduction {
     pub(super) inlined: FxHashMap<NodeId, Constant>,
     /// Keys of `inlined`, tested before hashing during constant evaluation.
     pub(super) inlined_set: IdSet<NodeId>,
+    /// Whether `inlined` contains any `MemberExpression` nodes (from constant
+    /// record propagation).
+    pub(super) has_inlined_members: bool,
     /// Removed bindings whose initializers are constants written with reads,
     /// such as `a + 1` for an inlined `a`, or are in skipped code. The
     /// traversal removes them before it folds the initializers.
@@ -144,22 +152,31 @@ pub(super) struct Reduction {
     /// that `collapse_vars` can move into a read.
     pub(super) collapse_functions: Vec<NodeId>,
     /// Reads in functions and classes that would let `collapse_vars` move
-    /// a value into them if they were not nested. A call that becomes the
-    /// value of its function would leave such a read for a second pass, so
-    /// `inline` keeps the call; see `iife`.
-    pub(super) nested_collapse_reads: IdSet<NodeId>,
+    /// a value into them if they were not nested, paired with the enclosing
+    /// execution container of their declaration. A call that becomes the
+    /// value of its function must keep such a read nested relative to that
+    /// container, so `inline` keeps calls that would lift it out; see `iife`.
+    pub(super) nested_collapse_reads: Vec<(NodeId, Option<NodeId>)>,
     /// Assignments that the traversal replaces with their right-hand sides.
     pub(super) dropped_writes: IdSet<NodeId>,
     /// Reads in the unused values of removed writes, which the traversal
     /// drops as reads without side effects.
     pub(super) dropped_reads: IdSet<NodeId>,
+    /// Eliminated alias reads to rename to their target's printed name.
+    pub(super) alias_reads: Vec<alias::AliasedRead>,
+    /// Target symbols that had at least one alias redirected to them.
+    pub(super) alias_targets: IdSet<SymbolId>,
+    /// Redirected reads per alias target symbol.
+    pub(super) alias_target_reads: FxHashMap<SymbolId, Vec<ReferenceId>>,
+    /// Initializer references removed with eliminated alias declarators.
+    pub(super) alias_removed_refs: IdSet<ReferenceId>,
     /// Reads of lexical function bindings that cannot run before initialization.
     initialized_function_reads: IdSet<NodeId>,
     /// Bindings with writes that can go away with their declarations.
     write_only: IdSet<SymbolId>,
     /// Assignments by target reference, including the receiver of a dead property write.
     writes: FxHashMap<NodeId, Write>,
-    removed_symbols: IdSet<SymbolId>,
+    pub(super) removed_symbols: IdSet<SymbolId>,
     /// The names in `Declarations::block_functions`.
     block_functions: FxHashSet<Vec<u8>>,
     inlined_symbols: IdSet<SymbolId>,
@@ -195,6 +212,17 @@ pub(super) struct Reduction {
     inline_candidate_reads: IdSet<NodeId>,
     /// Whether `inline_candidates` is non-empty.
     has_inline_candidates: bool,
+    /// Local constant object-literal bindings whose non-escaping property reads
+    /// may be propagated.
+    record_candidates: Vec<RecordCandidate>,
+    /// Symbols in `record_candidates`.
+    record_candidate_symbols: IdSet<SymbolId>,
+    /// Resolved `IdentifierReference` nodes of symbols in `record_candidates`,
+    /// populated lazily only when `record_candidates` is non-empty.
+    record_candidate_reads: IdSet<NodeId>,
+    /// Whether `record_candidates` is non-empty (remains true while
+    /// `record_candidates` is taken during `inline_records`).
+    has_record_candidates: bool,
     /// Inline candidates with a non-read-only use, parked lazily out of
     /// `inline_candidates` until all their non-read-only uses are removed.
     dormant_written: Option<Box<DormantWrittenInline>>,
@@ -264,6 +292,8 @@ pub(super) struct Context<'s, 'a> {
     pub(super) order: &'s TreeOrder,
     /// Symbols with a use that does not only read them, such as a write.
     pub(super) not_read_only: &'s IdSet<SymbolId>,
+    /// Precomputed per-scope metadata for O(1) boundary and function queries.
+    pub(super) scopes: &'s ScopeInfo,
 }
 
 impl Reduction {
@@ -366,7 +396,7 @@ impl Reduction {
                 reduction.collect_property_writes(ast, context, declarations);
             }
             if options.reduce_vars {
-                reduction.finish_inline_candidates(context);
+                reduction.finish_inline_candidates(ast, context, declarations);
             }
         } else if options.reduce_vars {
             reduction.collect_inline_candidates(ast, context, declarations);
@@ -593,6 +623,9 @@ impl Reduction {
             }
             moved_calls = reduction.collect_moved_calls(ast, context, declarations);
         }
+        if options.reduce_vars {
+            reduction.resolve_aliases(ast, context, declarations, &mut shorthand_values);
+        }
         let semantic = context.semantic;
         for symbol in reduction.removed_symbols.iter() {
             let info = semantic.symbol(symbol);
@@ -724,6 +757,8 @@ impl Reduction {
                         .inlined_set
                         .contains(context.semantic.reference(id).node)
             },
+            &self.removed_references,
+            self.removed_count,
             state,
         );
         self.moved = moved;
@@ -758,30 +793,11 @@ impl Reduction {
             ast,
             context,
             declarations,
-            |symbol| {
-                if !self.live_uses.is_empty() {
-                    match self.live_uses[symbol.index()] {
-                        0 => LiveUses::None,
-                        1 => {
-                            let id = semantic
-                                .uses(symbol)
-                                .iter()
-                                .copied()
-                                .find(|&id| !self.is_removed(id))
-                                .expect("live_uses count is 1");
-                            LiveUses::One(id)
-                        }
-                        _ => LiveUses::Many,
-                    }
-                } else {
-                    let uses = semantic.uses(symbol);
-                    match uses.len() {
-                        0 => LiveUses::None,
-                        1 => LiveUses::One(uses[0]),
-                        _ => LiveUses::Many,
-                    }
-                }
+            |symbol| match self.live_uses.get(symbol.index()) {
+                Some(&live) => live as usize,
+                None => semantic.uses(symbol).len(),
             },
+            |id| self.is_removed(id),
             |symbol| {
                 self.lost_uses
                     .as_ref()
@@ -882,6 +898,27 @@ pub(super) fn in_nested_code(semantic: &Semantic<'_>, scope: ScopeId, declared: 
     false
 }
 
+/// Nearest enclosing execution container (`Function`, `Class`, `StaticBlock`,
+/// `Module`, or `Global`) node for `scope`, matching `Compressor::nesting`.
+pub(super) fn enclosing_container(semantic: &Semantic<'_>, scope: ScopeId) -> Option<NodeId> {
+    let mut ancestor = Some(scope);
+    while let Some(id) = ancestor {
+        let scope = semantic.scope(id);
+        if matches!(
+            scope.kind,
+            ScopeKind::Function
+                | ScopeKind::Class
+                | ScopeKind::StaticBlock
+                | ScopeKind::Module
+                | ScopeKind::Global
+        ) {
+            return Some(scope.node);
+        }
+        ancestor = scope.parent;
+    }
+    None
+}
+
 /// Approximate printed length of a constant, or `None` for a BigInt.
 pub(super) fn cost(value: Value<'_>, booleans: bool) -> Option<usize> {
     Some(match value {
@@ -910,14 +947,14 @@ mod tests {
 
     use crate::{CompressOptions, Minifier, MinifierOptions};
 
-    fn compress_script(source: &str, options: &CompressOptions) -> String {
+    fn compress_source(source: &str, source_type: SourceType, options: &CompressOptions) -> String {
         let run = |input: &str| {
             let allocator = Allocator::new();
             let parsed = Parser::init(
                 &allocator,
                 input,
                 Options {
-                    source_type: SourceType::Script,
+                    source_type,
                     lang: Lang::Js,
                     preserve_parens: false,
                     comments: CommentMode::Annotations,
@@ -947,6 +984,14 @@ mod tests {
         let output = run(source);
         assert_eq!(run(&output), output);
         output
+    }
+
+    fn compress_script(source: &str, options: &CompressOptions) -> String {
+        compress_source(source, SourceType::Script, options)
+    }
+
+    fn compress_module(source: &str, options: &CompressOptions) -> String {
+        compress_source(source, SourceType::Module, options)
     }
 
     #[test]
@@ -993,5 +1038,107 @@ mod tests {
         let input = "function outer(x = 1) { function unused() {} return x; }";
         let default_param_unused = compress_script(input, &defaults);
         assert_eq!(default_param_unused, "function outer(x=1){return x}");
+    }
+
+    #[test]
+    fn hoisted_function_constant_inlining() {
+        let defaults = CompressOptions::default();
+        let top_level = CompressOptions {
+            top_level: true,
+            ..CompressOptions::default()
+        };
+
+        let input =
+            "function m(ctx){var FLAG=1;function check(bits){return bits&FLAG}return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(ctx){function check(bits){return bits&1}return[check,check]}"
+        );
+
+        let input = "function m(ctx){var TAG=\"[object Boolean]\";let byTag=function(x){switch(x){case TAG:return 1}};function run(v){return byTag(v)}return[run,run]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(ctx){function run(v){return(x=>{if(x===\"[object Boolean]\")return 1})(v)}return[run,run]}"
+        );
+
+        let input = "function m(a){var TAG=\"[object Boolean]\";let byTag=function(x){switch(x){case TAG:return a}};function run(a){return byTag(a)}return[run,run]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(a){function run(a){return byTag(a)}let byTag=function(x){if(x===\"[object Boolean]\")return a};return[run,run]}"
+        );
+
+        let input = "function m(ctx){var early=check(1);var FLAG=1;function check(bits){return bits&FLAG}return[early,check]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("var early=check(1),FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(ctx){var arr=[check];var FLAG=1;function check(bits){return bits&FLAG}return[arr,check]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(){var FLAG=1;function check(n){return n?check(n-1):FLAG}return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(){function check(n){return n?check(n-1):1}return[check,check]}"
+        );
+
+        let input = "function m(){var FLAG=1;function g(n){return n?h(n-1):0}function h(n){return n?g(n-1):FLAG}return[g,h]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(){function g(n){return n?h(n-1):0}function h(n){return n?g(n-1):1}return[g,h]}"
+        );
+
+        let input = "function m(){var early=g(1);var FLAG=1;function g(n){return n?h(n-1):0}function h(n){return n?g(n-1):FLAG}return[early,g,h]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("FLAG=1") && output.contains(":FLAG"));
+
+        let input = "function m(ctx){if(false)check(1);var FLAG=1;function check(bits){return bits&FLAG}return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(ctx){function check(bits){return bits&1}return[check,check]}"
+        );
+
+        let input = "function m(ctx){var FLAG=1;function check(bits){return bits&FLAG}eval(\"\");return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("var FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(o){var FLAG=1;function check(bits){return bits&FLAG}with(o){}return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("var FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "var FLAG=1;export function check(bits){return bits&FLAG}";
+        let output = compress_module(input, &top_level);
+        assert!(output.contains("var FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(ctx){var FLAG=1;function check(bits){return bits&FLAG}function check(bits){return bits&FLAG}return[check,check]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("var FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(){\"use strict\";{const FLAG=1;function check(bits){return bits&FLAG}return[check,check]}}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(){\"use strict\";{function check(bits){return bits&1}return[check,check]}}"
+        );
+
+        let input = "function m(){\"use strict\";{var early=check(1);const FLAG=1;function check(bits){return bits&FLAG}return[early,check]}}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("FLAG=1") && output.contains("bits&FLAG"));
+
+        let input = "function m(){var early=run(1);let byTag=function(x){return x+1};function run(v){return byTag(v)}return[early,run]}";
+        let output = compress_script(input, &defaults);
+        assert!(output.contains("let byTag=") && output.contains("return byTag(v)"));
+
+        let input = "function m(){function drop(x){}drop(run);let byTag=function(x){return x+1};function run(v){return byTag(v)}return[run,run]}";
+        let output = compress_script(input, &defaults);
+        assert_eq!(
+            output,
+            "function m(){function run(v){return v+1}return[run,run]}"
+        );
     }
 }
