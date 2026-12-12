@@ -23,6 +23,7 @@ mod dead_code;
 mod declarations;
 mod eval;
 mod inline;
+mod records;
 mod scan;
 mod trim;
 mod unused;
@@ -41,6 +42,7 @@ use self::{
     declarations::Write,
     eval::InlinableFn,
     inline::{DormantWrittenInline, InlineCandidate},
+    records::RecordCandidate,
     trim::{MovedCalls, PrelimIife, PrelimIifeData, TrimState, merge_trimmed_args},
     unused::{RemovableKind, UnusedState, dropped_parts, removable_kind},
     wrappers::WrapperCandidate,
@@ -53,6 +55,7 @@ pub(super) use self::{
     wrappers::WrapperBody,
 };
 use super::{
+    ScopeInfo,
     inline::{MoveDecisionState, MovedFunctions},
     order::{Extent, TreeOrder},
     parameters,
@@ -122,6 +125,9 @@ pub(super) struct Reduction {
     pub(super) inlined: FxHashMap<NodeId, Constant>,
     /// Keys of `inlined`, tested before hashing during constant evaluation.
     pub(super) inlined_set: IdSet<NodeId>,
+    /// Whether `inlined` contains any `MemberExpression` nodes (from constant
+    /// record propagation).
+    pub(super) has_inlined_members: bool,
     /// Removed bindings whose initializers are constants written with reads,
     /// such as `a + 1` for an inlined `a`, or are in skipped code. The
     /// traversal removes them before it folds the initializers.
@@ -193,6 +199,17 @@ pub(super) struct Reduction {
     inline_candidate_reads: IdSet<NodeId>,
     /// Whether `inline_candidates` is non-empty.
     has_inline_candidates: bool,
+    /// Local constant object-literal bindings whose non-escaping property reads
+    /// may be propagated.
+    record_candidates: Vec<RecordCandidate>,
+    /// Symbols in `record_candidates`.
+    record_candidate_symbols: IdSet<SymbolId>,
+    /// Resolved `IdentifierReference` nodes of symbols in `record_candidates`,
+    /// populated lazily only when `record_candidates` is non-empty.
+    record_candidate_reads: IdSet<NodeId>,
+    /// Whether `record_candidates` is non-empty (remains true while
+    /// `record_candidates` is taken during `inline_records`).
+    has_record_candidates: bool,
     /// Inline candidates with a non-read-only use, parked lazily out of
     /// `inline_candidates` until all their non-read-only uses are removed.
     dormant_written: Option<Box<DormantWrittenInline>>,
@@ -262,6 +279,8 @@ pub(super) struct Context<'s, 'a> {
     pub(super) order: &'s TreeOrder,
     /// Symbols with a use that does not only read them, such as a write.
     pub(super) not_read_only: &'s IdSet<SymbolId>,
+    /// Precomputed per-scope metadata for O(1) boundary and function queries.
+    pub(super) scopes: &'s ScopeInfo,
 }
 
 impl Reduction {
@@ -362,7 +381,7 @@ impl Reduction {
                 reduction.collect_property_writes(ast, context, declarations);
             }
             if options.reduce_vars {
-                reduction.finish_inline_candidates(context);
+                reduction.finish_inline_candidates(ast, context, declarations);
             }
         } else if options.reduce_vars {
             reduction.collect_inline_candidates(ast, context, declarations);
