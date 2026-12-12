@@ -31870,6 +31870,33 @@
         "prettierNative": "({\n  // @ts-ignore\n  k:\n    (first = // @ts-expect-error\n      second =\n        third),\n});\n"
       }
     ],
+    "js/property-diagnostic-review/parenthesized-directive.js": [
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const o = {\n  a: // eslint-disable-next-line no-undef\n    foo,\n};\n",
+        "prettierNative": "const o = {\n  // eslint-disable-next-line no-undef\n  a: foo,\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 20,
+          "indentStyle": "space"
+        },
+        "swcPlugin": "const o = {\n  a: // eslint-disable-next-line no-undef\n    foo,\n};\n",
+        "prettierNative": "const o = {\n  // eslint-disable-next-line no-undef\n  a: foo,\n};\n"
+      },
+      {
+        "options": {
+          "lineWidth": 80,
+          "indentStyle": "space",
+          "quoteStyle": "single"
+        },
+        "swcPlugin": "const o = {\n  a: // eslint-disable-next-line no-undef\n    foo,\n};\n",
+        "prettierNative": "const o = {\n  // eslint-disable-next-line no-undef\n  a: foo,\n};\n"
+      }
+    ],
     "js/property-diagnostic-review/source-head.js": [
       {
         "options": {

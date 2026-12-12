@@ -2258,16 +2258,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 let next = after
                     .get(suffix.len())
                     .map_or(right_start, |first| first.span.start);
-                let next = if let (Some(last), Some(opening)) = (suffix.last(), rhs_opening)
-                    && last.span.end <= opening
-                {
-                    next.min(opening)
-                } else {
-                    next
-                };
                 let previous = suffix
                     .last()
                     .map_or(boundary.operator_span.end, |last| last.span.end);
+                let next = rhs_opening
+                    .filter(|&opening| previous <= opening)
+                    .map_or(next, |opening| next.min(opening));
                 boundary.after_operator = if keeps_coverage_gap {
                     self.source_line_constraint(previous, next)
                 } else {

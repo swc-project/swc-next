@@ -1400,7 +1400,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         // Bound packets retain their source geometry even when the colon moves.
         let prefix_start = leading
             .first()
-            .map_or(value_start, |comment| comment.span.start);
+            .map_or(boundary.value_start, |comment| comment.span.start);
         let after_colon = operator_line
             .last()
             .map_or(colon.end, |comment| comment.span.end);

@@ -1,0 +1,15 @@
+---
+source: crates/swc_formatter/tests/fixtures/mod.rs
+---
+---------- Input ----------
+const el = (
+  /* c8 ignore next */
+  <div className="x">{children}</div>
+);
+---------- Options ----------
+{"indentStyle":"space","lineWidth":80}
+---------- Output ----------
+const el = (
+  /* c8 ignore next */
+  <div className="x">{children}</div>
+);
