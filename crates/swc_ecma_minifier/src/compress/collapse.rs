@@ -18,12 +18,12 @@ use std::cell::RefCell;
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentOperator, AssignmentTargetData, Ast,
-    AstUtf8, AstWtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class, CommentKind,
-    DeclData, Expr, ExprData, ForStatementInit, ForStatementInitData, ForStatementLeftData,
-    Function, IdentifierReference, LogicalOperator, NodeId, NodeKind, ObjectPropertyKindData,
-    PropertyKey, PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Span, Stmt, StmtData,
-    SubRange, SymbolId, UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind,
-    Visit, VisitWith, YieldExpression,
+    AstUtf8, AstWtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class, DeclData, Expr,
+    ExprData, ForStatementInit, ForStatementInitData, ForStatementLeftData, Function,
+    IdentifierReference, LogicalOperator, NodeId, NodeKind, ObjectPropertyKindData, PropertyKey,
+    PropertyKeyData, ScopeId, SimpleAssignmentTargetData, Stmt, StmtData, SubRange, SymbolId,
+    UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
+    YieldExpression,
 };
 use swc_next_ecma_semantic::{
     Declaration, NameResolution, Reference, Semantic, SymbolFlags, scope::ScopeKind,
@@ -31,6 +31,7 @@ use swc_next_ecma_semantic::{
 
 use super::{
     Compressor, ParameterStarts, ScopeInfo,
+    annotations::has_comments,
     booleans::{
         self, AND_OPERAND, Context, Flags, KEPT_MEMBER, NAMING_POSITION, NEGATED,
         REFERENCE_POSITION, TRUTHY, TYPEOF_MEMBER, UNUSED,
@@ -119,6 +120,11 @@ impl SingleWrites {
         for &write in writes {
             self.refs.insert(write, symbol);
         }
+    }
+
+    #[inline]
+    pub(super) fn is_empty(&self) -> bool {
+        self.bindings.is_empty()
     }
 
     #[inline]
@@ -215,7 +221,7 @@ pub(super) fn stable_global_index(name: &[u8]) -> Option<usize> {
 
 /// The number of indices at the start of [`stable_global_index`] whose static
 /// properties are data.
-const STABLE_NAMESPACES: usize = 9;
+pub(super) const STABLE_NAMESPACES: usize = 9;
 
 impl Collapse {
     /// Whether `read` cannot throw and reads a binding that no code
@@ -733,18 +739,19 @@ impl Compressor {
         {
             return None;
         }
-        if !self.has_pending(ast, list) {
-            return None;
+        let mut start = self.first_pending(ast, list)?;
+        if start > 0 {
+            start = self.earliest_uninit_before(ast, list, start);
         }
         let mut buffers = std::mem::take(&mut self.collapse_buffers);
         buffers.clear();
         buffers.scope_list = scope_list;
-        self.flatten(ast, list, &mut buffers.statements);
+        self.flatten_from(ast, list, start, &mut buffers.statements);
         let mut changed = false;
         for index in 0..buffers.statements.len() {
             changed |= self.collapse_statement(ast, &mut buffers, index);
         }
-        let list = changed.then(|| rebuild(ast, &mut buffers));
+        let list = changed.then(|| rebuild(ast, list, start, self.options.blocks, &mut buffers));
         self.collapse_buffers = buffers;
         // A declaration whose declarators all moved is removed, so the `var`
         // names of the function cannot join it; see `vars::declare`.
@@ -817,52 +824,139 @@ impl Compressor {
         }
     }
 
-    /// Whether a statement of `list`, or of a block that it merges, holds a
-    /// value that later code could take. Most lists hold none.
-    fn has_pending(&self, ast: &Ast<'_>, list: SubRange<Stmt>) -> bool {
-        list.iter().any(|id| {
+    /// Returns the index in `list` of the first statement that holds a value
+    /// that later code can take, or `None` when none does.
+    fn first_pending(&self, ast: &Ast<'_>, list: SubRange<Stmt>) -> Option<usize> {
+        let len = list.len();
+        for (index, id) in list.iter().enumerate() {
             let statement = ast.get_node_in_sub_range(id);
-            match ast.stmt_data(statement) {
-                StmtData::ExpressionStatement(expression_statement) => {
-                    let expression = expression_statement.expression(ast);
-                    match ast.expr_data(expression) {
-                        ExprData::SequenceExpression(sequence) => {
-                            sequence.expressions(ast).iter().any(|id| {
-                                self.is_pending_assignment(ast, ast.get_node_in_sub_range(id))
-                            })
-                        }
-                        _ => self.is_pending_assignment(ast, expression),
-                    }
-                }
-                StmtData::Declaration(declaration) => {
-                    matches!(ast.decl_data(declaration), DeclData::VariableDeclaration(declaration)
-                    if declaration.declarators(ast).iter().any(|id| {
-                        matches!(
-                            ast.binding_pattern_data(ast.get_node_in_sub_range(id).id(ast)),
-                            BindingPatternData::BindingIdentifier(binding)
-                                if self.candidates.collapse.bindings.contains(binding.node_id())
-                        )
-                    }))
-                }
-                StmtData::BlockStatement(block) if self.options.blocks => {
-                    !statements::declares_lexical(ast, block)
-                        && self.has_pending(ast, block.body(ast))
-                }
-                _ => false,
+            if self.stmt_has_pending(ast, statement, index + 1 == len) {
+                return Some(index);
             }
-        })
+        }
+        None
     }
 
-    /// Appends the statements of `list`, with the statements of the blocks
-    /// that the statement list merges.
-    fn flatten(&self, ast: &Ast<'_>, list: SubRange<Stmt>, statements: &mut Vec<Option<Stmt>>) {
-        for id in list.iter() {
+    /// Whether `statement` holds a value that later code can take. When
+    /// `is_tail` is true, `statement` ends the whole list, so a trailing
+    /// expression statement or final declarator has nothing after it to
+    /// collapse into.
+    fn stmt_has_pending(&self, ast: &Ast<'_>, statement: Stmt, is_tail: bool) -> bool {
+        match ast.stmt_data(statement) {
+            StmtData::ExpressionStatement(expression_statement) => {
+                if is_tail {
+                    return false;
+                }
+                let expression = expression_statement.expression(ast);
+                match ast.expr_data(expression) {
+                    ExprData::SequenceExpression(sequence) => sequence
+                        .expressions(ast)
+                        .iter()
+                        .any(|id| self.is_pending_assignment(ast, ast.get_node_in_sub_range(id))),
+                    _ => self.is_pending_assignment(ast, expression),
+                }
+            }
+            StmtData::Declaration(declaration) => {
+                let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
+                    return false;
+                };
+                let declarators = declaration.declarators(ast);
+                let count = if is_tail {
+                    declarators.len().saturating_sub(1)
+                } else {
+                    declarators.len()
+                };
+                declarators.iter().take(count).any(|id| {
+                    matches!(
+                        ast.binding_pattern_data(ast.get_node_in_sub_range(id).id(ast)),
+                        BindingPatternData::BindingIdentifier(binding)
+                            if self.candidates.collapse.bindings.contains(binding.node_id())
+                    )
+                })
+            }
+            StmtData::BlockStatement(block)
+                if self.options.blocks && !statements::declares_lexical(ast, block) =>
+            {
+                let body = block.body(ast);
+                let body_len = body.len();
+                body.iter().enumerate().any(|(i, id)| {
+                    self.stmt_has_pending(
+                        ast,
+                        ast.get_node_in_sub_range(id),
+                        is_tail && i + 1 == body_len,
+                    )
+                })
+            }
+            _ => false,
+        }
+    }
+
+    /// If any statement in `list[..start]` (or a merged block within it)
+    /// contains an uninitialized declarator tracked by `single_writes`,
+    /// returns the index of the earliest such statement so `buffers.uninitialized`
+    /// records it before later assignments run.
+    fn earliest_uninit_before(&self, ast: &Ast<'_>, list: SubRange<Stmt>, start: usize) -> usize {
+        let single_writes = self.candidates.collapse.single_writes.borrow();
+        if single_writes.is_empty() {
+            return start;
+        }
+        for (index, id) in list.iter().take(start).enumerate() {
+            if self.stmt_has_tracked_uninit(ast, ast.get_node_in_sub_range(id), &single_writes) {
+                return index;
+            }
+        }
+        start
+    }
+
+    fn stmt_has_tracked_uninit(
+        &self,
+        ast: &Ast<'_>,
+        statement: Stmt,
+        single_writes: &SingleWrites,
+    ) -> bool {
+        match ast.stmt_data(statement) {
+            StmtData::Declaration(declaration) => {
+                let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
+                    return false;
+                };
+                !declaration.declare(ast)
+                    && matches!(
+                        declaration.kind(ast),
+                        VariableKind::Var | VariableKind::Let | VariableKind::Const
+                    )
+                    && declaration.declarators(ast).iter().any(|id| {
+                        let declarator = ast.get_node_in_sub_range(id);
+                        declarator.init(ast).is_none()
+                            && single_writes.has_declarator(declarator.node_id())
+                    })
+            }
+            StmtData::BlockStatement(block)
+                if self.options.blocks && !statements::declares_lexical(ast, block) =>
+            {
+                block.body(ast).iter().any(|id| {
+                    self.stmt_has_tracked_uninit(ast, ast.get_node_in_sub_range(id), single_writes)
+                })
+            }
+            _ => false,
+        }
+    }
+
+    /// Appends the statements of `list` starting at `start`, with the
+    /// statements of blocks that the statement list merges.
+    fn flatten_from(
+        &self,
+        ast: &Ast<'_>,
+        list: SubRange<Stmt>,
+        start: usize,
+        statements: &mut Vec<Option<Stmt>>,
+    ) {
+        for id in list.iter().skip(start) {
             let statement = ast.get_node_in_sub_range(id);
             match ast.stmt_data(statement) {
                 StmtData::BlockStatement(block)
                     if self.options.blocks && !statements::declares_lexical(ast, block) =>
                 {
-                    self.flatten(ast, block.body(ast), statements);
+                    self.flatten_from(ast, block.body(ast), 0, statements);
                 }
                 _ => statements.push(Some(statement)),
             }
@@ -2229,68 +2323,6 @@ impl Compressor {
     }
 }
 
-/// Whether a value in `span` keeps its comments only where it is: a
-/// comment is in `span`, or a `/* #__PURE__ */` or
-/// `/* #__NO_SIDE_EFFECTS__ */` annotation comes directly before `start`,
-/// the start of the statement or item that the move removes. The code
-/// generator prints each comment before the first node that starts after
-/// it, so these comments would print in front of the target.
-fn has_comments(ast: &Ast<'_>, span: Span, start: u32) -> bool {
-    let comments = ast.comments();
-    if comments.is_empty() {
-        return false;
-    }
-    let first = comments.partition_point(|comment| comment.span.start < span.start);
-    if comments
-        .get(first)
-        .is_some_and(|comment| comment.span.end <= span.end)
-    {
-        return true;
-    }
-    // The comments directly before `start`, with only white space between.
-    let source = ast.source();
-    let mut end = start;
-    for comment in comments[..comments.partition_point(|comment| comment.span.end <= start)]
-        .iter()
-        .rev()
-    {
-        let gap = source.get(comment.span.end as usize..end as usize);
-        if !gap.is_some_and(|gap| gap.chars().all(char::is_whitespace)) {
-            break;
-        }
-        if comment.kind == CommentKind::Block
-            && matches!(
-                ast.get_utf8(comment.value(source.as_bytes())).trim(),
-                "@__PURE__" | "#__PURE__" | "@__NO_SIDE_EFFECTS__" | "#__NO_SIDE_EFFECTS__"
-            )
-        {
-            return true;
-        }
-        end = comment.span.start;
-    }
-    false
-}
-
-/// Whether a `/* #__PURE__ */` or `/* #__NO_SIDE_EFFECTS__ */` annotation
-/// is in `span`, as the code generator recognizes it.
-pub(super) fn has_annotation(ast: &Ast<'_>, span: Span) -> bool {
-    let comments = ast.comments();
-    if comments.is_empty() {
-        return false;
-    }
-    let first = comments.partition_point(|comment| comment.span.start < span.start);
-    comments[first..]
-        .iter()
-        .take_while(|comment| comment.span.end <= span.end)
-        .any(|comment| {
-            comment.kind == CommentKind::Block
-                && matches!(
-                    ast.get_utf8(comment.value(ast.source().as_bytes())).trim(),
-                    "@__PURE__" | "#__PURE__" | "@__NO_SIDE_EFFECTS__" | "#__NO_SIDE_EFFECTS__"
-                )
-        })
-}
-
 /// Whether a statement can hold a value that its later items read: a
 /// declaration of more than one name, or a block that the list merges.
 fn has_items(ast: &Ast<'_>, statement: Stmt, blocks: bool) -> bool {
@@ -2451,10 +2483,39 @@ impl<'a> Visit<'a> for Suspends<'a, '_> {
     }
 }
 
+/// Appends the first `count` statements of `list` to `out`, flattening merged
+/// blocks the same way `flatten_from` does.
+fn flatten_prefix(
+    ast: &Ast<'_>,
+    list: SubRange<Stmt>,
+    count: usize,
+    blocks: bool,
+    out: &mut Vec<Stmt>,
+) {
+    for id in list.iter().take(count) {
+        let statement = ast.get_node_in_sub_range(id);
+        match ast.stmt_data(statement) {
+            StmtData::BlockStatement(block)
+                if blocks && !statements::declares_lexical(ast, block) =>
+            {
+                let body = block.body(ast);
+                flatten_prefix(ast, body, body.len(), blocks, out);
+            }
+            _ => out.push(statement),
+        }
+    }
+}
+
 /// Applies the moves of a scan to the declarations and expression statements
 /// that held the moved values, and returns the list without removed
 /// statements.
-fn rebuild(ast: &mut Ast<'_>, buffers: &mut Buffers) -> SubRange<Stmt> {
+fn rebuild(
+    ast: &mut Ast<'_>,
+    list: SubRange<Stmt>,
+    prefix_end: usize,
+    blocks: bool,
+    buffers: &mut Buffers,
+) -> SubRange<Stmt> {
     let mut start = 0;
     while start < buffers.items.len() {
         let owner = buffers.owners[start];
@@ -2505,5 +2566,147 @@ fn rebuild(ast: &mut Ast<'_>, buffers: &mut Buffers) -> SubRange<Stmt> {
         }
         start = end;
     }
-    ast.add_sub_range(buffers.statements.iter().flatten().copied())
+    if prefix_end == 0 {
+        ast.add_sub_range(buffers.statements.iter().flatten().copied())
+    } else {
+        let mut out = Vec::with_capacity(prefix_end + buffers.statements.len());
+        flatten_prefix(ast, list, prefix_end, blocks, &mut out);
+        out.extend(buffers.statements.iter().flatten().copied());
+        ast.add_sub_range(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::minify_stable;
+    use crate::{CompressOptions, MinifierOptions};
+
+    #[test]
+    fn collapse_detached_callees() {
+        let no_mangle = MinifierOptions {
+            mangle: None,
+            ..MinifierOptions::default()
+        };
+
+        let output = minify_stable("function f(x){const a=x.execute;return a()}", &no_mangle);
+        assert_eq!(output, "function f(x){return(0,x.execute)()}");
+
+        let output = minify_stable("function f(x){const a=x.execute;return a?.()}", &no_mangle);
+        assert_eq!(output, "function f(x){return(0,x.execute)?.()}");
+
+        let output = minify_stable("function f(x){const a=x.execute;return a`hi`}", &no_mangle);
+        assert_eq!(output, "function f(x){return(0,x.execute)`hi`}");
+
+        let output = minify_stable("function f(){const e=eval;return e(\"1\")}", &no_mangle);
+        assert_eq!(output, "function f(){return(0,eval)(\"1\")}");
+
+        let output = minify_stable("function f(x){const a=x?.execute;return a?.()}", &no_mangle);
+        assert_eq!(output, "function f(x){return(0,x?.execute)?.()}");
+
+        let output = minify_stable("function f(x){const a=x?.execute;return a()}", &no_mangle);
+        assert_eq!(output, "function f(x){return(0,x?.execute)()}");
+
+        let output = minify_stable("function f(fn){const a=fn;return a()}", &no_mangle);
+        assert_eq!(output, "function f(fn){return fn()}");
+
+        let output = minify_stable(
+            "function f(x){const a=x.execute;g();return a()}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x){let a=x.execute;return g(),a()}");
+    }
+
+    #[test]
+    fn collapse_factored_assignments() {
+        let no_mangle = MinifierOptions {
+            mangle: None,
+            ..MinifierOptions::default()
+        };
+        let keep_unused = MinifierOptions {
+            compress: Some(CompressOptions {
+                unused: false,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        let keep_fn_names = MinifierOptions {
+            compress: Some(CompressOptions {
+                keep_fn_names: true,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+
+        let output = minify_stable(
+            "function f(x,a,b){var y;if(x)y=a();else y=b();return y}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x,a,b){return x?a():b()}");
+
+        let output = minify_stable(
+            "function f(x,a,b){let y;if(x)y=a();else y=b();return y}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x,a,b){return x?a():b()}");
+
+        let output = minify_stable(
+            "function f(x,z,a,b,c){var y;if(x)y=a();else if(z)y=b();else y=c();return y}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x,z,a,b,c){return x?a():z?b():c()}");
+
+        let output = minify_stable(
+            "function f(x,a,b,c){var z=c(),y;if(x)y=a();else y=b();return y+z}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x,a,b,c){var z=c();return(x?a():b())+z}");
+
+        let output = minify_stable("function f(x,a){var y;if(x)y=a();return y}", &no_mangle);
+        assert_eq!(output, "function f(x,a){var y;return x&&(y=a()),y}");
+
+        let output = minify_stable(
+            "function f(x,a,b){var y;if(x)y=a();else y=b();use(y);return y}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function f(x,a,b){var y;return y=x?a():b(),use(y),y}"
+        );
+
+        let output = minify_stable(
+            "function f(x,a,b){var y;if(x)y=a();else y=b();return()=>y}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x,a,b){var y;return y=x?a():b(),()=>y}");
+
+        let output = minify_stable(
+            "function f(x,a,b){var y;if(x)y+=a();else y+=b();return y}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x,a,b){var y;return y+=x?a():b()}");
+
+        let output = minify_stable(
+            "function f(x,o,p){var y;if(x)y=o.m;else y=p.m;return y()}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x,o,p){return(x?o.m:p.m)()}");
+
+        let output = minify_stable("function f(o){var y;y=o.m;return y()}", &no_mangle);
+        assert_eq!(output, "function f(o){return(0,o.m)()}");
+
+        let output = minify_stable(
+            "function f(){var y;y=undeclared;return typeof y}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(){var y;return typeof(y=undeclared)}");
+
+        let output = minify_stable(
+            "function f(x,a,b){var y;if(x)y=a();else y=b();return y}",
+            &keep_unused,
+        );
+        assert_eq!(output, "function f(x,a,b){var y;return y=x?a():b()}");
+
+        let output = minify_stable("function f(){var y;y=()=>{};return y}", &keep_fn_names);
+        assert_eq!(output, "function f(){var y;return y=()=>{}}");
+    }
 }

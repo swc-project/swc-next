@@ -4,8 +4,9 @@ use swc_next_allocator::Allocator;
 use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
 use swc_next_ecma_parser::Options as ParserOptions;
 
+mod ast_compare;
+
 use crate::{
-    ast_compare,
     cases::Case,
     runner::{Runner, parse_with_options},
     suite::TestResult,

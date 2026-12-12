@@ -1,0 +1,934 @@
+//! Fixed-point analysis for unused declaration removal (`unused`) and constant
+//! inlining (`reduce_vars`).
+//!
+//! Iterates live use counts before traversal so chains of unused declarations
+//! and never-reassigned local constants are eliminated in a single pass.
+//!
+//! ```js
+//! // Before
+//! function f() {
+//!   const a = 1;
+//!   const unused = a + 2;
+//!   return a + 3;
+//! }
+//!
+//! // After
+//! function f() {
+//!   return 4;
+//! }
+//! ```
+
+mod collapse;
+mod dead_code;
+mod declarations;
+mod eval;
+mod inline;
+mod scan;
+mod trim;
+mod unused;
+mod wrappers;
+
+use std::cell::RefCell;
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use swc_next_ecma_ast::{
+    Ast, AstWtf8, BinaryOperator, ExportSpecifier, Expr, IdentifierReference, JsxIdentifier,
+    NodeId, NodeKindData, ScopeId, SymbolId, VariableKind, Visit, VisitWith,
+};
+use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKind};
+
+use self::{
+    declarations::Write,
+    eval::InlinableFn,
+    inline::InlineCandidate,
+    trim::{MovedCalls, PrelimIife, PrelimIifeData, TrimState, merge_trimmed_args},
+    unused::{RemovableKind, UnusedState, dropped_parts, removable_kind},
+    wrappers::WrapperCandidate,
+};
+pub(super) use self::{
+    declarations::{Declarations, Declarator, StatementListInfo, collect_callable},
+    eval::keeps_left,
+    inline::reads_follow,
+    unused::keeps_heritage,
+    wrappers::WrapperBody,
+};
+use super::{
+    inline::{LiveUses, MoveDecisionState, MovedFunctions},
+    order::{Extent, TreeOrder},
+    parameters,
+    value::Value,
+};
+use crate::{CompressOptions, dynamic::DynamicScopes, id_set::IdSet, mangle::Renames};
+
+/// A constant that replaces the reads of an inlined binding.
+#[derive(Clone, Copy)]
+pub(super) enum Constant {
+    Undefined,
+    Null,
+    Boolean(bool),
+    Number(f64),
+    String(AstWtf8),
+}
+
+impl Constant {
+    pub(super) fn value<'a>(self, ast: &Ast<'a>) -> Value<'a> {
+        match self {
+            Self::Undefined => Value::Undefined,
+            Self::Null => Value::Null,
+            Self::Boolean(value) => Value::Boolean(value),
+            Self::Number(value) => Value::Number(value),
+            Self::String(value) => Value::String(ast.get_wtf8(value)),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Reduction {
+    /// The parameters that each function keeps, by function node.
+    pub(super) parameters: FxHashMap<NodeId, parameters::Kept>,
+    /// The arguments that each call keeps after dropping unused trailing pure
+    /// arguments and middle IIFE arguments, by call node.
+    pub(super) trimmed_args: FxHashMap<NodeId, parameters::TrimmedArgs>,
+    /// Direct calls to trivial multi-call local wrapper functions to inline,
+    /// by call node.
+    pub(super) wrapper_calls: FxHashMap<NodeId, WrapperBody>,
+    /// Candidate trivial local wrapper functions collected before reduction.
+    wrapper_candidates: Vec<WrapperCandidate>,
+    /// Lazily populated map from callee reference node to its `CallExpression`
+    /// node, restricted to wrapper candidates' callee uses.
+    wrapper_callee_calls: FxHashMap<NodeId, NodeId>,
+    /// Whether `wrapper_callee_calls` has been populated for the surviving
+    /// wrapper candidates.
+    wrapper_callee_calls_built: bool,
+    /// Bindings whose declarations the traversal removes.
+    pub(super) removed: IdSet<NodeId>,
+    /// Names of the removed function declarations.
+    pub(super) functions: IdSet<NodeId>,
+    /// Lazily computed eligibility of local function declarations for
+    /// `call_constant` / `call_may_become_constant`, by symbol.
+    inlinable_functions: RefCell<FxHashMap<SymbolId, InlinableFn>>,
+    /// Names of the removed class declarations. The traversal keeps their
+    /// heritage.
+    pub(super) classes: IdSet<NodeId>,
+    /// Bindings without uses outside removed code whose initializers can
+    /// have side effects. The traversal replaces their declarators with
+    /// the side effects; see `Compressor::extract_unused`.
+    pub(super) extracted: IdSet<NodeId>,
+    /// Symbols of a kind whose declarations can be removed when they lose
+    /// their uses. The kind does not depend on where the declaration is, so
+    /// moving it does not change how a repeated pass treats its reads.
+    pub(super) removable: IdSet<SymbolId>,
+    /// The constant that replaces each read of an inlined binding.
+    pub(super) inlined: FxHashMap<NodeId, Constant>,
+    /// Keys of `inlined`, tested before hashing during constant evaluation.
+    pub(super) inlined_set: IdSet<NodeId>,
+    /// Removed bindings whose initializers are constants written with reads,
+    /// such as `a + 1` for an inlined `a`, or are in skipped code. The
+    /// traversal removes them before it folds the initializers.
+    pub(super) constant_bindings: IdSet<NodeId>,
+    /// The only read of each binding whose declarator `collapse_vars` can
+    /// move into the read, by binding.
+    pub(super) collapse_reads: FxHashMap<NodeId, NodeId>,
+    /// The two reads of each binding whose declarator `collapse_vars` can
+    /// move into the first read once the traversal removed the second, by
+    /// binding. The second read can be the repeated read in `a ? a : b`,
+    /// which the conditionals rewrite removes; see `booleans::read_branch`.
+    pub(super) collapse_pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
+    /// Uninitialized local `var`/`let` bindings with one live read and only
+    /// plain assignments, whose final assignment and declarator can drop
+    /// together once conditional hoisting merges all writes into one.
+    pub(super) single_writes: super::collapse::SingleWrites,
+    /// Function expressions and arrow functions in initializers of bindings
+    /// that `collapse_vars` can move into a read.
+    pub(super) collapse_functions: Vec<NodeId>,
+    /// Reads in functions and classes that would let `collapse_vars` move
+    /// a value into them if they were not nested. A call that becomes the
+    /// value of its function would leave such a read for a second pass, so
+    /// `inline` keeps the call; see `iife`.
+    pub(super) nested_collapse_reads: IdSet<NodeId>,
+    /// Assignments that the traversal replaces with their right-hand sides.
+    pub(super) dropped_writes: IdSet<NodeId>,
+    /// Reads in the unused values of removed writes, which the traversal
+    /// drops as reads without side effects.
+    pub(super) dropped_reads: IdSet<NodeId>,
+    /// Reads of lexical function bindings that cannot run before initialization.
+    initialized_function_reads: IdSet<NodeId>,
+    /// Bindings with writes that can go away with their declarations.
+    write_only: IdSet<SymbolId>,
+    /// Assignments by target reference, including the receiver of a dead property write.
+    writes: FxHashMap<NodeId, Write>,
+    removed_symbols: IdSet<SymbolId>,
+    /// The names in `Declarations::block_functions`.
+    block_functions: FxHashSet<Vec<u8>>,
+    inlined_symbols: IdSet<SymbolId>,
+    /// Lazy unused-declaration state per symbol, indexed by `SymbolId`.
+    /// Empty before `remove_unused` first runs.
+    unused_states: Vec<UnusedState>,
+    /// Removable declarations that can be removed or extracted, with the
+    /// maximum extent whose references their removal drops. Drained on the
+    /// first `remove_unused` call to initialize `unused_states`.
+    trackable: Vec<(SymbolId, Extent)>,
+    /// The number of uses of each symbol outside removed code, by symbol.
+    /// Empty until a reference is in removed code.
+    live_uses: Vec<u32>,
+    /// Whether each reference is in removed code.
+    removed_references: IdSet<ReferenceId>,
+    /// Number of references in removed code.
+    removed_count: usize,
+    /// Symbols that lost a use since `update_moved` last ran, or `None`
+    /// when any symbol may have lost one.
+    lost_uses: Option<IdSet<SymbolId>>,
+    /// Trackable symbols with no live uses outside their declaration extent
+    /// whose containers are not ready yet (e.g. initializers that may become
+    /// constant, or declarators with side effects kept for `extracted`).
+    pending: Vec<SymbolId>,
+    /// Symbols whose live outside uses reached zero outside `remove_unused`.
+    ready: Vec<SymbolId>,
+    /// Bindings that may be inlined, in tree order.
+    inline_candidates: Vec<InlineCandidate>,
+    /// Symbols in `inline_candidates`.
+    inline_candidate_symbols: IdSet<SymbolId>,
+    /// Resolved reference nodes of symbols in `inline_candidates`, tested in
+    /// `decide_branches` without touching `Semantic`.
+    inline_candidate_reads: IdSet<NodeId>,
+    /// Whether `inline_candidates` is non-empty.
+    has_inline_candidates: bool,
+    /// Reads that an equality comparison with a constant holds, as `a` in
+    /// `a === "b"`, with the operator and the constant. Inlining a constant
+    /// that folds the comparison there costs nothing; see `inline`.
+    compared_reads: FxHashMap<NodeId, (BinaryOperator, Expr)>,
+    /// Whether `compared_reads` has been lazily computed.
+    compared_reads_computed: bool,
+    /// Single-use functions that move to their use.
+    pub(super) moved: MovedFunctions,
+    /// Branches whose tests are constant, by the node of the `if`, `while`,
+    /// or `for` statement, or the conditional or logical expression, with
+    /// whether the traversal keeps the first branch: the consequent, the
+    /// loop body, or the left operand.
+    pub(super) branches: FxHashMap<NodeId, bool>,
+    /// Keys of `branches`, tested before hashing in `always_jumps` and rechecks.
+    branches_set: IdSet<NodeId>,
+    /// Statements that follow a `return`, `throw`, `break`, or `continue`
+    /// in their list, which the traversal removes; see
+    /// `remove_unreachable`.
+    pub(super) unreachable: IdSet<NodeId>,
+    /// Number of decided `if` branches in `branches`; `always_jumps` only
+    /// reads `IfStatement` entries.
+    decided_if_count: usize,
+    /// Number of decided `if` branches when statement lists were last checked for jumps.
+    unreachable_branches: Option<usize>,
+    /// Branches whose tests are not constant yet.
+    pending_branches: Vec<NodeId>,
+    /// Function extents whose trailing parameters were newly inlined, requiring
+    /// branches inside them to be rechecked.
+    recheck_extents: Vec<Extent>,
+    /// The statements and expressions in code that the decided branches
+    /// skip, and the declarators in it.
+    dead: IdSet<NodeId>,
+    /// The number of inlined reads when branches were last decided, plus
+    /// one. Tests read only constants, so they change only with new ones.
+    decided_with: usize,
+}
+
+pub(super) struct Context<'s, 'a> {
+    pub(super) semantic: &'s Semantic<'a>,
+    pub(super) options: &'s CompressOptions,
+    /// Symbols that only local code can see: those declared inside a
+    /// function, and with `top_level`, top-level symbols that are not
+    /// exported.
+    pub(super) in_function: &'s IdSet<SymbolId>,
+    /// Constants of global reads and property chains.
+    pub(super) globals: &'s FxHashMap<NodeId, Constant>,
+    /// Keys of `globals`, tested before hashing during constant evaluation.
+    pub(super) globals_set: &'s IdSet<NodeId>,
+    /// The printed length of each binding's name.
+    pub(super) name_length: &'s dyn Fn(&Ast<'_>, NodeId) -> usize,
+    /// The names that mangling gives.
+    pub(super) renames: &'s Renames,
+    /// Code that the traversal removes regardless of declarations, such as
+    /// the calls that `drop_console` removes.
+    pub(super) removed_code: &'s [NodeId],
+    /// Calls that the traversal replaces with `undefined`.
+    pub(super) dropped_calls: &'s IdSet<NodeId>,
+    /// Scopes that dynamic lookup can see.
+    pub(super) dynamic: &'s DynamicScopes,
+    /// Functions whose own `arguments` object is referenced.
+    pub(super) own_arguments: &'s IdSet<NodeId>,
+    /// The positions of the nodes in the tree, which the analysis compares
+    /// in place of source spans.
+    pub(super) order: &'s TreeOrder,
+    /// Symbols with a use that does not only read them, such as a write.
+    pub(super) not_read_only: &'s IdSet<SymbolId>,
+}
+
+impl Reduction {
+    /// Whether a `let` or `const` named `name` can keep a function in a
+    /// nested block from binding its name in the enclosing function; see
+    /// `Declarations::blocks_function`.
+    pub(super) fn blocks_function(&self, ast: &Ast<'_>, name: AstWtf8) -> bool {
+        !self.block_functions.is_empty()
+            && self.block_functions.contains(ast.get_wtf8(name).as_bytes())
+    }
+
+    pub(super) fn build<'s, 'a>(
+        ast: &mut Ast<'a>,
+        context: &Context<'s, 'a>,
+        declarations: &mut Declarations,
+    ) -> Self {
+        let mut reduction = Self::default();
+        let options = context.options;
+        if !options.unused
+            && !options.reduce_vars
+            && !options.collapse_vars
+            && !options.reduce_funcs
+            && !options.dead_code
+            && !options.inline
+            && !options.side_effects
+            && !options.iife_params
+        {
+            let mut dropped_args = Vec::new();
+            let mut shorthand_values = None;
+            let (kept, undefined) = parameters::trailing_parameters(
+                ast,
+                None,
+                context,
+                &|symbol| !context.semantic.uses(symbol).is_empty(),
+                &|_| false,
+                &mut reduction.trimmed_args,
+                &mut dropped_args,
+                &mut shorthand_values,
+            );
+            reduction.parameters = kept;
+            parameters::apply_undefined(
+                context,
+                undefined,
+                &mut parameters::InlinedOutput {
+                    values: &mut reduction.inlined,
+                    nodes: &mut reduction.inlined_set,
+                    recheck_extents: None,
+                },
+            );
+            return reduction;
+        }
+        reduction.block_functions = declarations.block_functions.clone();
+        if options.reduce_funcs {
+            reduction.moved = MovedFunctions::collect(ast, context, declarations);
+            reduction.update_moved(ast, context, declarations);
+        }
+        if options.unused {
+            let check_write_only = !options.keep_fn_names
+                && !options.keep_class_names
+                && !declarations.writes.is_empty();
+            let mut var_statements = IdSet::default();
+            for entry in context.semantic.iter_symbols() {
+                let Some(kind) = removable_kind(ast, context, declarations, entry.id, entry.symbol)
+                else {
+                    continue;
+                };
+                reduction.removable.insert(entry.id);
+                match kind {
+                    RemovableKind::Trackable { extent } => {
+                        reduction.trackable.push((entry.id, extent));
+                    }
+                    RemovableKind::TrackableVar {
+                        declaration,
+                        declarator,
+                    } => {
+                        reduction.trackable.push((entry.id, declarator.extent));
+                        if check_write_only && declarator.kind == VariableKind::Var {
+                            var_statements.insert(entry.id);
+                        }
+                        if options.reduce_vars {
+                            reduction.try_push_inline_candidate(
+                                ast,
+                                context,
+                                declarations,
+                                entry.id,
+                                declaration,
+                                declarator,
+                            );
+                        }
+                    }
+                    RemovableKind::LoopHead => {}
+                }
+            }
+            if check_write_only {
+                reduction.collect_write_only(context, &var_statements, &declarations.writes);
+            }
+            if options.pristine_globals && !declarations.property_writes.is_empty() {
+                reduction.collect_property_writes(ast, context, declarations);
+            }
+            if options.reduce_vars {
+                reduction.finish_inline_candidates(context);
+            }
+        } else if options.reduce_vars {
+            reduction.collect_inline_candidates(ast, context, declarations);
+        }
+        // The reads in removed code are not uses. The references are found
+        // in the nodes, because a generated call can have the span of other
+        // code.
+        let mut ready = Vec::new();
+        for &node in context.removed_code {
+            let mut finder = References {
+                ast,
+                semantic: context.semantic,
+                found: Vec::new(),
+            };
+            match ast.kind_data(node) {
+                NodeKindData::IdentifierReference(read) => read.visit_with(&mut finder),
+                NodeKindData::CallExpression(call) => call.visit_with(&mut finder),
+                NodeKindData::ChainExpression(chain) => chain.visit_with(&mut finder),
+                _ => {}
+            }
+            for id in finder.found {
+                reduction.remove_reference(context, id, &mut ready);
+            }
+        }
+        // The traversal keeps only the arguments of unused annotated calls.
+        if options.side_effects {
+            for &call in &declarations.unused_calls {
+                let mut finder = References {
+                    ast,
+                    semantic: context.semantic,
+                    found: Vec::new(),
+                };
+                let mut reads = Vec::new();
+                let pure = |node| reduction.pure_local_read(ast, context, node);
+                dropped_parts(ast, call, context.options, &mut finder, &pure, &mut reads);
+                for read in reads {
+                    reduction.dropped_reads.insert(read);
+                }
+                for id in finder.found {
+                    reduction.remove_reference(context, id, &mut ready);
+                }
+            }
+        }
+        reduction.ready = ready;
+        reduction.reduce(ast, context, declarations);
+        if options.inline {
+            reduction.collect_wrapper_candidates(ast, context, declarations);
+        }
+        let mut trim_state = options.side_effects.then(|| TrimState::new(declarations));
+        // Inline trivial multi-call local wrappers and drop unused pure
+        // arguments before deciding single-use moves so newly unused or
+        // single-use declarations are handled in the same pass.
+        let mut shorthand_values: Option<IdSet<NodeId>> = None;
+        let mut move_state: Option<Box<MoveDecisionState<'s>>> = None;
+        let (mut prelim_trimmed, mut prelim_iife) = loop {
+            let before = reduction.removed_count;
+            let inlined_wrappers = options.inline
+                && !reduction.wrapper_candidates.is_empty()
+                && reduction.inline_wrappers(ast, context, declarations);
+            let mut dropped_args = Vec::new();
+            let mut iife_result = PrelimIife::None;
+            if options.iife_params && !declarations.iife_calls.is_empty() {
+                let mut iife_trimmed = FxHashMap::default();
+                let (kept, undefined) = parameters::trailing_parameters(
+                    ast,
+                    Some(parameters::Calls {
+                        iife: &declarations.iife_calls,
+                        symbols: &declarations.param_symbols,
+                        moved: &[],
+                        moved_symbols: &[],
+                    }),
+                    context,
+                    &|symbol| reduction.is_used(context.semantic, symbol),
+                    &|expr| reduction.expr_is_pure(ast, context, expr),
+                    &mut iife_trimmed,
+                    &mut dropped_args,
+                    &mut shorthand_values,
+                );
+                if options.keep_fargs {
+                    iife_result =
+                        if kept.is_empty() && undefined.is_empty() && iife_trimmed.is_empty() {
+                            PrelimIife::Empty
+                        } else {
+                            PrelimIife::NonEmpty(Box::new(PrelimIifeData {
+                                kept,
+                                undefined,
+                                trimmed_args: iife_trimmed,
+                            }))
+                        };
+                }
+            }
+            let mut call_trimmed = FxHashMap::default();
+            if let Some(state) = trim_state.as_mut() {
+                reduction.trim_call_arguments(
+                    ast,
+                    context,
+                    declarations,
+                    state,
+                    &MovedCalls::default(),
+                    &mut call_trimmed,
+                    &mut dropped_args,
+                );
+            }
+            if !dropped_args.is_empty() {
+                reduction.remove_dropped_arg_references(ast, context, &dropped_args);
+            }
+            if !inlined_wrappers && reduction.removed_count == before {
+                break (options.side_effects.then_some(call_trimmed), iife_result);
+            }
+            reduction.reduce(ast, context, declarations);
+        };
+        if options.reduce_funcs {
+            reduction.decide_moves(ast, context, &mut move_state);
+        }
+        let mut moved_calls = reduction.collect_moved_calls(ast, context, declarations);
+        // A parameter that receives no argument reads `undefined`, which can
+        // make a test constant, and dropping pure arguments can remove
+        // references. The moves that the parameters depend on stay, so the
+        // reductions continue from the moves decided so far.
+        loop {
+            let inlined = reduction.inlined.len();
+            let removed_before = reduction.removed_count;
+            let mut trimmed_args = FxHashMap::default();
+            let mut dropped_args = Vec::new();
+            reduction.parameters = match std::mem::replace(&mut prelim_iife, PrelimIife::None) {
+                PrelimIife::Empty if moved_calls.calls.is_empty() => FxHashMap::default(),
+                PrelimIife::Empty => reduction.apply_prelim_iife(
+                    ast,
+                    context,
+                    None,
+                    &moved_calls,
+                    &mut trimmed_args,
+                    &mut dropped_args,
+                    &mut shorthand_values,
+                ),
+                PrelimIife::NonEmpty(boxed) => reduction.apply_prelim_iife(
+                    ast,
+                    context,
+                    Some(*boxed),
+                    &moved_calls,
+                    &mut trimmed_args,
+                    &mut dropped_args,
+                    &mut shorthand_values,
+                ),
+                PrelimIife::None => reduction.trailing_parameters(
+                    ast,
+                    context,
+                    declarations,
+                    &moved_calls,
+                    &mut trimmed_args,
+                    &mut dropped_args,
+                    &mut shorthand_values,
+                ),
+            };
+            let cached_prelim = prelim_trimmed.take();
+            if let Some(state) = trim_state.as_mut() {
+                if let Some(prelim) = cached_prelim.filter(|_| reduction.inlined.len() == inlined) {
+                    merge_trimmed_args(&mut trimmed_args, prelim);
+                    reduction.trim_moved_calls(
+                        ast,
+                        context,
+                        &moved_calls,
+                        &mut trimmed_args,
+                        &mut dropped_args,
+                    );
+                } else {
+                    reduction.trim_call_arguments(
+                        ast,
+                        context,
+                        declarations,
+                        state,
+                        &moved_calls,
+                        &mut trimmed_args,
+                        &mut dropped_args,
+                    );
+                }
+            }
+            reduction.trimmed_args = trimmed_args;
+            if !dropped_args.is_empty() {
+                reduction.remove_dropped_arg_references(ast, context, &dropped_args);
+            }
+            let new_inlined = reduction.inlined.len() > inlined;
+            let new_removed = reduction.removed_count > removed_before;
+            if !new_removed && (!options.dead_code || !new_inlined) {
+                break;
+            }
+            let removed = reduction.removed_count;
+            reduction.reduce(ast, context, declarations);
+            let moved_applied = options.reduce_funcs
+                && (reduction.removed_count != removed || new_removed)
+                && reduction.decide_moves(ast, context, &mut move_state);
+            if !moved_applied {
+                if new_removed || reduction.removed_count != removed {
+                    // Recompute final parameter/argument trimming with updated
+                    // live uses if `reduce()` removed more code.
+                    let mut trimmed_args = FxHashMap::default();
+                    let mut dropped_args = Vec::new();
+                    reduction.parameters = reduction.trailing_parameters(
+                        ast,
+                        context,
+                        declarations,
+                        &moved_calls,
+                        &mut trimmed_args,
+                        &mut dropped_args,
+                        &mut shorthand_values,
+                    );
+                    if let Some(state) = trim_state.as_mut() {
+                        reduction.trim_call_arguments(
+                            ast,
+                            context,
+                            declarations,
+                            state,
+                            &moved_calls,
+                            &mut trimmed_args,
+                            &mut dropped_args,
+                        );
+                    }
+                    reduction.trimmed_args = trimmed_args;
+                    if !dropped_args.is_empty() {
+                        reduction.remove_dropped_arg_references(ast, context, &dropped_args);
+                    }
+                }
+                break;
+            }
+            moved_calls = reduction.collect_moved_calls(ast, context, declarations);
+        }
+        let semantic = context.semantic;
+        for symbol in reduction.removed_symbols.iter() {
+            let info = semantic.symbol(symbol);
+            let declaration = semantic.declaration(info.declaration);
+            reduction.removed.insert(declaration.node);
+            if info.flags.contains(SymbolFlags::FUNCTION) {
+                reduction.functions.insert(declaration.node);
+            } else if info.flags.contains(SymbolFlags::CLASS)
+                && declarations.has_class(symbol, declaration.node)
+            {
+                reduction.classes.insert(declaration.node);
+            } else if let Some((_, true)) = reduction.container(ast, context, declarations, symbol)
+            {
+                reduction.constant_bindings.insert(declaration.node);
+            }
+        }
+        // The remaining candidates have initializers with side effects.
+        for &symbol in &reduction.pending {
+            let declaration = semantic.declaration(semantic.symbol(symbol).declaration);
+            if declarations.statement(symbol, declaration.node).is_some()
+                && !reduction.is_used(semantic, symbol)
+            {
+                reduction.extracted.insert(declaration.node);
+            }
+        }
+        // `collapse_vars` reads are collected by `collect_collapse_read` and
+        // `collect_single_read_writes` in the symbol scan that follows.
+        reduction
+    }
+
+    /// Removes unused declarations, decides branches and moves, and
+    /// inlines constants, until none of them finds more.
+    fn reduce(
+        &mut self,
+        ast: &mut Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &mut Declarations,
+    ) {
+        let options = context.options;
+        // Removing code can remove the writes that keep a binding from being
+        // inlined, and inlining can make an initializer or a test constant.
+        // Within one round, an initializer reads only bindings inlined before
+        // it.
+        let mut removed_references = usize::MAX;
+        loop {
+            // A kept branch can move `var` declarations to the top level,
+            // where they can be inlined.
+            let joined = options.dead_code && self.decide_branches(ast, context, declarations);
+            // A decided branch can always jump.
+            if options.dead_code {
+                let mut ready = std::mem::take(&mut self.ready);
+                self.remove_unreachable(ast, context, declarations, &mut ready);
+                self.ready = ready;
+            }
+            if options.unused {
+                self.remove_unused(ast, context, declarations);
+            }
+            // Removed code can leave a function with one use.
+            if options.reduce_funcs {
+                self.update_moved(ast, context, declarations);
+            }
+            if !options.reduce_vars || self.removed_count == removed_references && !joined {
+                break;
+            }
+            removed_references = self.removed_count;
+            if !self.inline(ast, context, declarations) {
+                break;
+            }
+        }
+    }
+
+    /// Decides which candidate functions move. A repeated decision applies
+    /// only when every function that moved still moves, because
+    /// reductions depend on those moves. Returns whether it applies.
+    fn decide_moves<'s, 'a>(
+        &mut self,
+        ast: &Ast<'a>,
+        context: &Context<'s, 'a>,
+        state: &mut Option<Box<MoveDecisionState<'s>>>,
+    ) -> bool {
+        if state.is_none() && !self.moved.has_candidates() {
+            return true;
+        }
+        let mut moved = std::mem::take(&mut self.moved);
+        let applied = moved.decide(
+            ast,
+            context,
+            &|symbol| {
+                self.removed_symbols.contains(symbol)
+                    || self.inlined_symbols.contains(symbol)
+                    // A function expression loses an unused name.
+                    || context.options.unused
+                        && !context.options.keep_fn_names
+                        && context
+                            .semantic
+                            .symbol(symbol)
+                            .flags
+                            .contains(SymbolFlags::FUNCTION_EXPRESSION)
+                        && context.semantic.uses(symbol).is_empty()
+            },
+            &|id| {
+                self.is_removed(id)
+                    || self
+                        .inlined_set
+                        .contains(context.semantic.reference(id).node)
+            },
+            state,
+        );
+        self.moved = moved;
+        applied
+    }
+
+    /// Adds the functions that removed code leaves with one use as
+    /// candidates to move.
+    fn update_moved(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
+        let mut moved = std::mem::take(&mut self.moved);
+        moved.update(
+            ast,
+            context,
+            declarations,
+            &|symbol| {
+                let mut uses = self.live_uses(context.semantic, symbol);
+                match (uses.next(), uses.next()) {
+                    (None, _) => LiveUses::None,
+                    (Some(id), None) => LiveUses::One(id),
+                    _ => LiveUses::Many,
+                }
+            },
+            &|symbol| {
+                self.lost_uses
+                    .as_ref()
+                    .is_none_or(|lost| lost.contains(symbol))
+            },
+        );
+        self.moved = moved;
+        match &mut self.lost_uses {
+            Some(lost) => lost.clear(),
+            None => self.lost_uses = Some(IdSet::default()),
+        }
+    }
+
+    pub(super) fn is_removed(&self, id: ReferenceId) -> bool {
+        self.removed_references.contains(id)
+    }
+
+    /// Whether `symbol` has uses outside removed code.
+    #[inline]
+    pub(super) fn is_used(&self, semantic: &Semantic<'_>, symbol: SymbolId) -> bool {
+        let used = match self.live_uses.get(symbol.index()) {
+            Some(&live) => live != 0,
+            None => !semantic.uses(symbol).is_empty(),
+        };
+        debug_assert_eq!(used, self.live_uses(semantic, symbol).next().is_some());
+        used
+    }
+
+    /// The uses of `symbol` outside removed code.
+    pub(super) fn live_uses<'s>(
+        &'s self,
+        semantic: &'s Semantic<'_>,
+        symbol: SymbolId,
+    ) -> impl Iterator<Item = ReferenceId> + 's {
+        semantic
+            .uses(symbol)
+            .iter()
+            .copied()
+            .filter(move |id| !self.is_removed(*id))
+    }
+}
+
+/// Finds the references in a subtree.
+pub(super) struct References<'a, 'b> {
+    pub(super) ast: &'b Ast<'a>,
+    pub(super) semantic: &'b Semantic<'a>,
+    pub(super) found: Vec<ReferenceId>,
+}
+
+impl<'a> Visit<'a> for References<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    #[inline]
+    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
+        if let Some(id) = self.semantic.reference_of(node.node_id()) {
+            self.found.push(id);
+        }
+    }
+
+    #[inline]
+    fn visit_jsx_identifier(&mut self, node: JsxIdentifier) {
+        if let Some(id) = self.semantic.reference_of(node.node_id()) {
+            self.found.push(id);
+        }
+    }
+
+    #[inline]
+    fn visit_export_specifier(&mut self, node: ExportSpecifier) {
+        if let Some(local) = node.local(self.ast).as_identifier_name(self.ast)
+            && let Some(id) = self.semantic.reference_of(local.node_id())
+        {
+            self.found.push(id);
+        }
+    }
+}
+
+/// Whether `scope` is in a function, a class, or a class static block that
+/// is nested in `declared`.
+pub(super) fn in_nested_code(semantic: &Semantic<'_>, scope: ScopeId, declared: ScopeId) -> bool {
+    let mut ancestor = Some(scope);
+    while let Some(id) = ancestor {
+        if id == declared {
+            return false;
+        }
+        let scope = semantic.scope(id);
+        if matches!(
+            scope.kind,
+            ScopeKind::Function | ScopeKind::Class | ScopeKind::StaticBlock
+        ) {
+            return true;
+        }
+        ancestor = scope.parent;
+    }
+    false
+}
+
+/// Approximate printed length of a constant, or `None` for a BigInt.
+pub(super) fn cost(value: Value<'_>, booleans: bool) -> Option<usize> {
+    Some(match value {
+        Value::Undefined => "void 0".len(),
+        Value::Null => "null".len(),
+        Value::Boolean(_) if booleans => "!0".len(),
+        Value::Boolean(value) => if value { "true" } else { "false" }.len(),
+        Value::Number(value) if value.is_nan() => "0/0".len(),
+        Value::Number(value) if value.is_infinite() => usize::from(value < 0.0) + "1/0".len(),
+        Value::Number(value) => {
+            usize::from(value.is_sign_negative())
+                + zmij_ecma::Buffer::new().format_finite(value.abs()).len()
+        }
+        // Quotes; escapes are not counted.
+        Value::String(value) => value.len() + 2,
+        Value::BigInt => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use swc_next_allocator::Allocator;
+    use swc_next_ecma_ast::{Lang, SourceType};
+    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+    use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options, Parser};
+
+    use crate::{CompressOptions, Minifier, MinifierOptions};
+
+    fn compress_script(source: &str, options: &CompressOptions) -> String {
+        let run = |input: &str| {
+            let allocator = Allocator::new();
+            let parsed = Parser::init(
+                &allocator,
+                input,
+                Options {
+                    source_type: SourceType::Script,
+                    lang: Lang::Js,
+                    preserve_parens: false,
+                    comments: CommentMode::Annotations,
+                    ..Options::default()
+                },
+                NoTokenParserConfig,
+            )
+            .parse();
+            let mut ast = parsed.ast;
+            Minifier::minify(
+                &mut ast,
+                MinifierOptions {
+                    compress: Some(options.clone()),
+                    mangle: None,
+                },
+            );
+            generate(
+                &ast,
+                GeneratorOptions {
+                    minify: true,
+                    comments: false,
+                    ..GeneratorOptions::default()
+                },
+            )
+            .code
+        };
+        let output = run(source);
+        assert_eq!(run(&output), output);
+        output
+    }
+
+    #[test]
+    fn dropped_parts_soundness() {
+        let keep_classes = CompressOptions {
+            keep_class_names: true,
+            ..CompressOptions::default()
+        };
+
+        let input = "function outer(log, get) { var x = get(); var u = { a: x, b: x, MyClass: class { static { log(this.name); } } }; }";
+        let kept_obj = compress_script(input, &keep_classes);
+        assert!(kept_obj.contains("var x=get()") && kept_obj.contains("a:x,b:x"));
+    }
+
+    #[test]
+    fn unreachable_annex_b_and_globals() {
+        let defaults = CompressOptions::default();
+
+        let input = "function f() { L: { { function g() { return 1; } } break L; let g; } return typeof g; }";
+        let annex_b = compress_script(input, &defaults);
+        assert!(annex_b.contains("let g"));
+
+        let input = "function f(log) { const O = globalThis.Object; Reflect.defineProperty(O, 'x', { get() { log.push('g'); return 1; } }); const a = (log.push('a'), 2); Object.x; return a; }";
+        let escaped_object = compress_script(input, &defaults);
+        assert!(escaped_object.contains("a=(log.push(\"a\"),2)"));
+    }
+
+    #[test]
+    fn option_gating_and_function_body_scope() {
+        let defaults = CompressOptions::default();
+        let no_reduce_funcs = CompressOptions {
+            reduce_funcs: false,
+            ..CompressOptions::default()
+        };
+
+        let input = "function o() { function id(a) { return a; } return [id(1), id(2)]; }";
+        let wrapper = compress_script(input, &no_reduce_funcs);
+        assert_eq!(wrapper, "function o(){return[1,2]}");
+
+        let input = "function o(x) { function f(a) { return a; } return [f(x, 123), f(x, 456)]; }";
+        let trimmed = compress_script(input, &no_reduce_funcs);
+        assert!(!trimmed.contains("123") && !trimmed.contains("456"));
+
+        let input = "function outer(x = 1) { function unused() {} return x; }";
+        let default_param_unused = compress_script(input, &defaults);
+        assert_eq!(default_param_unused, "function outer(x=1){return x}");
+    }
+}

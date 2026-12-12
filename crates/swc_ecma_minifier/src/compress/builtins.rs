@@ -1,12 +1,13 @@
 //! Simplifies calls and `new` expressions on standard global constructors
-//! (`pristine_globals`).
+//! (`pristine_globals`) and folds constant builtin calls (`evaluate`).
 //!
 //! Drops redundant `new` on `Object`, `Array`, `Function`, `Error` subclasses,
-//! and `RegExp` (with string arguments); replaces empty or safe `Array(...)`
-//! calls with array literals and empty `Object()` calls with `{}`; shortens
-//! `Boolean(...)`, `Number(...)`, and `String(...)` conversions when safe;
-//! omits zero-length arguments on standard typed array constructors; and
-//! unwraps `Object(expr)(...)` indirect calls.
+//! and `RegExp`; replaces empty or safe `Array(...)` calls with array literals
+//! and empty `Object()` calls with `{}`; shortens `Boolean(...)`, `Number(...)`,
+//! and `String(...)` conversions; omits zero-length arguments on typed array
+//! constructors; unwraps `Object(expr)(...)` indirect calls; and folds constant
+//! `RegExp` calls, global numeric functions (`isNaN`, `isFinite`, `parseInt`,
+//! `parseFloat`), and ES2015+ `Number.*` static methods.
 //!
 //! ```js
 //! // Before
@@ -36,7 +37,7 @@ use super::{
     calls, dead_code, quoted_length,
     types::{PrimitiveType, primitive_type},
     unbound_value,
-    value::{self, Value, skip_parentheses},
+    value::{self, Value, has_spread, skip_parentheses},
 };
 
 /// The index of `Object` in [`constructor_index`].
@@ -382,46 +383,6 @@ impl Compressor {
             "parseFloat" => self.fold_parse_float(ast, span, arguments),
             _ => None,
         }
-    }
-
-    /// Simplifies a call expression involving unshadowed global constructors:
-    /// - replaces `Array()` / `Array(0)` / safe `Array(...)` with an array literal,
-    /// - replaces `Object()` / `Object(null)` / `Object(void 0)` with `{}`,
-    /// - shortens `Boolean(...)`, `Number(...)`, and `String(...)` calls,
-    /// - unwraps `Object(expr)(...)` into `(0, expr)(...)` (or `expr(...)`).
-    pub(super) fn compress_builtin_call(
-        &mut self,
-        ast: &mut Ast<'_>,
-        node: Expr,
-        call: CallExpression,
-        context: Context,
-    ) -> Option<Expr> {
-        if call.optional(ast) {
-            return None;
-        }
-        let callee = call.callee(ast);
-        let inner = skip_parentheses(ast, callee);
-        match ast.expr_data(inner) {
-            ExprData::IdentifierReference(ident) => {
-                if ident.name(ast).len() < 5
-                    || !self.candidates.constructors.contains(inner.node_id())
-                    || call.type_arguments(ast).is_some()
-                {
-                    return None;
-                }
-                return self.compress_builtin_ident_call(ast, node, call, ident, context);
-            }
-            ExprData::MemberExpression(member) => {
-                if !member.optional(ast) {
-                    return self.compress_member_call(ast, node, call, member);
-                }
-                return None;
-            }
-            ExprData::CallExpression(_) => {}
-            _ => return None,
-        }
-        self.unwrap_object_call(ast, call, callee, inner);
-        None
     }
 
     /// Unwraps `Object(expr)(...)` indirect calls into `(0, expr)(...)` (or
@@ -1243,12 +1204,7 @@ pub(super) fn array_literal(
             }
         }
         _ => {
-            if arguments.iter().any(|id| {
-                matches!(
-                    ast.argument_data(ast.get_node_in_sub_range(id)),
-                    ArgumentData::SpreadElement(_)
-                )
-            }) {
+            if has_spread(ast, arguments) {
                 return None;
             }
             let elements: Vec<_> = arguments
@@ -1393,50 +1349,21 @@ fn parse_float_str(text: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use swc_next_allocator::Allocator;
     use swc_next_ecma_ast::SourceType;
-    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
-    use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 
-    use crate::{CompressOptions, Minifier, MinifierOptions};
+    use super::super::tests::{minify_compress_once, minify_compress_source};
+    use crate::CompressOptions;
 
     fn minify_with(source: &str, source_type: SourceType, compress: CompressOptions) -> String {
-        let allocator = Allocator::new();
-        let parser_options = ParserOptions {
-            source_type,
-            ..ParserOptions::default()
-        };
-        let result = Parser::init(&allocator, source, parser_options, NoTokenParserConfig).parse();
-        assert!(result.diagnostics.is_empty());
-        let mut ast = result.ast;
-        let options = MinifierOptions {
-            compress: Some(compress),
-            mangle: None,
-        };
-        Minifier::minify(&mut ast, options);
-        let options = GeneratorOptions {
-            minify: true,
-            ..GeneratorOptions::default()
-        };
-        generate(&ast, options).code
+        minify_compress_once(source, source_type, compress, false)
     }
 
     fn minify(source: &str) -> String {
-        let output = minify_with(source, SourceType::Module, CompressOptions::default());
-        assert_eq!(
-            minify_with(&output, SourceType::Module, CompressOptions::default()),
-            output
-        );
-        output
+        minify_compress_source(source, SourceType::Module, CompressOptions::default())
     }
 
     fn minify_script(source: &str) -> String {
-        let output = minify_with(source, SourceType::Script, CompressOptions::default());
-        assert_eq!(
-            minify_with(&output, SourceType::Script, CompressOptions::default()),
-            output
-        );
-        output
+        minify_compress_source(source, SourceType::Script, CompressOptions::default())
     }
 
     fn no_pristine() -> CompressOptions {

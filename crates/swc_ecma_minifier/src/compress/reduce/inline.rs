@@ -1,0 +1,443 @@
+//! Constant binding inlining (`reduce_vars`) during reduction.
+//!
+//! Tracks never-reassigned local bindings with constant initializers and
+//! plans profitable substitutions at their reads.
+//!
+//! ```js
+//! // Before
+//! function f(x) {
+//!   const offset = 1;
+//!   return x + offset;
+//! }
+//!
+//! // After
+//! function f(x) {
+//!   return x + 1;
+//! }
+//! ```
+
+use swc_next_ecma_ast::{
+    Ast, BinaryOperator, Expr, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId,
+    VariableDeclarator, VariableKind,
+};
+use swc_next_ecma_semantic::{Declaration, NameResolution, ReferenceId, SymbolFlags};
+
+use super::{
+    Constant, Context, Declarations, Declarator, Reduction, cost, eval::Eval, unused::Container,
+};
+use crate::{
+    compress::{
+        inline::MovedFunctions,
+        order::Extent,
+        value::{Value, skip_parentheses},
+    },
+    id_set::IdSet,
+};
+
+/// A binding declared once, with an initializer that runs before every
+/// statement that follows it.
+#[derive(Clone, Copy)]
+pub(super) struct InlineCandidate {
+    /// The `var` declaration that holds the declarator, which must be in
+    /// `Declarations::top_level`.
+    holder: Option<NodeId>,
+    declarator: VariableDeclarator,
+    extent: Extent,
+    symbol: SymbolId,
+    binding: NodeId,
+    scope: ScopeId,
+    init: Expr,
+}
+
+impl Reduction {
+    /// Collects the bindings declared once by a declarator that runs before
+    /// every statement that follows it.
+    pub(super) fn collect_inline_candidates(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
+        let semantic = context.semantic;
+        for entry in semantic.iter_symbols() {
+            let flags = entry.symbol.flags;
+            if !flags.intersects(
+                SymbolFlags::FUNCTION_SCOPED_VAR
+                    | SymbolFlags::BLOCK_SCOPED_VAR
+                    | SymbolFlags::CONST_VAR,
+            ) || flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+                || !context.in_function.contains(entry.id)
+                || semantic.uses(entry.id).is_empty()
+            {
+                continue;
+            }
+            let mut iter = semantic.declarations(entry.id);
+            let (Some(declaration), None) = (iter.next(), iter.next()) else {
+                continue;
+            };
+            let Some(declarator) = declarations.statement(entry.id, declaration.node) else {
+                continue;
+            };
+            self.try_push_inline_candidate(
+                ast,
+                context,
+                declarations,
+                entry.id,
+                declaration,
+                declarator,
+            );
+        }
+        self.finish_inline_candidates(context);
+    }
+
+    pub(super) fn try_push_inline_candidate(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        symbol: SymbolId,
+        declaration: Declaration,
+        declarator: Declarator,
+    ) {
+        let Some(init) = declarator.init else {
+            return;
+        };
+        let semantic = context.semantic;
+        let name = semantic.symbol(symbol).name;
+        // `arguments` can also name the arguments object, and a value
+        // in place of `__proto__` in `{ __proto__ }` sets the prototype.
+        if semantic.uses(symbol).is_empty()
+            || matches!(ast.get_wtf8(name).as_bytes(), b"arguments" | b"__proto__")
+        {
+            return;
+        }
+        // A `var` declaration can join the top level when a branch is
+        // decided.
+        let holder = declarator.holder.node_id();
+        let (dominates, var_holder) = match declarator.kind {
+            VariableKind::Var => (declarations.joinable(holder), Some(holder)),
+            // A `case` can jump past the declaration.
+            VariableKind::Let | VariableKind::Const => {
+                let scope = semantic.scope(declaration.scope);
+                (
+                    ast.node_kind(scope.node) != NodeKind::SwitchStatement
+                        && !declarations.blocks_function(ast, name),
+                    None,
+                )
+            }
+            _ => (false, None),
+        };
+        if dominates && self.may_become_constant_init(ast, context, declarations, init) {
+            self.inline_candidate_symbols.insert(symbol);
+            self.inline_candidates.push(InlineCandidate {
+                holder: var_holder,
+                declarator: declarator.node,
+                extent: declarator.extent,
+                symbol,
+                binding: declaration.node,
+                scope: declaration.scope,
+                init,
+            });
+        }
+    }
+
+    pub(super) fn finish_inline_candidates(&mut self, context: &Context<'_, '_>) {
+        // An initializer can read a binding inlined before it.
+        self.inline_candidates
+            .sort_unstable_by_key(|candidate| candidate.extent.start);
+        self.has_inline_candidates = !self.inline_candidates.is_empty();
+        if context.options.dead_code && self.has_inline_candidates {
+            let semantic = context.semantic;
+            for candidate in &self.inline_candidates {
+                let symbol = candidate.symbol;
+                for &use_id in semantic.uses(symbol) {
+                    let reference = semantic.reference(use_id);
+                    if reference.resolution() == NameResolution::Resolved(symbol) {
+                        self.inline_candidate_reads.insert(reference.node);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Lazily finds equality comparisons between remaining inline candidates
+    /// and constant expressions.
+    fn collect_compared_reads<'a>(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        remaining: impl Iterator<Item = &'a InlineCandidate>,
+    ) {
+        self.compared_reads_computed = true;
+        let semantic = context.semantic;
+        let mut candidate_reads = IdSet::default();
+        let mut any_reads = false;
+        for candidate in remaining {
+            let symbol = candidate.symbol;
+            if self.removed_symbols.contains(symbol) || self.inlined_symbols.contains(symbol) {
+                continue;
+            }
+            for &use_id in semantic.uses(symbol) {
+                if self.is_removed(use_id) {
+                    continue;
+                }
+                let reference = semantic.reference(use_id);
+                if reference.resolution() == NameResolution::Resolved(symbol) {
+                    candidate_reads.insert(reference.node);
+                    any_reads = true;
+                }
+            }
+        }
+        if !any_reads {
+            return;
+        }
+        for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
+            if kind != NodeKind::BinaryExpression {
+                continue;
+            }
+            let NodeKindData::BinaryExpression(binary) = ast.kind_data(NodeId::from_usize(index))
+            else {
+                unreachable!();
+            };
+            let operator = binary.operator(ast);
+            if !matches!(
+                operator,
+                BinaryOperator::Equal
+                    | BinaryOperator::NotEqual
+                    | BinaryOperator::StrictEqual
+                    | BinaryOperator::StrictNotEqual
+            ) {
+                continue;
+            }
+            let left_raw = binary.left(ast);
+            let right_raw = binary.right(ast);
+            let left_id = left_raw.node_id();
+            let right_id = right_raw.node_id();
+            let left_may = candidate_reads.contains(left_id)
+                || ast.node_kind(left_id) == NodeKind::ParenthesizedExpression;
+            let right_may = candidate_reads.contains(right_id)
+                || ast.node_kind(right_id) == NodeKind::ParenthesizedExpression;
+            if !left_may && !right_may {
+                continue;
+            }
+            let (left, right) = (
+                skip_parentheses(ast, left_raw),
+                skip_parentheses(ast, right_raw),
+            );
+            for (read, other) in [(left, right), (right, left)] {
+                let read_id = read.node_id();
+                if candidate_reads.contains(read_id)
+                    && self.constant(ast, context, declarations, other).is_some()
+                {
+                    self.compared_reads.insert(read_id, (operator, other));
+                }
+            }
+        }
+    }
+
+    /// Inlines bindings that hold a constant for every read outside removed
+    /// code. Returns whether a binding was inlined.
+    pub(super) fn inline(
+        &mut self,
+        ast: &mut Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) -> bool {
+        let semantic = context.semantic;
+        let mut changed = false;
+        let mut uses = Vec::new();
+        let mut candidates = std::mem::take(&mut self.inline_candidates);
+        let mut write = 0;
+        for read in 0..candidates.len() {
+            let candidate = candidates[read];
+            let InlineCandidate {
+                holder,
+                declarator,
+                extent,
+                symbol,
+                binding,
+                scope,
+                init,
+            } = candidate;
+            if self.removed_symbols.contains(symbol) || self.inlined_symbols.contains(symbol) {
+                continue;
+            }
+            if holder.is_some_and(|holder| !declarations.top_level.contains(holder)) {
+                candidates[write] = candidate;
+                write += 1;
+                continue;
+            }
+            // Cheap checks first: most initializers are not constant.
+            let value = match self.eval::<true, true>(ast, context, declarations, init) {
+                Eval::Constant(value) => value,
+                Eval::Pending => {
+                    candidates[write] = candidate;
+                    write += 1;
+                    continue;
+                }
+                Eval::Never => continue,
+            };
+            let Some(cost) = cost(value, context.options.booleans) else {
+                continue;
+            };
+            let live: &[ReferenceId] = if self.removed_count == 0 {
+                semantic.uses(symbol)
+            } else {
+                uses.clear();
+                uses.extend(self.live_uses(semantic, symbol));
+                &uses
+            };
+            if live.is_empty() {
+                continue;
+            }
+            if !live
+                .iter()
+                .all(|&id| semantic.reference(id).flags.is_read_only())
+            {
+                candidates[write] = candidate;
+                write += 1;
+                continue;
+            }
+            let name = (context.name_length)(ast, binding);
+            // The declarator `a=value,` is removed.
+            let limit = live.len() * name + name + cost + 2;
+            if live.len().saturating_mul(cost) > limit {
+                if !context.options.evaluate
+                    || !reads_follow(ast, context, &self.moved, live, symbol, scope, extent)
+                {
+                    candidates[write] = candidate;
+                    write += 1;
+                    continue;
+                }
+                if !self.compared_reads_computed {
+                    self.collect_compared_reads(
+                        ast,
+                        context,
+                        declarations,
+                        candidates[..write].iter().chain(&candidates[read..]),
+                    );
+                }
+                if self.compared_reads.is_empty() {
+                    candidates[write] = candidate;
+                    write += 1;
+                    continue;
+                }
+                // A comparison with a constant that folds costs nothing.
+                let printed = live
+                    .iter()
+                    .filter(|id| {
+                        !self
+                            .compared_reads
+                            .get(&semantic.reference(**id).node)
+                            .is_some_and(|&(operator, other)| {
+                                self.constant(ast, context, declarations, other)
+                                    .is_some_and(|other| {
+                                        Value::binary(ast, operator, value, other).is_some()
+                                    })
+                            })
+                    })
+                    .count();
+                if printed * cost > limit {
+                    candidates[write] = candidate;
+                    write += 1;
+                    continue;
+                }
+            } else if !reads_follow(ast, context, &self.moved, live, symbol, scope, extent) {
+                candidates[write] = candidate;
+                write += 1;
+                continue;
+            }
+            let constant = match value {
+                Value::Undefined => Constant::Undefined,
+                Value::Null => Constant::Null,
+                Value::Boolean(value) => Constant::Boolean(value),
+                Value::Number(value) => Constant::Number(value),
+                Value::String(value) => Constant::String(ast.add_wtf8(value)),
+                Value::BigInt => continue,
+            };
+            self.removed.insert(binding);
+            self.constant_bindings.insert(binding);
+            self.inlined_symbols.insert(symbol);
+            changed = true;
+            for &id in live {
+                let node = semantic.reference(id).node;
+                self.inlined.insert(node, constant);
+                self.inlined_set.insert(node);
+            }
+            // The reads and writes in the removed declarator are removed.
+            let mut ready = std::mem::take(&mut self.ready);
+            self.remove_references(ast, context, Container::Declarator(declarator), &mut ready);
+            self.ready = ready;
+        }
+        candidates.truncate(write);
+        self.has_inline_candidates = !candidates.is_empty();
+        self.inline_candidates = candidates;
+        changed
+    }
+}
+
+/// Whether every use of `symbol` is a read that runs after the
+/// declarator at `declarator`: it follows the declarator in the tree, and
+/// it is not in a function declaration hoisted above it. A read in a
+/// function that only its single use can call runs after that use, which
+/// counts when it is in the declaration scope.
+pub(in crate::compress) fn reads_follow(
+    ast: &Ast<'_>,
+    context: &Context<'_, '_>,
+    moved: &MovedFunctions,
+    uses: &[ReferenceId],
+    symbol: SymbolId,
+    declaration_scope: ScopeId,
+    declarator: Extent,
+) -> bool {
+    let (semantic, order) = (context.semantic, context.order);
+    let scope_extent = order.extent(semantic.scope(declaration_scope).node);
+    uses.iter().all(|id| {
+        let reference = semantic.reference(*id);
+        if reference.resolution() != NameResolution::Resolved(symbol)
+            || !reference.flags.is_read_only()
+        {
+            return false;
+        }
+        let mut position = order.start(reference.node);
+        let mut current = reference.scope;
+        // Following more uses than there are functions means that the
+        // functions contain each other's uses, so none of them runs.
+        let mut moves = moved.targets.len();
+        while current != declaration_scope {
+            let scope = semantic.scope(current);
+            // A function whose use is outside the declaration scope still
+            // runs after it is created. It can move there only when the read
+            // is replaced; see `inline::scopes_left`.
+            if moves != 0
+                && moved.functions.contains(scope.node)
+                && let Some(&target) = moved.targets.get(&scope.node)
+                && scope_extent.contains(order.extent(semantic.reference(target).node))
+            {
+                moves -= 1;
+                let target = semantic.reference(target);
+                position = order.start(target.node);
+                current = target.scope;
+                continue;
+            }
+            let Some(parent) = scope.parent else {
+                return false;
+            };
+            // A function declaration is hoisted to the start of the scope
+            // that holds it, which can be before the declarator, as for a
+            // `var` in a block.
+            if let NodeKindData::Function(function) = ast.kind_data(scope.node)
+                && function.function_type(ast) == FunctionType::FunctionDeclaration
+                && (parent == declaration_scope
+                    || order
+                        .extent(semantic.scope(parent).node)
+                        .contains(declarator))
+            {
+                return false;
+            }
+            current = parent;
+        }
+        position >= declarator.end
+    })
+}

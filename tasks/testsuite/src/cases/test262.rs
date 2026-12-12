@@ -9,9 +9,10 @@ use jwalk::WalkDir;
 use rayon::prelude::*;
 use saphyr::{LoadableYamlNode, Yaml};
 use swc_next_ecma_ast::{Lang, SourceType};
+use swc_next_ecma_minifier::{CompressOptions, MangleOptions, MinifierOptions};
 
 use crate::{
-    cases::{Case, fixtures},
+    cases::{Case, ExecMode, MinifierExecCase, fixtures},
     util::crate_root,
 };
 
@@ -279,14 +280,14 @@ impl Case for Test262Case {
 }
 
 impl Test262Case {
-    pub fn is_runtime_eligible(&self) -> bool {
+    fn is_runtime_eligible(&self) -> bool {
         matches!(
             self.expected,
             ExpectedOutcome::Pass | ExpectedOutcome::RuntimeError(_)
         )
     }
 
-    pub fn runtime_prelude(&self) -> Option<String> {
+    fn runtime_prelude(&self) -> Option<String> {
         if self.raw {
             return None;
         }
@@ -312,15 +313,50 @@ impl Test262Case {
         }
         Some(prelude)
     }
+}
 
-    pub fn expected_runtime_error(&self) -> Option<&str> {
+impl MinifierExecCase for Test262Case {
+    fn minifier_options(&self) -> MinifierOptions {
+        MinifierOptions {
+            compress: Some(CompressOptions {
+                keep_class_names: true,
+                keep_fn_names: true,
+                ..CompressOptions::default()
+            }),
+            mangle: Some(MangleOptions {
+                keep_class_names: true,
+                keep_fn_names: true,
+                ..MangleOptions::default()
+            }),
+        }
+    }
+
+    fn exec_mode(&self) -> Option<ExecMode> {
+        if !self.is_runtime_eligible() {
+            return None;
+        }
+        // `Function.prototype.toString()` tests assert exact comments and
+        // whitespace from the original source, which minification intentionally
+        // removes.
+        let path = self.path().to_string_lossy().replace('\\', "/");
+        if path.contains("built-ins/Function/prototype/toString/") {
+            return None;
+        }
+        Some(ExecMode::Test262)
+    }
+
+    fn exec_prelude(&self) -> Option<String> {
+        self.runtime_prelude()
+    }
+
+    fn expected_runtime_error(&self) -> Option<&str> {
         match &self.expected {
             ExpectedOutcome::RuntimeError(error_type) => error_type.as_deref(),
             _ => None,
         }
     }
 
-    pub fn is_async(&self) -> bool {
+    fn is_async(&self) -> bool {
         self.is_async
     }
 }
