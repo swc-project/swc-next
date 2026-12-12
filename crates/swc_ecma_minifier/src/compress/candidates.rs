@@ -1,4 +1,24 @@
 //! Upfront semantic analysis and candidate planning (`Candidates::build`).
+//!
+//! Runs semantic analysis once before compression traversal to plan global
+//! replacements, fixed-point unused removal and constant inlining,
+//! `collapse_vars` read/write pairs, IIFE inlining, and name/property mangling
+//! in a single pass.
+//!
+//! ```js
+//! // Before
+//! function f(x) {
+//!   const base = 10;
+//!   const unused = base + 1;
+//!   const value = compute(x);
+//!   return value + base;
+//! }
+//!
+//! // After
+//! function f(x) {
+//!   return compute(x) + 10;
+//! }
+//! ```
 
 use rustc_hash::FxHashMap;
 use swc_next_allocator::Idx;
