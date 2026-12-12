@@ -509,6 +509,9 @@ impl Candidates {
         for entry in semantic.iter_symbols() {
             symbol_count = entry.id.index() + 1;
             let flags = entry.symbol.flags;
+            if positions {
+                declarations.record_block_function(ast, &semantic, entry.id, entry.symbol);
+            }
             if find_arguments
                 && entry.symbol.name.len() == 9
                 && ast.get_wtf8(entry.symbol.name).as_bytes() == b"arguments"
@@ -698,8 +701,15 @@ impl Candidates {
         let has_define_chains = !defines.chains.is_empty();
         let mut console = IdSet::default();
         let mut chain_roots = IdSet::default();
+        // Symbols with a use that does not only read them, such as a write.
+        let mut not_read_only = IdSet::default();
         for entry in semantic.iter_references() {
             let reference = entry.reference;
+            if !reference.flags.is_read_only() {
+                for candidate in semantic.reference_candidates(entry.id) {
+                    not_read_only.insert(candidate);
+                }
+            }
             let resolution = reference.resolution();
             let unresolved_name = match resolution {
                 NameResolution::Unresolved => {
@@ -986,8 +996,119 @@ impl Candidates {
             dynamic: &dynamic,
             own_arguments: &own_arguments,
             order: &order,
+            not_read_only: &not_read_only,
         };
         let mut reduction = Reduction::build(ast, &context, &mut declarations);
+        // One scan of the symbols collects the reads that `collapse_vars` can
+        // target and, with `side_effects`, the reads of initialized bindings
+        // that cannot throw. The latter join the dropped reads, which become
+        // `pure_reads`.
+        let collect_pure = options.side_effects && symbol_count > 0;
+        if options.collapse_vars || collect_pure {
+            let mut grew = false;
+            let drop_fn_expr_names = options.unused && !options.keep_fn_names;
+            let has_dynamic = !dynamic.is_empty();
+            for entry in semantic.iter_symbols() {
+                if options.collapse_vars {
+                    reduction.collect_collapse_read(
+                        ast,
+                        &context,
+                        &declarations,
+                        entry.id,
+                        entry.symbol,
+                    );
+                }
+                if !collect_pure {
+                    continue;
+                }
+                let uses = semantic.uses(entry.id);
+                if uses.is_empty() {
+                    continue;
+                }
+                let flags = entry.symbol.flags;
+                if !is_initialized(flags)
+                    // A function expression loses an unused name.
+                    || (drop_fn_expr_names && flags.contains(SymbolFlags::FUNCTION_EXPRESSION))
+                    || reduction.removable.contains(entry.id)
+                    // An unused `catch` binding is removed.
+                    || catch_params.contains(entry.id)
+                {
+                    continue;
+                }
+                let start = if !has_dynamic && !flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR) {
+                    if !flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
+                        0
+                    } else {
+                        let scope = semantic.declaration(entry.symbol.declaration).scope;
+                        match starts.get(ast, &semantic, flags, scope) {
+                            Some(start) => start,
+                            None => continue,
+                        }
+                    }
+                } else {
+                    let mut param_scope = None;
+                    let mut excluded = false;
+                    for declaration in semantic.declarations(entry.id) {
+                        if (has_dynamic && dynamic.is_visible(declaration.scope))
+                            || (declaration.flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+                                && semantic.scope(declaration.scope).kind == ScopeKind::Global)
+                        {
+                            excluded = true;
+                            break;
+                        }
+                        if param_scope.is_none()
+                            && declaration
+                                .flags
+                                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+                        {
+                            param_scope = Some(declaration.scope);
+                        }
+                    }
+                    if excluded {
+                        continue;
+                    }
+                    match param_scope {
+                        Some(scope) => match starts.get(ast, &semantic, flags, scope) {
+                            Some(start) => start,
+                            None => continue,
+                        },
+                        None => {
+                            if flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
+                                continue;
+                            }
+                            0
+                        }
+                    }
+                };
+                if !grew {
+                    reduction.dropped_reads.grow_to(node_count);
+                    grew = true;
+                }
+                if start == 0 {
+                    for &ref_id in uses {
+                        let reference = semantic.reference(ref_id);
+                        if reference.resolution() == NameResolution::Resolved(entry.id)
+                            && reference.flags.is_read_only()
+                        {
+                            reduction.dropped_reads.insert(reference.node);
+                        }
+                    }
+                } else {
+                    for &ref_id in uses {
+                        let reference = semantic.reference(ref_id);
+                        if reference.resolution() == NameResolution::Resolved(entry.id)
+                            && reference.flags.is_read_only()
+                            && order.start(reference.node) >= start
+                        {
+                            reduction.dropped_reads.insert(reference.node);
+                        }
+                    }
+                }
+            }
+            if options.collapse_vars && options.unused {
+                reduction.collect_single_read_writes(ast, &context, &declarations);
+            }
+        }
         if options.conditionals && options.reduce_funcs {
             for symbol in reduction.moved.pending_symbols() {
                 let mut uses = reduction.live_uses(&semantic, symbol);
@@ -1022,8 +1143,14 @@ impl Candidates {
             }
         }
         if options.inline {
-            candidates.inline =
-                iife::Inline::build(ast, &semantic, &dynamic, &declarations, &reduction);
+            candidates.inline = iife::Inline::build(
+                ast,
+                &semantic,
+                &dynamic,
+                &not_read_only,
+                &declarations,
+                &reduction,
+            );
         }
         candidates.moved = std::mem::take(&mut reduction.moved);
         candidates.removed_functions = reduction.functions;
@@ -1156,98 +1283,6 @@ impl Candidates {
             candidates.typeofs.finish();
         }
 
-        if options.side_effects && symbol_count > 0 {
-            // A removed read could leave a declaration without uses, which
-            // only a later pass would remove.
-            let mut grew = false;
-            let drop_fn_expr_names = options.unused && !options.keep_fn_names;
-            let has_dynamic = !dynamic.is_empty();
-            for entry in semantic.iter_symbols() {
-                let uses = semantic.uses(entry.id);
-                if uses.is_empty() {
-                    continue;
-                }
-                let flags = entry.symbol.flags;
-                if !is_initialized(flags)
-                    // A function expression loses an unused name.
-                    || (drop_fn_expr_names && flags.contains(SymbolFlags::FUNCTION_EXPRESSION))
-                    || reduction.removable.contains(entry.id)
-                    // An unused `catch` binding is removed.
-                    || catch_params.contains(entry.id)
-                {
-                    continue;
-                }
-                let start = if !has_dynamic && !flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR) {
-                    if !flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
-                        0
-                    } else {
-                        let scope = semantic.declaration(entry.symbol.declaration).scope;
-                        match starts.get(ast, &semantic, flags, scope) {
-                            Some(start) => start,
-                            None => continue,
-                        }
-                    }
-                } else {
-                    let mut param_scope = None;
-                    let mut excluded = false;
-                    for declaration in semantic.declarations(entry.id) {
-                        if (has_dynamic && dynamic.is_visible(declaration.scope))
-                            || (declaration.flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
-                                && semantic.scope(declaration.scope).kind == ScopeKind::Global)
-                        {
-                            excluded = true;
-                            break;
-                        }
-                        if param_scope.is_none()
-                            && declaration
-                                .flags
-                                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-                        {
-                            param_scope = Some(declaration.scope);
-                        }
-                    }
-                    if excluded {
-                        continue;
-                    }
-                    match param_scope {
-                        Some(scope) => match starts.get(ast, &semantic, flags, scope) {
-                            Some(start) => start,
-                            None => continue,
-                        },
-                        None => {
-                            if flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
-                                continue;
-                            }
-                            0
-                        }
-                    }
-                };
-                if !grew {
-                    candidates.pure_reads.grow_to(node_count);
-                    grew = true;
-                }
-                if start == 0 {
-                    for &ref_id in uses {
-                        let reference = semantic.reference(ref_id);
-                        if reference.resolution() == NameResolution::Resolved(entry.id)
-                            && reference.flags.is_read_only()
-                        {
-                            candidates.pure_reads.insert(reference.node);
-                        }
-                    }
-                } else {
-                    for &ref_id in uses {
-                        let reference = semantic.reference(ref_id);
-                        if reference.resolution() == NameResolution::Resolved(entry.id)
-                            && reference.flags.is_read_only()
-                            && order.start(reference.node) >= start
-                        {
-                            candidates.pure_reads.insert(reference.node);
-                        }
-                    }
-                }
-            }
-        }
         renames.apply(ast, &semantic);
         candidates
     }
@@ -1587,10 +1622,12 @@ impl ScopeInfo {
         kept_heritage: &mut IdSet<NodeId>,
     ) -> Self {
         let root_program = ast.root_program().node_id();
-        let mut entries: Vec<ScopeEntryInfo> = Vec::new();
+        let scopes = semantic.iter_scopes();
+        let mut entries: Vec<ScopeEntryInfo> =
+            Vec::with_capacity(scopes.size_hint().1.unwrap_or(0));
         let mut has_directives: Option<bool> = None;
         // Scopes are created before their descendants, in id order.
-        for entry in semantic.iter_scopes() {
+        for entry in scopes {
             let index = entry.id.index();
             let scope = entry.scope;
             let parent = scope.parent.map(|id| entries[id.index()]);

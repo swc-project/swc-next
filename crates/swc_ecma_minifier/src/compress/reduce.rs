@@ -273,24 +273,23 @@ impl TrimState {
         {
             return TrimEligible::No;
         }
-        let check_dynamic = match semantic.scope_of(function.node_id()) {
-            Some(scope) => {
-                if context.dynamic.is_visible(scope) {
-                    return TrimEligible::No;
+        // Without dynamic lookup, no scope is visible to it.
+        let check_dynamic = !context.dynamic.is_empty()
+            && match semantic.scope_of(function.node_id()) {
+                Some(scope) => {
+                    if context.dynamic.is_visible(scope) {
+                        return TrimEligible::No;
+                    }
+                    false
                 }
-                false
-            }
-            None => !context.dynamic.is_empty(),
-        };
+                None => true,
+            };
         let mut decls = semantic.declarations(symbol);
         let (Some(declaration), None) = (decls.next(), decls.next()) else {
             return TrimEligible::No;
         };
         if declaration.node != name
-            || semantic
-                .uses(symbol)
-                .iter()
-                .any(|id| !semantic.reference(*id).flags.is_read_only())
+            || context.not_read_only.contains(symbol)
             || check_dynamic
                 && params
                     .rest()
@@ -1996,6 +1995,40 @@ impl Declarations {
         (declarations, scan.order)
     }
 
+    /// Records the name of a function declaration that is in a block or is
+    /// the body of an `if` outside strict code; see `block_functions`.
+    #[inline]
+    pub(super) fn record_block_function(
+        &mut self,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        symbol: SymbolId,
+        info: Symbol,
+    ) {
+        let flags = info.flags;
+        if !flags.contains(SymbolFlags::FUNCTION) {
+            return;
+        }
+        // Strict code has no such binding in the enclosing function.
+        let in_block = || {
+            semantic.declarations(symbol).any(|declaration| {
+                let scope = semantic.scope(declaration.scope);
+                !scope.flags.strict
+                    && !matches!(
+                        scope.kind,
+                        ScopeKind::Function
+                            | ScopeKind::FunctionBody
+                            | ScopeKind::Global
+                            | ScopeKind::Module
+                    )
+            })
+        };
+        if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) || in_block() {
+            let name = ast.get_wtf8(info.name).as_bytes().to_vec();
+            self.block_functions.insert(name);
+        }
+    }
+
     #[inline]
     fn record_typeof_fn(&mut self, enclosing_fn: NodeId) {
         match self.typeof_fn {
@@ -2495,6 +2528,8 @@ pub(super) struct Context<'s, 'a> {
     /// The positions of the nodes in the tree, which the analysis compares
     /// in place of source spans.
     pub(super) order: &'s TreeOrder,
+    /// Symbols with a use that does not only read them, such as a write.
+    pub(super) not_read_only: &'s IdSet<SymbolId>,
 }
 
 impl Reduction {
@@ -2545,29 +2580,6 @@ impl Reduction {
                 },
             );
             return reduction;
-        }
-        for entry in context.semantic.iter_symbols() {
-            let flags = entry.symbol.flags;
-            // Strict code has no such binding in the enclosing function.
-            let in_block = || {
-                context.semantic.declarations(entry.id).any(|declaration| {
-                    let scope = context.semantic.scope(declaration.scope);
-                    !scope.flags.strict
-                        && !matches!(
-                            scope.kind,
-                            ScopeKind::Function
-                                | ScopeKind::FunctionBody
-                                | ScopeKind::Global
-                                | ScopeKind::Module
-                        )
-                })
-            };
-            if flags.contains(SymbolFlags::FUNCTION)
-                && (flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) || in_block())
-            {
-                let name = ast.get_wtf8(entry.symbol.name).as_bytes().to_vec();
-                declarations.block_functions.insert(name);
-            }
         }
         reduction.block_functions = declarations.block_functions.clone();
         if options.reduce_funcs {
@@ -2867,12 +2879,8 @@ impl Reduction {
                 reduction.extracted.insert(declaration.node);
             }
         }
-        if options.collapse_vars {
-            reduction.collect_collapse_reads(ast, context, declarations);
-            if options.unused {
-                reduction.collect_single_read_writes(ast, context, declarations);
-            }
-        }
+        // `collapse_vars` reads are collected by `collect_collapse_read` and
+        // `collect_single_read_writes` in the symbol scan that follows.
         reduction
     }
 
@@ -3071,30 +3079,30 @@ impl Reduction {
             {
                 continue;
             }
-            let check_dynamic = match semantic.scope_of(function.node_id()) {
-                Some(scope) => {
-                    if context.dynamic.is_visible(scope) {
-                        continue;
+            // Without dynamic lookup, no scope is visible to it.
+            let check_dynamic = if context.dynamic.is_empty() {
+                None
+            } else {
+                match semantic.scope_of(function.node_id()) {
+                    Some(scope) => {
+                        if context.dynamic.is_visible(scope) {
+                            continue;
+                        }
+                        None
                     }
-                    None
+                    None => Some(context.dynamic),
                 }
-                None => (!context.dynamic.is_empty()).then_some(context.dynamic),
             };
             if has_comments && noinline(ast, ast.span(function.node_id())) {
                 continue;
             }
-            let mut live_count = 0usize;
-            let mut all_read_only = true;
-            for &id in uses {
-                if !semantic.reference(id).flags.is_read_only() {
-                    all_read_only = false;
-                    break;
-                }
-                if !self.is_removed(id) {
-                    live_count += 1;
-                }
-            }
-            if !all_read_only || live_count < 2 {
+            if context.not_read_only.contains(symbol)
+                || uses
+                    .iter()
+                    .filter(|&&id| !self.is_removed(id))
+                    .nth(1)
+                    .is_none()
+            {
                 continue;
             }
             if !simple_params(ast, semantic, check_dynamic, params) {
@@ -3848,140 +3856,140 @@ impl Reduction {
             })
     }
 
-    /// Collects the bindings that `collapse_vars` can remove: a local
-    /// variable declared once by a declaration statement, with an
+    /// Records `symbol` if it is a binding that `collapse_vars` can remove: a
+    /// local variable declared once by a declaration statement, with an
     /// initializer that is not a primitive constant, and with one use
     /// outside removed code that is a read after the declarator, outside
     /// functions and classes. The traversal moves the initializer only into
     /// a read in the following code of the same statement list.
-    fn collect_collapse_reads(
+    pub(super) fn collect_collapse_read(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
+        symbol: SymbolId,
+        info: Symbol,
     ) {
         let semantic = context.semantic;
         // Only the conditionals rewrite removes a repeated read.
         let max_uses = if context.options.conditionals { 2 } else { 1 };
-        for entry in semantic.iter_symbols() {
-            // Most symbols have no use or more than one.
-            let uses = semantic.uses(entry.id).len();
-            if uses == 0
-                || uses > max_uses && self.removed_count == 0
-                || !entry.symbol.flags.intersects(
-                    SymbolFlags::FUNCTION_SCOPED_VAR
-                        | SymbolFlags::BLOCK_SCOPED_VAR
-                        | SymbolFlags::CONST_VAR,
-                )
-                || !context.in_function.contains(entry.id)
-                || self.removed_symbols.contains(entry.id)
-                || self.inlined_symbols.contains(entry.id)
-            {
-                continue;
+        // Most symbols have no use or more than one.
+        let uses = semantic.uses(symbol).len();
+        if uses == 0
+            || uses > max_uses && self.removed_count == 0
+            || !info.flags.intersects(
+                SymbolFlags::FUNCTION_SCOPED_VAR
+                    | SymbolFlags::BLOCK_SCOPED_VAR
+                    | SymbolFlags::CONST_VAR,
+            )
+            || !context.in_function.contains(symbol)
+            || self.removed_symbols.contains(symbol)
+            || self.inlined_symbols.contains(symbol)
+        {
+            return;
+        }
+        let mut uses = self.live_uses(semantic, symbol);
+        let (Some(read), second, None) = (uses.next(), uses.next(), uses.next()) else {
+            return;
+        };
+        drop(uses);
+        if second.is_some() && max_uses < 2 {
+            return;
+        }
+        // `arguments` can also name the arguments object, and a value
+        // in place of `__proto__` in `{ __proto__ }` sets the prototype.
+        if matches!(
+            ast.get_wtf8(info.name).as_bytes(),
+            b"arguments" | b"__proto__"
+        ) {
+            return;
+        }
+        let mut iter = semantic.declarations(symbol);
+        let (Some(declaration), None) = (iter.next(), iter.next()) else {
+            return;
+        };
+        let Some(declarator) = declarations.statement(symbol, declaration.node) else {
+            return;
+        };
+        let Some(init) = declarator.init else {
+            return;
+        };
+        for read in std::iter::once(read).chain(second) {
+            let reference = semantic.reference(read);
+            if in_nested_code(semantic, reference.scope, declaration.scope) {
+                self.nested_collapse_reads.insert(reference.node);
             }
-            let mut uses = self.live_uses(semantic, entry.id);
-            let (Some(read), second, None) = (uses.next(), uses.next(), uses.next()) else {
-                continue;
-            };
-            drop(uses);
-            if second.is_some() && max_uses < 2 {
-                continue;
+        }
+        // A function that moves to its use leaves its declarator, and a
+        // binding that keeps a function from moving stays.
+        if self.moved.declarators.contains(declaration.node)
+            || self.moved.blockers.contains(declaration.node)
+        {
+            return;
+        }
+        let kind = match declarator.kind {
+            VariableKind::Var => true,
+            VariableKind::Let | VariableKind::Const => {
+                !declarations.blocks_function(ast, info.name)
             }
-            // `arguments` can also name the arguments object, and a value
-            // in place of `__proto__` in `{ __proto__ }` sets the prototype.
-            if matches!(
-                ast.get_wtf8(entry.symbol.name).as_bytes(),
-                b"arguments" | b"__proto__"
-            ) {
-                continue;
+            _ => false,
+        };
+        // A read in a function or a class is not a target. Such a
+        // declarator stays and stops the earlier values that can call
+        // the function, which would see the binding initialized.
+        let nested = |read: ReferenceId| {
+            in_nested_code(semantic, semantic.reference(read).scope, declaration.scope)
+        };
+        if nested(read) || second.is_some_and(nested) {
+            return;
+        }
+        let movable = |read: ReferenceId| {
+            let reference = semantic.reference(read);
+            (reference.resolution() == NameResolution::Resolved(symbol)
+                && reference.flags.is_read_only()
+                && context.order.start(reference.node) >= declarator.extent.end)
+                .then_some(reference.node)
+        };
+        // Constants are left to `reduce_vars`, and a local `typeof`
+        // comparison may still name a binding with a primitive value.
+        if !kind || Value::of(ast, init).is_some() {
+            return;
+        }
+        let Some(read) = movable(read) else {
+            return;
+        };
+        // A function stays out of a call annotated with
+        // `/*@__NOINLINE__*/`, as it does for `reduce_funcs`.
+        if (declarations.noinline.contains(read)
+            || second.is_some_and(|second| {
+                declarations
+                    .noinline
+                    .contains(semantic.reference(second).node)
+            }))
+            && matches!(
+                ast.expr_data(folded(ast, context, init)),
+                ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
+            )
+        {
+            return;
+        }
+        match second {
+            None => {
+                self.collapse_reads.insert(declaration.node, read);
+                collect_callable(ast, init, &mut self.collapse_functions);
             }
-            let mut iter = semantic.declarations(entry.id);
-            let (Some(declaration), None) = (iter.next(), iter.next()) else {
-                continue;
-            };
-            let Some(declarator) = declarations.statement(entry.id, declaration.node) else {
-                continue;
-            };
-            let Some(init) = declarator.init else {
-                continue;
-            };
-            for read in std::iter::once(read).chain(second) {
-                let reference = semantic.reference(read);
-                if in_nested_code(semantic, reference.scope, declaration.scope) {
-                    self.nested_collapse_reads.insert(reference.node);
-                }
-            }
-            // A function that moves to its use leaves its declarator, and a
-            // binding that keeps a function from moving stays.
-            if self.moved.declarators.contains(declaration.node)
-                || self.moved.blockers.contains(declaration.node)
-            {
-                continue;
-            }
-            let kind = match declarator.kind {
-                VariableKind::Var => true,
-                VariableKind::Let | VariableKind::Const => {
-                    !declarations.blocks_function(ast, entry.symbol.name)
-                }
-                _ => false,
-            };
-            // A read in a function or a class is not a target. Such a
-            // declarator stays and stops the earlier values that can call
-            // the function, which would see the binding initialized.
-            let nested = |read: ReferenceId| {
-                in_nested_code(semantic, semantic.reference(read).scope, declaration.scope)
-            };
-            if nested(read) || second.is_some_and(nested) {
-                continue;
-            }
-            let movable = |read: ReferenceId| {
-                let reference = semantic.reference(read);
-                (reference.resolution() == NameResolution::Resolved(entry.id)
-                    && reference.flags.is_read_only()
-                    && context.order.start(reference.node) >= declarator.extent.end)
-                    .then_some(reference.node)
-            };
-            // Constants are left to `reduce_vars`, and a local `typeof`
-            // comparison may still name a binding with a primitive value.
-            if !kind || Value::of(ast, init).is_some() {
-                continue;
-            }
-            let Some(read) = movable(read) else {
-                continue;
-            };
-            // A function stays out of a call annotated with
-            // `/*@__NOINLINE__*/`, as it does for `reduce_funcs`.
-            if (declarations.noinline.contains(read)
-                || second.is_some_and(|second| {
-                    declarations
-                        .noinline
-                        .contains(semantic.reference(second).node)
-                }))
-                && matches!(
-                    ast.expr_data(folded(ast, context, init)),
-                    ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
-                )
-            {
-                continue;
-            }
-            match second {
-                None => {
-                    self.collapse_reads.insert(declaration.node, read);
-                    collect_callable(ast, init, &mut self.collapse_functions);
-                }
-                Some(second) => {
-                    let Some(second) = movable(second) else {
-                        continue;
-                    };
-                    let order = context.order;
-                    let pair = if order.start(read) < order.start(second) {
-                        (read, second)
-                    } else {
-                        (second, read)
-                    };
-                    self.collapse_pairs.insert(declaration.node, pair);
-                    collect_callable(ast, init, &mut self.collapse_functions);
-                }
+            Some(second) => {
+                let Some(second) = movable(second) else {
+                    return;
+                };
+                let order = context.order;
+                let pair = if order.start(read) < order.start(second) {
+                    (read, second)
+                } else {
+                    (second, read)
+                };
+                self.collapse_pairs.insert(declaration.node, pair);
+                collect_callable(ast, init, &mut self.collapse_functions);
             }
         }
     }
@@ -3991,7 +3999,7 @@ impl Reduction {
     /// assignments in the same function. When conditional hoisting merges all
     /// writes into one, `collapse_vars` can drop both the assignment target
     /// and the declarator together.
-    fn collect_single_read_writes(
+    pub(super) fn collect_single_read_writes(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
@@ -4338,14 +4346,10 @@ impl Reduction {
             else {
                 continue;
             };
-            let uses = semantic.uses(symbol);
-            if uses
-                .iter()
-                .any(|&id| !semantic.reference(id).flags.is_read_only())
-            {
+            if context.not_read_only.contains(symbol) {
                 continue;
             }
-            for &id in uses {
+            for &id in semantic.uses(symbol) {
                 let reference = semantic.reference(id);
                 if context.order.start(reference.node) < initialized
                     || in_nested_code(semantic, reference.scope, declaration.scope)
@@ -5496,12 +5500,7 @@ impl Reduction {
             None => check_inlinable_function_shape(ast, context, declarations, symbol),
         };
         let result = state.and_then(|(function, params, value)| {
-            let semantic = context.semantic;
-            if semantic
-                .uses(symbol)
-                .iter()
-                .any(|id| !semantic.reference(*id).flags.is_read_only())
-                || iife::uses_function_context(ast, function)
+            if context.not_read_only.contains(symbol) || iife::uses_function_context(ast, function)
             {
                 None
             } else {
