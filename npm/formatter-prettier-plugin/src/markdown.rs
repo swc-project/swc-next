@@ -12,7 +12,7 @@ use swc_next_formatter_core::{IndentStyle, IndentWidth, LineEnding, PrintOptions
 use swc_next_formatter_host::FormatSession;
 use swc_next_formatter_markdown::{
     EmbeddedBlock, MarkdownDocumentProducer, ProseWrap, SyntaxOptions, ast_range_to_doc,
-    plugin_document, plugin_range_document,
+    bridge::{DeferredBlock, deferred_document, deferred_range_document},
 };
 
 #[bridge(
@@ -51,11 +51,11 @@ pub fn format_markdown_doc_buffer_sync(
         return Ok(doc.encode());
     }
     let (doc, blocks) =
-        plugin_document(&swc_next_markdown_parser::parse(&source), context, options)
+        deferred_document(&swc_next_markdown_parser::parse(&source), context, options)
             .map_err(|error| error.to_string())?;
     let records = blocks
         .into_iter()
-        .map(encode_block)
+        .map(|block| encode_block(block, &session))
         .collect::<Result<Vec<_>, _>>()?;
     doc.encode_with_label_data(&records)
         .map_err(|error| error.to_string())
@@ -99,7 +99,7 @@ pub fn format_markdown_range_doc_buffer_sync(
         ..Default::default()
     };
     let selected = if include_embeds && defer_embeds {
-        plugin_range_document(&ast, requested, session.context(), options)
+        deferred_range_document(&ast, requested, session.context(), options)
     } else {
         let context = if include_embeds {
             session.context_with_dispatcher(&builtin, Default::default())
@@ -115,7 +115,7 @@ pub fn format_markdown_range_doc_buffer_sync(
     };
     let mut records = blocks
         .into_iter()
-        .map(encode_block)
+        .map(|block| encode_block(block, &session))
         .collect::<Result<Vec<_>, _>>()?;
     records.push(utf16_range_record(&source, selected.source_range()).to_vec());
     selected
@@ -162,24 +162,22 @@ fn markdown_options(
     Ok((layout, options))
 }
 
-fn encode_block(block: EmbeddedBlock) -> Result<Vec<u8>, String> {
-    match block {
-        EmbeddedBlock::Fence(fence) => {
-            let mut record = block_record(
-                0,
-                fence.start,
-                fence.end,
-                &[
-                    &fence.language,
-                    &fence.body,
-                    fence.meta.as_deref().unwrap_or(""),
-                ],
-            )?;
-            if let Some(info) = &fence.source_info {
-                write_text(&mut record, info)?;
-            }
-            Ok(record)
-        }
+fn encode_block<'a>(
+    request: DeferredBlock<'a>,
+    session: &'a FormatSession,
+) -> Result<Vec<u8>, String> {
+    let mut record = match request.block {
+        EmbeddedBlock::Fence(fence) => block_record(
+            0,
+            fence.start,
+            fence.end,
+            &[
+                &fence.language,
+                &fence.body,
+                fence.meta.as_deref().unwrap_or(""),
+                fence.source_info.as_deref().unwrap_or(""),
+            ],
+        ),
         EmbeddedBlock::FrontMatter {
             start,
             end,
@@ -188,7 +186,18 @@ fn encode_block(block: EmbeddedBlock) -> Result<Vec<u8>, String> {
             closing,
             body,
         } => block_record(1, start, end, &[&language, &body, &opening, &closing]),
+    }?;
+    if let Some(layout) = request.fence {
+        // Zero leaves the guest Doc free to reflow at print time.
+        record.extend(u32::from(layout.literal_width.unwrap_or(0)).to_le_bytes());
+        // Keep the template's label namespace independent of the outer Doc.
+        let mut template = Writer::new(session.allocator());
+        layout.write_template(&mut template);
+        let bytes = template.finish().encode();
+        write_word(&mut record, bytes.len())?;
+        record.extend(bytes);
     }
+    Ok(record)
 }
 
 fn block_record(kind: u32, start: usize, end: usize, fields: &[&str]) -> Result<Vec<u8>, String> {

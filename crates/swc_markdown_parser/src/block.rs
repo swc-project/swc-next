@@ -640,6 +640,15 @@ impl SourceLine {
             )
     }
 
+    /// Whether the first non-space text is a description marker in Extended.
+    pub fn has_description_marker(self, source: &str) -> bool {
+        self.content
+            .text(source)
+            .trim_start_matches([' ', '\t'])
+            .strip_prefix(':')
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
+    }
+
     /// Whether dedenting both lines and writing explicit container prefixes would
     /// turn this paragraph continuation into a table delimiter.
     pub fn normalization_opens_table(self, source: &str, previous: SourceLine) -> bool {
@@ -664,16 +673,16 @@ impl SourceLine {
 }
 
 fn can_continue(source: &str, line: SourceLine) -> bool {
-    !line.blank(source) && !interrupts(source, line)
+    !line.blank(source) && !interrupts(source, line, Dialect::Markdown)
 }
-fn lazy_candidate(source: &str, line: SourceLine) -> bool {
+fn lazy_candidate(source: &str, line: SourceLine, dialect: Dialect) -> bool {
     // Even an empty item or a list starting after one can open a sibling block.
-    can_continue(source, line) && list_marker(source, line).is_none()
+    !line.blank(source) && !interrupts(source, line, dialect) && list_marker(source, line).is_none()
 }
 fn continues_paragraph(source: &str, line: SourceLine) -> bool {
     can_continue(source, line) && !line.starts_lazy_html(source)
 }
-fn interrupts(source: &str, line: SourceLine) -> bool {
+fn interrupts(source: &str, line: SourceLine, dialect: Dialect) -> bool {
     let Some(v) = visible(source, line) else {
         return false;
     };
@@ -684,7 +693,7 @@ fn interrupts(source: &str, line: SourceLine) -> bool {
     match b {
         b'{' => liquid_block_delimiter(s).is_some(),
         b'[' => starts_footnote_definition(s),
-        b'$' => math_open(s).is_some(),
+        b'$' => math_open(s, dialect).is_some(),
         b'>' => true,
         b'#' => {
             let run = s.bytes().take_while(|&b| b == b'#').count();
@@ -758,7 +767,7 @@ fn definition_continuation(source: &str, line: SourceLine, following: Option<Sou
 /// Whether an unindented line can interrupt an open paragraph.
 pub fn interrupts_paragraph(text: &str) -> bool {
     let line = SourceLine::new(Span::new(0, text.len()), Span::new(text.len(), text.len()));
-    interrupts(text, line)
+    interrupts(text, line, Dialect::Markdown)
 }
 
 /// Whether the contents of a single line can continue a link definition without opening a block.
@@ -957,11 +966,7 @@ impl Parser<'_> {
         let source = self.source;
         let marker = |line: SourceLine| -> Option<SourceLine> {
             let line = visible(source, line)?;
-            let s = line.content.text(source).as_bytes();
-            (!line.lazy
-                && s.first() == Some(&b':')
-                && s.get(1).is_none_or(|b| matches!(b, b' ' | b'\t')))
-            .then_some(line)
+            (!line.lazy && line.has_description_marker(source)).then_some(line)
         };
         // Bound the lookahead to one candidate paragraph. A blank before the
         // first definition is permitted, but it cannot connect unrelated terms.

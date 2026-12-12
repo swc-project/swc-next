@@ -4,7 +4,7 @@ use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{EmbeddedError, FormatContext, RangeDocument, RangeDocumentProducer};
 use swc_next_markdown_parser::{Block, BlockExtension, BlockKind, Document, Ignore, parse};
 
-use crate::{EmbeddedBlock, Formatter, MarkdownDocumentProducer, SyntaxOptions};
+use crate::{DeferredBlock, EmbeddedBlock, Formatter, MarkdownDocumentProducer, SyntaxOptions};
 
 /// An invalid Markdown selection or a failure formatting one of its embedded blocks.
 #[derive(Debug)]
@@ -87,6 +87,17 @@ pub fn plugin_range_document<'a>(
     context: FormatContext<'a, '_>,
     options: SyntaxOptions,
 ) -> Result<Option<(RangeDocument<'a>, Vec<EmbeddedBlock>)>, FormatRangeError> {
+    let selected = deferred_range_document(document, requested, context, options)?;
+    Ok(selected.map(|(doc, slots)| (doc, slots.into_iter().map(|slot| slot.block).collect())))
+}
+
+/// Collect the selected fallback document and requests in label order.
+pub fn deferred_range_document<'a>(
+    document: &Document<'a>,
+    requested: Range<usize>,
+    context: FormatContext<'a, '_>,
+    options: SyntaxOptions,
+) -> Result<Option<(RangeDocument<'a>, Vec<DeferredBlock<'a>>)>, FormatRangeError> {
     let Some(selected) = selection(document.source(), requested)? else {
         return Ok(None);
     };
@@ -205,20 +216,28 @@ fn selected_blocks(blocks: &[Block], requested: Range<usize>) -> Option<Range<us
 
 fn ignored_in_children(block: &Block, requested: &Range<usize>) -> bool {
     let contains_ignore = |blocks: &[Block]| {
-        let mut ignore_next = false;
-        for child in blocks
+        let mut children = blocks
             .iter()
-            .filter(|b| !matches!(b.kind, BlockKind::Blank))
-        {
-            if child.span.start > requested.start {
+            .filter(|b| !matches!(b.kind, BlockKind::Blank));
+        while let Some(child) = children.next() {
+            // A selection can start on the enclosing quote or list prefix.
+            let start = child
+                .lines
+                .first()
+                .map_or(child.span.start, |line| line.raw.start);
+            if start > requested.start {
                 break;
             }
-            if requested.end <= child.span.end {
-                return ignore_next
-                    || matches!(child.kind, BlockKind::Ignore(_))
+            if matches!(child.kind, BlockKind::Ignore(Ignore::Next)) {
+                // Treat the directive, the intervening gap and its target as one span.
+                let target = children.next().unwrap_or(child);
+                if requested.end <= target.span.end {
+                    return true;
+                }
+            } else if requested.end <= child.span.end {
+                return matches!(child.kind, BlockKind::Ignore(_))
                     || ignored_in_children(child, requested);
             }
-            ignore_next = !ignore_next && matches!(child.kind, BlockKind::Ignore(Ignore::Next));
         }
         false
     };

@@ -1,6 +1,8 @@
 import { builders, printer, utils } from "prettier/doc";
+import { decodeDoc } from "../decode.js";
 import { requestedRange } from "../range.js";
 import { resolveEmbeddedLanguage } from "./embedded-language.js";
+import { frontMatterCloser } from "./front-matter.js";
 
 const noRun = { prefix: 0, suffix: 0, longest: 0, whole: 0, deferred: 0 };
 
@@ -30,29 +32,64 @@ export async function embedBlock(block, options, textToDoc) {
       });
       return printFrontMatter(block, formatted);
     }
-    const guest = utils.replaceEndOfLine(doc);
-    const info =
-      block.sourceInfo ??
-      (block.meta ? `${block.language} ${block.meta}` : block.language);
-    const marker = info.includes("`") ? "~" : "`";
-    const { longest, deferred } = describeFenceRuns(guest, marker);
-    const delimiter = marker.repeat(Math.max(3, longest + deferred + 1));
-    return builders.markAsRoot([
-      delimiter,
-      info.startsWith(marker) ? " " : "",
-      info,
-      builders.hardline,
-      guest,
-      builders.hardline,
-      delimiter,
+    // A hardline trims blank rows, including any required container
+    // prefixes. Print the guest at the available width before composing it
+    // with literal lines in containers where those columns are significant.
+    const body = block.literalWidth
+      ? printer.printDocToString(doc, {
+          ...options,
+          printWidth: block.literalWidth,
+          endOfLine: "lf",
+        }).formatted
+      : doc;
+    // The first label is the opening delimiter. Its default text supplies
+    // both the marker and minimum length for the two matching delimiters.
+    const { doc: template } = decodeDoc(block.template, options, [
+      "delimiter",
+      "body",
     ]);
+    let replacements;
+    return utils.mapDoc(template, (part) => {
+      if (part.type !== "label") return part;
+      replacements ??= prepareFence(body, part.contents);
+      return replacements[part.label];
+    });
   } catch {
     // The parent label already contains the logical source fallback.
     return undefined;
   }
 }
 
+function prepareFence(doc, minimum) {
+  const marker = minimum[0];
+  let hasMarker = false;
+  // Normalize the guest without fixing its line breaks. Check for the marker
+  // in the same pass so ordinary code needs no additional traversal.
+  const body = utils.mapDoc(doc, (part) => {
+    if (typeof part === "string") {
+      hasMarker ||= part.includes(marker);
+      return part.includes("\n") ? utils.replaceEndOfLine(part) : part;
+    }
+    if (part.type !== "align") return part;
+    if (typeof part.n === "string") hasMarker ||= part.n.includes(marker);
+    // Restore the container prefix for literal lines after dedentToRoot.
+    return part.n === Number.NEGATIVE_INFINITY
+      ? builders.dedentToRoot(builders.markAsRoot(part.contents))
+      : part;
+  });
+  if (!hasMarker) return { body, delimiter: minimum };
+  const { longest, deferred } = describeFenceRuns(body, marker);
+  const delimiter = marker.repeat(
+    Math.max(minimum.length, longest + deferred + 1),
+  );
+  return { body, delimiter };
+}
+
 function printFrontMatter(block, body) {
+  // A guest may move a document marker to column zero, closing the host block.
+  const closer = frontMatterCloser(block.opening);
+  if (closer && body.split(/\r\n?|\n/u).some((line) => closer.test(line)))
+    return;
   return builders.markAsRoot([
     block.opening,
     builders.hardline,
@@ -76,23 +113,7 @@ function describeFenceRuns(doc, marker) {
       if (runs.has(part)) return;
       let run;
       if (typeof part === "string") {
-        // A later trim may remove horizontal whitespace at a Doc boundary.
-        const text = part.replace(/[ \t]+$/u, "");
-        let prefix = 0;
-        while (text[prefix] === marker) prefix++;
-        let suffix = prefix;
-        let longest = prefix;
-        for (let index = prefix; index < text.length; index++) {
-          suffix = text[index] === marker ? suffix + 1 : 0;
-          longest = Math.max(longest, suffix);
-        }
-        run = {
-          ...noRun,
-          prefix,
-          suffix,
-          longest,
-          whole: prefix === text.length ? prefix : -Infinity,
-        };
+        run = textRuns(part, marker);
       } else if (Array.isArray(part) || part.type === "fill") {
         run = sequence(Array.isArray(part) ? part : part.parts);
       } else if (part.type === "if-break") {
@@ -108,7 +129,17 @@ function describeFenceRuns(doc, marker) {
         run = part.hard ? { ...noRun, whole: -Infinity } : noRun;
       } else if (part.type === "line-suffix") {
         const suffix = runs.get(part.contents);
-        run = { ...noRun, deferred: suffix.longest + suffix.deferred };
+        // Only the leading run can extend the preceding text. Count that
+        // prefix once, even when it is the longest run of the suffix.
+        run = {
+          ...noRun,
+          longest: suffix.longest - suffix.prefix,
+          deferred: suffix.prefix + suffix.deferred,
+        };
+      } else if (part.type === "align" && typeof part.n === "string") {
+        const contents = runs.get(part.contents);
+        const prefix = textRuns(part.n, marker);
+        run = { ...contents, deferred: contents.deferred + prefix.longest };
       } else {
         run = runs.get(part.contents) ?? noRun;
       }
@@ -117,6 +148,27 @@ function describeFenceRuns(doc, marker) {
     true,
   );
   return runs.get(doc);
+}
+
+function textRuns(text, marker) {
+  // A later trim may remove horizontal whitespace at a Doc boundary.
+  let end = text.length;
+  while (end && (text[end - 1] === " " || text[end - 1] === "\t")) end--;
+  let prefix = 0;
+  while (prefix < end && text[prefix] === marker) prefix++;
+  let suffix = prefix;
+  let longest = prefix;
+  for (let index = prefix; index < end; index++) {
+    suffix = text[index] === marker ? suffix + 1 : 0;
+    longest = Math.max(longest, suffix);
+  }
+  return {
+    ...noRun,
+    prefix,
+    suffix,
+    longest,
+    whole: prefix === end ? prefix : -Infinity,
+  };
 }
 
 function concatRuns(left, right) {

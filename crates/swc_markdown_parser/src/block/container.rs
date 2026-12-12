@@ -122,7 +122,8 @@ impl Parser<'_> {
             let child = if let Some(child) = prefix.strip(source, line) {
                 child
             } else {
-                if !(lazy_candidate(source, line) || line.first_content_byte(source) == Some(b'{'))
+                if !(lazy_candidate(source, line, self.options.dialect)
+                    || line.first_content_byte(source) == Some(b'{'))
                 {
                     break;
                 }
@@ -335,15 +336,22 @@ impl ContainerPrefix {
         if line.lazy {
             return None;
         }
-        match self {
-            Self::Quote => quote(source, line),
-            Self::Footnote if line.blank(source) => Some(line),
-            Self::Footnote => (line.indent(source) >= 4).then(|| line.strip(source, 4)),
-            Self::ListItem(width) => {
-                let body = line.strip(source, width);
-                (body.column - line.column == width || body.content.is_empty()).then_some(body)
-            }
+        let width = match self {
+            Self::Quote => return quote(source, line),
+            Self::Footnote => 4,
+            Self::ListItem(width) => width,
+        };
+        // A short blank line can continue either container. In a footnote
+        // strip only a complete prefix, so any literal whitespace on a line
+        // without one remains part of the body.
+        let body = line.strip(source, width);
+        if body.column - line.column == width {
+            return Some(body);
         }
+        body.content.is_empty().then_some(match self {
+            Self::Footnote => line,
+            _ => body,
+        })
     }
 }
 
@@ -509,7 +517,7 @@ impl ContainerScan {
         input: &mut ContainerInput<'_>,
     ) -> bool {
         if !matches!(self.leaf, OpenLeaf::Paragraph(_))
-            || !(lazy_candidate(source, line)
+            || !(lazy_candidate(source, line, self.dialect)
                 || line.first_content_byte(source) == Some(b'{')
                     && self.lazy_liquid(source, line, input))
         {
@@ -711,7 +719,7 @@ impl ContainerScan {
         following.iter().copied().map_while(move |mut line| {
             for prefix in prefixes.clone() {
                 let Some(child) = prefix.strip(source, line) else {
-                    return lazy_candidate(source, line)
+                    return lazy_candidate(source, line, self.dialect)
                         .then_some(SourceLine { lazy: true, ..line });
                 };
                 line = child;

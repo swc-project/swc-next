@@ -1,4 +1,5 @@
 import { builders, utils } from "prettier/doc";
+import { frontMatterCloser } from "../markdown/front-matter.js";
 import { interpolationSlot } from "./templates.js";
 
 const {
@@ -181,13 +182,27 @@ function markdown({ quasis }) {
     return;
   const lines = cooked.split("\n");
   const indentation = commonIndent(lines);
-  const source = indentation
-    ? lines
-        .map((line) =>
-          line.startsWith(indentation) ? line.slice(indentation.length) : line,
-        )
-        .join("\n")
-    : cooked;
+  const body = indentation
+    ? lines.map((line) =>
+        line.startsWith(indentation) ? line.slice(indentation.length) : line,
+      )
+    : lines;
+  // Check both sides of the template margin, as in the native host. A new
+  // leading newline moves front matter, and residual code indentation could
+  // become the margin on the next pass.
+  const closer = frontMatterCloser(body[0]);
+  const codeIndent = /^(?: {4}| *\t)/u;
+  const indentedCode = (rows) =>
+    rows.every((line) => !line.trim() || codeIndent.test(line));
+  const sharedMargin = cooked.startsWith("\n") && codeIndent.test(indentation);
+  if (
+    body[0].startsWith("\uFEFF") ||
+    (closer && body.some((line, index) => index > 0 && closer.test(line))) ||
+    indentedCode(body) ||
+    (indentation && !sharedMargin && indentedCode(lines))
+  )
+    return;
+  const source = indentation ? body.join("\n") : cooked;
   return async (textToDoc) => {
     const doc = await textToDoc(source, {
       parser: "markdown",
@@ -197,9 +212,9 @@ function markdown({ quasis }) {
     return [
       "`",
       indentation
-        ? indent([softline, content])
+        ? indent([hardline, content])
         : [literalline, dedentToRoot(content)],
-      softline,
+      hardline,
       "`",
     ];
   };

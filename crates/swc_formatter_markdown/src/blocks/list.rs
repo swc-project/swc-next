@@ -2,10 +2,13 @@ use std::borrow::Cow;
 
 use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::EmbeddedError;
-use swc_next_markdown_parser::{Block, BlockExtension, BlockKind, Dialect, List, ListItem, Task};
+use swc_next_markdown_parser::{
+    Block, BlockExtension, BlockKind, Dialect, Ignore, List, ListItem, Task,
+};
 
 use super::{
-    Container, has_blank_line, indentation_before_code, inline_math_width, lazy_html_opening,
+    BlockLayout, Container, has_blank_line, indentation_before_code, inline_math_width,
+    lazy_html_opening,
 };
 use crate::{Formatter, Prefix};
 
@@ -20,6 +23,8 @@ pub(super) struct ListLayout {
 #[derive(Clone, Copy)]
 pub(crate) struct ItemLayout {
     pub(super) loose: bool,
+    pub(super) needs_loose_separator: bool,
+    pub(super) keep_quote_end: bool,
     pub(super) alternate_marker: bool,
     pub(super) continuation_indent: &'static str,
     opening_bullets: BulletRun,
@@ -107,7 +112,7 @@ impl<'a> Formatter<'a, '_, '_> {
             );
             // A blank line closes an empty item before the following block.
             let empty_indent = if indent != 0
-                && self.needs_blank_line(&blocks[..next_index], block, next, container)
+                && self.needs_blank_line(&blocks[..next_index], block, next, container, false)
             {
                 0
             } else {
@@ -156,22 +161,7 @@ impl<'a> Formatter<'a, '_, '_> {
     pub(super) fn list(
         &mut self,
         list: &List,
-        layout: ListLayout,
-        before_marker: usize,
-        writer: &mut Writer<'a>,
-    ) -> Result<(), EmbeddedError> {
-        let parent_aligned = self.lists_aligned;
-        self.lists_aligned =
-            parent_aligned && layout.minimum_indent == 0 && self.is_aligned_list(list);
-        let result = self.list_items(list, layout, before_marker, writer);
-        self.lists_aligned = parent_aligned;
-        result
-    }
-
-    fn list_items(
-        &mut self,
-        list: &List,
-        layout: ListLayout,
+        block: BlockLayout,
         before_marker: usize,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
@@ -185,7 +175,33 @@ impl<'a> Formatter<'a, '_, '_> {
         let use_ones = list.ordered
             && list.items.get(1).and_then(item_number) == Some(1)
             && (start != 0 || list.items.get(2).and_then(item_number) == Some(1));
+        let number_at = |index: usize| {
+            if use_ones && index != 0 {
+                1
+            } else {
+                start.saturating_add(index as u64).min(999_999_999)
+            }
+        };
+        let parent_aligned = self.lists_aligned;
+        self.lists_aligned = parent_aligned
+            && block.list.minimum_indent == 0
+            && self.is_aligned_list(list, number_at);
+        let result = self.list_items(list, block, before_marker, number_at, writer);
+        self.lists_aligned = parent_aligned;
+        result
+    }
+
+    fn list_items(
+        &mut self,
+        list: &List,
+        block: BlockLayout,
+        before_marker: usize,
+        number_at: impl Fn(usize) -> u64,
+        writer: &mut Writer<'a>,
+    ) -> Result<(), EmbeddedError> {
+        let layout = block.list;
         let tab_width = usize::from(self.context.print_options().indent_width.value());
+        let mut separated = false;
         for (index, item) in list.items.iter().enumerate() {
             let blocks = item.blocks.as_slice();
             let mut children = blocks
@@ -196,6 +212,7 @@ impl<'a> Formatter<'a, '_, '_> {
             let mut loose = next.is_some_and(|next| {
                 has_blank_line(&self.document.source[item.span.end..next.span.start])
             });
+            let mut adjacent_lists = false;
             let mut minimum_indent = if first.is_some() {
                 layout.minimum_indent
             } else {
@@ -204,6 +221,8 @@ impl<'a> Formatter<'a, '_, '_> {
             let mut may_replay_html = first.is_some_and(|child| formats_children(&child.kind));
             if let Some(mut before) = first {
                 for child in children {
+                    adjacent_lists |= matches!(before.kind, BlockKind::List(_))
+                        && matches!(child.kind, BlockKind::List(_));
                     loose = loose
                         || has_blank_line(&self.document.source[before.span.end..child.span.start]);
                     if matches!(child.kind, BlockKind::Html)
@@ -222,28 +241,20 @@ impl<'a> Formatter<'a, '_, '_> {
                     before = child;
                 }
             }
-            let number = || {
-                if use_ones && index != 0 {
-                    1
-                } else {
-                    start.saturating_add(index as u64).min(999_999_999)
-                }
-            };
             let (max_padding, starts_on_next_line) = match first {
                 None
                 | Some(Block {
                     kind: BlockKind::IndentedCode(_),
                     ..
                 }) => (1, false),
-                Some(Block {
-                    kind: BlockKind::Html,
-                    lines,
-                    ..
-                }) if lines
-                    .first()
-                    .is_some_and(|line| line.indent(self.document.source) != 0) =>
+                Some(Block { kind, lines, .. })
+                    if prints_verbatim(kind)
+                        && !matches!(kind, BlockKind::Extension(BlockExtension::Liquid { .. }))
+                        && lines
+                            .first()
+                            .is_some_and(|line| line.indent(self.document.source) != 0) =>
                 {
-                    // On the marker line, the HTML's indentation would count as item padding.
+                    // On the marker line, verbatim indentation would count as item padding.
                     (1, true)
                 }
                 Some(Block {
@@ -254,7 +265,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     let widest_marker = if list.ordered {
                         item.marker
                             .len()
-                            .max(number().checked_ilog10().unwrap_or(0) as usize + 2)
+                            .max(number_at(index).checked_ilog10().unwrap_or(0) as usize + 2)
                     } else {
                         1
                     };
@@ -280,7 +291,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 _ => (4, false),
             };
             let marker = if list.ordered {
-                let number = number();
+                let number = number_at(index);
                 let delimiter = if layout.alternate_marker { ')' } else { '.' };
                 // Only the final nonempty item can absorb a following code block.
                 // Keep enough digits when three leading spaces, the delimiter,
@@ -298,9 +309,8 @@ impl<'a> Formatter<'a, '_, '_> {
             } else {
                 Cow::Borrowed("-")
             };
-            let aligned_padding = if list.ordered && self.lists_aligned && tab_width != 0 {
-                let extra = (tab_width - (marker.len() + 1) % tab_width) % tab_width;
-                if extra <= 3 { 1 + extra } else { 1 }
+            let aligned_padding = if list.ordered && self.lists_aligned {
+                marker_padding(marker.len(), tab_width)
             } else {
                 1
             };
@@ -343,13 +353,22 @@ impl<'a> Formatter<'a, '_, '_> {
                 } else {
                     preceding_bullets.push(layout.alternate_marker)
                 };
-                let container = Container::Item(ItemLayout {
+                let mut item_layout = ItemLayout {
                     loose,
+                    needs_loose_separator: false,
+                    keep_quote_end: next.is_none() && block.keep_quote_end,
                     alternate_marker: layout.alternate_marker,
                     opening_bullets,
                     continuation_indent: &"   "[..continuation],
                     task: item.task,
-                });
+                };
+                // A blank anywhere in the list preserves its paragraph wrappers.
+                // Only the last item can need a gap between two child lists.
+                if adjacent_lists && loose && !separated && next.is_none() {
+                    item_layout.needs_loose_separator =
+                        !self.has_item_separator(blocks, item_layout);
+                }
+                let container = Container::Item(item_layout);
                 let changed_width = may_replay_html
                     && self.original_item_widths
                     && !self.item_width_matches(item, first, before_marker + indent);
@@ -370,11 +389,36 @@ impl<'a> Formatter<'a, '_, '_> {
             if next.is_some() {
                 writer.literal_line_with_indent();
                 if loose {
-                    writer.hard_line();
+                    separated = true;
+                    self.blank_line(writer);
                 }
             }
         }
         Ok(())
+    }
+
+    fn has_item_separator(&self, blocks: &[Block], item: ItemLayout) -> bool {
+        let mut previous = None;
+        let mut ignored = false;
+        for (index, block) in blocks.iter().enumerate() {
+            if matches!(block.kind, BlockKind::Blank) {
+                continue;
+            }
+            if let Some(before) = previous
+                && self.needs_blank_line(
+                    &blocks[..index],
+                    before,
+                    block,
+                    Container::Item(item),
+                    ignored,
+                )
+            {
+                return true;
+            }
+            ignored = !ignored && matches!(block.kind, BlockKind::Ignore(Ignore::Next));
+            previous = Some(block);
+        }
+        false
     }
 
     fn item_width_matches(&self, item: &ListItem, first: &Block, width: usize) -> bool {
@@ -395,47 +439,69 @@ impl<'a> Formatter<'a, '_, '_> {
                 .is_some_and(|prefix| prefix.len() == width && !prefix.contains(&b'\t'))
     }
 
-    fn is_aligned_list(&self, list: &List) -> bool {
+    fn is_aligned_list(&self, list: &List, number_at: impl Fn(usize) -> u64) -> bool {
         if !list.ordered {
             return true;
         }
-        // The first two items distinguish deliberate column alignment from a
-        // single space after every marker. Use original positions, before renumbering.
-        let position = |item: &ListItem| {
-            let block = item
+        let tab_width = usize::from(self.context.print_options().indent_width.value());
+        let marker_width = |index| number_at(index).checked_ilog10().unwrap_or(0) as usize + 2;
+        // Two markers reaching the same tab stop already form an aligned
+        // column. Compare the numbers we will print, including a change of
+        // digit count, so a later item doesn't decide the layout for them.
+        let first_width = marker_width(0);
+        if tab_width != 0 && (first_width + 1).is_multiple_of(tab_width) {
+            // A list repeating "1." after a wider start can reach that
+            // column with padding. In that case use the next item's gap.
+            if list.items.len() == 1 {
+                return true;
+            }
+            let next_width = marker_width(1);
+            if next_width >= first_width {
+                return next_width == first_width;
+            }
+        }
+        for (index, item) in list.items.iter().enumerate() {
+            let width = marker_width(index);
+            let padding = marker_padding(width, tab_width);
+            if padding == 1 {
+                continue;
+            }
+            let Some(first) = item
                 .blocks
                 .iter()
-                .find(|b| !matches!(b.kind, BlockKind::Blank))?;
-            let gap = &self.document.source[item.marker.end..block.span.start];
+                .find(|b| !matches!(b.kind, BlockKind::Blank))
+            else {
+                continue;
+            };
+            if matches!(first.kind, BlockKind::IndentedCode(_)) {
+                continue;
+            }
+            let gap = &self.document.source[item.marker.end..first.span.start];
             let padded = gap
                 .as_bytes()
                 .get(..2)
                 .is_some_and(|bytes| bytes.iter().all(u8::is_ascii_whitespace));
-            Some((self.content_column(block)?, padded))
-        };
-        let Some((first, padded)) = list.items.first().and_then(position) else {
-            return false;
-        };
-        if padded {
-            return true;
+            // A child list can force the outer marker to the first tab stop.
+            // The ordinary space and the resulting padding convey the same
+            // information. A different amount of padding is intentional.
+            if matches!(first.kind, BlockKind::List(_))
+                && width + 1 < tab_width
+                && (!padded || gap.len() == padding)
+            {
+                continue;
+            }
+            return padded;
         }
-        let width = usize::from(self.context.print_options().indent_width.value());
-        let on_tab_stop = width != 0 && first.is_multiple_of(width);
-        match list.items.get(1) {
-            None => on_tab_stop,
-            Some(second) => position(second)
-                .is_some_and(|(column, padded)| column == first && (on_tab_stop || padded)),
-        }
+        false
     }
+}
 
-    fn content_column(&self, block: &Block) -> Option<usize> {
-        let line = block.lines.first()?;
-        let text = self.text(line.content);
-        Some(
-            line.content.start - line.raw.start
-                + (text.len() - text.trim_start_matches([' ', '\t']).len()),
-        )
+fn marker_padding(width: usize, tab_width: usize) -> usize {
+    if tab_width == 0 {
+        return 1;
     }
+    let extra = (tab_width - (width + 1) % tab_width) % tab_width;
+    if extra <= 3 { 1 + extra } else { 1 }
 }
 
 fn formats_children(kind: &BlockKind) -> bool {
@@ -447,7 +513,7 @@ fn formats_children(kind: &BlockKind) -> bool {
     )
 }
 
-fn prints_verbatim(kind: &BlockKind) -> bool {
+pub(super) fn prints_verbatim(kind: &BlockKind) -> bool {
     matches!(
         kind,
         BlockKind::Html

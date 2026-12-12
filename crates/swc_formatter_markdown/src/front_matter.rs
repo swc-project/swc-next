@@ -77,13 +77,16 @@ impl<'a> Formatter<'a, '_, '_> {
         let closing = self.text(matter.closing);
         if let Some(slots) = &mut self.slots {
             let label = LabelId(u32::try_from(slots.len()).map_err(EmbeddedError::new)?);
-            slots.push(EmbeddedBlock::FrontMatter {
-                start: block.span.start,
-                end: matter.closing.end,
-                language: language.to_owned(),
-                opening: format!("{delimiter}{explicit}"),
-                closing: closing.to_owned(),
-                body: body(),
+            slots.push(crate::DeferredBlock {
+                block: EmbeddedBlock::FrontMatter {
+                    start: block.span.start,
+                    end: matter.closing.end,
+                    language: language.to_owned(),
+                    opening: format!("{delimiter}{explicit}"),
+                    closing: closing.to_owned(),
+                    body: body(),
+                },
+                fence: None,
             });
             writer.label(label, |writer| write_borrowed_lines(writer, raw));
             return Ok(());
@@ -115,7 +118,7 @@ impl<'a> Formatter<'a, '_, '_> {
             writer.text(explicit);
             writer.hard_line();
             write_source_lines(writer, &formatted);
-            if !formatted.is_empty() && !formatted.ends_with('\n') {
+            if !formatted.is_empty() && !formatted.ends_with(['\r', '\n']) {
                 writer.literal_line();
             }
             writer.text(closing);

@@ -15,7 +15,7 @@ pub use block::{
     starts_footnote_definition,
 };
 pub use inline::{delimiter_flanking, emphasis_runs_match};
-pub use link::link_suffix_fields;
+pub use link::{link_suffix_fields, link_title_end};
 pub use reference::character_reference;
 mod syntax;
 pub use syntax::{SyntaxCursor, SyntaxKind, SyntaxPart, SyntaxRole, SyntaxView};
@@ -1545,6 +1545,15 @@ mod tests {
             &block.kind
         }
 
+        let doc = parse_extended("> Pricing\n$$ per service");
+        assert_eq!(quoted_paragraph(&doc).lines.len(), 2);
+
+        let doc = parse_extended("- Pricing\n$$ per service");
+        let BlockKind::List(list) = &doc.blocks[0].kind else {
+            panic!()
+        };
+        assert_eq!(list.items[0].blocks[0].lines.len(), 2);
+
         let doc = parse("> $$$\n> x^2\n> $$\nOutside.");
         let BlockKind::Extension(BlockExtension::Math { body, closing, .. }) = leaf(&doc) else {
             panic!();
@@ -1724,6 +1733,20 @@ mod tests {
                 list.items[0].blocks[1].kind,
                 BlockKind::BlockQuote(_)
             ));
+
+            let doc = parse_with_options("[^n]: One\n  \n    two", options);
+            assert_eq!(footnote_blocks(&doc, "n").len(), 3);
+            assert_eq!(doc.blocks.len(), 1);
+
+            let doc = parse_with_options("[^n]: ```\n  \n    \n      \n    ```", options);
+            let [code] = footnote_blocks(&doc, "n") else {
+                panic!();
+            };
+            let BlockKind::Fence(fence) = &code.kind else {
+                panic!();
+            };
+            assert!(fence.closing.is_some());
+            assert_eq!(fence.code.value, "  \n\n  ");
 
             let doc = parse_with_options("[^abc🙂]: -\tItem\n      > Quote", options);
             let [list, quote] = footnote_blocks(&doc, "abc🙂") else {
@@ -1957,6 +1980,16 @@ mod tests {
             assert_eq!(blocks.len(), 1);
             assert!(matches!(blocks[0].kind, BlockKind::Paragraph(_)));
         }
+
+        let doc = parse("Key\n:---:\nValue\n");
+        let BlockKind::Table(table) = &doc.blocks[0].kind else {
+            panic!()
+        };
+        assert_eq!(table.alignments.as_slice(), &[Alignment::Center]);
+        assert_eq!(table.rows.len(), 1);
+
+        let doc = parse("Key\n---\n");
+        assert!(matches!(doc.blocks[0].kind, BlockKind::Heading(_)));
 
         let doc = parse("> a | b\n> - | -\nc | d");
         let tree = doc.syntax();
