@@ -1,6 +1,6 @@
 //! Search for individual bytes or ASCII byte classes, extending the `memchr` crate.
 
-use crate::{cmp::SimdPartialEq, mask8x16, u8x16};
+use crate::{cmp::SimdPartialEq, u8x16};
 
 /// A set of ASCII bytes used to find delimiters in arbitrary UTF-8 or binary input.
 pub struct AsciiByteSet {
@@ -82,21 +82,22 @@ pub fn memchr4(
     needle4: u8,
     haystack: &[u8],
 ) -> Option<usize> {
-    let needles = [needle1, needle2, needle3, needle4];
+    let n1 = u8x16::splat(needle1);
+    let n2 = u8x16::splat(needle2);
+    let n3 = u8x16::splat(needle3);
+    let n4 = u8x16::splat(needle4);
     let mut position = 0;
     while let Some(chunk) = haystack[position..].first_chunk::<16>() {
         let bytes = u8x16::from_array(*chunk);
-        let mut matches = mask8x16::splat(false);
-        for needle in needles {
-            matches = matches | bytes.simd_eq(u8x16::splat(needle));
-        }
-        if let Some(lane) = matches.first_set() {
-            return Some(position + lane);
+        let matches =
+            (bytes.simd_eq(n1) | bytes.simd_eq(n2)) | (bytes.simd_eq(n3) | bytes.simd_eq(n4));
+        if matches.any() {
+            return Some(position + matches.first_set().unwrap());
         }
         position += 16;
     }
     haystack[position..]
         .iter()
-        .position(|byte| needles.contains(byte))
+        .position(|&byte| byte == needle1 || byte == needle2 || byte == needle3 || byte == needle4)
         .map(|offset| position + offset)
 }

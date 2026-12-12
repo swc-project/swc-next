@@ -338,7 +338,9 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                     lexer.cursor = end;
                     *target = Token::new(start, end, OPERATOR_TAG[byte as usize], flags);
                 }
-                FastClass::Quote => return lexer.try_string_token::<LINE_BREAK>(target, start),
+                FastClass::Quote => {
+                    return lexer.try_string_token::<LINE_BREAK>(target, start, byte);
+                }
                 FastClass::Slash => {
                     let next = lexer.source.get(start as usize + 1).copied();
                     if matches!(next, Some(b'*' | b'/')) {
@@ -406,18 +408,23 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
 
     /// Reads a string literal without escapes at `start`. See [`Self::try_identifier_token`].
     #[inline(never)]
-    fn try_string_token<const LINE_BREAK: bool>(&mut self, target: &mut Token, start: u32) -> bool {
-        let quote = self.source[start as usize];
+    fn try_string_token<const LINE_BREAK: bool>(
+        &mut self,
+        target: &mut Token,
+        start: u32,
+        quote: u8,
+    ) -> bool {
+        debug_assert_eq!(self.source[start as usize], quote);
         let body = start as usize + 1;
+        let rest = &self.source[body..];
         // Escapes and unterminated strings still need the full string scanner.
-        let Some(offset) = memchr4(quote, b'\\', b'\n', b'\r', &self.source[body..]) else {
+        let Some(offset) = memchr4(quote, b'\\', b'\n', b'\r', rest) else {
             return false;
         };
-        let end = body + offset;
-        if self.source[end] != quote {
+        if rest[offset] != quote {
             return false;
         }
-        let end = end as u32 + 1;
+        let end = (body + offset) as u32 + 1;
         self.cursor = end;
         *target = Token::new(
             start,
@@ -862,7 +869,7 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
                 break;
             };
             pos += offset as u32;
-            let byte = self.source[pos as usize];
+            let byte = rest[offset];
             if byte == quote {
                 pos += 1;
                 self.cursor = pos;
@@ -2079,64 +2086,165 @@ const FAST_CLASS: [FastClass; 256] = {
 
 /// Returns the position of the line terminator that ends a line comment whose body starts at
 /// `pos`, or the source length.
-#[inline]
+#[inline(never)]
 fn line_comment_end(src: &[u8], mut pos: usize) -> usize {
+    let lf = u8x16::splat(b'\n');
+    let cr = u8x16::splat(b'\r');
+    let u2028 = u8x16::splat(0xE2);
+
     while pos < src.len() {
-        let rest = &src[pos..];
-        let Some(offset) = memchr3(b'\n', b'\r', 0xE2, rest) else {
-            return src.len();
-        };
-        pos += offset;
-        if src[pos] != 0xE2 || unicode_separator_len(src, pos) > 0 {
-            break;
+        while let Some(chunk) = src[pos..].first_chunk::<32>() {
+            let b0 = u8x16::from_array(chunk[0..16].try_into().unwrap());
+            let b1 = u8x16::from_array(chunk[16..32].try_into().unwrap());
+            let m0 = (b0.simd_eq(lf) | b0.simd_eq(cr)) | b0.simd_eq(u2028);
+            let m1 = (b1.simd_eq(lf) | b1.simd_eq(cr)) | b1.simd_eq(u2028);
+            if (m0 | m1).any() {
+                let offset = if m0.any() {
+                    m0.first_set().unwrap()
+                } else {
+                    16 + m1.first_set().unwrap()
+                };
+                pos += offset;
+                if src[pos] != 0xE2 || unicode_separator_len(src, pos) > 0 {
+                    return pos;
+                }
+                pos += 1;
+                continue;
+            }
+            pos += 32;
+        }
+
+        while let Some(chunk) = src[pos..].first_chunk::<16>() {
+            let bytes = u8x16::from_array(*chunk);
+            let matches = (bytes.simd_eq(lf) | bytes.simd_eq(cr)) | bytes.simd_eq(u2028);
+            if matches.any() {
+                pos += matches.first_set().unwrap();
+                if src[pos] != 0xE2 || unicode_separator_len(src, pos) > 0 {
+                    return pos;
+                }
+                pos += 1;
+                continue;
+            }
+            pos += 16;
+        }
+
+        while pos < src.len() {
+            match src[pos] {
+                b'\n' | b'\r' => return pos,
+                0xE2 if unicode_separator_len(src, pos) > 0 => return pos,
+                _ => pos += 1,
+            }
+        }
+    }
+    pos
+}
+
+/// Scans a block comment body starting at `pos` when a line terminator has already been seen,
+/// returning the position immediately after `*/`, or `None` if unterminated.
+#[inline(always)]
+fn block_comment_end_after_line_break(src: &[u8], mut pos: usize) -> Option<usize> {
+    let star = u8x16::splat(b'*');
+    let slash = u8x16::splat(b'/');
+
+    while let Some(chunk) = src.get(pos..).and_then(|rest| rest.first_chunk::<65>()) {
+        let m0 = u8x16::from_array(chunk[0..16].try_into().unwrap()).simd_eq(star)
+            & u8x16::from_array(chunk[1..17].try_into().unwrap()).simd_eq(slash);
+        let m1 = u8x16::from_array(chunk[16..32].try_into().unwrap()).simd_eq(star)
+            & u8x16::from_array(chunk[17..33].try_into().unwrap()).simd_eq(slash);
+        let m2 = u8x16::from_array(chunk[32..48].try_into().unwrap()).simd_eq(star)
+            & u8x16::from_array(chunk[33..49].try_into().unwrap()).simd_eq(slash);
+        let m3 = u8x16::from_array(chunk[48..64].try_into().unwrap()).simd_eq(star)
+            & u8x16::from_array(chunk[49..65].try_into().unwrap()).simd_eq(slash);
+        if ((m0 | m1) | (m2 | m3)).any() {
+            if m0.any() {
+                return Some(pos + m0.first_set().unwrap() + 2);
+            }
+            if m1.any() {
+                return Some(pos + 16 + m1.first_set().unwrap() + 2);
+            }
+            if m2.any() {
+                return Some(pos + 32 + m2.first_set().unwrap() + 2);
+            }
+            return Some(pos + 48 + m3.first_set().unwrap() + 2);
+        }
+        pos += 64;
+    }
+
+    while let Some(chunk) = src.get(pos..).and_then(|rest| rest.first_chunk::<17>()) {
+        let end = u8x16::from_array(chunk[0..16].try_into().unwrap()).simd_eq(star)
+            & u8x16::from_array(chunk[1..17].try_into().unwrap()).simd_eq(slash);
+        if end.any() {
+            return Some(pos + end.first_set().unwrap() + 2);
+        }
+        pos += 16;
+    }
+
+    while pos + 1 < src.len() {
+        if src[pos] == b'*' && src[pos + 1] == b'/' {
+            return Some(pos + 2);
         }
         pos += 1;
     }
-    pos
+    None
 }
 
 /// Returns the position after the `*/` that ends a block comment whose body starts at `pos`, or
 /// `None` when the comment is unterminated. Sets `line_break` when the comment contains a line
 /// terminator.
-#[inline]
+#[inline(never)]
 fn block_comment_end(src: &[u8], mut pos: usize, line_break: &mut bool) -> Option<usize> {
+    if *line_break {
+        return block_comment_end_after_line_break(src, pos);
+    }
+
+    let star = u8x16::splat(b'*');
+    let slash = u8x16::splat(b'/');
+    let lf = u8x16::splat(b'\n');
+    let cr = u8x16::splat(b'\r');
+    let u2028 = u8x16::splat(0xE2);
+
     while pos < src.len() {
-        // Preserve line-terminator bookkeeping while searching for */.
-        // The overlapping load also catches a terminator across chunks.
-        while src.len() - pos > 16 {
-            let bytes = u8x16::from_slice(&src[pos..]);
-            let next = u8x16::from_slice(&src[pos + 1..]);
-            let end = bytes.simd_eq(u8x16::splat(b'*')) & next.simd_eq(u8x16::splat(b'/'));
-            // Once recorded, further line breaks cannot change the next token's flags.
-            let special = if *line_break {
-                end
-            } else {
-                end | bytes.simd_eq(u8x16::splat(b'\n'))
-                    | bytes.simd_eq(u8x16::splat(b'\r'))
-                    | bytes.simd_eq(u8x16::splat(0xE2))
-            };
-            if let Some(offset) = special.first_set() {
-                pos += offset;
-                break;
+        while let Some(chunk) = src.get(pos..).and_then(|rest| rest.first_chunk::<17>()) {
+            let bytes = u8x16::from_array(chunk[0..16].try_into().unwrap());
+            let next = u8x16::from_array(chunk[1..17].try_into().unwrap());
+            let end = bytes.simd_eq(star) & next.simd_eq(slash);
+            let special = (end | bytes.simd_eq(lf)) | (bytes.simd_eq(cr) | bytes.simd_eq(u2028));
+            if special.any() {
+                let offset = special.first_set().unwrap();
+                let hit = pos + offset;
+                match chunk[offset] {
+                    b'*' => return Some(hit + 2),
+                    b'\n' | b'\r' => {
+                        *line_break = true;
+                        return block_comment_end_after_line_break(src, hit + 1);
+                    }
+                    _ => {
+                        let lt_len = unicode_separator_len(src, hit) as usize;
+                        if lt_len > 0 {
+                            *line_break = true;
+                            return block_comment_end_after_line_break(src, hit + lt_len);
+                        }
+                        pos = hit + 1;
+                        continue;
+                    }
+                }
             }
             pos += 16;
         }
 
         match src[pos] {
             b'*' if pos + 1 < src.len() && src[pos + 1] == b'/' => return Some(pos + 2),
-            b'*' => pos += 1,
             b'\n' | b'\r' => {
                 *line_break = true;
-                pos += 1;
+                return block_comment_end_after_line_break(src, pos + 1);
             }
-            0x80..=0xFF => {
+            0xE2 => {
                 let lt_len = unicode_separator_len(src, pos) as usize;
                 if lt_len > 0 {
                     *line_break = true;
-                    pos += lt_len;
-                } else {
-                    pos += 1;
+                    return block_comment_end_after_line_break(src, pos + lt_len);
                 }
+                pos += 1;
             }
             _ => pos += 1,
         }
@@ -2686,6 +2794,46 @@ mod tests {
         let token = next_after_trivia(" \t--> comment\nname", true);
         assert_eq!(token.span(), Span::new(14, 18));
         assert!(token.has_line_terminator_before());
+
+        assert_eq!(
+            next_template("/*/"),
+            Err(LexicalError::UnterminatedMultiLineComment)
+        );
+
+        let token = next_after_trivia("/*/*/name", false);
+        assert_eq!(token.span(), Span::new(5, 9));
+        assert!(!token.has_line_terminator_before());
+
+        let token = next_after_trivia("/**/name", false);
+        assert_eq!(token.span(), Span::new(4, 8));
+        assert!(!token.has_line_terminator_before());
+
+        let token = next_after_trivia("/* \u{2014} */name", false);
+        assert_eq!(token.span(), Span::new(9, 13));
+        assert!(!token.has_line_terminator_before());
+
+        let token = next_after_trivia("/* \u{2028} */name", false);
+        assert_eq!(token.span(), Span::new(9, 13));
+        assert!(token.has_line_terminator_before());
+
+        // Block and line comment endings around SIMD batch boundaries.
+        for len in [15, 16, 17, 31, 32, 33, 63, 64, 65] {
+            let body = "a".repeat(len);
+            let single = format!("/*{body}*/name");
+            let token = next_after_trivia(&single, false);
+            assert_eq!(token.span(), Span::new(len as u32 + 4, len as u32 + 8));
+            assert!(!token.has_line_terminator_before());
+
+            let multi = format!("\n/*{body}*/name");
+            let token = next_after_trivia(&multi, false);
+            assert_eq!(token.span(), Span::new(len as u32 + 5, len as u32 + 9));
+            assert!(token.has_line_terminator_before());
+
+            let line = format!("//{body}\u{2014}x\nname");
+            let token = next_after_trivia(&line, false);
+            assert_eq!(token.span(), Span::new(len as u32 + 7, len as u32 + 11));
+            assert!(token.has_line_terminator_before());
+        }
     }
 
     #[test]
