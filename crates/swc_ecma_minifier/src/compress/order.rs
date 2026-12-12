@@ -9,7 +9,7 @@ use swc_next_ecma_ast::NodeId;
 
 /// High bit marking an entry in `TreeOrder::data` as an offset into the
 /// container tail of `TreeOrder::data` rather than a direct leaf start.
-const CONTAINER_BIT: u32 = 1 << 31;
+pub(super) const CONTAINER_BIT: u32 = 1 << 31;
 
 /// The extent of a node in a pre-order numbering of the tree: `start` is the
 /// number of the node, and `end` is one past the number of its last
@@ -147,6 +147,15 @@ impl TreeOrder {
         } else {
             Extent::default()
         }
+    }
+
+    /// Raw per-node entries for `0..node_count` (direct leaf starts or
+    /// `CONTAINER_BIT | offset`).
+    #[inline]
+    pub(super) fn node_slice(&self) -> &[u32] {
+        self.data
+            .get(..self.node_count as usize)
+            .unwrap_or(&self.data)
     }
 
     /// The pre-order start number of `node`, or `0` if unvisited.

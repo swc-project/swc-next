@@ -189,7 +189,7 @@ impl TrimState {
             declarations
                 .function_list
                 .iter()
-                .map(|&(_, _, params)| TrimFunction {
+                .map(|&(_, _, _, params)| TrimFunction {
                     params,
                     needed: params.len() as u32,
                     // A rest parameter that is not a name takes every argument.
@@ -258,10 +258,7 @@ impl TrimState {
         index: usize,
     ) -> TrimEligible {
         let semantic = context.semantic;
-        let (name, Some(function), _) = declarations.function_list[index] else {
-            return TrimEligible::No;
-        };
-        let Some(symbol) = semantic.symbol_of(name) else {
+        let (name, symbol, Some(function), _) = declarations.function_list[index] else {
             return TrimEligible::No;
         };
         let flags = semantic.symbol(symbol).flags;
@@ -574,10 +571,11 @@ const DECL_EMPTY: u32 = 0;
 const DECL_OVERFLOW: u32 = u32::MAX;
 const DECL_TAG_MASK: u32 = 0b111 << 29;
 const DECL_INDEX_MASK: u32 = !DECL_TAG_MASK;
-const DECL_TAG_DECLARATOR: u32 = 1 << 29;
-const DECL_TAG_FUNC_DECLARATOR: u32 = 2 << 29;
-const DECL_TAG_FUNCTION: u32 = 3 << 29;
-const DECL_TAG_CLASS: u32 = 4 << 29;
+const DECL_TAG_CLASS: u32 = 1 << 29;
+const DECL_TAG_DECLARATOR: u32 = 2 << 29;
+const DECL_TAG_FUNC_DECLARATOR: u32 = 3 << 29;
+const DECL_TAG_ALIAS_DECLARATOR: u32 = 4 << 29;
+const DECL_TAG_FUNCTION: u32 = 5 << 29;
 
 /// The declarations of the AST that removal and inlining inspect, found in
 /// one walk of the tree. Nodes that a transform detached from the tree stay
@@ -592,10 +590,14 @@ pub(super) struct Declarations {
     symbol_decls: Vec<u32>,
     /// Single-symbol declarators, referenced by `symbol_decls`.
     declarator_list: Vec<(NodeId, Declarator)>,
+    /// Single-symbol declarator bindings whose initializer can fold to a
+    /// function, arrow function, or alias identifier (collected when
+    /// `reduce_funcs` is enabled).
+    pub(super) fn_or_alias_declarators: Vec<SymbolId>,
     /// Single-symbol function declarations with their parameters, referenced
     /// by `symbol_decls`. Entries spilled into `overflow_functions` become
     /// `None`.
-    function_list: Vec<(NodeId, Option<Function>, parameters::ParamList)>,
+    function_list: Vec<(NodeId, SymbolId, Option<Function>, parameters::ParamList)>,
     /// Single-symbol class declarations, referenced by `symbol_decls`.
     class_list: Vec<(NodeId, Class)>,
     /// Fallback for redeclared symbols or bindings without a symbol.
@@ -1482,7 +1484,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
                 start,
                 end: self.order.end(),
             };
-            let mut is_function_init = false;
+            let mut init_tag = DECL_TAG_DECLARATOR;
             if let Some(init) = init {
                 let unwrapped = unwrap_parens(ast, init);
                 match ast.expr_data(unwrapped) {
@@ -1496,7 +1498,15 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
                         }
                     }
                     ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
-                        is_function_init = true;
+                        init_tag = DECL_TAG_FUNC_DECLARATOR;
+                    }
+                    ExprData::IdentifierReference(_) => {
+                        init_tag = DECL_TAG_ALIAS_DECLARATOR;
+                    }
+                    ExprData::LogicalExpression(_) | ExprData::ConditionalExpression(_)
+                        if simple_binding.is_some() && may_fold_to_fn_or_alias(ast, unwrapped) =>
+                    {
+                        init_tag = DECL_TAG_ALIAS_DECLARATOR;
                     }
                     _ => {}
                 }
@@ -1513,7 +1523,8 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
                     self.semantic.symbol_of(binding_id),
                     binding_id,
                     entry,
-                    is_function_init,
+                    init_tag,
+                    self.flag(SCAN_REDUCE_FUNCS),
                 );
             }
         }
@@ -1839,6 +1850,32 @@ pub(super) struct Declarator {
     pub(super) extent: Extent,
 }
 
+/// Whether `inline::folded` can fold `expr` to a function, arrow function, or
+/// identifier reference.
+fn may_fold_to_fn_or_alias(ast: &Ast<'_>, mut expr: Expr) -> bool {
+    loop {
+        expr = unwrap_parens(ast, expr);
+        match ast.expr_data(expr) {
+            ExprData::Function(_)
+            | ExprData::ArrowFunctionExpression(_)
+            | ExprData::IdentifierReference(_) => return true,
+            ExprData::LogicalExpression(logical) => {
+                if may_fold_to_fn_or_alias(ast, logical.left(ast)) {
+                    return true;
+                }
+                expr = logical.right(ast);
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                if may_fold_to_fn_or_alias(ast, conditional.consequent(ast)) {
+                    return true;
+                }
+                expr = conditional.alternate(ast);
+            }
+            _ => return false,
+        }
+    }
+}
+
 /// Collects function expressions and arrow functions that `expr` can evaluate
 /// to after expression simplifications (`Parens`, `Conditional`, `Logical`,
 /// `Sequence`, dropped `Assignment`, `Chain`).
@@ -2056,12 +2093,12 @@ impl Declarations {
         self.symbol_decls[symbol_idx] = DECL_OVERFLOW;
         let idx = (existing & DECL_INDEX_MASK) as usize;
         match existing & DECL_TAG_MASK {
-            DECL_TAG_DECLARATOR | DECL_TAG_FUNC_DECLARATOR => {
+            DECL_TAG_DECLARATOR | DECL_TAG_FUNC_DECLARATOR | DECL_TAG_ALIAS_DECLARATOR => {
                 let (binding, decl) = self.declarator_list[idx];
                 record(&mut self.overflow_declarators, binding, decl);
             }
             DECL_TAG_FUNCTION => {
-                let (binding, function, _) = &mut self.function_list[idx];
+                let (binding, _, function, _) = &mut self.function_list[idx];
                 if let Some(function) = function.take() {
                     record(&mut self.overflow_functions, *binding, function);
                 }
@@ -2080,7 +2117,8 @@ impl Declarations {
         symbol: Option<SymbolId>,
         binding: NodeId,
         decl: Declarator,
-        is_function_init: bool,
+        init_tag: u32,
+        record_fn_or_alias: bool,
     ) {
         let Some(symbol) = symbol else {
             record(&mut self.overflow_declarators, binding, decl);
@@ -2095,12 +2133,10 @@ impl Declarations {
             let idx = self.declarator_list.len() as u32;
             debug_assert!(idx <= DECL_INDEX_MASK);
             self.declarator_list.push((binding, decl));
-            let tag = if is_function_init {
-                DECL_TAG_FUNC_DECLARATOR
-            } else {
-                DECL_TAG_DECLARATOR
-            };
-            self.symbol_decls[symbol_idx] = tag | idx;
+            self.symbol_decls[symbol_idx] = init_tag | idx;
+            if record_fn_or_alias && init_tag != DECL_TAG_DECLARATOR {
+                self.fn_or_alias_declarators.push(symbol);
+            }
         } else {
             if slot != DECL_OVERFLOW {
                 self.spill_symbol(symbol_idx);
@@ -2129,7 +2165,8 @@ impl Declarations {
         if slot == DECL_EMPTY {
             let idx = self.function_list.len() as u32;
             debug_assert!(idx <= DECL_INDEX_MASK);
-            self.function_list.push((binding, Some(function), params));
+            self.function_list
+                .push((binding, symbol, Some(function), params));
             self.symbol_decls[symbol_idx] = DECL_TAG_FUNCTION | idx;
         } else {
             if slot != DECL_OVERFLOW {
@@ -2164,10 +2201,27 @@ impl Declarations {
     }
 
     #[inline]
-    fn is_function_var(&self, symbol: SymbolId) -> bool {
+    pub(super) fn is_function_var(&self, symbol: SymbolId) -> bool {
         self.symbol_decls
             .get(symbol.index())
             .is_some_and(|&slot| slot & DECL_TAG_MASK == DECL_TAG_FUNC_DECLARATOR)
+    }
+
+    /// Whether `symbol` is declared as a function, function-initialized
+    /// variable, potential alias variable, or spilled multi-declaration symbol.
+    #[inline]
+    pub(super) fn could_name_function(&self, symbol: SymbolId) -> bool {
+        self.symbol_decls
+            .get(symbol.index())
+            .is_some_and(|&raw| raw >= DECL_TAG_FUNC_DECLARATOR)
+    }
+
+    /// Symbols of single-declaration function declarations.
+    #[inline]
+    pub(super) fn single_function_symbols(&self) -> impl Iterator<Item = SymbolId> + '_ {
+        self.function_list
+            .iter()
+            .filter_map(|&(_, symbol, function, _)| function.is_some().then_some(symbol))
     }
 
     #[inline]
@@ -2178,7 +2232,10 @@ impl Declarations {
             .copied()
             .unwrap_or(DECL_EMPTY);
         let tag = raw & DECL_TAG_MASK;
-        if tag == DECL_TAG_DECLARATOR || tag == DECL_TAG_FUNC_DECLARATOR {
+        if matches!(
+            tag,
+            DECL_TAG_DECLARATOR | DECL_TAG_FUNC_DECLARATOR | DECL_TAG_ALIAS_DECLARATOR
+        ) {
             let (recorded, decl) = self.declarator_list[(raw & DECL_INDEX_MASK) as usize];
             return (recorded == binding).then_some(decl);
         }
@@ -2196,7 +2253,7 @@ impl Declarations {
             .copied()
             .unwrap_or(DECL_EMPTY);
         if raw & DECL_TAG_MASK == DECL_TAG_FUNCTION {
-            let (recorded, function, _) = self.function_list[(raw & DECL_INDEX_MASK) as usize];
+            let (recorded, _, function, _) = self.function_list[(raw & DECL_INDEX_MASK) as usize];
             return (recorded == binding).then_some(function).flatten();
         }
         if raw == DECL_OVERFLOW {
@@ -2220,7 +2277,7 @@ impl Declarations {
     fn iter_functions(&self) -> impl Iterator<Item = (NodeId, Function)> + '_ {
         self.function_list
             .iter()
-            .filter_map(|&(binding, function, _)| function.map(|function| (binding, function)))
+            .filter_map(|&(binding, _, function, _)| function.map(|function| (binding, function)))
             .chain(
                 self.overflow_functions
                     .iter()
@@ -2746,6 +2803,7 @@ impl Reduction {
             reduction.decide_moves(ast, context, &mut move_state);
         }
         let mut moved_calls = reduction.collect_moved_calls(ast, context, declarations);
+        let mut moved_calls_version = reduction.moved.uses_version();
         // A parameter that receives no argument reads `undefined`, which can
         // make a test constant, and dropping pure arguments can remove
         // references. The moves that the parameters depend on stay, so the
@@ -2852,7 +2910,10 @@ impl Reduction {
                 }
                 break;
             }
-            moved_calls = reduction.collect_moved_calls(ast, context, declarations);
+            if reduction.moved.uses_version() != moved_calls_version {
+                moved_calls = reduction.collect_moved_calls(ast, context, declarations);
+                moved_calls_version = reduction.moved.uses_version();
+            }
         }
         let semantic = context.semantic;
         for symbol in reduction.removed_symbols.iter() {
@@ -2978,6 +3039,9 @@ impl Reduction {
         if self.moved.uses.is_empty() {
             return moved;
         }
+        let est = self.moved.uses.len().min(declarations.callee_calls.len());
+        moved.calls.reserve(est);
+        moved.symbols.reserve(est * 2);
         let semantic = context.semantic;
         for callee_call in declarations
             .callee_calls
@@ -2991,16 +3055,24 @@ impl Reduction {
                 continue;
             };
             // The parameters of a function declaration are known.
-            let declared = semantic
-                .reference_of(callee_call.callee)
-                .and_then(|id| semantic.reference(id).symbol)
-                .and_then(|symbol| declarations.function_index(symbol))
-                .map(|index| declarations.function_list[index])
-                .filter(|(_, declared, _)| {
-                    declared.is_some_and(|declared| declared.node_id() == function.node_id())
-                });
+            let declared = self
+                .moved
+                .declarations
+                .contains(function.node_id())
+                .then(|| {
+                    semantic
+                        .reference_of(callee_call.callee)
+                        .and_then(|id| semantic.reference(id).symbol)
+                        .and_then(|symbol| declarations.function_index(symbol))
+                        .map(|index| declarations.function_list[index])
+                        .filter(|(_, _, declared, _)| {
+                            declared
+                                .is_some_and(|declared| declared.node_id() == function.node_id())
+                        })
+                })
+                .flatten();
             let iife = match declared {
-                Some((_, _, params)) => Some(parameters::Iife::moved(
+                Some((_, _, _, params)) => Some(parameters::Iife::moved(
                     call,
                     function.node_id(),
                     params.copy(&declarations.param_symbols, &mut moved.symbols),

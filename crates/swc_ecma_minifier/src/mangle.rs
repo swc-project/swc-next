@@ -30,7 +30,7 @@ use swc_next_ecma_semantic::{
     Declaration, NameResolution, Semantic, SymbolFlags, scope::ScopeKind,
 };
 
-use crate::{MangleOptions, dynamic::DynamicScopes};
+use crate::{MangleOptions, dynamic::DynamicScopes, id_set::IdSet};
 
 /// Sentinel for a node or symbol that keeps its name, and for an empty list.
 const KEPT: u32 = u32::MAX;
@@ -50,6 +50,17 @@ pub(crate) struct Renames {
     slots: Vec<u32>,
     /// Interned name of each slot.
     pub(crate) names: Vec<AstUtf8>,
+    /// Per-scope start offsets into `scope_slots` (`len == scope_count + 1`
+    /// when mangling ran).
+    scope_slot_starts: Vec<u32>,
+    /// Flat CSR of `(slot, symbol)` for every mangled symbol, grouped by owning
+    /// scope.
+    scope_slots: Vec<(u32, SymbolId)>,
+    /// Scopes that own at least one non-empty unrenamed (kept) symbol.
+    scope_has_kept: IdSet<ScopeId>,
+    /// DFS pre-order subtree end index per scope, or empty if scopes were not
+    /// in strict DFS pre-order.
+    scope_ends: Vec<u32>,
 }
 
 /// Words that cannot name a binding, and names whose bindings behave
@@ -333,12 +344,51 @@ impl Renames {
             reserved.insert_short(name.as_bytes());
         }
 
-        let mut scopes = Vec::new();
+        let scope_count_hint = semantic.iter_scopes().size_hint().1.unwrap_or(0);
+        let build_scope_index = scope_count_hint > 64;
+        let mut scopes = Vec::with_capacity(scope_count_hint);
+        let mut scope_ends = if build_scope_index {
+            vec![0u32; scope_count_hint]
+        } else {
+            Vec::new()
+        };
+        let mut scope_stack: Vec<u32> = if build_scope_index {
+            Vec::with_capacity(32)
+        } else {
+            Vec::new()
+        };
+        let mut scope_ends_valid = build_scope_index;
         let mut program_scope_0 = None;
         let mut program_scope_1 = None;
         let mut extra_program_scopes = false;
         for entry in semantic.iter_scopes() {
-            debug_assert_eq!(scopes.len(), entry.id.index());
+            let idx = scopes.len();
+            debug_assert_eq!(idx, entry.id.index());
+            if scope_ends_valid {
+                if idx >= scope_ends.len() {
+                    scope_ends.push(0);
+                }
+                match entry.scope.parent.map(|parent| parent.index() as u32) {
+                    None => {
+                        if !scope_stack.is_empty() {
+                            scope_ends_valid = false;
+                        }
+                    }
+                    Some(parent) => {
+                        while let Some(&top) = scope_stack.last() {
+                            if top == parent {
+                                break;
+                            }
+                            scope_ends[top as usize] = idx as u32;
+                            scope_stack.pop();
+                        }
+                        if scope_stack.last().copied() != Some(parent) {
+                            scope_ends_valid = false;
+                        }
+                    }
+                }
+                scope_stack.push(idx as u32);
+            }
             if entry.scope.node == program {
                 if program_scope_0.is_none() {
                     program_scope_0 = Some(entry.id);
@@ -355,6 +405,15 @@ impl Renames {
                 symbol_head: KEPT,
             });
         }
+        if scope_ends_valid {
+            let total = scopes.len() as u32;
+            scope_ends.truncate(scopes.len());
+            while let Some(top) = scope_stack.pop() {
+                scope_ends[top as usize] = total;
+            }
+        } else {
+            scope_ends.clear();
+        }
         let named = named_bindings(ast, semantic, options);
 
         // The mangled symbols that occur in each scope or its descendants but
@@ -366,6 +425,7 @@ impl Renames {
         };
         let mut own_symbols: Vec<OwnSymbol> = Vec::new();
         let mut slots: Vec<u32> = Vec::new();
+        let mut scope_has_kept = IdSet::default();
         // The characters of the mangled names in the source text.
         let mut renamed_chars = [0i64; 256];
         for entry in semantic.iter_symbols() {
@@ -389,6 +449,9 @@ impl Renames {
             let Some(count) = count else {
                 reserved.insert_short(name);
                 slots.push(KEPT);
+                if build_scope_index && !name.is_empty() {
+                    scope_has_kept.insert(home);
+                }
                 continue;
             };
             slots.push(PENDING);
@@ -426,7 +489,20 @@ impl Renames {
         let mut own: Vec<(u32, u32)> = Vec::new();
         // The slots that the names visible in an Annex B hoist target use.
         let mut hoisted: Option<(ScopeId, Vec<u32>)> = None;
+        let mut scope_slot_starts = if build_scope_index {
+            Vec::with_capacity(enclosing.scopes.len() + 1)
+        } else {
+            Vec::new()
+        };
+        let mut scope_slots: Vec<(u32, SymbolId)> = if build_scope_index {
+            Vec::with_capacity(own_symbols.len())
+        } else {
+            Vec::new()
+        };
         for scope in 0..enclosing.scopes.len() {
+            if build_scope_index {
+                scope_slot_starts.push(scope_slots.len() as u32);
+            }
             let state = enclosing.scopes[scope];
             if state.symbol_head == KEPT {
                 continue;
@@ -573,6 +649,9 @@ impl Renames {
                 }
                 frequencies[chosen] += count;
                 slots[id.index()] = chosen as u32;
+                if build_scope_index {
+                    scope_slots.push((chosen as u32, id));
+                }
                 if chosen == slot {
                     slot += 1;
                 } else {
@@ -583,6 +662,9 @@ impl Renames {
                     has_blocked = true;
                 }
             }
+        }
+        if build_scope_index {
+            scope_slot_starts.push(scope_slots.len() as u32);
         }
 
         let slot_count = frequencies.len();
@@ -641,7 +723,14 @@ impl Renames {
             }
             names
         };
-        Self { slots, names }
+        Self {
+            slots,
+            names,
+            scope_slot_starts,
+            scope_slots,
+            scope_has_kept,
+            scope_ends,
+        }
     }
 
     /// The slot of a renamed symbol.
@@ -649,6 +738,26 @@ impl Renames {
     pub(crate) fn symbol_slot(&self, symbol: SymbolId) -> Option<usize> {
         let slot = *self.slots.get(symbol.index())?;
         (slot != KEPT).then_some(slot as usize)
+    }
+
+    /// Mangled `(slot, symbol)` bindings owned by `scope`, or `None` when
+    /// `scope` also owns unrenamed bindings or mangling did not run.
+    #[inline]
+    pub(crate) fn mangled_scope_slots(&self, scope: ScopeId) -> Option<&[(u32, SymbolId)]> {
+        let idx = scope.index();
+        if idx + 1 >= self.scope_slot_starts.len() || self.scope_has_kept.contains(scope) {
+            return None;
+        }
+        let start = self.scope_slot_starts[idx] as usize;
+        let end = self.scope_slot_starts[idx + 1] as usize;
+        Some(&self.scope_slots[start..end])
+    }
+
+    /// DFS pre-order subtree end index per scope, if scopes are in strict DFS
+    /// pre-order and mangling ran.
+    #[inline]
+    pub(crate) fn scope_ends(&self) -> Option<&[u32]> {
+        (!self.scope_ends.is_empty()).then_some(&self.scope_ends)
     }
 
     /// Applies the planned renames directly to the AST's binding and reference

@@ -17,8 +17,9 @@ use std::cell::Cell;
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::{Idx, vec::ArenaVec};
 use swc_next_ecma_ast::{
-    Ast, CallExpression, CommentKind, Expr, ExprData, FunctionType, NodeId, NodeKind, NodeKindData,
-    ScopeId, Span, SymbolId, VariableKind, Visit,
+    Ast, BindingIdentifier, BindingPattern, CallExpression, CommentKind, Expr, ExprData,
+    FormalParameters, FunctionType, IdentifierReference, JsxIdentifier, NodeId, NodeKind,
+    NodeKindData, ScopeId, Span, Stmt, SymbolId, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, Symbol, SymbolFlags, scope::ScopeKind,
@@ -26,7 +27,7 @@ use swc_next_ecma_semantic::{
 
 use super::{
     collapse::has_annotation,
-    order::Extent,
+    order::{CONTAINER_BIT, Extent},
     reduce::{Context, Declarations, Declarator, keeps_left, reads_follow},
     value::{Value, skip_parentheses},
 };
@@ -87,11 +88,12 @@ pub(super) struct MovedFunctions {
     /// that can still join the top level. Without the flag, the binding had
     /// more than one use left and is checked again only when it loses a use.
     pending: Vec<(SymbolId, bool)>,
+    /// Incremented whenever `uses` changes in `decide`.
+    uses_version: u32,
     loops: Loops,
-    /// Tree positions of the references and bindings named `await`,
-    /// sorted, computed lazily only when an arrow function with parameters is
-    /// inspected.
-    awaits: Option<Vec<u32>>,
+    /// Slot index in `renames.names` printed as `await`, if any, computed
+    /// lazily only when an arrow function with parameters is inspected.
+    await_slot: Option<Option<usize>>,
 }
 
 impl MovedFunctions {
@@ -101,16 +103,57 @@ impl MovedFunctions {
         context: &Context<'_, '_>,
         declarations: &Declarations,
     ) -> Self {
-        let mut may_move = IdSet::default();
-        let pending: Vec<_> = context
-            .semantic
-            .iter_symbols()
-            .filter(|entry| may_name_function(ast, context, declarations, entry.id, entry.symbol))
-            .map(|entry| {
-                may_move.insert(entry.id);
-                (entry.id, true)
-            })
-            .collect();
+        let semantic = context.semantic;
+        let fn_count = declarations
+            .single_function_symbols()
+            .size_hint()
+            .1
+            .unwrap_or(0);
+        let total_hint = fn_count + declarations.fn_or_alias_declarators.len();
+        let mut may_move = if total_hint > 64 {
+            IdSet::with_capacity(semantic.iter_symbols().size_hint().1.unwrap_or(0))
+        } else {
+            IdSet::default()
+        };
+        let mut pending = if total_hint > 64 {
+            Vec::with_capacity(total_hint)
+        } else {
+            Vec::new()
+        };
+        for symbol in declarations.single_function_symbols() {
+            if !context.in_function.contains(symbol)
+                || semantic.uses(symbol).is_empty()
+                || semantic.declarations(symbol).len() != 1
+            {
+                continue;
+            }
+            let symbol_data = semantic.symbol(symbol);
+            if !symbol_data.flags.contains(SymbolFlags::FUNCTION)
+                || (symbol_data.name.len() == 9
+                    && matches!(
+                        ast.get_wtf8(symbol_data.name).as_bytes(),
+                        b"arguments" | b"__proto__"
+                    ))
+            {
+                continue;
+            }
+            debug_assert!(
+                declarations
+                    .function(symbol, semantic.declaration(symbol_data.declaration).node)
+                    .is_some()
+            );
+            if may_move.insert(symbol) {
+                pending.push((symbol, true));
+            }
+        }
+        for &symbol in &declarations.fn_or_alias_declarators {
+            let symbol_data = semantic.symbol(symbol);
+            if may_name_function(ast, context, declarations, symbol, symbol_data)
+                && may_move.insert(symbol)
+            {
+                pending.push((symbol, true));
+            }
+        }
         if pending.is_empty() {
             return Self::default();
         }
@@ -120,6 +163,12 @@ impl MovedFunctions {
             loops: Loops::new(&declarations.loops),
             ..Self::default()
         }
+    }
+
+    /// Monotonic counter incremented whenever `uses` changes.
+    #[inline]
+    pub(super) fn uses_version(&self) -> u32 {
+        self.uses_version
     }
 
     /// The function that a candidate variable read by `use_id` names, when
@@ -199,7 +248,7 @@ impl MovedFunctions {
                 context,
                 declarations,
                 &self.loops,
-                &mut self.awaits,
+                &mut self.await_slot,
                 live,
                 symbol,
                 use_id,
@@ -340,6 +389,7 @@ impl MovedFunctions {
                             state.shadow_ctx = Some(Box::new(ShadowContext::new(
                                 context.order,
                                 semantic,
+                                context.renames,
                                 &candidates,
                             )));
                         }
@@ -416,7 +466,7 @@ impl MovedFunctions {
             still_shadowed
         };
         if can_resume && state.moving.len() == prev_moving_len {
-            self.blockers = IdSet::default();
+            self.blockers.clear();
             for shadow in state.shadowed.iter().flatten() {
                 for declaration in semantic.declarations(shadow.blocker) {
                     self.blockers.insert(declaration.node);
@@ -443,11 +493,18 @@ impl MovedFunctions {
                 return false;
             }
         }
+        let had_uses = !self.uses.is_empty();
         self.uses.clear();
-        self.use_nodes = IdSet::default();
-        self.declarations = IdSet::default();
-        self.declarators = IdSet::default();
-        self.blockers = IdSet::default();
+        self.use_nodes.clear();
+        self.declarations.clear();
+        self.declarators.clear();
+        self.blockers.clear();
+        if state.moving.len() > 64 {
+            self.uses.reserve(state.moving.len());
+            let node_count = ast.node_count();
+            self.use_nodes.grow_to(node_count);
+            self.declarations.grow_to(node_count);
+        }
         for shadow in state.shadowed.iter().flatten() {
             for declaration in semantic.declarations(shadow.blocker) {
                 self.blockers.insert(declaration.node);
@@ -455,6 +512,9 @@ impl MovedFunctions {
         }
         for &index in &state.moving {
             self.insert(semantic, &candidates[index]);
+        }
+        if had_uses || !self.uses.is_empty() {
+            self.uses_version = self.uses_version.wrapping_add(1);
         }
         state.candidates_len = candidates.len();
         state.kept_count = self.kept_count;
@@ -982,16 +1042,20 @@ fn may_name_function(
             | SymbolFlags::CONST_VAR,
     ) || !context.in_function.contains(symbol)
         || semantic.uses(symbol).is_empty()
-        || matches!(
-            ast.get_wtf8(symbol_data.name).as_bytes(),
-            b"arguments" | b"__proto__"
-        )
+        || semantic.declarations(symbol).len() != 1
+        || (symbol_data.name.len() == 9
+            && matches!(
+                ast.get_wtf8(symbol_data.name).as_bytes(),
+                b"arguments" | b"__proto__"
+            ))
     {
         return false;
     }
     let declaration = semantic.declaration(symbol_data.declaration);
-    let matches_init = if flags.contains(SymbolFlags::FUNCTION) {
+    if flags.contains(SymbolFlags::FUNCTION) {
         declarations.function(symbol, declaration.node).is_some()
+    } else if declarations.is_function_var(symbol) {
+        declarations.statement(symbol, declaration.node).is_some()
     } else {
         declarations
             .statement(symbol, declaration.node)
@@ -1004,8 +1068,7 @@ fn may_name_function(
                         | ExprData::IdentifierReference(_)
                 )
             })
-    };
-    matches_init && semantic.declarations(symbol).len() == 1
+    }
 }
 
 /// The annotations that mark a call as pure, as the code generator
@@ -1230,7 +1293,7 @@ fn candidate(
     context: &Context<'_, '_>,
     declarations: &Declarations,
     loops: &Loops,
-    awaits: &mut Option<Vec<u32>>,
+    await_slot: &mut Option<Option<usize>>,
     live: &dyn Fn(SymbolId) -> LiveUses,
     symbol: SymbolId,
     use_id: ReferenceId,
@@ -1310,14 +1373,14 @@ fn candidate(
             if formal.items(ast).is_empty() && formal.rest(ast).is_none() {
                 false
             } else {
-                let awaits = awaits.get_or_insert_with(|| await_names(ast, context));
-                if awaits.is_empty() {
-                    false
-                } else {
-                    let params = context.order.extent(formal.node_id());
-                    let first = awaits.partition_point(|&start| start < params.start);
-                    awaits.get(first).is_some_and(|&start| start < params.end)
-                }
+                let slot = *await_slot.get_or_insert_with(|| {
+                    context
+                        .renames
+                        .names
+                        .iter()
+                        .position(|&name| name.len() == 5 && ast.get_utf8(name) == "await")
+                });
+                has_await_name(ast, context, formal, slot)
             }
         }
         _ => false,
@@ -1400,67 +1463,140 @@ fn exposes_identity(
     named || function.generator(ast) || !strict && own_arguments.contains(function.node_id())
 }
 
-/// The tree positions of the references and bindings that are printed as
-/// `await`, sorted.
-fn await_names(ast: &Ast<'_>, context: &Context<'_, '_>) -> Vec<u32> {
-    let (semantic, renames, order) = (context.semantic, context.renames, context.order);
-    let await_slot = renames
-        .names
-        .iter()
-        .position(|&name| name.len() == 5 && ast.get_utf8(name) == "await");
-    let mut starts: Vec<u32> = Vec::new();
-    for entry in semantic.iter_references() {
-        let reference = entry.reference;
-        let is_await = match await_slot {
+/// Whether any reference or binding inside `formal` is printed as `await`.
+fn has_await_name(
+    ast: &Ast<'_>,
+    context: &Context<'_, '_>,
+    formal: FormalParameters,
+    await_slot: Option<usize>,
+) -> bool {
+    let mut finder = AwaitNameFinder {
+        ast,
+        semantic: context.semantic,
+        renames: context.renames,
+        await_slot,
+        found: false,
+    };
+    formal.visit_with(&mut finder);
+    finder.found
+}
+
+struct AwaitNameFinder<'a, 'b> {
+    ast: &'b Ast<'a>,
+    semantic: &'b Semantic<'a>,
+    renames: &'b Renames,
+    await_slot: Option<usize>,
+    found: bool,
+}
+
+impl AwaitNameFinder<'_, '_> {
+    #[inline]
+    fn check_reference(&mut self, node: NodeId) {
+        if self.found {
+            return;
+        }
+        let Some(ref_id) = self.semantic.reference_of(node) else {
+            return;
+        };
+        let reference = self.semantic.reference(ref_id);
+        let is_await = match self.await_slot {
             None => {
                 reference.name.len() == 5
-                    && ast.get_utf8(reference.name).as_bytes() == b"await"
+                    && self.ast.get_utf8(reference.name).as_bytes() == b"await"
                     && match reference.resolution() {
-                        NameResolution::Resolved(symbol) => renames.symbol_slot(symbol).is_none(),
+                        NameResolution::Resolved(symbol) => {
+                            self.renames.symbol_slot(symbol).is_none()
+                        }
                         _ => true,
                     }
             }
             Some(slot) => match reference.resolution() {
-                NameResolution::Resolved(symbol) => match renames.symbol_slot(symbol) {
+                NameResolution::Resolved(symbol) => match self.renames.symbol_slot(symbol) {
                     Some(node_slot) => node_slot == slot,
                     None => {
                         reference.name.len() == 5
-                            && ast.get_utf8(reference.name).as_bytes() == b"await"
+                            && self.ast.get_utf8(reference.name).as_bytes() == b"await"
                     }
                 },
                 _ => {
-                    reference.name.len() == 5 && ast.get_utf8(reference.name).as_bytes() == b"await"
+                    reference.name.len() == 5
+                        && self.ast.get_utf8(reference.name).as_bytes() == b"await"
                 }
             },
         };
         if is_await {
-            starts.push(order.start(reference.node));
+            self.found = true;
         }
     }
-    for entry in semantic.iter_symbols() {
-        let sym_slot = renames.symbol_slot(entry.id);
-        let is_await = match await_slot {
+}
+
+impl<'a> Visit<'a> for AwaitNameFinder<'a, '_> {
+    const VISIT_TS_TYPES: bool = false;
+
+    #[inline]
+    fn ast(&self) -> &Ast<'a> {
+        self.ast
+    }
+
+    #[inline]
+    fn visit_expr(&mut self, node: Expr) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_stmt(&mut self, node: Stmt) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_binding_pattern(&mut self, node: BindingPattern) {
+        if !self.found {
+            node.visit_children_with(self);
+        }
+    }
+
+    #[inline]
+    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
+        self.check_reference(node.node_id());
+    }
+
+    #[inline]
+    fn visit_jsx_identifier(&mut self, node: JsxIdentifier) {
+        self.check_reference(node.node_id());
+    }
+
+    #[inline]
+    fn visit_binding_identifier(&mut self, node: BindingIdentifier) {
+        if self.found {
+            return;
+        }
+        let Some(symbol) = self.semantic.symbol_of(node.node_id()) else {
+            return;
+        };
+        let sym_slot = self.renames.symbol_slot(symbol);
+        let symbol_data = self.semantic.symbol(symbol);
+        let is_await = match self.await_slot {
             None => {
                 sym_slot.is_none()
-                    && entry.symbol.name.len() == 5
-                    && ast.get_wtf8(entry.symbol.name).as_bytes() == b"await"
+                    && symbol_data.name.len() == 5
+                    && self.ast.get_wtf8(symbol_data.name).as_bytes() == b"await"
             }
             Some(slot) => match sym_slot {
                 Some(sym_slot) => sym_slot == slot,
                 None => {
-                    entry.symbol.name.len() == 5
-                        && ast.get_wtf8(entry.symbol.name).as_bytes() == b"await"
+                    symbol_data.name.len() == 5
+                        && self.ast.get_wtf8(symbol_data.name).as_bytes() == b"await"
                 }
             },
         };
         if is_await {
-            for declaration in semantic.declarations(entry.id) {
-                starts.push(order.start(declaration.node));
-            }
+            self.found = true;
         }
     }
-    starts.sort_unstable();
-    starts
 }
 
 /// The function that `symbol` names, the declarator that holds it, and the
@@ -1540,6 +1676,9 @@ fn function_of(
             else {
                 return Err(Found::Never);
             };
+            if !declarations.could_name_function(source) {
+                return Err(Found::Never);
+            }
             match live(source) {
                 LiveUses::One(id) if id == reference => {}
                 LiveUses::Many => return Err(Found::NotYet),
@@ -1563,9 +1702,12 @@ pub(super) fn folded(ast: &Ast<'_>, context: &Context<'_, '_>, expr: Expr) -> Ex
     }
     let constant = |expr: Expr| {
         Value::of(ast, expr).or_else(|| {
+            let id = expr.node_id();
             context
-                .globals
-                .get(&expr.node_id())
+                .globals_set
+                .contains(id)
+                .then(|| context.globals.get(&id))
+                .flatten()
                 .map(|constant| constant.value(ast))
         })
     };
@@ -1864,8 +2006,8 @@ struct ScopeCache<'a> {
     /// Flat arena of `(slot, symbol)` pairs for slotted bindings.
     slots: Vec<(u32, SymbolId)>,
     /// Lazily built reverse lookup from mangled name bytes to slot index,
-    /// populated only when an unrenamed binding or candidate unrenamed
-    /// reference can collide with a mangled name.
+    /// populated only when an uncertain unrenamed reference can collide with a
+    /// mangled name.
     name_to_slot: Option<Box<RenameLookup<'a>>>,
 }
 
@@ -1898,6 +2040,62 @@ impl<'a> ScopeCache<'a> {
         if slot != UNBUILT_SCOPE {
             return (slot != EMPTY_SCOPE).then_some(slot);
         }
+        if let Some(mangled) = renames.mangled_scope_slots(scope) {
+            if mangled.is_empty() {
+                self.index[idx] = EMPTY_SCOPE;
+                return None;
+            }
+            return Some(self.insert_from_mangled_slice(renames, idx, mangled));
+        }
+        self.insert_from_bindings(ast, semantic, renames, scope, idx)
+    }
+
+    fn insert_from_mangled_slice(
+        &mut self,
+        renames: &'a Renames,
+        idx: usize,
+        mangled: &[(u32, SymbolId)],
+    ) -> u32 {
+        let mut slot_mask = [0u64; 2];
+        let mut has_high_slot = false;
+        let mut len_mask = 0u64;
+        let slot_start = self.slots.len();
+        self.slots.extend_from_slice(mangled);
+        for &(slot, _) in mangled {
+            if slot < 128 {
+                slot_mask[(slot >> 6) as usize] |= 1u64 << (slot & 63);
+            } else {
+                has_high_slot = true;
+            }
+            len_mask |= 1u64 << renames.names[slot as usize].len().min(63);
+        }
+        let slot_len = mangled.len();
+        if slot_len > SMALL_SCOPE_LIMIT {
+            self.slots[slot_start..].sort_unstable_by_key(|&(slot, _)| slot);
+        }
+        let entry_idx = self.entries.len() as u32;
+        self.entries.push(ScopeEntry {
+            slot_mask,
+            len_mask,
+            unslotted_len_mask: 0,
+            slot_start: slot_start as u32,
+            slot_len: slot_len as u32,
+            has_high_slot,
+            unslotted: UnslottedBindings::Empty,
+        });
+        self.index[idx] = entry_idx;
+        entry_idx
+    }
+
+    #[cold]
+    fn insert_from_bindings<'ast: 'a>(
+        &mut self,
+        ast: &Ast<'ast>,
+        semantic: &Semantic<'_>,
+        renames: &'a Renames,
+        scope: ScopeId,
+        idx: usize,
+    ) -> Option<u32> {
         // The name of a function expression is bound in the function's scope,
         // but a parameter or a declaration with the same name hides it from
         // `bindings`.
@@ -1920,62 +2118,96 @@ impl<'a> ScopeCache<'a> {
         let mut unslotted_single: Option<(&'a [u8], ScopeBindings)> = None;
         let mut unslotted_map: Option<FxHashMap<&'a [u8], ScopeBindings>> = None;
         for symbol in semantic.bindings(scope).chain(own_name) {
-            // Every mangled symbol's declarations carry its exact symbol slot
-            // (linked Annex B symbols are never mangled).
-            let slot_or_name = if let Some(slot) = renames.symbol_slot(symbol) {
-                Ok(slot as u32)
-            } else {
-                let original = ast.get_wtf8(semantic.symbol(symbol).name).as_bytes();
-                let len_bit = 1u64 << original.len().min(63);
-                if !renames.names.is_empty() {
-                    let lookup = self
-                        .name_to_slot
-                        .get_or_insert_with(|| Box::new(RenameLookup::new(ast, renames)));
-                    if (lookup.len_mask & len_bit) != 0
-                        && let Some(&slot) = lookup.map.get(original)
-                    {
-                        Ok(slot)
-                    } else {
-                        Err((original, len_bit))
-                    }
+            if let Some(slot) = renames.symbol_slot(symbol) {
+                let slot = slot as u32;
+                if slot < 128 {
+                    slot_mask[(slot >> 6) as usize] |= 1u64 << (slot & 63);
                 } else {
-                    Err((original, len_bit))
+                    has_high_slot = true;
                 }
-            };
-            match slot_or_name {
-                Ok(slot) => {
-                    if slot < 128 {
-                        slot_mask[(slot >> 6) as usize] |= 1u64 << (slot & 63);
-                    } else {
-                        has_high_slot = true;
-                    }
-                    len_mask |= 1u64 << renames.names[slot as usize].len().min(63);
-                    self.slots.push((slot, symbol));
-                }
-                Err((name, len_bit)) => {
-                    len_mask |= len_bit;
-                    unslotted_len_mask |= len_bit;
-                    if let Some(map) = &mut unslotted_map {
-                        map.entry(name)
-                            .and_modify(|bindings| bindings.push(symbol))
-                            .or_insert(ScopeBindings::One(symbol));
-                    } else if let Some((existing_name, existing_bindings)) = &mut unslotted_single {
-                        if *existing_name == name {
-                            existing_bindings.push(symbol);
-                        } else {
-                            let (existing_name, existing_bindings) =
-                                unslotted_single.take().unwrap();
-                            let mut names = FxHashMap::default();
-                            names.insert(existing_name, existing_bindings);
-                            names.insert(name, ScopeBindings::One(symbol));
-                            unslotted_map = Some(names);
-                        }
-                    } else {
-                        unslotted_single = Some((name, ScopeBindings::One(symbol)));
-                    }
-                }
+                len_mask |= 1u64 << renames.names[slot as usize].len().min(63);
+                self.slots.push((slot, symbol));
+                continue;
             }
+            self.record_unrenamed_symbol(
+                ast,
+                semantic,
+                renames,
+                symbol,
+                &mut len_mask,
+                &mut unslotted_len_mask,
+                &mut unslotted_single,
+                &mut unslotted_map,
+            );
         }
+        self.finish_entry(
+            idx,
+            slot_start,
+            slot_mask,
+            has_high_slot,
+            len_mask,
+            unslotted_len_mask,
+            unslotted_single,
+            unslotted_map,
+        )
+    }
+
+    #[expect(clippy::too_many_arguments)]
+    #[cold]
+    fn record_unrenamed_symbol<'ast: 'a>(
+        &mut self,
+        ast: &Ast<'ast>,
+        semantic: &Semantic<'_>,
+        renames: &'a Renames,
+        symbol: SymbolId,
+        len_mask: &mut u64,
+        unslotted_len_mask: &mut u64,
+        unslotted_single: &mut Option<(&'a [u8], ScopeBindings)>,
+        unslotted_map: &mut Option<FxHashMap<&'a [u8], ScopeBindings>>,
+    ) {
+        let original = ast.get_wtf8(semantic.symbol(symbol).name).as_bytes();
+        // `Renames::build` reserves every kept symbol name, so an unrenamed
+        // symbol cannot collide with any generated name in `renames.names`.
+        debug_assert!(
+            !renames
+                .names
+                .iter()
+                .any(|&name| ast.get_utf8(name).as_bytes() == original)
+        );
+        let len_bit = 1u64 << original.len().min(63);
+        *len_mask |= len_bit;
+        *unslotted_len_mask |= len_bit;
+        if let Some(map) = unslotted_map {
+            map.entry(original)
+                .and_modify(|bindings| bindings.push(symbol))
+                .or_insert(ScopeBindings::One(symbol));
+        } else if let Some((existing_name, existing_bindings)) = unslotted_single {
+            if *existing_name == original {
+                existing_bindings.push(symbol);
+            } else {
+                let (existing_name, existing_bindings) = unslotted_single.take().unwrap();
+                let mut names = FxHashMap::default();
+                names.insert(existing_name, existing_bindings);
+                names.insert(original, ScopeBindings::One(symbol));
+                *unslotted_map = Some(names);
+            }
+        } else {
+            *unslotted_single = Some((original, ScopeBindings::One(symbol)));
+        }
+    }
+
+    #[expect(clippy::too_many_arguments)]
+    fn finish_entry(
+        &mut self,
+        idx: usize,
+        slot_start: usize,
+        slot_mask: [u64; 2],
+        has_high_slot: bool,
+        len_mask: u64,
+        unslotted_len_mask: u64,
+        unslotted_single: Option<(&'a [u8], ScopeBindings)>,
+        unslotted_map: Option<FxHashMap<&'a [u8], ScopeBindings>>,
+    ) -> Option<u32> {
         let slot_len = self.slots.len() - slot_start;
         if slot_len > SMALL_SCOPE_LIMIT {
             self.slots[slot_start..].sort_unstable_by_key(|&(slot, _)| slot);
@@ -2006,6 +2238,50 @@ impl<'a> ScopeCache<'a> {
     }
 }
 
+/// Computes DFS pre-order subtree end indices `scope_end[s]` for every scope
+/// `s`, returning `None` if `semantic.iter_scopes()` is not in strict DFS
+/// pre-order (for example when a class decorator scope attaches to an outer
+/// parent). When `Some(ends)` is returned, scope `v` lies inside scope `u` iff
+/// `u <= v && v < ends[u]`.
+fn compute_scope_ends(semantic: &Semantic<'_>) -> Option<Vec<u32>> {
+    let scope_count = semantic.iter_scopes().size_hint().1.unwrap_or(0);
+    if scope_count == 0 {
+        return Some(Vec::new());
+    }
+    let mut ends = vec![0u32; scope_count];
+    let mut stack: Vec<u32> = Vec::with_capacity(32);
+    for (idx, entry) in semantic.iter_scopes().enumerate() {
+        if entry.id.index() != idx || idx >= scope_count {
+            return None;
+        }
+        match entry.scope.parent.map(|parent| parent.index() as u32) {
+            None => {
+                if !stack.is_empty() {
+                    return None;
+                }
+            }
+            Some(parent) => {
+                while let Some(&top) = stack.last() {
+                    if top == parent {
+                        break;
+                    }
+                    ends[top as usize] = idx as u32;
+                    stack.pop();
+                }
+                if stack.last().copied() != Some(parent) {
+                    return None;
+                }
+            }
+        }
+        stack.push(idx as u32);
+    }
+    let total = scope_count as u32;
+    while let Some(top) = stack.pop() {
+        ends[top as usize] = total;
+    }
+    Some(ends)
+}
+
 /// All references, ordered by tree position.
 enum SortedReferences {
     /// `semantic.iter_references()` is already sorted by tree position and
@@ -2019,11 +2295,24 @@ enum SortedReferences {
 impl SortedReferences {
     fn new(order: &super::order::TreeOrder, semantic: &Semantic<'_>) -> Self {
         let count = semantic.iter_references().size_hint().1.unwrap_or(0);
+        let raw_data = order.node_slice();
+        let node_count = raw_data.len();
         let mut starts = Vec::with_capacity(count);
         let mut in_order = true;
-        let mut prev = 0;
+        let mut prev = 0u32;
         for entry in semantic.iter_references() {
-            let start = order.start(entry.reference.node);
+            let node = entry.reference.node;
+            let idx = node.index();
+            let start = if idx < node_count {
+                let raw = raw_data[idx];
+                if raw & CONTAINER_BIT == 0 {
+                    raw
+                } else {
+                    order.start(node)
+                }
+            } else {
+                0
+            };
             if start < prev || entry.id.index() != starts.len() {
                 in_order = false;
                 break;
@@ -2093,18 +2382,50 @@ impl SortedReferences {
     }
 }
 
+/// One extent whose references move with a candidate, paired with its own
+/// function scope range `[fn_scope_start, fn_scope_end)` when DFS pre-order
+/// scope ranges are available.
+#[derive(Clone, Copy)]
+struct MovedExtent {
+    extent: Extent,
+    moving: bool,
+    fn_scope_start: u32,
+    fn_scope_end: u32,
+}
+
+/// Borrowed or lazily computed DFS pre-order subtree end indices per scope.
+enum ScopeEnds<'a> {
+    Borrowed(&'a [u32]),
+    Owned(Vec<u32>),
+    None,
+}
+
+impl<'a> ScopeEnds<'a> {
+    #[inline]
+    fn as_slice(&self) -> Option<&[u32]> {
+        match self {
+            Self::Borrowed(slice) => Some(slice),
+            Self::Owned(vec) => Some(vec),
+            Self::None => None,
+        }
+    }
+}
+
 /// Reusable state for `MovedFunctions::decide`'s shadow analysis across rounds
 /// and repeated `decide` calls.
 struct ShadowContext<'a> {
     /// All references, by tree position.
     references: SortedReferences,
+    /// DFS pre-order subtree end per scope, if scopes are in strict DFS
+    /// pre-order.
+    scope_ends: ScopeEnds<'a>,
     /// `(use_extent.start, candidate_index)` sorted by `use_extent.start`.
     by_use: Vec<(u32, usize)>,
     /// The `visit_stamp` that last visited each candidate.
     visited: Vec<u32>,
     visit_stamp: u32,
-    stack: Vec<(Extent, bool)>,
-    extents: Vec<(Extent, bool)>,
+    stack: Vec<MovedExtent>,
+    extents: Vec<MovedExtent>,
     between_maps: Vec<u32>,
     scopes: ScopeCache<'a>,
 }
@@ -2113,9 +2434,17 @@ impl<'a> ShadowContext<'a> {
     fn new(
         order: &super::order::TreeOrder,
         semantic: &Semantic<'_>,
+        renames: &'a Renames,
         candidates: &[Candidate],
     ) -> Self {
         let references = SortedReferences::new(order, semantic);
+        let scope_ends = if let Some(ends) = renames.scope_ends() {
+            ScopeEnds::Borrowed(ends)
+        } else if candidates.len() > 64 {
+            compute_scope_ends(semantic).map_or(ScopeEnds::None, ScopeEnds::Owned)
+        } else {
+            ScopeEnds::None
+        };
         let mut by_use: Vec<(u32, usize)> = candidates
             .iter()
             .enumerate()
@@ -2129,6 +2458,7 @@ impl<'a> ShadowContext<'a> {
         };
         Self {
             references,
+            scope_ends,
             by_use,
             visited: vec![0; candidates.len()],
             visit_stamp: 0,
@@ -2137,6 +2467,19 @@ impl<'a> ShadowContext<'a> {
             between_maps: Vec::new(),
             scopes: ScopeCache::new(scope_count),
         }
+    }
+
+    #[inline]
+    fn fn_scope_range(&self, semantic: &Semantic<'_>, function: Expr) -> (u32, u32) {
+        if let Some(ends) = self.scope_ends.as_slice()
+            && let Some(scope) = semantic.scope_of(function.node_id())
+        {
+            let start = scope.index();
+            if start < ends.len() {
+                return (start as u32, ends[start]);
+            }
+        }
+        (u32::MAX, 0)
     }
 
     fn set_candidates(&mut self, candidates: &[Candidate]) {
@@ -2153,8 +2496,9 @@ impl<'a> ShadowContext<'a> {
 
     fn collect_extents(
         &mut self,
+        semantic: &Semantic<'_>,
         candidates: &[Candidate],
-        root_extent: Extent,
+        root: &Candidate,
         moves: &dyn Fn(usize) -> bool,
     ) {
         self.visit_stamp = self.visit_stamp.wrapping_add(1);
@@ -2165,12 +2509,19 @@ impl<'a> ShadowContext<'a> {
         let stamp = self.visit_stamp;
         self.stack.clear();
         self.extents.clear();
-        self.stack.push((root_extent, true));
+        let (fn_scope_start, fn_scope_end) = self.fn_scope_range(semantic, root.function);
+        self.stack.push(MovedExtent {
+            extent: root.extent,
+            moving: true,
+            fn_scope_start,
+            fn_scope_end,
+        });
         // The extents whose references move with the candidate, and whether
         // the code of each moves with it: a nested candidate moves into the
         // moving code only when it moves.
-        while let Some((extent, moving)) = self.stack.pop() {
-            self.extents.push((extent, moving));
+        while let Some(item) = self.stack.pop() {
+            self.extents.push(item);
+            let extent = item.extent;
             let first = self
                 .by_use
                 .partition_point(|&(start, _)| start < extent.start);
@@ -2179,10 +2530,18 @@ impl<'a> ShadowContext<'a> {
                     break;
                 }
                 if self.visited[nested] != stamp {
-                    let nested_extent = candidates[nested].extent;
+                    let nested_candidate = &candidates[nested];
+                    let nested_extent = nested_candidate.extent;
                     if !extent.contains(nested_extent) {
                         self.visited[nested] = stamp;
-                        self.stack.push((nested_extent, moving && moves(nested)));
+                        let (nested_start, nested_end) =
+                            self.fn_scope_range(semantic, nested_candidate.function);
+                        self.stack.push(MovedExtent {
+                            extent: nested_extent,
+                            moving: item.moving && moves(nested),
+                            fn_scope_start: nested_start,
+                            fn_scope_end: nested_end,
+                        });
                     }
                 }
             }
@@ -2251,7 +2610,7 @@ impl<'a> ShadowContext<'a> {
                         still_shadowed = true;
                         continue;
                     }
-                    self.collect_extents(candidates, candidate.extent, moves);
+                    self.collect_extents(semantic, candidates, candidate, moves);
                     extents_built = true;
                     if reference_is_shadowed(semantic, order, &self.extents, replaced, ref_id) {
                         shadowed[index] = Some(shadow);
@@ -2284,7 +2643,7 @@ impl<'a> ShadowContext<'a> {
                 continue;
             }
             if !extents_built {
-                self.collect_extents(candidates, candidate.extent, moves);
+                self.collect_extents(semantic, candidates, candidate, moves);
             }
             let references = &self.references;
             let extents = &self.extents;
@@ -2307,7 +2666,10 @@ impl<'a> ShadowContext<'a> {
                 extents[first_extent..]
                     .iter()
                     .enumerate()
-                    .find_map(|(offset, &(extent, _))| {
+                    .find_map(|(offset, &moved_extent)| {
+                        let extent = moved_extent.extent;
+                        let fn_scope_start = moved_extent.fn_scope_start;
+                        let fn_scope_end = moved_extent.fn_scope_end;
                         let extent_index = first_extent + offset;
                         let first = match resume {
                             Some(shadow) if shadow.extent == extent_index => shadow.reference,
@@ -2315,16 +2677,21 @@ impl<'a> ShadowContext<'a> {
                         };
                         references.find_in_range(first, extent.end, |reference_index, id| {
                             let reference = semantic.reference(id);
+                            let uncertain = reference.flags.is_uncertain();
                             // Only a resolved reference of a renamed symbol is
                             // renamed, so its symbol has its slot.
-                            let slot = match reference.resolution() {
-                                NameResolution::Resolved(symbol) => renames.symbol_slot(symbol),
+                            let slot = match reference.symbol {
+                                Some(symbol) if !uncertain => {
+                                    renames.symbol_slot(symbol).map(|s| s as u32)
+                                }
                                 _ => None,
                             };
                             // Cheap pre-filter before inspecting declarations or
-                            // scope entries.
+                            // scope entries. Because `Renames::build` reserves
+                            // every unrenamed symbol and unresolved reference,
+                            // a non-uncertain unrenamed reference can only
+                            // collide with an unslotted binding.
                             let len_bit = if let Some(slot) = slot {
-                                let slot = slot as u32;
                                 if slot < 128 {
                                     if any_slot_mask[(slot >> 6) as usize] & (1u64 << (slot & 63))
                                         == 0
@@ -2336,8 +2703,16 @@ impl<'a> ShadowContext<'a> {
                                 }
                                 0
                             } else {
+                                if !uncertain && any_unslotted_len_mask == 0 {
+                                    return None;
+                                }
                                 let len_bit = 1u64 << reference.name.len().min(63);
-                                if any_len_mask & len_bit == 0 {
+                                let mask = if uncertain {
+                                    any_len_mask
+                                } else {
+                                    any_unslotted_len_mask
+                                };
+                                if mask & len_bit == 0 {
                                     return None;
                                 }
                                 len_bit
@@ -2349,6 +2724,13 @@ impl<'a> ShadowContext<'a> {
                                 let mut decls = semantic.declarations(symbol);
                                 if decls.len() == 1 {
                                     let decl = decls.next().unwrap();
+                                    if fn_scope_start < fn_scope_end {
+                                        let home = decl.scope.index() as u32;
+                                        if home >= fn_scope_start && home < fn_scope_end {
+                                            debug_assert!(extent.contains(order.extent(decl.node)));
+                                            return None;
+                                        }
+                                    }
                                     if extent.contains(order.extent(decl.node)) {
                                         return None;
                                     }
@@ -2358,19 +2740,27 @@ impl<'a> ShadowContext<'a> {
                                 }
                             }
                             let blocker = if let Some(slot) = slot {
-                                find_live_slot(slot as u32)?
+                                find_live_slot(slot)?
                             } else {
                                 let name = ast.get_utf8(reference.name).as_bytes();
-                                let slotted_hit = if any_slotted && !renames.names.is_empty() {
-                                    let lookup = name_to_slot.get_or_insert_with(|| {
-                                        Box::new(RenameLookup::new(ast, renames))
-                                    });
-                                    ((lookup.len_mask & len_bit) != 0)
-                                        .then(|| lookup.map.get(name).copied())
-                                        .flatten()
-                                } else {
-                                    None
-                                };
+                                let slotted_hit =
+                                    if uncertain && any_slotted && !renames.names.is_empty() {
+                                        let lookup = name_to_slot.get_or_insert_with(|| {
+                                            Box::new(RenameLookup::new(ast, renames))
+                                        });
+                                        ((lookup.len_mask & len_bit) != 0)
+                                            .then(|| lookup.map.get(name).copied())
+                                            .flatten()
+                                    } else {
+                                        debug_assert!(
+                                            uncertain
+                                                || !renames
+                                                    .names
+                                                    .iter()
+                                                    .any(|&n| ast.get_utf8(n).as_bytes() == name)
+                                        );
+                                        None
+                                    };
                                 if let Some(slot) = slotted_hit {
                                     if slot < 128 {
                                         if any_slot_mask[(slot >> 6) as usize]
@@ -2426,7 +2816,7 @@ impl<'a> ShadowContext<'a> {
 fn reference_is_shadowed(
     semantic: &Semantic<'_>,
     order: &super::order::TreeOrder,
-    extents: &[(Extent, bool)],
+    extents: &[MovedExtent],
     replaced: &dyn Fn(ReferenceId) -> bool,
     id: ReferenceId,
 ) -> bool {
@@ -2440,8 +2830,8 @@ fn reference_is_shadowed(
     let position = order.extent(reference.node);
     !semantic.declarations(symbol).all(|declaration| {
         let declared = order.extent(declaration.node);
-        extents.iter().any(|&(extent, moving)| {
-            extent.contains(declared) && (moving || extent.contains(position))
+        extents.iter().any(|entry| {
+            entry.extent.contains(declared) && (entry.moving || entry.extent.contains(position))
         })
     })
 }
