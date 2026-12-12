@@ -182,7 +182,7 @@ impl<'a> Formatter<'a, '_, '_> {
         };
         let parent_aligned = self.lists_aligned;
         self.lists_aligned =
-            parent_aligned && layout.minimum_indent == 0 && self.is_aligned_list(list);
+            parent_aligned && layout.minimum_indent == 0 && self.is_aligned_list(list, number_at);
         let result = self.list_items(list, layout, before_marker, number_at, writer);
         self.lists_aligned = parent_aligned;
         result
@@ -434,46 +434,60 @@ impl<'a> Formatter<'a, '_, '_> {
                 .is_some_and(|prefix| prefix.len() == width && !prefix.contains(&b'\t'))
     }
 
-    fn is_aligned_list(&self, list: &List) -> bool {
+    fn is_aligned_list(&self, list: &List, number_at: impl Fn(usize) -> u64) -> bool {
         if !list.ordered {
             return true;
         }
-        // The first two items distinguish deliberate column alignment from a
-        // single space after every marker. Use original positions, before renumbering.
-        let position = |item: &ListItem| {
-            let block = item
+        let tab_width = usize::from(self.context.print_options().indent_width.value());
+        let marker_width = |index| number_at(index).checked_ilog10().unwrap_or(0) as usize + 2;
+        // Two markers reaching the same tab stop already form an aligned
+        // column. Compare the numbers we will print, including a change of
+        // digit count, so a later item doesn't decide the layout for them.
+        let first_width = marker_width(0);
+        if tab_width != 0 && (first_width + 1).is_multiple_of(tab_width) {
+            // A list repeating "1." after a wider start can reach that
+            // column with padding. In that case use the next item's gap.
+            if list.items.len() == 1 {
+                return true;
+            }
+            let next_width = marker_width(1);
+            if next_width >= first_width {
+                return next_width == first_width;
+            }
+        }
+        for (index, item) in list.items.iter().enumerate() {
+            let width = marker_width(index);
+            let padding = marker_padding(width, tab_width);
+            if padding == 1 {
+                continue;
+            }
+            let Some(first) = item
                 .blocks
                 .iter()
-                .find(|b| !matches!(b.kind, BlockKind::Blank))?;
-            let gap = &self.document.source[item.marker.end..block.span.start];
+                .find(|b| !matches!(b.kind, BlockKind::Blank))
+            else {
+                continue;
+            };
+            if matches!(first.kind, BlockKind::IndentedCode(_)) {
+                continue;
+            }
+            let gap = &self.document.source[item.marker.end..first.span.start];
             let padded = gap
                 .as_bytes()
                 .get(..2)
                 .is_some_and(|bytes| bytes.iter().all(u8::is_ascii_whitespace));
-            Some((self.content_column(block)?, padded))
-        };
-        let Some((first, padded)) = list.items.first().and_then(position) else {
-            return false;
-        };
-        if padded {
-            return true;
+            // A child list can force the outer marker to the first tab stop.
+            // The ordinary space and the resulting padding convey the same
+            // information. A different amount of padding is intentional.
+            if matches!(first.kind, BlockKind::List(_))
+                && width + 1 < tab_width
+                && (!padded || gap.len() == padding)
+            {
+                continue;
+            }
+            return padded;
         }
-        let width = usize::from(self.context.print_options().indent_width.value());
-        let on_tab_stop = width != 0 && first.is_multiple_of(width);
-        match list.items.get(1) {
-            None => on_tab_stop,
-            Some(second) => position(second)
-                .is_some_and(|(column, padded)| column == first && (on_tab_stop || padded)),
-        }
-    }
-
-    fn content_column(&self, block: &Block) -> Option<usize> {
-        let line = block.lines.first()?;
-        let text = self.text(line.content);
-        Some(
-            line.content.start - line.raw.start
-                + (text.len() - text.trim_start_matches([' ', '\t']).len()),
-        )
+        false
     }
 }
 
