@@ -1986,6 +1986,23 @@ fn markdown_range_boundaries() {
     let edit = markdown_edit(source, "quoted", options).unwrap();
     assert_eq!(apply_edit(source, edit), "- > quoted words\n  >\noutside\n");
 
+    let source = "> before   text\n> <!-- prettier-ignore -->\n> ##   ignored   heading\n";
+    let edit = markdown_edit(source, "prettier-ignore -->\n> ##   ignored", options);
+    assert!(edit.is_none());
+
+    let edit = markdown_edit(
+        source,
+        "> <!-- prettier-ignore -->\n> ##   ignored",
+        options,
+    );
+    assert!(edit.is_none());
+
+    let edit = markdown_edit(source, "before   text", options).unwrap();
+    assert_eq!(
+        apply_edit(source, edit),
+        source.replace("before   text", "before text")
+    );
+
     let source = "+  one  word\n\n  # Heading";
     let edit = markdown_edit(source, "one", options).unwrap();
     assert_eq!(apply_edit(source, edit), "-  one word\n\n  # Heading");
