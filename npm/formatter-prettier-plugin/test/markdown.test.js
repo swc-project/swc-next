@@ -224,6 +224,9 @@ test("retains container prefixes on literal lines in embedded documents", async 
 });
 
 test("passes a complete front matter document to the guest", async () => {
+  const marker = "---\n  ---\n---\n\n# Title\n";
+  assert.equal(await formatWithPrettierGuests(marker), marker);
+
   const sequence = "---\n  - a\n  - b\n---\n";
   assert.equal(
     await formatWithPrettierGuests(sequence),

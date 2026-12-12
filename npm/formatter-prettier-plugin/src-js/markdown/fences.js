@@ -1,6 +1,7 @@
 import { builders, printer, utils } from "prettier/doc";
 import { requestedRange } from "../range.js";
 import { resolveEmbeddedLanguage } from "./embedded-language.js";
+import { frontMatterCloser } from "./front-matter.js";
 
 const noRun = { prefix: 0, suffix: 0, longest: 0, whole: 0, deferred: 0 };
 
@@ -73,6 +74,10 @@ export async function embedBlock(block, options, textToDoc) {
 }
 
 function printFrontMatter(block, body) {
+  // A guest may move a document marker to column zero, closing the host block.
+  const closer = frontMatterCloser(block.opening);
+  if (closer && body.split(/\r\n?|\n/u).some((line) => closer.test(line)))
+    return;
   return builders.markAsRoot([
     block.opening,
     builders.hardline,
