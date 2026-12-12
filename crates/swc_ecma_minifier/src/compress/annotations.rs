@@ -1,5 +1,22 @@
 //! Comment annotation helpers (`/* #__PURE__ */`, `/* #__NOINLINE__ */`,
 //! `/* #__NO_SIDE_EFFECTS__ */`) shared across compression passes.
+//!
+//! Recognizes no-inline annotations, attaches `/* #__PURE__ */` annotations to
+//! their calls so they stay attached when calls move, and removes stale
+//! annotations whose annotated calls were eliminated.
+//!
+//! ```js
+//! // Before
+//! function f() {
+//!   const a = /* #__PURE__ */ make();
+//!   return use(a);
+//! }
+//!
+//! // After
+//! function f() {
+//!   return use(/* #__PURE__ */ make());
+//! }
+//! ```
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_allocator::vec::ArenaVec;
