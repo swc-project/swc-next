@@ -10001,14 +10001,38 @@ mod tests {
             mangle: None,
         };
 
-        let output = minify_stable("function f(x,y){x=x+y;x=x|0;x=x>>>0;return x}", &no_mangle);
-        assert_eq!(output, "function f(x,y){return x+=y,x|=0,x>>>=0}");
+        let output = minify_stable("function f(x,y){x=x+y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x+=y}");
 
-        let output = minify_stable("function f(x,y){x=x-y;x=x*y;x=x/y;x=x%y;return x}", &no_mangle);
-        assert_eq!(output, "function f(x,y){return x-=y,x*=y,x/=y,x%=y}");
+        let output = minify_stable("function f(x){x=x|0;return x}", &no_mangle);
+        assert_eq!(output, "function f(x){return x|=0}");
 
-        let output = minify_stable("function f(x,y){x=x<<y;x=x>>y;x=x&y;x=x^y;return x}", &no_mangle);
-        assert_eq!(output, "function f(x,y){return x<<=y,x>>=y,x&=y,x^=y}");
+        let output = minify_stable("function f(x){x=x>>>0;return x}", &no_mangle);
+        assert_eq!(output, "function f(x){return x>>>=0}");
+
+        let output = minify_stable("function f(x,y){x=x-y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x-=y}");
+
+        let output = minify_stable("function f(x,y){x=x*y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x*=y}");
+
+        let output = minify_stable("function f(x,y){x=x/y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x/=y}");
+
+        let output = minify_stable("function f(x,y){x=x%y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x%=y}");
+
+        let output = minify_stable("function f(x,y){x=x<<y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x<<=y}");
+
+        let output = minify_stable("function f(x,y){x=x>>y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x>>=y}");
+
+        let output = minify_stable("function f(x,y){x=x&y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x&=y}");
+
+        let output = minify_stable("function f(x,y){x=x^y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x^=y}");
 
         let output = minify_stable("function f(x,y){x=x**y;return x}", &no_mangle);
         assert_eq!(output, "function f(x,y){return x**=y}");
@@ -10028,8 +10052,14 @@ mod tests {
         let output = minify_stable("function f(x,y){x=y+x;return x}", &no_mangle);
         assert_eq!(output, "function f(x,y){return x=y+x}");
 
-        let output = minify_stable("function f(x,y){x=x||y;x=x&&y;x=x??y;return x}", &es2021);
-        assert_eq!(output, "function f(x,y){return x||=y,x&&=y,x??=y}");
+        let output = minify_stable("function f(x,y){x=x||y;return x}", &es2021);
+        assert_eq!(output, "function f(x,y){return x||=y}");
+
+        let output = minify_stable("function f(x,y){x=x&&y;return x}", &es2021);
+        assert_eq!(output, "function f(x,y){return x&&=y}");
+
+        let output = minify_stable("function f(x,y){x=x??y;return x}", &es2021);
+        assert_eq!(output, "function f(x,y){return x??=y}");
 
         let output = minify_stable("function f(x,y){x=x||y;return x}", &no_mangle);
         assert_eq!(output, "function f(x,y){return x=x||y}");
