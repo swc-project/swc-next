@@ -9,8 +9,10 @@ repository.workspace  = true
 version               = "0.10.1"
 
 [features]
-bridge = ["dep:swc_next_bridge"]
-serde  = ["dep:serde"]
+bridge  = ["dep:swc_next_bridge"]
+default = ["wasm"]
+serde   = ["dep:serde"]
+wasm    = ["swc_next_formatter_host/wasm"]
 
 [dependencies]
 serde                       = { workspace = true, optional = true, features = ["derive"] }

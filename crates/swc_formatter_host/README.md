@@ -19,10 +19,25 @@ Both calls inherit the session’s layout, allocator, and nesting limit.
 `DispatchOutcome::Fallback` asks the parent to use its ordinary layout for that site.
 Construct each template slot with `Writer::interpolation_slot` and add it to the Doc with `Writer::write_fragment`.
 
+## Wasm plugins
+
+The default `wasm` feature enables `wasm::WasmPlugin` with Wasmtime on native
+targets. Reuse the plugin across files to compile and link the module once.
+Each request gets a fresh instance.
+Pass a local module's bytes to `WasmPlugin::new`, then pass the plugin, source
+and file path to `FormatSession::produce`.
+
+| Plugin | Result used by the Rust host |
+| --- | --- |
+| SWC v1 | A decoded SWCD document whose groups the host can lay out |
+
+Use trusted whole-document plugins. See the [ABI and limits](src/wasm.rs).
+
 ## Testing
 
 Unit tests cover formatting sessions, embedded-language dispatch, and error handling.
 
 ```sh
 cargo test -p swc_next_formatter_host --locked
+cargo test -p swc_next_formatter_host --no-default-features --locked
 ```
