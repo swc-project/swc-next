@@ -294,6 +294,9 @@ struct Candidates {
     /// Whether the program mentions `String.prototype`, so that the string
     /// methods may not be the built-in ones.
     string_prototype_used: bool,
+    /// Whether static methods on the global `String` object (such as
+    /// `String.fromCharCode`) are unshadowed and unpatched.
+    string_static_safe: bool,
     /// Whether the program mentions `Array.prototype`, so that array methods
     /// may not be the built-in ones.
     array_prototype_used: bool,
@@ -817,18 +820,27 @@ impl Candidates {
                 candidates.kept_consts.insert(declaration.node);
             }
         }
+        candidates.string_prototype_used =
+            declarations.patched_globals & (1 << collapse::STRING_INDEX) != 0;
+        let mut string_static_safe = !candidates.string_prototype_used
+            && dynamic.is_empty()
+            && written_constructors & (1u32 << builtins::STRING) == 0;
         for (node, index) in constructor_reads {
             if written_constructors & (1u32 << index) == 0 {
                 candidates.constructors.insert(node);
+                if usize::from(index) == builtins::STRING
+                    && !declarations.safe_global_reads.contains(node)
+                {
+                    string_static_safe = false;
+                }
             }
         }
+        candidates.string_static_safe = string_static_safe;
         for (symbol, function) in immutable_params {
             if own_arguments.contains(function) {
                 candidates.immutable_bindings.remove(symbol);
             }
         }
-        candidates.string_prototype_used =
-            declarations.patched_globals & (1 << collapse::STRING_INDEX) != 0;
         candidates.array_prototype_used =
             !track_globals || declarations.patched_globals & (1 << collapse::ARRAY_INDEX) != 0;
         if !math_candidates.is_empty()

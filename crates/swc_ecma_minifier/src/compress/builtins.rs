@@ -63,7 +63,7 @@ const TYPED_ARRAY_END: usize = 24;
 /// calls can be shortened.
 const BOOLEAN: usize = 24;
 const NUMBER: usize = 25;
-const STRING: usize = 26;
+pub(super) const STRING: usize = 26;
 
 /// Returns the index of `name` if it is a tracked global constructor.
 ///

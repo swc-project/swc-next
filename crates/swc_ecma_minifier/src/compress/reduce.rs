@@ -653,8 +653,8 @@ struct Scan<'a, 'b> {
     /// top when its assignment exits.
     unused_assignments: Vec<NodeId>,
     /// The member expression that the member being visited takes as its
-    /// object, which is `globalThis.Math` in `globalThis.Math.floor`.
-    math_object: Option<NodeId>,
+    /// object, such as `globalThis.Math` in `globalThis.Math.floor`.
+    namespace_object: Option<NodeId>,
     declarations: Declarations,
 }
 
@@ -766,18 +766,25 @@ impl Scan<'_, '_> {
         }
     }
 
-    /// Treats `globalThis.Math` as a write to `Math` unless it only names the
-    /// object of another member, as the `Math` namespace is otherwise stored
-    /// or passed on and can be modified through that alias.
+    /// Treats `globalThis.Math` or `globalThis.String` as a write to that
+    /// global unless it only names the object of another member, as the
+    /// namespace is otherwise stored or passed on and can be modified through
+    /// that alias.
     #[inline]
-    fn track_math_namespace(&mut self, member: MemberExpression) {
+    fn track_global_namespace(&mut self, member: MemberExpression) {
         let ast = self.ast;
-        if self.math_object != Some(member.node_id())
-            && super::calls::property_name(ast, member) == Some("Math")
-        {
-            self.declarations.patched_globals |= 1 << super::collapse::MATH_INDEX;
+        if self.namespace_object != Some(member.node_id()) {
+            match super::calls::property_name(ast, member) {
+                Some("Math") => {
+                    self.declarations.patched_globals |= 1 << super::collapse::MATH_INDEX;
+                }
+                Some("String") => {
+                    self.declarations.patched_globals |= 1 << super::collapse::STRING_INDEX;
+                }
+                _ => {}
+            }
         }
-        self.math_object = match ast.expr_data(unwrap_parens(ast, member.object(ast))) {
+        self.namespace_object = match ast.expr_data(unwrap_parens(ast, member.object(ast))) {
             ExprData::MemberExpression(object) => Some(object.node_id()),
             _ => None,
         };
@@ -1553,7 +1560,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
     fn visit_member_expression(&mut self, member: MemberExpression) {
         let ast = self.ast;
         if self.flag(SCAN_TRACK_GLOBALS) {
-            self.track_math_namespace(member);
+            self.track_global_namespace(member);
             self.track_prototype_access(member);
         }
         self.visit_safe_global_expr(member.object(ast));
@@ -1832,7 +1839,7 @@ impl Declarations {
             async_generator: false,
             enclosing_fn: None,
             unused_assignments: Vec::new(),
-            math_object: None,
+            namespace_object: None,
             declarations,
         };
         ast.root_program().visit_with(&mut scan);
