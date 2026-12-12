@@ -20,8 +20,8 @@
 //! ```
 //!
 //! See [`Minifier::minify`] to run the minifier, and [`MinifierOptions`],
-//! [`CompressOptions`], [`MangleOptions`], and [`PropertyMangleOptions`] for
-//! configuration.
+//! [`CompressOptions`], [`DefineValue`], [`MangleOptions`], and
+//! [`PropertyMangleOptions`] for configuration.
 
 #![deny(clippy::all)]
 #![deny(unused)]

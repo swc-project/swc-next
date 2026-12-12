@@ -9,9 +9,13 @@ use swc_core::ecma::minifier::option::terser::TerserCompressorOptions;
 use swc_next_ecma_ast::{Lang, SourceType};
 use swc_next_ecma_minifier::{MangleOptions, MinifierOptions};
 
-use super::{has_purity_annotation, minifier_options, parse_config_value, parse_mangle_value};
 use crate::{
-    cases::{Case, ExecMode, MinifierExecCase, MinifierSnapshotCase, fixtures},
+    cases::{
+        Case, ExecMode, MinifierExecCase, MinifierSnapshotCase, fixtures,
+        terser_options::{
+            has_purity_annotation, minifier_options, parse_config_value, parse_mangle_value,
+        },
+    },
     util::read_optional,
 };
 

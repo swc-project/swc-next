@@ -347,6 +347,10 @@ fn read_branch(
         && logical.operator(ast) == LogicalOperator::Or
         && same_name(ast, logical.right(ast), alternate)
     {
+        let dropped = skip_parentheses(ast, logical.right(ast)).node_id();
+        if branches.local_references.contains(dropped) {
+            branches.removed_reads.borrow_mut().push(dropped);
+        }
         let left = logical.left(ast);
         let guarded = chain(ast, span, test, left, LogicalOperator::And);
         return Some(chain(ast, span, guarded, alternate, LogicalOperator::Or));

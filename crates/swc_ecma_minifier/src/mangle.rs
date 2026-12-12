@@ -30,7 +30,7 @@ use swc_next_ecma_semantic::{
     Declaration, NameResolution, Semantic, SymbolFlags, scope::ScopeKind,
 };
 
-use crate::{MangleOptions, dynamic::DynamicScopes, id_set::IdSet};
+use crate::{MangleOptions, compress::skip_parentheses, dynamic::DynamicScopes, id_set::IdSet};
 
 /// Sentinel for a node or symbol that keeps its name, and for an empty list.
 const KEPT: u32 = u32::MAX;
@@ -414,7 +414,10 @@ impl Renames {
         } else {
             scope_ends.clear();
         }
-        let named = named_bindings(ast, semantic, options);
+        let mut named = named_bindings(ast, semantic, options);
+        if !options.top_level {
+            keep_blocked_global_annex_b(ast, semantic, &mut named);
+        }
 
         // The mangled symbols that occur in each scope or its descendants but
         // belong to an ancestor. A symbol of the scope must not take their
@@ -976,14 +979,44 @@ fn named_bindings(
     named
 }
 
+/// Keeps sloppy block functions whose Annex B hoisting to the global scope is
+/// blocked by an enclosing lexical binding, along with those blocking bindings,
+/// so mangling does not assign them distinct names and leak a new global.
+fn keep_blocked_global_annex_b(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    kept: &mut FxHashSet<SymbolId>,
+) {
+    for entry in semantic.iter_symbols() {
+        let id = entry.id;
+        let Some(target) = annex_b_target(semantic, id) else {
+            continue;
+        };
+        if semantic.scope(target).kind != ScopeKind::Global
+            || semantic.linked_symbols(id).nth(1).is_some()
+        {
+            continue;
+        }
+        let name = ast.get_wtf8(entry.symbol.name).as_bytes();
+        kept.insert(id);
+        let mut scope = semantic.scope(semantic.scope_of_symbol(id)).parent;
+        while let Some(current) = scope {
+            if let Some(blocker) = semantic.binding(current, name) {
+                kept.insert(blocker);
+            }
+            if current == target {
+                break;
+            }
+            scope = semantic.scope(current).parent;
+        }
+    }
+}
+
 /// Whether `value` takes its name from the binding that it is assigned to:
 /// an anonymous function or arrow when `functions` is set, or an anonymous
 /// class when `classes` is set.
-pub(crate) fn takes_name(ast: &Ast<'_>, mut value: Expr, functions: bool, classes: bool) -> bool {
-    while let ExprData::ParenthesizedExpression(parenthesized) = ast.expr_data(value) {
-        value = parenthesized.expression(ast);
-    }
-    match ast.expr_data(value) {
+pub(crate) fn takes_name(ast: &Ast<'_>, value: Expr, functions: bool, classes: bool) -> bool {
+    match ast.expr_data(skip_parentheses(ast, value)) {
         ExprData::ArrowFunctionExpression(_) => functions,
         ExprData::Function(function) => {
             functions
@@ -1045,7 +1078,7 @@ fn mark_occurrences(
 mod tests {
     use swc_next_allocator::Allocator;
     use swc_next_ecma_ast::{
-        Ast, BindingIdentifier, DUMMY_SP, NodeId, NodeKindData, SetSpan, Severity,
+        Ast, BindingIdentifier, DUMMY_SP, NodeId, NodeKindData, SetSpan, Severity, SourceType,
     };
     use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
     use swc_next_ecma_parser::{NoTokenParserConfig, Options, Parser};
@@ -1114,7 +1147,39 @@ mod tests {
             "function f() { { let block = 1; var hoisted = 2; use(block); } return hoisted; }",
             "hoisted",
         );
-        assert!(is_valid(&output), "{output}");
+        assert!(is_valid(&output));
+    }
+
+    #[test]
+    fn global_annex_b_blocking() {
+        let allocator = Allocator::new();
+        let parsed = Parser::init(
+            &allocator,
+            "{ let blocked = 1; { function blocked() {} } }",
+            Options {
+                source_type: SourceType::Script,
+                ..Options::default()
+            },
+            NoTokenParserConfig,
+        )
+        .parse();
+        let mut ast = parsed.ast;
+        Minifier::minify(
+            &mut ast,
+            MinifierOptions {
+                compress: None,
+                ..MinifierOptions::default()
+            },
+        );
+        let output = generate(
+            &ast,
+            GeneratorOptions {
+                minify: true,
+                ..GeneratorOptions::default()
+            },
+        )
+        .code;
+        assert_eq!(output, "{let blocked=1;{function blocked(){}}}");
     }
 
     #[test]

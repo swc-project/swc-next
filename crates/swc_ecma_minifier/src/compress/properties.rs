@@ -20,7 +20,10 @@ use swc_next_ecma_ast::{
     TemplateLiteral,
 };
 
-use super::{quoted_length, template_quasi_length, value::skip_parentheses};
+use super::{
+    quoted_length, template_quasi_length,
+    value::{skip_parentheses, static_template_cooked, string_literal},
+};
 
 /// Largest integer represented exactly as an IEEE-754 double (`2^53 - 1`).
 const MAX_SAFE_INTEGER: u64 = (1_u64 << 53) - 1;
@@ -69,14 +72,7 @@ fn template_literal_string<'a>(
     ast: &Ast<'a>,
     template: TemplateLiteral,
 ) -> Option<(&'a Wtf8, usize)> {
-    if !template.expressions(ast).is_empty() {
-        return None;
-    }
-    let quasi = ast.get_node_in_sub_range(template.quasis(ast).iter().next()?);
-    if quasi.is_cooked_undefined(ast) {
-        return None;
-    }
-    let cooked = ast.get_wtf8(quasi.cooked(ast));
+    let cooked = static_template_cooked(ast, template)?;
     Some((cooked, 2 + template_quasi_length(cooked)))
 }
 
@@ -133,9 +129,7 @@ fn uncomputable_key(
             }
             let span = inner.span(ast);
             let value = cooked.clone_in(ast.allocator());
-            let value = ast.add_wtf8(value);
-            let raw = ast.empty_utf8();
-            Some(Expr::StringLiteral(ast.string_literal(span, value, raw)))
+            Some(string_literal(ast, span, value))
         }
         ExprData::NumericLiteral(literal) => {
             let value = literal.value(ast);
@@ -211,23 +205,44 @@ pub(super) fn object_property(ast: &mut Ast<'_>, node: ObjectProperty) {
     object_property_slow(ast, node, key);
 }
 
-#[inline(never)]
-fn object_property_slow(ast: &mut Ast<'_>, node: ObjectProperty, mut key: PropertyKey) {
-    if node.computed(ast) {
-        let is_data = node.kind(ast) == PropertyKind::Init && !node.method(ast);
-        let Some(inner) = uncomputable_key(ast, key, |bytes| !is_data || bytes != b"__proto__")
-        else {
-            return;
+/// Computes the uncomputed/shortened `(new_key, became_uncomputed)` update for
+/// a property, method, class field, or binding property key.
+fn shorten_property_key(
+    ast: &mut Ast<'_>,
+    mut key: PropertyKey,
+    computed: bool,
+    allow_string: impl Fn(&[u8]) -> bool,
+) -> (Option<PropertyKey>, bool) {
+    let mut updated_key = None;
+    let mut uncomputed = false;
+    if computed {
+        let Some(inner) = uncomputable_key(ast, key, allow_string) else {
+            return (None, false);
         };
         let unwrapped = PropertyKey::Expr(inner);
         if unwrapped.node_id() != key.node_id() {
-            node.set_key(ast, unwrapped);
+            updated_key = Some(unwrapped);
             key = unwrapped;
         }
-        node.set_computed(ast, false);
+        uncomputed = true;
     }
     if let Some(short) = shorten_plain_key(ast, key) {
-        node.set_key(ast, short);
+        updated_key = Some(short);
+    }
+    (updated_key, uncomputed)
+}
+
+#[inline(never)]
+fn object_property_slow(ast: &mut Ast<'_>, node: ObjectProperty, key: PropertyKey) {
+    let is_data = node.kind(ast) == PropertyKind::Init && !node.method(ast);
+    let (new_key, uncomputed) = shorten_property_key(ast, key, node.computed(ast), |bytes| {
+        !is_data || bytes != b"__proto__"
+    });
+    if let Some(new_key) = new_key {
+        node.set_key(ast, new_key);
+    }
+    if uncomputed {
+        node.set_computed(ast, false);
     }
 }
 
@@ -248,28 +263,21 @@ pub(super) fn method_definition(ast: &mut Ast<'_>, node: MethodDefinition) {
 }
 
 #[inline(never)]
-fn method_definition_slow(ast: &mut Ast<'_>, node: MethodDefinition, mut key: PropertyKey) {
-    if node.computed(ast) {
-        let is_static = node.r#static(ast);
-        let Some(inner) = uncomputable_key(ast, key, |bytes| {
-            bytes != b"#constructor"
-                && if is_static {
-                    bytes != b"prototype"
-                } else {
-                    bytes != b"constructor"
-                }
-        }) else {
-            return;
-        };
-        let unwrapped = PropertyKey::Expr(inner);
-        if unwrapped.node_id() != key.node_id() {
-            node.set_key(ast, unwrapped);
-            key = unwrapped;
-        }
-        node.set_computed(ast, false);
+fn method_definition_slow(ast: &mut Ast<'_>, node: MethodDefinition, key: PropertyKey) {
+    let is_static = node.r#static(ast);
+    let (new_key, uncomputed) = shorten_property_key(ast, key, node.computed(ast), |bytes| {
+        bytes != b"#constructor"
+            && if is_static {
+                bytes != b"prototype"
+            } else {
+                bytes != b"constructor"
+            }
+    });
+    if let Some(new_key) = new_key {
+        node.set_key(ast, new_key);
     }
-    if let Some(short) = shorten_plain_key(ast, key) {
-        node.set_key(ast, short);
+    if uncomputed {
+        node.set_computed(ast, false);
     }
 }
 
@@ -290,25 +298,16 @@ pub(super) fn property_definition(ast: &mut Ast<'_>, node: PropertyDefinition) {
 }
 
 #[inline(never)]
-fn property_definition_slow(ast: &mut Ast<'_>, node: PropertyDefinition, mut key: PropertyKey) {
-    if node.computed(ast) {
-        let is_static = node.r#static(ast);
-        let Some(inner) = uncomputable_key(ast, key, |bytes| {
-            bytes != b"constructor"
-                && bytes != b"#constructor"
-                && (!is_static || bytes != b"prototype")
-        }) else {
-            return;
-        };
-        let unwrapped = PropertyKey::Expr(inner);
-        if unwrapped.node_id() != key.node_id() {
-            node.set_key(ast, unwrapped);
-            key = unwrapped;
-        }
-        node.set_computed(ast, false);
+fn property_definition_slow(ast: &mut Ast<'_>, node: PropertyDefinition, key: PropertyKey) {
+    let is_static = node.r#static(ast);
+    let (new_key, uncomputed) = shorten_property_key(ast, key, node.computed(ast), |bytes| {
+        bytes != b"constructor" && bytes != b"#constructor" && (!is_static || bytes != b"prototype")
+    });
+    if let Some(new_key) = new_key {
+        node.set_key(ast, new_key);
     }
-    if let Some(short) = shorten_plain_key(ast, key) {
-        node.set_key(ast, short);
+    if uncomputed {
+        node.set_computed(ast, false);
     }
 }
 
@@ -328,19 +327,170 @@ pub(super) fn binding_property(ast: &mut Ast<'_>, node: BindingProperty) {
 }
 
 #[inline(never)]
-fn binding_property_slow(ast: &mut Ast<'_>, node: BindingProperty, mut key: PropertyKey) {
-    if node.computed(ast) {
-        let Some(inner) = uncomputable_key(ast, key, |_| true) else {
-            return;
-        };
-        let unwrapped = PropertyKey::Expr(inner);
-        if unwrapped.node_id() != key.node_id() {
-            node.set_key(ast, unwrapped);
-            key = unwrapped;
-        }
+fn binding_property_slow(ast: &mut Ast<'_>, node: BindingProperty, key: PropertyKey) {
+    let (new_key, uncomputed) = shorten_property_key(ast, key, node.computed(ast), |_| true);
+    if let Some(new_key) = new_key {
+        node.set_key(ast, new_key);
+    }
+    if uncomputed {
         node.set_computed(ast, false);
     }
-    if let Some(short) = shorten_plain_key(ast, key) {
-        node.set_key(ast, short);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{minify_stable, no_mangle};
+    use crate::{CompressOptions, MinifierOptions};
+
+    #[test]
+    fn canonical_integer_property_keys() {
+        let no_mangle = no_mangle();
+        let no_properties = MinifierOptions {
+            compress: Some(CompressOptions {
+                properties: false,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+
+        let input = "function getStatus(handlers){return [{ \"404\": handlers[\"404\"] }, handlers[\"01\"]]}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "function getStatus(handlers){return[{404:handlers[404]},handlers[\"01\"]]}"
+        );
+
+        let input = "x = { \"0\": a[\"0\"], \"9007199254740991\": a[\"9007199254740991\"] };";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "x={0:a[0],9007199254740991:a[9007199254740991]};");
+
+        let output = minify_stable("x = { \"01\": a[\"-0\"], \"+1\": a[\"1.0\"] };", &no_mangle);
+        assert_eq!(output, "x={\"01\":a[\"-0\"],\"+1\":a[\"1.0\"]};");
+
+        let output = minify_stable("x = { \"1e3\": a[\"9007199254740992\"] };", &no_mangle);
+        assert_eq!(output, "x={\"1e3\":a[\"9007199254740992\"]};");
+
+        let output = minify_stable("x = 1[\"0\"];", &no_mangle);
+        assert_eq!(output, "x=1[0];");
+
+        let output = minify_stable("class C { \"404\"() {} static \"0\" = 1; }", &no_mangle);
+        assert_eq!(output, "class C{404(){}static 0=1}");
+
+        let output = minify_stable("const { \"404\": v } = o;", &no_mangle);
+        assert_eq!(output, "let{404:v}=o;");
+
+        let output = minify_stable("x = { \"404\": a[\"404\"] };", &no_properties);
+        assert_eq!(output, "x={\"404\":a[\"404\"]};");
+    }
+
+    #[test]
+    fn computed_property_keys() {
+        let no_mangle = no_mangle();
+        let no_properties = MinifierOptions {
+            compress: Some(CompressOptions {
+                properties: false,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+
+        let input = r#"function makeRecord(value){return{["name"]:value,["__proto__"]:value}}"#;
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "function makeRecord(value){return{name:value,[\"__proto__\"]:value}}"
+        );
+
+        let input = "x = { [\"na\" + \"me\"]: 1, [\"404\"]: 2, [\"a-b\"]: 3, [404]: 4 };";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "x={name:1,404:2,\"a-b\":3,404:4};");
+
+        let input = "x = { [\"__pro\" + \"to__\"]: a, get [\"__proto__\"]() { return 1; } };";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "x={[\"__proto__\"]:a,get __proto__(){return 1}};");
+
+        let input = "x = { [-1]: 1, [-0]: 2, [NaN]: 3, [Infinity]: 4 };";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "x={[-1]:1,[-0]:2,[0/0]:3,[1/0]:4};");
+
+        let input = "class C { [\"constructor\"]() {} static [\"prototype\"]() {} [\"#constructor\"]() {} static [\"#constructor\"]() {} [\"name\"]() {} static [\"404\"]() {} }";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "class C{[\"constructor\"](){}static[\"prototype\"](){}[\"#constructor\"](){}static[\"#constructor\"](){}name(){}static 404(){}}"
+        );
+
+        let input = "class C { [\"constructor\"] = 1; static [\"constructor\"] = 2; [\"#constructor\"] = 3; static [\"#constructor\"] = 4; static [\"prototype\"] = 5; [\"name\"] = 6; static [\"404\"] = 7; }";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "class C{[\"constructor\"]=1;static [\"constructor\"]=2;[\"#constructor\"]=3;static [\"#constructor\"]=4;static [\"prototype\"]=5;name=6;static 404=7}"
+        );
+
+        let input = "const { [\"name\"]: a, [\"404\"]: b, [\"__proto__\"]: c } = o;";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "let{name:a,404:b,__proto__:c}=o;");
+
+        let output = minify_stable("x = { [\"name\"]: 1 };", &no_properties);
+        assert_eq!(output, "x={[\"name\"]:1};");
+    }
+
+    #[test]
+    fn object_shorthand() {
+        let default = MinifierOptions::default();
+        let no_mangle = no_mangle();
+        let es5 = MinifierOptions {
+            compress: Some(CompressOptions {
+                target: 5,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        let mangle_only = MinifierOptions {
+            compress: None,
+            ..MinifierOptions::default()
+        };
+
+        let input = "function f(x){function id(x){return x}return {x:x,y:id(x)}}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return{x,y:x}}");
+
+        let input = "function f(x){return { [\"x\"]: x, \"y\": y };}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return{x,y}}");
+
+        let output = minify_stable("function f(x){let a = x; return { x: a };}", &no_mangle);
+        assert_eq!(output, "function f(x){return{x}}");
+
+        let input = "function f(x){let k = (0, \"x\"); return { [k]: x };}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return{x}}");
+
+        let input = "function f(x){function make(k, v){return { [k]: v };}return make(\"x\", x);}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return{x}}");
+
+        let output = minify_stable("x = { __proto__: __proto__ };", &no_mangle);
+        assert_eq!(output, "x={__proto__:__proto__};");
+
+        let output = minify_stable("x = { __proto__ };", &no_mangle);
+        assert_eq!(output, "x={__proto__};");
+
+        let input = "function f(x){function id(x){return x}return {x:x,y:id(x)}}";
+        let output = minify_stable(input, &es5);
+        assert_eq!(output, "function f(x){return{x:x,y:x}}");
+
+        let output = minify_stable("x = { a };", &es5);
+        assert_eq!(output, "x={a};");
+
+        let output = minify_stable("function f(x){return { x: x };}", &default);
+        assert_eq!(output, "function f(n){return{x:n}}");
+
+        let output = minify_stable("function f(value){return { n: value };}", &default);
+        assert_eq!(output, "function f(n){return{n}}");
+
+        let input = "function f(value){return { n: value, value };}";
+        let output = minify_stable(input, &mangle_only);
+        assert_eq!(output, "function f(n){return{n:n,value:n}}");
     }
 }

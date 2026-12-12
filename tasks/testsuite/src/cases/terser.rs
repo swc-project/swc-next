@@ -12,8 +12,12 @@ use swc_next_ecma_ast::{
 use swc_next_ecma_minifier::MinifierOptions;
 use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 
-use super::{has_purity_annotation, minifier_options, parse_config_value, parse_mangle_value};
-use crate::cases::{Case, ExecMode, MinifierExecCase, fixtures};
+use crate::cases::{
+    Case, ExecMode, MinifierExecCase, fixtures,
+    terser_options::{
+        has_purity_annotation, minifier_options, parse_config_value, parse_mangle_value,
+    },
+};
 
 /// Upstream Terser compress fixtures (`fixtures/terser/test/compress/*.js`).
 #[derive(Debug)]
