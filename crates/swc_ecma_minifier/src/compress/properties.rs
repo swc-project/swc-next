@@ -58,29 +58,15 @@ fn parse_canonical_integer(bytes: &[u8]) -> Option<u64> {
     }
 }
 
-enum ShortKey {
-    ShortIdentifier { buf: [u8; 64], len: u8 },
-    LongIdentifier(String),
+enum ShortKey<'a> {
+    Identifier(&'a str),
     Integer(u64),
-}
-
-fn short_identifier(name: &str) -> ShortKey {
-    if name.len() <= 64 {
-        let mut buf = [0u8; 64];
-        buf[..name.len()].copy_from_slice(name.as_bytes());
-        ShortKey::ShortIdentifier {
-            buf,
-            len: name.len() as u8,
-        }
-    } else {
-        ShortKey::LongIdentifier(name.to_owned())
-    }
 }
 
 /// Extracts the cooked string and printed template length (including backticks)
 /// of a no-expression template literal.
 fn template_literal_string<'a>(
-    ast: &'a Ast<'a>,
+    ast: &Ast<'a>,
     template: TemplateLiteral,
 ) -> Option<(&'a Wtf8, usize)> {
     if !template.expressions(ast).is_empty() {
@@ -94,7 +80,7 @@ fn template_literal_string<'a>(
     Some((cooked, 2 + template_quasi_length(cooked)))
 }
 
-fn string_key_name<'a>(ast: &'a Ast<'a>, key: PropertyKey) -> Option<&'a str> {
+fn string_key_name<'a>(ast: &Ast<'a>, key: PropertyKey) -> Option<&'a str> {
     let PropertyKeyData::Expr(expr) = ast.property_key_data(key) else {
         return None;
     };
@@ -108,10 +94,10 @@ fn string_key_name<'a>(ast: &'a Ast<'a>, key: PropertyKey) -> Option<&'a str> {
 /// Returns a shorter key representation when `key` is a string literal or
 /// no-expression template literal spelling an ASCII identifier name or a
 /// canonical safe integer.
-fn shorten_string_key(ast: &Ast<'_>, key: PropertyKey) -> Option<ShortKey> {
+fn shorten_string_key<'a>(ast: &Ast<'a>, key: PropertyKey) -> Option<ShortKey<'a>> {
     let name = string_key_name(ast, key)?;
     if is_ascii_identifier_name(name) {
-        return Some(short_identifier(name));
+        return Some(ShortKey::Identifier(name));
     }
     parse_canonical_integer(name.as_bytes()).map(ShortKey::Integer)
 }
@@ -159,16 +145,11 @@ fn uncomputable_key(
     }
 }
 
-fn make_short_key(ast: &mut Ast<'_>, key: PropertyKey, short: ShortKey) -> PropertyKey {
+fn make_short_key<'a>(ast: &mut Ast<'a>, key: PropertyKey, short: ShortKey<'a>) -> PropertyKey {
     let span = ast.span(key.node_id());
     match short {
-        ShortKey::ShortIdentifier { buf, len } => {
-            let name = std::str::from_utf8(&buf[..usize::from(len)]).unwrap();
+        ShortKey::Identifier(name) => {
             let name = ast.add_utf8(name);
-            PropertyKey::IdentifierName(ast.identifier_name(span, name))
-        }
-        ShortKey::LongIdentifier(name) => {
-            let name = ast.add_utf8(&name);
             PropertyKey::IdentifierName(ast.identifier_name(span, name))
         }
         ShortKey::Integer(number) => {
@@ -200,7 +181,7 @@ pub(super) fn member(ast: &mut Ast<'_>, node: MemberExpression) {
         ) {
             return;
         }
-        (short_identifier(name), true)
+        (ShortKey::Identifier(name), true)
     } else if let Some(number) = parse_canonical_integer(name.as_bytes()) {
         (ShortKey::Integer(number), false)
     } else {

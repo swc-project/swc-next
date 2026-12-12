@@ -5833,81 +5833,7 @@ impl Compressor {
                             && !call.optional(ast)
                             && !member.optional(ast)
                         {
-                            let mut receiver = member.object(ast);
-                            let mut receiver_data = ast.expr_data(receiver);
-                            while let ExprData::ParenthesizedExpression(parenthesized) =
-                                receiver_data
-                            {
-                                receiver = parenthesized.expression(ast);
-                                receiver_data = ast.expr_data(receiver);
-                            }
-                            match receiver_data {
-                                ExprData::IdentifierReference(ident) => {
-                                    let name = ident.name(ast);
-                                    match name.len() {
-                                        4 if self.candidates.has_math_reads
-                                            && self
-                                                .candidates
-                                                .math_reads
-                                                .contains(receiver.node_id()) =>
-                                        {
-                                            self.compress_math_member_call(ast, node, call, member)
-                                        }
-                                        6 if self.options.evaluate
-                                            && (self.candidates.string_static_safe
-                                                || (self.options.target >= 2015
-                                                    && self.candidates.number_static_safe))
-                                            && self
-                                                .candidates
-                                                .constructors
-                                                .contains(receiver.node_id()) =>
-                                        {
-                                            match ast.get_utf8(name) {
-                                                "String" if self.candidates.string_static_safe => {
-                                                    self.compress_string_static_call(
-                                                        ast, node, call, member,
-                                                    )
-                                                }
-                                                "Number"
-                                                    if self.options.target >= 2015
-                                                        && self.candidates.number_static_safe
-                                                        && call.type_arguments(ast).is_none() =>
-                                                {
-                                                    self.compress_number_static_member_call(
-                                                        ast, node, call, member,
-                                                    )
-                                                }
-                                                _ => None,
-                                            }
-                                        }
-                                        _ => None,
-                                    }
-                                }
-                                ExprData::StringLiteral(literal)
-                                    if self.options.evaluate
-                                        && !self.candidates.string_prototype_used =>
-                                {
-                                    self.compress_string_literal_call(
-                                        ast, node, call, member, receiver, literal,
-                                    )
-                                }
-                                ExprData::TemplateLiteral(_)
-                                    if self.options.evaluate
-                                        && self.options.target >= 2015
-                                        && !self.candidates.string_prototype_used =>
-                                {
-                                    self.compress_template_concat_call(
-                                        ast, node, call, member, receiver,
-                                    )
-                                }
-                                ExprData::ArrayExpression(array)
-                                    if self.options.evaluate
-                                        && !self.candidates.array_prototype_used =>
-                                {
-                                    self.compress_array_join_member(ast, node, call, member, array)
-                                }
-                                _ => None,
-                            }
+                            self.compress_member_call(ast, node, call, member)
                         } else {
                             None
                         }
@@ -7601,9 +7527,6 @@ impl Compressor {
                     self.iife_to_arrow(ast, call);
                 }
                 replacement
-                    .or_else(|| self.compress_math_call(ast, node, call))
-                    .or_else(|| self.compress_string_call(ast, node, call))
-                    .or_else(|| self.compress_array_join(ast, node, call))
             }
             ExprData::IdentifierReference(_) => self.global(ast, node),
             ExprData::MemberExpression(member) => {

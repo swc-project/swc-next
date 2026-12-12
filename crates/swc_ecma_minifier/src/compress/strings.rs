@@ -954,49 +954,9 @@ impl Compressor {
         None
     }
 
-    /// Folds constant method calls on string literals and restores template
-    /// literals from `.concat(...)` chains.
-    pub(super) fn compress_string_call(
-        &self,
-        ast: &mut Ast<'_>,
-        node: Expr,
-        call: CallExpression,
-    ) -> Option<Expr> {
-        if !self.options.evaluate
-            || !self.options.pristine_globals
-            || self.candidates.string_prototype_used
-            || call.optional(ast)
-        {
-            return None;
-        }
-        let ExprData::MemberExpression(member) =
-            ast.expr_data(skip_parentheses(ast, call.callee(ast)))
-        else {
-            return None;
-        };
-        if member.optional(ast) {
-            return None;
-        }
-        let receiver = skip_parentheses(ast, member.object(ast));
-        match ast.expr_data(receiver) {
-            ExprData::StringLiteral(literal) => {
-                self.compress_string_literal_call(ast, node, call, member, receiver, literal)
-            }
-            ExprData::TemplateLiteral(_) if self.options.target >= 2015 => {
-                self.compress_template_concat_call(ast, node, call, member, receiver)
-            }
-            ExprData::IdentifierReference(ident)
-                if self.candidates.string_static_safe
-                    && ident.name(ast).len() == 6
-                    && self.candidates.constructors.contains(receiver.node_id())
-                    && ast.get_utf8(ident.name(ast)) == "String" =>
-            {
-                self.compress_string_static_call(ast, node, call, member)
-            }
-            _ => None,
-        }
-    }
-
+    /// Folds constant `String.fromCharCode` / `String.fromCodePoint` calls when
+    /// `String` is unshadowed and unmodified.
+    #[inline(never)]
     pub(super) fn compress_string_static_call(
         &self,
         ast: &mut Ast<'_>,
@@ -1012,6 +972,9 @@ impl Compressor {
         }
     }
 
+    /// Folds constant method calls on string literals and restores template
+    /// literals from `.concat(...)` chains.
+    #[inline(never)]
     pub(super) fn compress_string_literal_call(
         &self,
         ast: &mut Ast<'_>,
@@ -1035,6 +998,8 @@ impl Compressor {
         self.fold_constant_string_method(ast, node, call, literal, method)
     }
 
+    /// Restores template literals from `` `a`.concat(...) `` chains.
+    #[inline(never)]
     pub(super) fn compress_template_concat_call(
         &self,
         ast: &mut Ast<'_>,
@@ -1054,35 +1019,7 @@ impl Compressor {
     /// - folds all-constant arrays into a single string literal when shorter,
     /// - merges adjacent constant elements in mixed arrays when shorter, and
     /// - drops redundant default `","` / `void 0` separator arguments.
-    pub(super) fn compress_array_join(
-        &self,
-        ast: &mut Ast<'_>,
-        node: Expr,
-        call: CallExpression,
-    ) -> Option<Expr> {
-        if !self.options.evaluate
-            || !self.options.pristine_globals
-            || self.candidates.array_prototype_used
-            || call.optional(ast)
-        {
-            return None;
-        }
-        let ExprData::MemberExpression(member) =
-            ast.expr_data(skip_parentheses(ast, call.callee(ast)))
-        else {
-            return None;
-        };
-        if member.optional(ast) {
-            return None;
-        }
-        let ExprData::ArrayExpression(array) =
-            ast.expr_data(skip_parentheses(ast, member.object(ast)))
-        else {
-            return None;
-        };
-        self.compress_array_join_member(ast, node, call, member, array)
-    }
-
+    #[inline(never)]
     pub(super) fn compress_array_join_member(
         &self,
         ast: &mut Ast<'_>,

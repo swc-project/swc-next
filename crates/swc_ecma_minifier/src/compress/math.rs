@@ -17,12 +17,12 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, BinaryOperator, CallExpression, Expr, ExprData, GetSpan, MemberExpression,
+    ArgumentData, Ast, BinaryOperator, CallExpression, Expr, GetSpan, MemberExpression,
 };
 
 use super::{
     Compressor, calls, substitution_length, types,
-    value::{Value, exponentiate, skip_parentheses, to_int32, to_uint32},
+    value::{Value, exponentiate, to_int32, to_uint32},
 };
 
 /// Whether `expr` is guaranteed to evaluate to a non-BigInt primitive (or throw)
@@ -90,33 +90,7 @@ fn math_max(args: &[f64]) -> f64 {
 impl Compressor {
     /// Folds exact constant `Math.*` calls and rewrites `Math.pow(a, b)` to
     /// `a ** b` when `target >= 2016`.
-    pub(super) fn compress_math_call(
-        &self,
-        ast: &mut Ast<'_>,
-        node: Expr,
-        call: CallExpression,
-    ) -> Option<Expr> {
-        if !self.options.pristine_globals || !self.candidates.has_math_reads || call.optional(ast) {
-            return None;
-        }
-        let ExprData::MemberExpression(member) =
-            ast.expr_data(skip_parentheses(ast, call.callee(ast)))
-        else {
-            return None;
-        };
-        if member.optional(ast) {
-            return None;
-        }
-        let receiver = skip_parentheses(ast, member.object(ast));
-        let ExprData::IdentifierReference(ident) = ast.expr_data(receiver) else {
-            return None;
-        };
-        if ident.name(ast).len() != 4 || !self.candidates.math_reads.contains(receiver.node_id()) {
-            return None;
-        }
-        self.compress_math_member_call(ast, node, call, member)
-    }
-
+    #[inline(never)]
     pub(super) fn compress_math_member_call(
         &self,
         ast: &mut Ast<'_>,

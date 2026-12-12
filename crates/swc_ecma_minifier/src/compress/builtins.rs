@@ -286,33 +286,80 @@ impl Compressor {
         }
     }
 
-    /// Folds constant calls to `Number.isNaN`, `Number.isFinite`,
-    /// `Number.isInteger`, `Number.isSafeInteger`, `Number.parseInt`, and
-    /// `Number.parseFloat` when `Number` is unshadowed and unmodified.
-    pub(super) fn compress_number_static_call(
+    /// Compresses a non-optional call whose callee is a non-optional member
+    /// expression (`Math.*`, `String.fromCharCode`/`fromCodePoint`, `Number.*`,
+    /// `"str".*`, `` `tpl`.concat ``, `[...].join`).
+    #[inline(never)]
+    pub(super) fn compress_member_call(
         &self,
         ast: &mut Ast<'_>,
         node: Expr,
         call: CallExpression,
         member: MemberExpression,
     ) -> Option<Expr> {
-        if member.optional(ast) || call.optional(ast) || call.type_arguments(ast).is_some() {
-            return None;
+        let mut receiver = member.object(ast);
+        let mut receiver_data = ast.expr_data(receiver);
+        if let ExprData::ParenthesizedExpression(_) = receiver_data {
+            receiver = skip_parentheses(ast, receiver);
+            receiver_data = ast.expr_data(receiver);
         }
-        let receiver = skip_parentheses(ast, member.object(ast));
-        let ExprData::IdentifierReference(ident) = ast.expr_data(receiver) else {
-            return None;
-        };
-        let name = ident.name(ast);
-        if name.len() != 6
-            || !self.candidates.constructors.contains(receiver.node_id())
-            || ast.get_utf8(name) != "Number"
-        {
-            return None;
+        match receiver_data {
+            ExprData::IdentifierReference(ident) => {
+                let name = ident.name(ast);
+                match name.len() {
+                    4 if self.candidates.has_math_reads
+                        && self.candidates.math_reads.contains(receiver.node_id()) =>
+                    {
+                        self.compress_math_member_call(ast, node, call, member)
+                    }
+                    6 if self.options.evaluate
+                        && (self.candidates.string_static_safe
+                            || (self.options.target >= 2015
+                                && self.candidates.number_static_safe))
+                        && self.candidates.constructors.contains(receiver.node_id()) =>
+                    {
+                        match ast.get_utf8(name) {
+                            "String" if self.candidates.string_static_safe => {
+                                self.compress_string_static_call(ast, node, call, member)
+                            }
+                            "Number"
+                                if self.options.target >= 2015
+                                    && self.candidates.number_static_safe
+                                    && call.type_arguments(ast).is_none() =>
+                            {
+                                self.compress_number_static_member_call(ast, node, call, member)
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                }
+            }
+            ExprData::StringLiteral(literal)
+                if self.options.evaluate && !self.candidates.string_prototype_used =>
+            {
+                self.compress_string_literal_call(ast, node, call, member, receiver, literal)
+            }
+            ExprData::TemplateLiteral(_)
+                if self.options.evaluate
+                    && self.options.target >= 2015
+                    && !self.candidates.string_prototype_used =>
+            {
+                self.compress_template_concat_call(ast, node, call, member, receiver)
+            }
+            ExprData::ArrayExpression(array)
+                if self.options.evaluate && !self.candidates.array_prototype_used =>
+            {
+                self.compress_array_join_member(ast, node, call, member, array)
+            }
+            _ => None,
         }
-        self.compress_number_static_member_call(ast, node, call, member)
     }
 
+    /// Folds constant calls to `Number.isNaN`, `Number.isFinite`,
+    /// `Number.isInteger`, `Number.isSafeInteger`, `Number.parseInt`, and
+    /// `Number.parseFloat` when `Number` is unshadowed and unmodified.
+    #[inline(never)]
     pub(super) fn compress_number_static_member_call(
         &self,
         ast: &mut Ast<'_>,
@@ -365,11 +412,8 @@ impl Compressor {
                 return self.compress_builtin_ident_call(ast, node, call, ident, context);
             }
             ExprData::MemberExpression(member) => {
-                if self.options.evaluate
-                    && self.options.target >= 2015
-                    && self.candidates.number_static_safe
-                {
-                    return self.compress_number_static_call(ast, node, call, member);
+                if !member.optional(ast) {
+                    return self.compress_member_call(ast, node, call, member);
                 }
                 return None;
             }
