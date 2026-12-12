@@ -640,6 +640,15 @@ impl SourceLine {
             )
     }
 
+    /// Whether the first non-space text is a description marker in Extended.
+    pub fn has_description_marker(self, source: &str) -> bool {
+        self.content
+            .text(source)
+            .trim_start_matches([' ', '\t'])
+            .strip_prefix(':')
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', '\t']))
+    }
+
     /// Whether dedenting both lines and writing explicit container prefixes would
     /// turn this paragraph continuation into a table delimiter.
     pub fn normalization_opens_table(self, source: &str, previous: SourceLine) -> bool {
@@ -957,11 +966,7 @@ impl Parser<'_> {
         let source = self.source;
         let marker = |line: SourceLine| -> Option<SourceLine> {
             let line = visible(source, line)?;
-            let s = line.content.text(source).as_bytes();
-            (!line.lazy
-                && s.first() == Some(&b':')
-                && s.get(1).is_none_or(|b| matches!(b, b' ' | b'\t')))
-            .then_some(line)
+            (!line.lazy && line.has_description_marker(source)).then_some(line)
         };
         // Bound the lookahead to one candidate paragraph. A blank before the
         // first definition is permitted, but it cannot connect unrelated terms.
