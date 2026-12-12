@@ -21,7 +21,7 @@ use crate::{
     lexer::{
         HandleTokenMode, Lexer, LexerState, LexicalError, lexical_error_help, lexical_error_message,
     },
-    number::parse_number_literal,
+    number::{parse_decimal_literal, parse_non_decimal_literal},
     token::{Token, TokenTag, flag_mask},
     util::{decode_identifier_escapes, decode_string_escapes},
 };
@@ -10126,6 +10126,26 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         debug_assert!(self.current_token.tag().is_numeric_literal());
         let token = self.current_token;
         self.advance_without_escape_check()?;
+        if token.tag() != TokenTag::NumericLiteral {
+            return self.finish_non_decimal_numeric_literal(token);
+        }
+        // SAFETY: The lexer provides an in-bounds token range at UTF-8 boundaries.
+        let raw = unsafe { AstUtf8::from_source_range(self.source, token.start(), token.end()) };
+        // SAFETY: The lexer provided this same valid UTF-8 range for `raw`.
+        let raw_text = unsafe {
+            self.source
+                .get_unchecked(token.start() as usize..token.end() as usize)
+        };
+        let value = parse_decimal_literal(raw_text);
+        Some(
+            self.ast
+                .expr_numeric_literal(token.span(), value, Some(raw)),
+        )
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn finish_non_decimal_numeric_literal(&mut self, token: Token) -> Option<Expr> {
         if token.tag() == TokenTag::BigIntLiteral {
             // SAFETY: Removing the ASCII `n` suffix preserves the valid token boundaries.
             let raw =
@@ -10139,7 +10159,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             self.source
                 .get_unchecked(token.start() as usize..token.end() as usize)
         };
-        let value = parse_number_literal(token.tag(), raw_text);
+        let value = parse_non_decimal_literal(token.tag(), raw_text);
         Some(
             self.ast
                 .expr_numeric_literal(token.span(), value, Some(raw)),

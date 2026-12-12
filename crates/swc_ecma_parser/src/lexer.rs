@@ -666,14 +666,19 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     ) -> bool {
         debug_assert_eq!(self.source[start as usize], byte);
         let mut end = start as usize + 1;
+        let len = self.source.len();
         if byte != b'0' {
-            while self.source.get(end).is_some_and(u8::is_ascii_digit) {
+            while end < len {
+                let next = self.source[end];
+                if !next.is_ascii_digit() {
+                    if DECIMAL_INTEGER_CONTINUES[next as usize] {
+                        return false;
+                    }
+                    break;
+                }
                 end += 1;
             }
-        }
-        if let Some(&next) = self.source.get(end)
-            && (is_identifier_byte(next) || next == b'.')
-        {
+        } else if end < len && DECIMAL_INTEGER_CONTINUES[self.source[end] as usize] {
             return false;
         }
         self.cursor = end as u32;
@@ -2029,6 +2034,19 @@ const OPERATOR_EXTENDS: [bool; 256] = {
     table[b'&' as usize] = true;
     table[b'|' as usize] = true;
     table[b'?' as usize] = true;
+    table
+};
+
+/// Bytes that prevent [`Lexer::scan_decimal_integer`] from terminating a plain
+/// decimal integer: identifier bytes (including `e`/`E`, `x`/`o`/`b`, `n`, `_`,
+/// `\\`, and non-ASCII), digits (after a leading `0`), and `.`.
+const DECIMAL_INTEGER_CONTINUES: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut byte = 0;
+    while byte < 256 {
+        table[byte] = is_identifier_byte(byte as u8) || byte == b'.' as usize;
+        byte += 1;
+    }
     table
 };
 

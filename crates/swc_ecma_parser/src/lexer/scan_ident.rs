@@ -47,14 +47,14 @@ const fn is_ascii_identifier_continue(byte: u8) -> bool {
 /// and non-ASCII bytes need the identifier tables. `byte ^ b'\\'` covers both in one signed
 /// comparison.
 #[inline]
-fn needs_full_identifier_scan(byte: u8) -> bool {
+const fn needs_full_identifier_scan(byte: u8) -> bool {
     (byte ^ b'\\') as i8 <= 0
 }
 
 /// Whether `byte` can still belong to an identifier, as an ASCII identifier part or through
 /// the full identifier scanner.
 #[inline]
-pub(super) fn is_identifier_byte(byte: u8) -> bool {
+pub(super) const fn is_identifier_byte(byte: u8) -> bool {
     is_ascii_identifier_continue(byte) || needs_full_identifier_scan(byte)
 }
 

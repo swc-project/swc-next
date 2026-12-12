@@ -4,15 +4,28 @@ use crate::TokenTag;
 
 mod uscale;
 
-/// Converts a Number token already validated by the lexer.
+/// Converts a decimal Number token already validated by the lexer.
 #[inline]
-pub(crate) fn parse_number_literal(tag: TokenTag, raw: &str) -> f64 {
+pub(crate) fn parse_decimal_literal(raw: &str) -> f64 {
+    let bytes = raw.as_bytes();
     // A one-byte numeric literal is always a decimal digit.
-    if let [digit] = raw.as_bytes() {
+    if let [digit] = bytes {
         return f64::from(decimal_digit(*digit));
     }
+    if (2..=9).contains(&bytes.len())
+        && let Some(value) = parse_short_decimal_int(bytes)
+    {
+        return f64::from(value);
+    }
+    parse_decimal_literal_slow(bytes)
+}
+
+/// Converts a non-decimal Number token (`HexLiteral`, `OctalLiteral`, `BinaryLiteral`)
+/// already validated by the lexer.
+#[cold]
+#[inline(never)]
+pub(crate) fn parse_non_decimal_literal(tag: TokenTag, raw: &str) -> f64 {
     match tag {
-        TokenTag::NumericLiteral => parse_decimal_literal(raw),
         TokenTag::HexLiteral => parse_hex_literal(raw),
         TokenTag::OctalLiteral => parse_octal_literal(raw),
         TokenTag::BinaryLiteral => parse_binary_literal(raw),
@@ -20,9 +33,22 @@ pub(crate) fn parse_number_literal(tag: TokenTag, raw: &str) -> f64 {
     }
 }
 
-fn parse_decimal_literal(raw: &str) -> f64 {
+#[inline]
+fn parse_short_decimal_int(bytes: &[u8]) -> Option<u32> {
+    let mut value = 0_u32;
+    for &byte in bytes {
+        let digit = byte.wrapping_sub(b'0');
+        if digit > 9 {
+            return None;
+        }
+        value = value * 10 + u32::from(digit);
+    }
+    Some(value)
+}
+
+#[inline(never)]
+fn parse_decimal_literal_slow(bytes: &[u8]) -> f64 {
     // A spelling of at most 19 bytes has a complete significand that fits in u64.
-    let bytes = raw.as_bytes();
     if bytes.len() > uscale::MAX_DIGITS {
         return uscale::parse(bytes);
     }
@@ -69,6 +95,7 @@ fn digit_pair(chunk: &[u8; 2]) -> Option<u64> {
     (word & 0xf0f0 == 0x3030).then_some(u64::from((digits & 15) * 10 + (digits >> 8)))
 }
 
+#[inline(never)]
 fn short_fraction(mut mantissa: u64, mut fraction: &[u8]) -> f64 {
     let mut places = 0u32;
     loop {
@@ -89,11 +116,12 @@ fn finish_exponent(mantissa: u64, places: u32, suffix: &[u8]) -> f64 {
     uscale::from_parts(mantissa, power)
 }
 
+#[inline(never)]
 fn parse_hex_literal(raw: &str) -> f64 {
-    let has_separator = raw.as_bytes().contains(&b'_');
-    parse_radix(&raw[2..], 16, 16, has_separator)
+    parse_radix(&raw[2..], 16, 16)
 }
 
+#[inline(never)]
 fn parse_octal_literal(raw: &str) -> f64 {
     let bytes = raw.as_bytes();
     let digits = if matches!(bytes.get(1), Some(b'o' | b'O')) {
@@ -101,18 +129,17 @@ fn parse_octal_literal(raw: &str) -> f64 {
     } else {
         &raw[1..]
     };
-    let has_separator = raw.as_bytes().contains(&b'_');
-    parse_radix(digits, 8, 21, has_separator)
+    parse_radix(digits, 8, 21)
 }
 
+#[inline(never)]
 fn parse_binary_literal(raw: &str) -> f64 {
-    let has_separator = raw.as_bytes().contains(&b'_');
-    parse_radix(&raw[2..], 2, 64, has_separator)
+    parse_radix(&raw[2..], 2, 64)
 }
 
-fn parse_radix(raw: &str, radix: u8, max_fast_len: usize, has_separator: bool) -> f64 {
+fn parse_radix(raw: &str, radix: u8, max_fast_len: usize) -> f64 {
     if raw.len() > max_fast_len {
-        return parse_radix_slow(raw, radix, has_separator);
+        return parse_radix_slow(raw, radix);
     }
 
     let mut value = 0_u64;
@@ -127,7 +154,7 @@ fn parse_radix(raw: &str, radix: u8, max_fast_len: usize, has_separator: bool) -
 
 #[cold]
 #[inline(never)]
-fn parse_radix_slow(raw: &str, radix: u8, has_separator: bool) -> f64 {
+fn parse_radix_slow(raw: &str, radix: u8) -> f64 {
     debug_assert!(radix.is_power_of_two());
 
     // These radices encode an integer as fixed-width bit groups. Retain its
@@ -144,7 +171,7 @@ fn parse_radix_slow(raw: &str, radix: u8, has_separator: bool) -> f64 {
     let mut started = false;
 
     for byte in raw.bytes() {
-        if has_separator && byte == b'_' {
+        if byte == b'_' {
             continue;
         }
 
@@ -221,6 +248,21 @@ mod tests {
     use super::{
         parse_binary_literal, parse_decimal_literal, parse_hex_literal, parse_octal_literal,
     };
+
+    #[test]
+    fn short_decimal_integers() {
+        assert_eq!(parse_decimal_literal("0").to_bits(), 0.0_f64.to_bits());
+        assert_eq!(parse_decimal_literal("9"), 9.0);
+        assert_eq!(parse_decimal_literal("10"), 10.0);
+        assert_eq!(parse_decimal_literal("08"), 8.0);
+        assert_eq!(parse_decimal_literal("65536"), 65536.0);
+        assert_eq!(parse_decimal_literal("999999999"), 999_999_999.0);
+        assert_eq!(parse_decimal_literal("1000000000"), 1_000_000_000.0);
+        assert_eq!(parse_decimal_literal("0.5"), 0.5);
+        assert_eq!(parse_decimal_literal(".5"), 0.5);
+        assert_eq!(parse_decimal_literal("1e5"), 1e5);
+        assert_eq!(parse_decimal_literal("1_000"), 1000.0);
+    }
 
     #[test]
     fn decimal_fractions() {
