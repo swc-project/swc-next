@@ -275,6 +275,10 @@ struct Candidates {
     /// Symbols in `stable_bindings` that cannot be mutated after initialization,
     /// so repeated reads across arbitrary code (getters, calls) yield the same value.
     immutable_bindings: IdSet<SymbolId>,
+    /// Symbols in `stable_bindings` whose binding can be written without
+    /// throwing `TypeError` (excludes `const`, `import`, class names, and
+    /// named function expressions).
+    writable_bindings: IdSet<SymbolId>,
     nullish_rewrites: FxHashMap<NodeId, modern::NullishRewrite>,
     /// The constant that replaces each read of a global name or property
     /// chain.
@@ -588,20 +592,32 @@ impl Candidates {
             if track_stable && (!top_level || is_module) && !uses.is_empty() {
                 stable_symbols.insert(entry.id);
                 stable_ref_count += uses.len();
-                if track_immutable
-                    && !flags.intersects(SymbolFlags::IMPORT | SymbolFlags::IMPORT_EQUALS)
-                    && (!flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
-                        || (!scope_info.in_generator(declaration.scope)
-                            && (outermost_loops.is_empty()
-                                || !in_outermost_loop(
-                                    &outermost_loops,
-                                    order.extent(declaration.node),
-                                ))))
-                {
-                    candidates.immutable_bindings.insert(entry.id);
-                    has_immutable_candidates = true;
-                    if declaration.flags.contains(SymbolFlags::PARAMETER) {
-                        immutable_params.push((entry.id, semantic.scope(declaration.scope).node));
+                if track_immutable {
+                    if !flags.intersects(
+                        SymbolFlags::CONST_VAR
+                            | SymbolFlags::IMPORT
+                            | SymbolFlags::IMPORT_EQUALS
+                            | SymbolFlags::FUNCTION_EXPRESSION
+                            | SymbolFlags::CLASS_EXPRESSION
+                            | SymbolFlags::CLASS,
+                    ) {
+                        candidates.writable_bindings.insert(entry.id);
+                    }
+                    if !flags.intersects(SymbolFlags::IMPORT | SymbolFlags::IMPORT_EQUALS)
+                        && (!flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+                            || (!scope_info.in_generator(declaration.scope)
+                                && (outermost_loops.is_empty()
+                                    || !in_outermost_loop(
+                                        &outermost_loops,
+                                        order.extent(declaration.node),
+                                    ))))
+                    {
+                        candidates.immutable_bindings.insert(entry.id);
+                        has_immutable_candidates = true;
+                        if declaration.flags.contains(SymbolFlags::PARAMETER) {
+                            immutable_params
+                                .push((entry.id, semantic.scope(declaration.scope).node));
+                        }
                     }
                 }
             }
@@ -653,7 +669,8 @@ impl Candidates {
         if has_stable_symbols {
             candidates.stable_bindings = StableBindings::with_capacity(stable_ref_count);
         }
-        let track_local_refs = (options.conditionals || options.comparisons) && has_in_function;
+        let track_local_refs =
+            (options.conditionals || options.comparisons || options.evaluate) && has_in_function;
         if track_local_refs {
             candidates.local_references = IdSet::with_capacity(node_count);
         }
@@ -5591,6 +5608,9 @@ impl Compressor {
                 if self.candidates.dropped_writes.contains(node.node_id()) {
                     return Some(assignment.right(ast));
                 }
+                if assignment.operator(ast) == AssignmentOperator::Assign {
+                    self.compress_self_assignment(ast, assignment);
+                }
                 None
             }
             ExprData::UnaryExpression(unary) => {
@@ -6319,6 +6339,91 @@ impl Compressor {
     /// Rewrites a comparison whose operands are final in place.
     fn compress_binary(&mut self, ast: &mut Ast<'_>, node: BinaryExpression) {
         self.compress_binary_with_op(ast, node, node.operator(ast));
+    }
+
+    /// Rewrites `x = x <op> y` as `x <op>= y` for local bindings, and
+    /// `x = x || y` / `x = x && y` / `x = x ?? y` as `x ||= y` / `x &&= y` /
+    /// `x ??= y` for writable local bindings at ES2021+.
+    fn compress_self_assignment(
+        &self,
+        ast: &mut Ast<'_>,
+        assignment: swc_next_ecma_ast::AssignmentExpression,
+    ) {
+        let AssignmentTargetData::SimpleAssignmentTarget(target) =
+            ast.assignment_target_data(assignment.left(ast))
+        else {
+            return;
+        };
+        let SimpleAssignmentTargetData::IdentifierReference(lhs) =
+            ast.simple_assignment_target_data(target)
+        else {
+            return;
+        };
+        let right = skip_parentheses(ast, assignment.right(ast));
+        match ast.expr_data(right) {
+            ExprData::BinaryExpression(binary) if self.options.evaluate => {
+                let op = match binary.operator(ast) {
+                    BinaryOperator::Add => AssignmentOperator::AddAssign,
+                    BinaryOperator::Subtract => AssignmentOperator::SubtractAssign,
+                    BinaryOperator::Multiply => AssignmentOperator::MultiplyAssign,
+                    BinaryOperator::Divide => AssignmentOperator::DivideAssign,
+                    BinaryOperator::Modulo => AssignmentOperator::ModuloAssign,
+                    BinaryOperator::Exponent if self.options.target >= 2016 => {
+                        AssignmentOperator::ExponentAssign
+                    }
+                    BinaryOperator::LeftShift => AssignmentOperator::LeftShiftAssign,
+                    BinaryOperator::RightShift => AssignmentOperator::RightShiftAssign,
+                    BinaryOperator::UnsignedRightShift => {
+                        AssignmentOperator::UnsignedRightShiftAssign
+                    }
+                    BinaryOperator::BitwiseOr => AssignmentOperator::BitwiseOrAssign,
+                    BinaryOperator::BitwiseXor => AssignmentOperator::BitwiseXorAssign,
+                    BinaryOperator::BitwiseAnd => AssignmentOperator::BitwiseAndAssign,
+                    _ => return,
+                };
+                let rhs_left = skip_parentheses(ast, binary.left(ast));
+                if !booleans::same_read(
+                    ast,
+                    &self.candidates.local_references,
+                    Expr::IdentifierReference(lhs),
+                    rhs_left,
+                ) {
+                    return;
+                }
+                assignment.set_operator(ast, op);
+                assignment.set_right(ast, binary.right(ast));
+                self.removed_reads.borrow_mut().push(rhs_left.node_id());
+            }
+            ExprData::LogicalExpression(logical)
+                if self.options.conditionals && self.options.target >= 2021 =>
+            {
+                let rhs_left = skip_parentheses(ast, logical.left(ast));
+                let bindings = &self.candidates.stable_bindings;
+                let Some(&symbol) = bindings.get(&lhs.node_id()) else {
+                    return;
+                };
+                if bindings.get(&rhs_left.node_id()) != Some(&symbol)
+                    || !self.candidates.writable_bindings.contains(symbol)
+                {
+                    return;
+                }
+                let rhs_right = logical.right(ast);
+                // `x = x || function(){}` leaves `.name === ""`, whereas
+                // `x ||= function(){}` infers `.name === "x"`.
+                if crate::mangle::takes_name(ast, rhs_right, true, true) {
+                    return;
+                }
+                let op = match logical.operator(ast) {
+                    LogicalOperator::And => AssignmentOperator::LogicalAndAssign,
+                    LogicalOperator::Or => AssignmentOperator::LogicalOrAssign,
+                    LogicalOperator::NullishCoalescing => AssignmentOperator::NullishAssign,
+                };
+                assignment.set_operator(ast, op);
+                assignment.set_right(ast, rhs_right);
+                self.removed_reads.borrow_mut().push(rhs_left.node_id());
+            }
+            _ => {}
+        }
     }
 
     fn compress_binary_with_op(
@@ -9869,5 +9974,103 @@ mod tests {
 
         let output = minify_stable("function f(){return{...{m(){return super.x}}}}", &no_mangle);
         assert_eq!(output, "function f(){return{...{m(){return super.x}}}}");
+    }
+
+    #[test]
+    fn self_assignments() {
+        let no_mangle = no_mangle();
+        let es2015 = MinifierOptions {
+            compress: Some(CompressOptions {
+                target: 2015,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        let es2021 = MinifierOptions {
+            compress: Some(CompressOptions {
+                target: 2021,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        let no_eval = MinifierOptions {
+            compress: Some(CompressOptions {
+                evaluate: false,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+
+        let output = minify_stable("function f(x,y){x=x+y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x+=y}");
+
+        let output = minify_stable("function f(x){x=x|0;return x}", &no_mangle);
+        assert_eq!(output, "function f(x){return x|=0}");
+
+        let output = minify_stable("function f(x){x=x>>>0;return x}", &no_mangle);
+        assert_eq!(output, "function f(x){return x>>>=0}");
+
+        let output = minify_stable("function f(x,y){x=x-y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x-=y}");
+
+        let output = minify_stable("function f(x,y){x=x*y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x*=y}");
+
+        let output = minify_stable("function f(x,y){x=x/y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x/=y}");
+
+        let output = minify_stable("function f(x,y){x=x%y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x%=y}");
+
+        let output = minify_stable("function f(x,y){x=x<<y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x<<=y}");
+
+        let output = minify_stable("function f(x,y){x=x>>y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x>>=y}");
+
+        let output = minify_stable("function f(x,y){x=x&y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x&=y}");
+
+        let output = minify_stable("function f(x,y){x=x^y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x^=y}");
+
+        let output = minify_stable("function f(x,y){x=x**y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x**=y}");
+
+        let output = minify_stable("function f(x,y){x=x**y;return x}", &es2015);
+        assert_eq!(output, "function f(x,y){return x=x**y}");
+
+        let output = minify_stable("function f(x,y){x=x+y;return x}", &no_eval);
+        assert_eq!(output, "function f(x,y){return x=x+y}");
+
+        let output = minify_stable("function f(){g=g+1;return g}", &no_mangle);
+        assert_eq!(output, "function f(){return g=g+1,g}");
+
+        let output = minify_stable("function f(x,y){eval('');x=x+y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return eval(\"\"),x=x+y,x}");
+
+        let output = minify_stable("function f(x,y){x=y+x;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x=y+x}");
+
+        let output = minify_stable("function f(x,y){x=x||y;return x}", &es2021);
+        assert_eq!(output, "function f(x,y){return x||=y}");
+
+        let output = minify_stable("function f(x,y){x=x&&y;return x}", &es2021);
+        assert_eq!(output, "function f(x,y){return x&&=y}");
+
+        let output = minify_stable("function f(x,y){x=x??y;return x}", &es2021);
+        assert_eq!(output, "function f(x,y){return x??=y}");
+
+        let output = minify_stable("function f(x,y){x=x||y;return x}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x=x||y}");
+
+        let output = minify_stable("function f(y){const x=1;x=x||y;return x}", &es2021);
+        assert_eq!(output, "function f(y){const x=1;return x=x||y,x}");
+
+        let output = minify_stable("function f(x){x=x||function(){};return x}", &es2021);
+        assert_eq!(output, "function f(x){return x=x||function(){}}");
+
+        let output = minify_stable("function f(){g=g||1;return g}", &es2021);
+        assert_eq!(output, "function f(){return g=g||1,g}");
     }
 }
