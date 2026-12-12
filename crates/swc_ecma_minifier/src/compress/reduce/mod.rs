@@ -32,7 +32,7 @@ mod wrappers;
 
 use std::cell::RefCell;
 
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Ast, AstWtf8, BinaryOperator, CallExpression, ExportSpecifier, Expr, IdentifierReference,
     JsxIdentifier, NodeId, NodeKindData, ScopeId, SymbolId, VariableKind, Visit, VisitWith,
@@ -177,8 +177,6 @@ pub(super) struct Reduction {
     /// Assignments by target reference, including the receiver of a dead property write.
     writes: FxHashMap<NodeId, Write>,
     pub(super) removed_symbols: IdSet<SymbolId>,
-    /// The names in `Declarations::block_functions`.
-    block_functions: FxHashSet<Vec<u8>>,
     inlined_symbols: IdSet<SymbolId>,
     /// Lazy unused-declaration state per symbol, indexed by `SymbolId`.
     /// Empty before `remove_unused` first runs.
@@ -297,14 +295,6 @@ pub(super) struct Context<'s, 'a> {
 }
 
 impl Reduction {
-    /// Whether a `let` or `const` named `name` can keep a function in a
-    /// nested block from binding its name in the enclosing function; see
-    /// `Declarations::blocks_function`.
-    pub(super) fn blocks_function(&self, ast: &Ast<'_>, name: AstWtf8) -> bool {
-        !self.block_functions.is_empty()
-            && self.block_functions.contains(ast.get_wtf8(name).as_bytes())
-    }
-
     pub(super) fn build<'s, 'a>(
         ast: &mut Ast<'a>,
         context: &Context<'s, 'a>,
@@ -345,7 +335,6 @@ impl Reduction {
             );
             return reduction;
         }
-        reduction.block_functions = declarations.block_functions.clone();
         if options.reduce_funcs {
             reduction.moved = MovedFunctions::collect(ast, context, declarations);
             if reduction.moved.has_pending() {
@@ -353,6 +342,10 @@ impl Reduction {
             }
         }
         if options.unused {
+            let symbol_count = context.semantic.iter_symbols().len();
+            if symbol_count >= 64 {
+                reduction.removable = IdSet::with_capacity(symbol_count);
+            }
             let check_write_only = !options.keep_fn_names
                 && !options.keep_class_names
                 && !declarations.writes.is_empty();
@@ -831,21 +824,18 @@ impl Reduction {
     /// The number of uses of `symbol` outside removed code.
     #[inline]
     pub(super) fn live_use_count(&self, semantic: &Semantic<'_>, symbol: SymbolId) -> usize {
-        match self.live_uses.get(symbol.index()) {
+        let count = match self.live_uses.get(symbol.index()) {
             Some(&live) => live as usize,
             None => semantic.uses(symbol).len(),
-        }
+        };
+        debug_assert_eq!(count, self.live_uses(semantic, symbol).count());
+        count
     }
 
     /// Whether `symbol` has uses outside removed code.
     #[inline]
     pub(super) fn is_used(&self, semantic: &Semantic<'_>, symbol: SymbolId) -> bool {
-        let used = match self.live_uses.get(symbol.index()) {
-            Some(&live) => live != 0,
-            None => !semantic.uses(symbol).is_empty(),
-        };
-        debug_assert_eq!(used, self.live_uses(semantic, symbol).next().is_some());
-        used
+        self.live_use_count(semantic, symbol) != 0
     }
 
     /// The uses of `symbol` outside removed code.

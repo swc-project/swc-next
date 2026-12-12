@@ -44,22 +44,24 @@ enum TopLevelState {
     Joinable,
 }
 
-const SCAN_STATEMENT_LISTS: u16 = 1 << 0;
-const SCAN_BRANCHES: u16 = 1 << 1;
-const SCAN_CONDITIONALS: u16 = 1 << 2;
-const SCAN_REDUCE_FUNCS: u16 = 1 << 3;
-const SCAN_INLINE: u16 = 1 << 4;
-const SCAN_WRITES: u16 = 1 << 5;
-const SCAN_PROPERTY_WRITES: u16 = 1 << 6;
-const SCAN_UNUSED_ASSIGNMENTS: u16 = 1 << 7;
-const SCAN_NOINLINE: u16 = 1 << 8;
-const SCAN_PURE: u16 = 1 << 9;
-const SCAN_TRACK_GLOBALS: u16 = 1 << 10;
-const SCAN_LOOPS: u16 = 1 << 11;
-const SCAN_RETURN_GUARDS: u16 = 1 << 12;
-const SCAN_TYPEOFS: u16 = 1 << 13;
-const SCAN_CALLEES: u16 = 1 << 14;
-const SCAN_EQ_BINARIES: u16 = 1 << 15;
+const SCAN_STATEMENT_LISTS: u32 = 1 << 0;
+const SCAN_BRANCHES: u32 = 1 << 1;
+const SCAN_CONDITIONALS: u32 = 1 << 2;
+const SCAN_REDUCE_FUNCS: u32 = 1 << 3;
+const SCAN_INLINE: u32 = 1 << 4;
+const SCAN_WRITES: u32 = 1 << 5;
+const SCAN_PROPERTY_WRITES: u32 = 1 << 6;
+const SCAN_UNUSED_ASSIGNMENTS: u32 = 1 << 7;
+const SCAN_NOINLINE: u32 = 1 << 8;
+const SCAN_PURE: u32 = 1 << 9;
+const SCAN_TRACK_GLOBALS: u32 = 1 << 10;
+const SCAN_LOOPS: u32 = 1 << 11;
+const SCAN_RETURN_GUARDS: u32 = 1 << 12;
+const SCAN_TYPEOFS: u32 = 1 << 13;
+const SCAN_CALLEES: u32 = 1 << 14;
+const SCAN_EQ_BINARIES: u32 = 1 << 15;
+const SCAN_DIRECTIVES: u32 = 1 << 16;
+const SCAN_GENERATORS: u32 = 1 << 17;
 
 /// Whether a statement can cause `always_jumps` to return `true`.
 const JUMP_NONE: u8 = 0;
@@ -77,7 +79,7 @@ struct Scan<'a, 'b> {
     ast: &'b Ast<'a>,
     semantic: &'b Semantic<'a>,
     order: TreeOrder,
-    flags: u16,
+    flags: u32,
     top_level_state: TopLevelState,
     async_generator: bool,
     enclosing_fn: Option<NodeId>,
@@ -86,6 +88,40 @@ struct Scan<'a, 'b> {
     /// top when its assignment exits.
     unused_assignments: Vec<NodeId>,
     declarations: Declarations,
+}
+
+/// Whether a `var` declarator initializer can evaluate to a primitive in
+/// `primitive_initializer` when `enter_var_declaration_stmt` inspects it.
+#[inline]
+fn may_have_primitive_init(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    init: Option<Expr>,
+    allow_param_subst: bool,
+) -> bool {
+    let Some(init) = init else {
+        return true;
+    };
+    let init = unwrap_parens(ast, init);
+    match ast.node_kind(init.node_id()) {
+        NodeKind::StringLiteral
+        | NodeKind::NumericLiteral
+        | NodeKind::BigIntLiteral
+        | NodeKind::BooleanLiteral
+        | NodeKind::NullLiteral => true,
+        NodeKind::TemplateLiteral => Value::of(ast, init).is_some(),
+        NodeKind::UnaryExpression | NodeKind::BinaryExpression => {
+            allow_param_subst || Value::of(ast, init).is_some()
+        }
+        NodeKind::IdentifierReference => {
+            allow_param_subst
+                && semantic
+                    .reference_of(init.node_id())
+                    .and_then(|id| semantic.reference(id).symbol)
+                    .is_some_and(|sym| semantic.symbol(sym).flags.contains(SymbolFlags::PARAMETER))
+        }
+        _ => false,
+    }
 }
 
 #[inline]
@@ -116,7 +152,7 @@ fn maybe_collect_callable(ast: &Ast<'_>, expr: Expr, out: &mut Vec<NodeId>) {
 
 impl Scan<'_, '_> {
     #[inline]
-    fn flag(&self, bit: u16) -> bool {
+    fn flag(&self, bit: u32) -> bool {
         self.flags & bit != 0
     }
 
@@ -1049,6 +1085,14 @@ impl Scan<'_, '_> {
     fn walk_function_body(&mut self, body: FunctionBody) {
         let ast = self.ast;
         let start = self.order.tick();
+        if self.flag(SCAN_DIRECTIVES)
+            && !body.directives(ast).is_empty()
+            && let Some(enclosing_fn) = self.enclosing_fn
+        {
+            self.declarations
+                .directive_bodies
+                .push((enclosing_fn, body.node_id()));
+        }
         let stmts = body.body(ast);
         if self.flag(SCAN_RETURN_GUARDS) && !stmts.is_empty() {
             self.declarations.statement_lists.push(StatementListInfo {
@@ -1207,6 +1251,11 @@ impl Scan<'_, '_> {
         let is_async = function.r#async(ast);
         let is_generator = function.generator(ast);
         self.async_generator = is_async && is_generator;
+        if is_generator && self.flag(SCAN_GENERATORS) {
+            self.declarations
+                .generator_functions
+                .insert(function.node_id());
+        }
         self.enclosing_fn = Some(function.node_id());
         let id = function.id(ast);
         let params = function.params(ast);
@@ -1473,6 +1522,16 @@ impl Scan<'_, '_> {
                 }
             }
             if let Some(binding_id) = simple_binding {
+                let symbol = self.semantic.symbol_of(binding_id);
+                if !in_loop_head
+                    && let Some(symbol) = symbol
+                    && self.flag(SCAN_TYPEOFS)
+                    && kind == VariableKind::Var
+                    && self.enclosing_fn.is_some()
+                    && may_have_primitive_init(ast, self.semantic, init, self.flag(SCAN_INLINE))
+                {
+                    self.declarations.typeof_vars.push((symbol, binding_id));
+                }
                 let entry = Declarator {
                     node: declarator,
                     holder: declaration,
@@ -1481,12 +1540,8 @@ impl Scan<'_, '_> {
                     in_loop_head,
                     extent,
                 };
-                self.declarations.record_declarator(
-                    self.semantic.symbol_of(binding_id),
-                    binding_id,
-                    entry,
-                    declarator_tag,
-                );
+                self.declarations
+                    .record_declarator(symbol, binding_id, entry, declarator_tag);
             }
         }
     }
@@ -2125,7 +2180,13 @@ impl Declarations {
             options.unused && !options.keep_fn_names && !options.keep_class_names;
         let collect_writes = collect_write_only || (options.unused && options.collapse_vars);
         let collect_property_writes = options.unused && options.pristine_globals;
-        let mut flags = 0u16;
+        let mut flags = 0u32;
+        if options.directives {
+            flags |= SCAN_DIRECTIVES;
+        }
+        if options.collapse_vars || options.conditionals {
+            flags |= SCAN_GENERATORS;
+        }
         if options.dead_code {
             flags |= SCAN_STATEMENT_LISTS | SCAN_BRANCHES | SCAN_CONDITIONALS;
         }

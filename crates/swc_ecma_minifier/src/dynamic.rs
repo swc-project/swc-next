@@ -89,8 +89,8 @@ impl DynamicScopes {
         // resolved targets avoids loading source text for resolved references.
         let has_eval = semantic.iter_symbols().any(|entry| {
             entry.symbol.name.len() == 4
-                && ast.get_wtf8(entry.symbol.name).as_bytes() == b"eval"
                 && !semantic.uses(entry.id).is_empty()
+                && ast.get_wtf8(entry.symbol.name).as_bytes() == b"eval"
         }) || semantic.iter_references().any(|entry| {
             !matches!(entry.reference.resolution(), NameResolution::Resolved(_))
                 && entry.reference.name.len() == 4
@@ -143,6 +143,7 @@ impl DynamicScopes {
     }
 
     /// Whether the program has no dynamic lookup.
+    #[inline]
     pub(crate) fn is_empty(&self) -> bool {
         self.visible.is_empty()
     }
@@ -163,6 +164,7 @@ impl DynamicScopes {
 
     /// Whether an unresolved name in `scope` can resolve to a binding or an
     /// object property that only exists at run time.
+    #[inline]
     pub(crate) fn shadows(&self, scope: ScopeId) -> bool {
         self.shadowed.get(scope.index()).copied().unwrap_or(false)
     }
