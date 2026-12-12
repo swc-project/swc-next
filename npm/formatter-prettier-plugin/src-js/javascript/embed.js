@@ -1,4 +1,5 @@
 import { builders, utils } from "prettier/doc";
+import { frontMatterCloser } from "../markdown/front-matter.js";
 import { interpolationSlot } from "./templates.js";
 
 const {
@@ -174,21 +175,6 @@ function commonIndent(lines) {
   return indent ?? "";
 }
 
-// Match the Markdown guest's opening and closing fences before adding a
-// template margin. A leading newline would turn the opener into a thematic break.
-function hasFrontMatter(lines) {
-  const fence = lines[0].slice(0, 3);
-  if (fence !== "---" && fence !== "+++") return false;
-  const language = lines[0].slice(3).trim();
-  if (!/^[\w-]*$/u.test(language)) return false;
-  const yaml = fence === "---" && (!language || language === "yaml");
-  return lines.some((line, index) => {
-    if (index === 0) return false;
-    const closing = line.trimEnd();
-    return closing === fence || (yaml && closing === "...");
-  });
-}
-
 function markdown({ quasis }) {
   const { raw, cooked } = quasis[0];
   // A tag can read raw escape spellings as well as its cooked Markdown.
@@ -208,6 +194,12 @@ function markdown({ quasis }) {
         line.startsWith(indentation) ? line.slice(indentation.length) : line,
       )
     : lines;
+  const closer = frontMatterCloser(contentLines[0]);
+  const frontMatter =
+    closer &&
+    contentLines.some((line, index) => index > 0 && closer.test(line));
+  if ((indentation && frontMatter) || contentLines[0].startsWith("\uFEFF"))
+    return;
   const source = indentation ? contentLines.join("\n") : cooked;
   return async (textToDoc) => {
     const doc = await textToDoc(source, {
@@ -215,7 +207,7 @@ function markdown({ quasis }) {
       __inJsTemplate: true,
     });
     const content = mapStrings(doc, escapeCooked);
-    if (hasFrontMatter(contentLines))
+    if (frontMatter)
       return [
         "`",
         dedentToRoot(content),

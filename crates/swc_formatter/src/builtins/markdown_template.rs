@@ -52,6 +52,11 @@ pub(super) fn format<'a>(
         .blocks
         .first()
         .is_some_and(|block| matches!(block.kind, BlockKind::FrontMatter(_)));
+    // Keep the original prefix if dedenting exposed a front matter opener
+    // or a layout newline would displace a byte order mark.
+    if (indented && front_matter) || source.starts_with('\u{feff}') {
+        return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
+    }
     let doc = ast_to_writer(&document, context, options)?
         .finish()
         .strip_trailing_hardline()

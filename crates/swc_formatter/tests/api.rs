@@ -883,6 +883,12 @@ fn markdown_template_layout() {
     let output = format_checked(source, parser, options);
     assert_eq!(output, format!("{source}\n"));
 
+    let source = "const doc = md`  ---\n  title: A\n  ---\n  # Title\n`;\n";
+    assert_eq!(format_checked(source, parser, options), source);
+
+    let source = "const doc = md`\u{feff}---\ntitle: A\n---\n`;\n";
+    assert_eq!(format_checked(source, parser, options), source);
+
     let source = "md`+++\ntitle = \"Home\"\n+++\n\n# Welcome`;";
     let output = format_checked(source, parser, options);
     assert_eq!(output, format!("{source}\n"));
