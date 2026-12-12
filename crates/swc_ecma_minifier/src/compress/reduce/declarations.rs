@@ -23,14 +23,30 @@ pub(in crate::compress) struct StatementListInfo {
 }
 
 /// Compact tag encoding for `Declarations::symbol_decls`, indexed by `SymbolId`.
+///
+/// Tag values are ordered so that:
+/// - `raw < DECL_TAG_FUNC_DECLARATOR` skips empty slots, classes, and plain
+///   non-function declarators in one comparison.
+/// - `raw >= DECL_TAG_DECLARATOR && raw < DECL_TAG_FUNCTION` matches all three
+///   declarator tags.
 pub(super) const DECL_EMPTY: u32 = 0;
 pub(super) const DECL_OVERFLOW: u32 = u32::MAX;
 pub(super) const DECL_TAG_MASK: u32 = 0b111 << 29;
 pub(super) const DECL_INDEX_MASK: u32 = !DECL_TAG_MASK;
-pub(super) const DECL_TAG_DECLARATOR: u32 = 1 << 29;
-pub(super) const DECL_TAG_FUNC_DECLARATOR: u32 = 2 << 29;
-pub(super) const DECL_TAG_FUNCTION: u32 = 3 << 29;
-pub(super) const DECL_TAG_CLASS: u32 = 4 << 29;
+pub(super) const DECL_TAG_CLASS: u32 = 1 << 29;
+pub(super) const DECL_TAG_DECLARATOR: u32 = 2 << 29;
+pub(super) const DECL_TAG_FUNC_DECLARATOR: u32 = 3 << 29;
+pub(super) const DECL_TAG_MAYBE_FUNC_DECLARATOR: u32 = 4 << 29;
+pub(super) const DECL_TAG_FUNCTION: u32 = 5 << 29;
+
+/// Single-symbol declaration entry that may name a movable function.
+#[derive(Clone, Copy)]
+pub(in crate::compress) enum FunctionLikeDecl {
+    Function(NodeId, Function),
+    FuncDeclarator(NodeId, Declarator),
+    Declarator(NodeId, Declarator),
+    Overflow,
+}
 
 /// The declarations of the AST that removal and inlining inspect, found in
 /// one walk of the tree. Nodes that a transform detached from the tree stay
@@ -293,7 +309,7 @@ impl Declarations {
         self.symbol_decls[symbol_idx] = DECL_OVERFLOW;
         let idx = (existing & DECL_INDEX_MASK) as usize;
         match existing & DECL_TAG_MASK {
-            DECL_TAG_DECLARATOR | DECL_TAG_FUNC_DECLARATOR => {
+            DECL_TAG_DECLARATOR | DECL_TAG_FUNC_DECLARATOR | DECL_TAG_MAYBE_FUNC_DECLARATOR => {
                 let (binding, decl) = self.declarator_list[idx];
                 record(&mut self.overflow_declarators, binding, decl);
             }
@@ -317,7 +333,7 @@ impl Declarations {
         symbol: Option<SymbolId>,
         binding: NodeId,
         decl: Declarator,
-        is_function_init: bool,
+        tag: u32,
     ) {
         let Some(symbol) = symbol else {
             record(&mut self.overflow_declarators, binding, decl);
@@ -332,11 +348,6 @@ impl Declarations {
             let idx = self.declarator_list.len() as u32;
             debug_assert!(idx <= DECL_INDEX_MASK);
             self.declarator_list.push((binding, decl));
-            let tag = if is_function_init {
-                DECL_TAG_FUNC_DECLARATOR
-            } else {
-                DECL_TAG_DECLARATOR
-            };
             self.symbol_decls[symbol_idx] = tag | idx;
         } else {
             if slot != DECL_OVERFLOW {
@@ -414,8 +425,7 @@ impl Declarations {
             .get(symbol.index())
             .copied()
             .unwrap_or(DECL_EMPTY);
-        let tag = raw & DECL_TAG_MASK;
-        if tag == DECL_TAG_DECLARATOR || tag == DECL_TAG_FUNC_DECLARATOR {
+        if (DECL_TAG_DECLARATOR..DECL_TAG_FUNCTION).contains(&raw) {
             let (recorded, decl) = self.declarator_list[(raw & DECL_INDEX_MASK) as usize];
             return (recorded == binding).then_some(decl);
         }
@@ -714,5 +724,70 @@ impl Declarations {
     ) -> Option<Declarator> {
         let declarator = self.declarator(symbol, binding)?;
         (!self.loop_heads.contains(declarator.holder.node_id())).then_some(declarator)
+    }
+
+    /// Length of `symbol_decls`, used to pre-size per-symbol bitsets.
+    #[inline]
+    pub(in crate::compress) fn symbol_decl_len(&self) -> usize {
+        self.symbol_decls.len()
+    }
+
+    /// Number of recorded single-symbol function declarations.
+    #[inline]
+    pub(in crate::compress) fn function_count(&self) -> usize {
+        self.function_list.len()
+    }
+
+    /// Invokes `f` for each symbol in `symbol_decls` that may declare a
+    /// function or statement-level function/alias initializer (skipping empty
+    /// slots, classes, non-candidate declarators, and loop-head declarators).
+    #[inline]
+    pub(in crate::compress) fn for_each_function_like_decl(
+        &self,
+        mut f: impl FnMut(SymbolId, FunctionLikeDecl),
+    ) {
+        for (idx, &raw) in self.symbol_decls.iter().enumerate() {
+            if raw < DECL_TAG_FUNC_DECLARATOR {
+                continue;
+            }
+            let symbol = SymbolId::from_usize(idx);
+            let decl = match raw & DECL_TAG_MASK {
+                DECL_TAG_FUNCTION => {
+                    let (binding, function, _) =
+                        self.function_list[(raw & DECL_INDEX_MASK) as usize];
+                    let Some(function) = function else {
+                        continue;
+                    };
+                    FunctionLikeDecl::Function(binding, function)
+                }
+                DECL_TAG_FUNC_DECLARATOR => {
+                    let (binding, declarator) =
+                        self.declarator_list[(raw & DECL_INDEX_MASK) as usize];
+                    if self.loop_heads.contains(declarator.holder.node_id()) {
+                        continue;
+                    }
+                    FunctionLikeDecl::FuncDeclarator(binding, declarator)
+                }
+                DECL_TAG_MAYBE_FUNC_DECLARATOR => {
+                    let (binding, declarator) =
+                        self.declarator_list[(raw & DECL_INDEX_MASK) as usize];
+                    if self.loop_heads.contains(declarator.holder.node_id()) {
+                        continue;
+                    }
+                    FunctionLikeDecl::Declarator(binding, declarator)
+                }
+                _ => FunctionLikeDecl::Overflow,
+            };
+            f(symbol, decl);
+        }
+    }
+
+    /// Whether `symbol` has a declaration whose initializer could ever resolve
+    /// to a function or an alias of one.
+    #[inline]
+    pub(in crate::compress) fn may_declare_function_or_alias(&self, symbol: SymbolId) -> bool {
+        self.symbol_decls
+            .get(symbol.index())
+            .is_some_and(|&raw| raw >= DECL_TAG_FUNC_DECLARATOR)
     }
 }

@@ -16,7 +16,9 @@ use swc_next_ecma_ast::{
 use swc_next_ecma_semantic::{Semantic, SymbolFlags};
 
 use super::declarations::{
-    CalleeCall, DECL_EMPTY, Declarations, Declarator, StatementListInfo, Write, collect_callable,
+    CalleeCall, DECL_EMPTY, DECL_TAG_DECLARATOR, DECL_TAG_FUNC_DECLARATOR,
+    DECL_TAG_MAYBE_FUNC_DECLARATOR, Declarations, Declarator, StatementListInfo, Write,
+    collect_callable,
 };
 use crate::{
     CompressOptions,
@@ -1374,7 +1376,7 @@ impl Scan<'_, '_> {
                 start,
                 end: self.order.end(),
             };
-            let mut is_function_init = false;
+            let mut declarator_tag = DECL_TAG_DECLARATOR;
             if let Some(init) = init {
                 let unwrapped = unwrap_parens(ast, init);
                 match ast.expr_data(unwrapped) {
@@ -1388,7 +1390,12 @@ impl Scan<'_, '_> {
                         }
                     }
                     ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
-                        is_function_init = true;
+                        declarator_tag = DECL_TAG_FUNC_DECLARATOR;
+                    }
+                    ExprData::IdentifierReference(_)
+                    | ExprData::LogicalExpression(_)
+                    | ExprData::ConditionalExpression(_) => {
+                        declarator_tag = DECL_TAG_MAYBE_FUNC_DECLARATOR;
                     }
                     _ => {}
                 }
@@ -1405,7 +1412,7 @@ impl Scan<'_, '_> {
                     self.semantic.symbol_of(binding_id),
                     binding_id,
                     entry,
-                    is_function_init,
+                    declarator_tag,
                 );
             }
         }
