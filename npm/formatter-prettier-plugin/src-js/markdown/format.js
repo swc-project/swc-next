@@ -91,8 +91,13 @@ export function decodeEmbeddedBlocks(records, source) {
     };
     if (kind === 0) {
       block.meta = text() || undefined;
-      if (offset < bytes.length) block.sourceInfo = text() || undefined;
-      if (offset < bytes.length) block.literalPrefixWidth = word();
+      const sourceInfo = text();
+      if (sourceInfo) block.sourceInfo = sourceInfo;
+      const width = word();
+      if (width) block.literalWidth = width;
+      const start = take(word());
+      if (start === offset) throw invalidBlock();
+      block.template = bytes.subarray(start, offset);
     } else if (kind === 1) {
       block.opening = text();
       block.closing = text();

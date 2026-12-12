@@ -1,4 +1,5 @@
 import { builders, printer, utils } from "prettier/doc";
+import { decodeDoc } from "../decode.js";
 import { requestedRange } from "../range.js";
 import { resolveEmbeddedLanguage } from "./embedded-language.js";
 import { frontMatterCloser } from "./front-matter.js";
@@ -34,43 +35,44 @@ export async function embedBlock(block, options, textToDoc) {
     // A hardline trims blank rows, including any required container
     // prefixes. Print the guest at the available width before composing it
     // with literal lines in containers where those columns are significant.
-    const literal = block.literalPrefixWidth !== undefined;
-    const body = literal
+    const body = block.literalWidth
       ? printer.printDocToString(doc, {
           ...options,
-          printWidth: Math.max(
-            1,
-            options.printWidth - block.literalPrefixWidth,
-          ),
+          printWidth: block.literalWidth,
           endOfLine: "lf",
         }).formatted
       : doc;
-    // Prettier restores the saved indentation on dedentToRoot. Save it again
-    // so a subsequent literal line still sees the container's quote/list prefix.
-    const guest = utils.mapDoc(utils.replaceEndOfLine(body), (part) =>
-      part.type === "align" && part.n === Number.NEGATIVE_INFINITY
-        ? builders.dedentToRoot(builders.markAsRoot(part.contents))
-        : part,
-    );
-    const info =
-      block.sourceInfo ??
-      (block.meta ? `${block.language} ${block.meta}` : block.language);
-    const marker = info.includes("`") ? "~" : "`";
-    const { longest, deferred } = describeFenceRuns(guest, marker);
-    const delimiter = marker.repeat(Math.max(3, longest + deferred + 1));
-    return builders.markAsRoot([
-      delimiter,
-      info.startsWith(marker) ? " " : "",
-      info,
-      builders.hardline,
-      guest,
-      literal ? builders.literalline : builders.hardline,
-      delimiter,
+    // The first label is the opening delimiter. Its default text supplies
+    // both the marker and minimum length for the two matching delimiters.
+    const { doc: template } = decodeDoc(block.template, options, [
+      "delimiter",
+      "body",
     ]);
+    let replacements;
+    return utils.mapDoc(template, (part) => {
+      if (part.type !== "label") return part;
+      replacements ??= prepareFence(body, part.contents);
+      return replacements[part.label];
+    });
   } catch {
     // The parent label already contains the logical source fallback.
     return undefined;
   }
+}
+
+function prepareFence(doc, minimum) {
+  const marker = minimum[0];
+  // Restore the container prefix for literal lines after dedentToRoot.
+  const body = utils.mapDoc(utils.replaceEndOfLine(doc), (part) =>
+    part.type === "align" && part.n === Number.NEGATIVE_INFINITY
+      ? builders.dedentToRoot(builders.markAsRoot(part.contents))
+      : part,
+  );
+  const { longest, deferred } = describeFenceRuns(body, marker);
+  const delimiter = marker.repeat(
+    Math.max(minimum.length, longest + deferred + 1),
+  );
+  return { body, delimiter };
 }
 
 function printFrontMatter(block, body) {

@@ -27,6 +27,8 @@ With `ProseWrap::Always`, SWC may exceed the print width to keep a literal backs
 
 Markdown prints the delimiters and indentation for code fences and front matter. The native host installs an `EmbeddedDispatcher` to select a formatter and supply the child Doc. For a code fence, the dispatcher receives the decoded language and logical code body. Markdown prints the fence metadata and retains the source spelling of the info string when printing the decoded text would change how it parses. The deferred Prettier path exposes the decoded metadata as `FenceSlot::meta`. When embedding is disabled or the host declines a language, Markdown preserves the body and reapplies the surrounding indentation. Ignored blocks and opaque syntax retain their source content.
 
+The native formatter and the Prettier plugin share the same fence layout. A guest Doc may wrap differently when printed inside a list or quote. SWC reserves enough backticks or tildes for the guest's alternative layouts, so a fence can be longer than the final printed body requires.
+
 ## Testing
 
 ```sh

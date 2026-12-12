@@ -7,6 +7,7 @@
 #![deny(unused)]
 
 mod blocks;
+pub mod bridge;
 mod extensions;
 mod fences;
 mod front_matter;
@@ -15,6 +16,7 @@ mod link_text;
 mod range;
 mod tables;
 
+use bridge::DeferredBlock;
 pub use range::{FormatRangeError, ast_range_to_doc, plugin_range_document};
 use swc_next_formatter_core::{Doc, Writer};
 use swc_next_formatter_host::{DocumentProducer, EmbeddedError, FormatContext};
@@ -54,8 +56,6 @@ pub struct FenceSlot {
     pub meta: Option<String>,
     /// Source spelling to print when the decoded info would reparse with different fields.
     pub source_info: Option<String>,
-    /// Reserved columns when even blank guest lines require a literal container prefix.
-    pub literal_prefix_width: Option<usize>,
     /// Logical code with LF line endings and no structural terminal newline.
     pub body: String,
 }
@@ -134,9 +134,8 @@ pub fn plugin_document<'a>(
     context: FormatContext<'a, '_>,
     options: SyntaxOptions,
 ) -> Result<(Doc<'a>, Vec<EmbeddedBlock>), EmbeddedError> {
-    let mut slots = Vec::new();
-    let doc = Formatter::new(document, context, options, Some(&mut slots)).document()?;
-    Ok((doc, slots))
+    let (doc, slots) = bridge::deferred_document(document, context, options)?;
+    Ok((doc, slots.into_iter().map(|slot| slot.block).collect()))
 }
 
 impl<'a, 'services, 'doc> Formatter<'a, 'services, 'doc> {
@@ -144,7 +143,7 @@ impl<'a, 'services, 'doc> Formatter<'a, 'services, 'doc> {
         document: &'doc Document<'a>,
         context: FormatContext<'a, 'services>,
         options: SyntaxOptions,
-        slots: Option<&'doc mut Vec<EmbeddedBlock>>,
+        slots: Option<&'doc mut Vec<DeferredBlock<'a>>>,
     ) -> Self {
         Self {
             document,
@@ -164,7 +163,7 @@ struct Formatter<'a, 'services, 'slots> {
     document: &'slots Document<'a>,
     context: FormatContext<'a, 'services>,
     options: SyntaxOptions,
-    slots: Option<&'slots mut Vec<EmbeddedBlock>>,
+    slots: Option<&'slots mut Vec<DeferredBlock<'a>>>,
     prefix_columns: usize,
     blank_prefix: BlankPrefix,
     lists_aligned: bool,

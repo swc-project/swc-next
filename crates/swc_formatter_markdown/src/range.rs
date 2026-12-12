@@ -4,7 +4,7 @@ use swc_next_formatter_core::Writer;
 use swc_next_formatter_host::{EmbeddedError, FormatContext, RangeDocument, RangeDocumentProducer};
 use swc_next_markdown_parser::{Block, BlockExtension, BlockKind, Document, Ignore, parse};
 
-use crate::{EmbeddedBlock, Formatter, MarkdownDocumentProducer, SyntaxOptions};
+use crate::{DeferredBlock, EmbeddedBlock, Formatter, MarkdownDocumentProducer, SyntaxOptions};
 
 /// An invalid Markdown selection or a failure formatting one of its embedded blocks.
 #[derive(Debug)]
@@ -87,6 +87,17 @@ pub fn plugin_range_document<'a>(
     context: FormatContext<'a, '_>,
     options: SyntaxOptions,
 ) -> Result<Option<(RangeDocument<'a>, Vec<EmbeddedBlock>)>, FormatRangeError> {
+    let selected = deferred_range_document(document, requested, context, options)?;
+    Ok(selected.map(|(doc, slots)| (doc, slots.into_iter().map(|slot| slot.block).collect())))
+}
+
+/// Collect the selected fallback document and requests in label order.
+pub fn deferred_range_document<'a>(
+    document: &Document<'a>,
+    requested: Range<usize>,
+    context: FormatContext<'a, '_>,
+    options: SyntaxOptions,
+) -> Result<Option<(RangeDocument<'a>, Vec<DeferredBlock<'a>>)>, FormatRangeError> {
     let Some(selected) = selection(document.source(), requested)? else {
         return Ok(None);
     };
