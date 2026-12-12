@@ -7974,14 +7974,14 @@ mod tests {
 
     use crate::{CompressOptions, Minifier, MinifierOptions};
 
-    fn compress(source: &str, source_type: SourceType, options: CompressOptions) -> String {
+    fn compress_script(source: &str, options: &CompressOptions) -> String {
         let run = |input: &str| {
             let allocator = Allocator::new();
             let parsed = Parser::init(
                 &allocator,
                 input,
                 Options {
-                    source_type,
+                    source_type: SourceType::Script,
                     lang: Lang::Js,
                     preserve_parens: false,
                     comments: CommentMode::Annotations,
@@ -8020,57 +8020,42 @@ mod tests {
             ..CompressOptions::default()
         };
 
-        let kept_obj = compress(
-            "function outer(log, get) { var x = get(); var u = { a: x, b: x, MyClass: class { static { log(this.name); } } }; }",
-            SourceType::Script,
-            keep_classes,
-        );
+        let input = "function outer(log, get) { var x = get(); var u = { a: x, b: x, MyClass: class { static { log(this.name); } } }; }";
+        let kept_obj = compress_script(input, &keep_classes);
         assert!(kept_obj.contains("var x=get()") && kept_obj.contains("a:x,b:x"));
     }
 
     #[test]
     fn unreachable_annex_b_and_globals() {
-        let annex_b = compress(
-            "function f() { L: { { function g() { return 1; } } break L; let g; } return typeof g; }",
-            SourceType::Script,
-            CompressOptions::default(),
-        );
+        let defaults = CompressOptions::default();
+
+        let input = "function f() { L: { { function g() { return 1; } } break L; let g; } return typeof g; }";
+        let annex_b = compress_script(input, &defaults);
         assert!(annex_b.contains("let g"));
 
-        let escaped_object = compress(
-            "function f(log) { const O = globalThis.Object; Reflect.defineProperty(O, 'x', { get() { log.push('g'); return 1; } }); const a = (log.push('a'), 2); Object.x; return a; }",
-            SourceType::Script,
-            CompressOptions::default(),
-        );
+        let input = "function f(log) { const O = globalThis.Object; Reflect.defineProperty(O, 'x', { get() { log.push('g'); return 1; } }); const a = (log.push('a'), 2); Object.x; return a; }";
+        let escaped_object = compress_script(input, &defaults);
         assert!(escaped_object.contains("a=(log.push(\"a\"),2)"));
     }
 
     #[test]
     fn option_gating_and_function_body_scope() {
+        let defaults = CompressOptions::default();
         let no_reduce_funcs = CompressOptions {
             reduce_funcs: false,
             ..CompressOptions::default()
         };
 
-        let wrapper = compress(
-            "function o() { function id(a) { return a; } return [id(1), id(2)]; }",
-            SourceType::Script,
-            no_reduce_funcs.clone(),
-        );
+        let input = "function o() { function id(a) { return a; } return [id(1), id(2)]; }";
+        let wrapper = compress_script(input, &no_reduce_funcs);
         assert_eq!(wrapper, "function o(){return[1,2]}");
 
-        let trimmed = compress(
-            "function o(x) { function f(a) { return a; } return [f(x, 123), f(x, 456)]; }",
-            SourceType::Script,
-            no_reduce_funcs,
-        );
+        let input = "function o(x) { function f(a) { return a; } return [f(x, 123), f(x, 456)]; }";
+        let trimmed = compress_script(input, &no_reduce_funcs);
         assert!(!trimmed.contains("123") && !trimmed.contains("456"));
 
-        let default_param_unused = compress(
-            "function outer(x = 1) { function unused() {} return x; }",
-            SourceType::Script,
-            CompressOptions::default(),
-        );
+        let input = "function outer(x = 1) { function unused() {} return x; }";
+        let default_param_unused = compress_script(input, &defaults);
         assert_eq!(default_param_unused, "function outer(x=1){return x}");
     }
 }
