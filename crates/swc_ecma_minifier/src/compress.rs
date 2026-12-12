@@ -832,6 +832,11 @@ impl Candidates {
         let mut string_static_safe = !candidates.string_prototype_used
             && dynamic.is_empty()
             && written_constructors & (1u32 << builtins::STRING) == 0;
+        written_constructors |= if track_globals {
+            declarations.patched_numeric_globals
+        } else {
+            builtins::NUMERIC_GLOBALS_MASK
+        };
         for (node, index) in constructor_reads {
             if written_constructors & (1u32 << index) == 0 {
                 candidates.constructors.insert(node);

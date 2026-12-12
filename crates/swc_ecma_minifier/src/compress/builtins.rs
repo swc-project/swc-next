@@ -74,6 +74,23 @@ const IS_FINITE: usize = 28;
 const PARSE_INT: usize = 29;
 const PARSE_FLOAT: usize = 30;
 
+/// Bitmask of global numeric functions in [`constructor_index`].
+pub(super) const NUMERIC_GLOBALS_MASK: u32 =
+    (1 << IS_NAN) | (1 << IS_FINITE) | (1 << PARSE_INT) | (1 << PARSE_FLOAT);
+
+/// Returns the [`constructor_index`] bit for a global numeric function if
+/// `name` matches one, or `0` otherwise.
+#[inline]
+pub(super) fn numeric_global_bit(name: &[u8]) -> u32 {
+    match name {
+        b"isNaN" => 1 << IS_NAN,
+        b"isFinite" => 1 << IS_FINITE,
+        b"parseInt" => 1 << PARSE_INT,
+        b"parseFloat" => 1 << PARSE_FLOAT,
+        _ => 0,
+    }
+}
+
 /// Returns the index of `name` if it is a tracked global constructor or
 /// standard numeric function.
 ///
@@ -2098,6 +2115,30 @@ mod tests {
         assert_eq!(
             minify("function f(parseInt){return parseInt('10')}"),
             "function f(parseInt){return parseInt(\"10\")}"
+        );
+
+        let input = "globalThis.isNaN=()=>false;function f(){return isNaN('abc')}";
+        assert_eq!(
+            minify(input),
+            "function f(){return isNaN(\"abc\")}globalThis.isNaN=()=>!1;"
+        );
+
+        let input = "window['parseInt']=x;function f(){return parseInt('42')}";
+        assert_eq!(
+            minify(input),
+            "function f(){return parseInt(\"42\")}window.parseInt=x;"
+        );
+
+        let input = "delete globalThis.isFinite;function f(){return isFinite(1)}";
+        assert_eq!(
+            minify(input),
+            "function f(){return isFinite(1)}delete globalThis.isFinite;"
+        );
+
+        let input = "self.parseFloat=x;function f(){return parseFloat('1.5')}";
+        assert_eq!(
+            minify(input),
+            "function f(){return parseFloat(\"1.5\")}self.parseFloat=x;"
         );
     }
 
