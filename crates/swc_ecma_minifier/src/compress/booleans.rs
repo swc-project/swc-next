@@ -268,6 +268,9 @@ pub(super) struct Branches<'a> {
     /// Local identifier references whose value is initialized and never
     /// reassigned, safe to evaluate before a conditional test.
     pub(super) stable_bases: &'a IdSet<NodeId>,
+    /// References to movable local functions that have exactly two live uses,
+    /// so dropping one call would trigger `reduce_funcs` only on a second pass.
+    pub(super) two_use_functions: &'a IdSet<NodeId>,
     /// Whether `this` is initialized in the current function (false inside a
     /// derived class constructor and arrows nested in it).
     pub(super) this_stable: bool,
