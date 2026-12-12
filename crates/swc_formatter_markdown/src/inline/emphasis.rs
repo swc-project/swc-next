@@ -9,7 +9,25 @@ mod literals;
 
 use literals::LiteralRuns;
 
-use super::is_word_char;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Neighbor {
+    Boundary,
+    Word,
+    Symbol,
+}
+
+fn neighbor(ch: char) -> Neighbor {
+    use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
+
+    if ch.is_whitespace() || ch.is_ascii_punctuation() {
+        return Neighbor::Boundary;
+    }
+    match ch.general_category_group() {
+        GeneralCategoryGroup::Punctuation => Neighbor::Boundary,
+        GeneralCategoryGroup::Symbol => Neighbor::Symbol,
+        _ => Neighbor::Word,
+    }
+}
 
 #[derive(Clone, Copy)]
 enum Spelling {
@@ -150,8 +168,13 @@ impl<'a> EmphasisScope<'a> {
             )
             .chars()
             .next();
-        let adjoins_word = || left.is_some_and(is_word_char) || right.is_some_and(is_word_char);
-        let preferred = if strong {
+        let adjacent = [left, right].map(|ch| ch.map_or(Neighbor::Boundary, neighbor));
+        let adjoins_word = adjacent.contains(&Neighbor::Word);
+        // GFM treats non-ASCII symbols as word characters, while CommonMark
+        // treats them as punctuation. A marker swap may create or lose emphasis.
+        let preferred = if adjacent.contains(&Neighbor::Symbol) {
+            original
+        } else if strong {
             "**"
         } else if children
             .first()
@@ -160,7 +183,7 @@ impl<'a> EmphasisScope<'a> {
             original
         } else if context.italic
             || context.strong_adjoins_word
-            || adjoins_word()
+            || adjoins_word
             || original == "*"
                 && node.span.end < self.span.end
                 && self.ends_in_autolink_host(children)
@@ -189,7 +212,7 @@ impl<'a> EmphasisScope<'a> {
                     && children
                         .iter()
                         .any(|n| matches!(n.kind, InlineKind::Emphasis(_)))
-                    && adjoins_word(),
+                    && adjoins_word,
                 ..context
             },
         }
