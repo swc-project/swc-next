@@ -178,7 +178,7 @@ impl Reduction {
                         kind,
                         WrapperKind::Expr(expr)
                             if matches!(
-                                self.eval::<true, false>(ast, context, declarations, expr),
+                                self.eval::<true, false, true>(ast, context, declarations, expr),
                                 Eval::Never | Eval::Constant(Value::BigInt)
                             )
                     ) {
@@ -229,7 +229,7 @@ impl Reduction {
                     },
                     WrapperKind::Empty => WrapperBody::Constant(Constant::Undefined),
                     WrapperKind::Expr(expr) => {
-                        match self.eval::<true, false>(ast, context, declarations, expr) {
+                        match self.eval::<true, false, true>(ast, context, declarations, expr) {
                             Eval::Constant(value) => {
                                 let constant = match value {
                                     Value::Undefined => Constant::Undefined,

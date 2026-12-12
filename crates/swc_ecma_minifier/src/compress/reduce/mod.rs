@@ -40,7 +40,7 @@ use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKin
 use self::{
     declarations::Write,
     eval::InlinableFn,
-    inline::InlineCandidate,
+    inline::{DormantWrittenInline, InlineCandidate},
     trim::{MovedCalls, PrelimIife, PrelimIifeData, TrimState, merge_trimmed_args},
     unused::{RemovableKind, UnusedState, dropped_parts, removable_kind},
     wrappers::WrapperCandidate,
@@ -193,6 +193,9 @@ pub(super) struct Reduction {
     inline_candidate_reads: IdSet<NodeId>,
     /// Whether `inline_candidates` is non-empty.
     has_inline_candidates: bool,
+    /// Inline candidates with a non-read-only use, parked lazily out of
+    /// `inline_candidates` until all their non-read-only uses are removed.
+    dormant_written: Option<Box<DormantWrittenInline>>,
     /// Reads that an equality comparison with a constant holds, as `a` in
     /// `a === "b"`, with the operator and the constant. Inlining a constant
     /// that folds the comparison there costs nothing; see `inline`.
@@ -212,13 +215,13 @@ pub(super) struct Reduction {
     /// in their list, which the traversal removes; see
     /// `remove_unreachable`.
     pub(super) unreachable: IdSet<NodeId>,
-    /// Number of decided `if` branches in `branches`; `always_jumps` only
-    /// reads `IfStatement` entries.
-    decided_if_count: usize,
+    /// Pre-order start positions of decided `if` branches in `branches`;
+    /// `always_jumps` only reads `IfStatement` entries.
+    decided_if_starts: Vec<u32>,
     /// Number of decided `if` branches when statement lists were last checked for jumps.
     unreachable_branches: Option<usize>,
-    /// Branches whose tests are not constant yet.
-    pending_branches: Vec<NodeId>,
+    /// Branches whose tests are not constant yet, with their pre-order start positions.
+    pending_branches: Vec<(NodeId, u32)>,
     /// Function extents whose trailing parameters were newly inlined, requiring
     /// branches inside them to be rechecked.
     recheck_extents: Vec<Extent>,
@@ -635,6 +638,13 @@ impl Reduction {
         // it.
         let mut removed_references = usize::MAX;
         loop {
+            if self
+                .dormant_written
+                .as_ref()
+                .is_some_and(|dormant| !dormant.promoted.is_empty())
+            {
+                self.promote_written_candidates(context);
+            }
             // A kept branch can move `var` declarations to the top level,
             // where they can be inlined.
             let joined = options.dead_code && self.decide_branches(ast, context, declarations);
@@ -650,6 +660,13 @@ impl Reduction {
             // Removed code can leave a function with one use.
             if options.reduce_funcs {
                 self.update_moved(ast, context, declarations);
+            }
+            if self
+                .dormant_written
+                .as_ref()
+                .is_some_and(|dormant| !dormant.promoted.is_empty())
+            {
+                self.promote_written_candidates(context);
             }
             if !options.reduce_vars || self.removed_count == removed_references && !joined {
                 break;
