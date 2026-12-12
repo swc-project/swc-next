@@ -88,6 +88,30 @@ fn test_class_heritage() {
 }
 
 #[test]
+fn test_shift_assertions() {
+    for lang in [Lang::Ts, Lang::Tsx] {
+        let expect =
+            |source, compact| expect_round_trip(source, lang, &format!("{source}\n"), compact);
+
+        expect("1 << (offset as Bit<5>);", "1<<(offset as Bit<5>);");
+
+        expect("1 << (x satisfies Bit<5>);", "1<<(x satisfies Bit<5>);");
+
+        expect("1 << (x as Bit<5>).bits;", "1<<(x as Bit<5>).bits;");
+
+        expect("1 << (x as 0 | 1);", "1<<(x as 0 | 1);");
+
+        expect("1 << (x as number);", "1<<(x as number);");
+
+        // The shift applies to `count` before the comparison.
+        expect(
+            "limit < (count as typeof limit) << shift;",
+            "limit<(count as typeof limit)<<shift;",
+        );
+    }
+}
+
+#[test]
 fn test_jsx_postfix_operands() {
     for lang in [Lang::Jsx, Lang::Tsx] {
         let expect = |source, pretty, compact| expect_round_trip(source, lang, pretty, compact);
@@ -1184,8 +1208,8 @@ fn test_parenthesized_boundaries() {
 
     expect(
         "(one < two) as typeof f << other;",
-        "(one < two) as typeof f << other;\n",
-        "(one<two) as typeof f<<other;",
+        "((one < two) as typeof f) << other;\n",
+        "((one<two) as typeof f)<<other;",
     );
 
     expect(
@@ -1197,6 +1221,12 @@ fn test_parenthesized_boundaries() {
 
 #[test]
 fn test_conditional_casts() {
+    expect_generated_ts_pair(
+        "class D { #k; m(o) { return (v as T) ? #k in o : x; } }",
+        "class D {\n  #k;\n  m(o) {\n    return (v as T) ? #k in o : x;\n  }\n}\n",
+        "class D{#k;m(o){return(v as T)?#k in o:x}}",
+    );
+
     expect_generated_ts_pair(
         "x as T ? (() => /a/)() : false;",
         "x as T ? (() => /a/)() : false;\n",
@@ -1556,20 +1586,20 @@ fn test_type_query_boundaries() {
 
     expect_generated_ts_pair(
         "value as T extends U ? A : typeof f << other;",
-        "value as T extends U ? A : typeof f << other;\n",
-        "value as T extends U ? A : typeof f<<other;",
+        "(value as T extends U ? A : typeof f) << other;\n",
+        "(value as T extends U ? A : typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
         "value satisfies new () => typeof f << other;",
-        "value satisfies new () => typeof f << other;\n",
-        "value satisfies new () => typeof f<<other;",
+        "(value satisfies new () => typeof f) << other;\n",
+        "(value satisfies new () => typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
         "value as () => typeof f << other;",
-        "value as () => typeof f << other;\n",
-        "value as () => typeof f<<other;",
+        "(value as () => typeof f) << other;\n",
+        "(value as () => typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
@@ -1592,20 +1622,20 @@ fn test_type_query_boundaries() {
 
     expect_generated_ts_pair(
         "value as infer T extends typeof f << other;",
-        "value as infer T extends typeof f << other;\n",
-        "value as infer T extends typeof f<<other;",
+        "(value as infer T extends typeof f) << other;\n",
+        "(value as infer T extends typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
         "value satisfies A & typeof f << other;",
-        "value satisfies A & typeof f << other;\n",
-        "value satisfies A & typeof f<<other;",
+        "(value satisfies A & typeof f) << other;\n",
+        "(value satisfies A & typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
         "value as typeof f << other > (one, two, three);",
-        "value as typeof f << other > (one, two, three);\n",
-        "value as typeof f<<other>(one,two,three);",
+        "(value as typeof f) << other > (one, two, three);\n",
+        "(value as typeof f)<<other>(one,two,three);",
     );
 
     expect_generated_ts_pair(
@@ -1616,20 +1646,20 @@ fn test_type_query_boundaries() {
 
     expect_generated_ts_pair(
         "value as typeof f << other;",
-        "value as typeof f << other;\n",
-        "value as typeof f<<other;",
+        "(value as typeof f) << other;\n",
+        "(value as typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
         "value as typeof f\n<< other;",
-        "value as typeof f << other;\n",
-        "value as typeof f<<other;",
+        "(value as typeof f) << other;\n",
+        "(value as typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
         "value satisfies T extends U ? A : () => B | keyof typeof f << other;",
-        "value satisfies T extends U ? A : () => B | keyof typeof f << other;\n",
-        "value satisfies T extends U ? A : () => B | keyof typeof f<<other;",
+        "(value satisfies T extends U ? A : () => B | keyof typeof f) << other;\n",
+        "(value satisfies T extends U ? A : () => B | keyof typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
@@ -1640,8 +1670,8 @@ fn test_type_query_boundaries() {
 
     expect_generated_ts_pair(
         "(value as A | (typeof f)) << other;",
-        "value as A | typeof f << other;\n",
-        "value as A | typeof f<<other;",
+        "(value as A | typeof f) << other;\n",
+        "(value as A | typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
@@ -1652,8 +1682,8 @@ fn test_type_query_boundaries() {
 
     expect_generated_ts_pair(
         "value as (x: unknown) => x is typeof f << other;",
-        "value as (x: unknown) => x is typeof f << other;\n",
-        "value as (x:unknown) => x is typeof f<<other;",
+        "(value as (x: unknown) => x is typeof f) << other;\n",
+        "(value as (x:unknown) => x is typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
@@ -1670,19 +1700,19 @@ fn test_type_query_boundaries() {
 
     expect_generated_ts_pair(
         "value satisfies typeof f << other;",
-        "value satisfies typeof f << other;\n",
-        "value satisfies typeof f<<other;",
+        "(value satisfies typeof f) << other;\n",
+        "(value satisfies typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
         "value as keyof typeof f << other;",
-        "value as keyof typeof f << other;\n",
-        "value as keyof typeof f<<other;",
+        "(value as keyof typeof f) << other;\n",
+        "(value as keyof typeof f)<<other;",
     );
 
     expect_generated_ts_pair(
         "value as A | typeof f << other;",
-        "value as A | typeof f << other;\n",
-        "value as A | typeof f<<other;",
+        "(value as A | typeof f) << other;\n",
+        "(value as A | typeof f)<<other;",
     );
 }
