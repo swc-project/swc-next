@@ -122,7 +122,8 @@ impl Parser<'_> {
             let child = if let Some(child) = prefix.strip(source, line) {
                 child
             } else {
-                if !(lazy_candidate(source, line) || line.first_content_byte(source) == Some(b'{'))
+                if !(lazy_candidate(source, line, self.options.dialect)
+                    || line.first_content_byte(source) == Some(b'{'))
                 {
                     break;
                 }
@@ -509,7 +510,7 @@ impl ContainerScan {
         input: &mut ContainerInput<'_>,
     ) -> bool {
         if !matches!(self.leaf, OpenLeaf::Paragraph(_))
-            || !(lazy_candidate(source, line)
+            || !(lazy_candidate(source, line, self.dialect)
                 || line.first_content_byte(source) == Some(b'{')
                     && self.lazy_liquid(source, line, input))
         {
@@ -711,7 +712,7 @@ impl ContainerScan {
         following.iter().copied().map_while(move |mut line| {
             for prefix in prefixes.clone() {
                 let Some(child) = prefix.strip(source, line) else {
-                    return lazy_candidate(source, line)
+                    return lazy_candidate(source, line, self.dialect)
                         .then_some(SourceLine { lazy: true, ..line });
                 };
                 line = child;

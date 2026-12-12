@@ -1545,6 +1545,15 @@ mod tests {
             &block.kind
         }
 
+        let doc = parse_extended("> Pricing\n$$ per service");
+        assert_eq!(quoted_paragraph(&doc).lines.len(), 2);
+
+        let doc = parse_extended("- Pricing\n$$ per service");
+        let BlockKind::List(list) = &doc.blocks[0].kind else {
+            panic!()
+        };
+        assert_eq!(list.items[0].blocks[0].lines.len(), 2);
+
         let doc = parse("> $$$\n> x^2\n> $$\nOutside.");
         let BlockKind::Extension(BlockExtension::Math { body, closing, .. }) = leaf(&doc) else {
             panic!();

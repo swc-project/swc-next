@@ -264,10 +264,7 @@ enum MathEnd {
 
 impl MathFence {
     fn open(text: &str, start: usize, dialect: Dialect) -> Option<Self> {
-        let width = math_open(text)?;
-        if dialect == Dialect::Extended && text.trim_end_matches([' ', '\t']) != "$$" {
-            return None;
-        }
+        let width = math_open(text, dialect)?;
         let opening = Span::new(start, start + width);
         Some(Self { opening, dialect })
     }
@@ -310,7 +307,10 @@ impl MathFence {
     }
 }
 
-pub(super) fn math_open(text: &str) -> Option<usize> {
+pub(super) fn math_open(text: &str, dialect: Dialect) -> Option<usize> {
+    if dialect == Dialect::Extended {
+        return (text.trim_end_matches([' ', '\t']) == "$$").then_some(2);
+    }
     let width = text.bytes().take_while(|b| *b == b'$').count();
     (width >= 2 && !text[width..].contains('$')).then_some(width)
 }
@@ -318,7 +318,11 @@ pub(super) fn math_open(text: &str) -> Option<usize> {
 /// Whether the first physical line starts with a display math opener.
 pub fn starts_display_math(text: &str) -> bool {
     text.starts_with('$')
-        && math_open(text.split(['\r', '\n']).next().unwrap_or_default()).is_some()
+        && math_open(
+            text.split(['\r', '\n']).next().unwrap_or_default(),
+            Dialect::Markdown,
+        )
+        .is_some()
 }
 
 /// The closing delimiter for a potential Liquid block at the start of the text.
