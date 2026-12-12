@@ -3000,6 +3000,42 @@ fn record<'a>(writer: &mut Writer<'a>, write: impl FnOnce(&mut Writer<'a>)) -> s
 }
 
 #[test]
+fn punctuation_runs() {
+    let allocator = Allocator::new();
+    let mut writer = Writer::new(&allocator);
+    let part = record(&mut writer, |writer| writer.text("~~"));
+    writer.write_fragment(part);
+    writer.soft_line();
+    writer.write_fragment(part);
+    writer.hard_line();
+    writer.text("~~~");
+    let doc = writer.finish();
+    assert_eq!(doc.max_punctuation_run(b'~'), 4);
+    assert_eq!(doc.max_punctuation_run(b'`'), 0);
+
+    let mut writer = Writer::new(&allocator);
+    let flat = record(&mut writer, |writer| writer.text("x"));
+    let expanded = record(&mut writer, |writer| writer.text("~~~"));
+    writer.text("~");
+    writer.write_group_with_states(GroupRequest::Auto, None, flat, expanded, &[]);
+    writer.text("~");
+    assert_eq!(writer.finish().max_punctuation_run(b'~'), 5);
+
+    let mut writer = Writer::new(&allocator);
+    writer.line_suffix(|writer| writer.text("~~"));
+    writer.text("x~~ ");
+    writer.trim();
+    writer.text("~");
+    assert_eq!(writer.finish().max_punctuation_run(b'~'), 5);
+
+    let mut writer = Writer::new(&allocator);
+    writer.line_suffix(|writer| writer.text("// ~~"));
+    writer.hard_line();
+    writer.line_suffix(|writer| writer.text("// ~~~"));
+    assert_eq!(writer.finish().max_punctuation_run(b'~'), 3);
+}
+
+#[test]
 fn fragment_line_breaks() {
     let allocator = Allocator::new();
     let mut writer = Writer::new(&allocator);

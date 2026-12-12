@@ -25,6 +25,7 @@ mod line;
 mod normalize;
 mod printer;
 mod query;
+mod runs;
 #[cfg(test)]
 mod tests;
 mod text;
@@ -542,6 +543,18 @@ impl<'a> Doc<'a> {
     /// group contents. This query is independent of the print width.
     pub fn will_break(&self) -> bool {
         self.root.will_break()
+    }
+
+    /// An upper bound on the longest contiguous run of an ASCII punctuation
+    /// byte in any layout. This includes alternate layouts, text that can
+    /// become adjacent after trimming, and deferred line suffixes.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `byte` is not ASCII punctuation.
+    pub fn max_punctuation_run(&self, byte: u8) -> usize {
+        assert!(byte.is_ascii_punctuation());
+        runs::maximum(self.root, byte)
     }
 
     /// Whether every layout contains exactly these interpolation slots in source order.

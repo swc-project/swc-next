@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { describe } from "node:test";
 import * as prettier from "prettier";
 import { printers as builtinPrinters } from "prettier/plugins/estree";
-import { builders } from "prettier/doc";
+import { builders, printer } from "prettier/doc";
 import * as javascript from "@swc-next/formatter-prettier-plugin/javascript";
 import * as markdown from "@swc-next/formatter-prettier-plugin/markdown";
 import { encodeDoc, readDocument } from "@swc-next/protocol/document";
@@ -326,6 +326,55 @@ test("chooses delimiters from the guest Doc and the fence info", async () => {
   assert.equal(
     await formatWithPlugin("~~~probe ticks=`value`\nold\n~~~\n", options),
     "~~~probe ticks=`value`\nreplacement\n~~~\n",
+  );
+});
+
+test("keeps an asynchronous guest reflowable after assembling its fence", async () => {
+  const child = probe(
+    undefined,
+    () => "fallback",
+    () => async () =>
+      builders.group([
+        "before",
+        builders.line,
+        builders.ifBreak("````", "ok"),
+        builders.line,
+        "after",
+      ]),
+  );
+  const options = {
+    parser: "swc-markdown",
+    plugins: [markdown, child],
+    printWidth: 80,
+    tabWidth: 2,
+    endOfLine: "lf",
+  };
+  const doc = await prettier.__debug.printToDoc(
+    "```probe\nold\n```\n",
+    options,
+  );
+  const print = (printWidth) =>
+    printer.printDocToString(doc, { ...options, printWidth }).formatted;
+  assert.equal(print(80), "`````probe\nbefore ok after\n`````\n");
+  assert.equal(print(10), "`````probe\nbefore\n````\nafter\n`````\n");
+});
+
+test("measures line suffixes independently inside a guest", async () => {
+  const child = probe(undefined, () => [
+    "first",
+    builders.lineSuffix(" // `one`"),
+    builders.hardline,
+    "second",
+    builders.lineSuffix(" // `two`"),
+    builders.hardline,
+    "third",
+    builders.lineSuffix(" // `three`"),
+  ]);
+  const options = { plugins: [markdown, child] };
+  const result = await formatWithPlugin("```probe\nold\n```\n", options);
+  assert.equal(
+    result,
+    "```probe\nfirst // `one`\nsecond // `two`\nthird // `three`\n```\n",
   );
 });
 

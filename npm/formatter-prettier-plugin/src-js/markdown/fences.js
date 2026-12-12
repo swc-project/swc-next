@@ -101,23 +101,7 @@ function describeFenceRuns(doc, marker) {
       if (runs.has(part)) return;
       let run;
       if (typeof part === "string") {
-        // A later trim may remove horizontal whitespace at a Doc boundary.
-        const text = part.replace(/[ \t]+$/u, "");
-        let prefix = 0;
-        while (text[prefix] === marker) prefix++;
-        let suffix = prefix;
-        let longest = prefix;
-        for (let index = prefix; index < text.length; index++) {
-          suffix = text[index] === marker ? suffix + 1 : 0;
-          longest = Math.max(longest, suffix);
-        }
-        run = {
-          ...noRun,
-          prefix,
-          suffix,
-          longest,
-          whole: prefix === text.length ? prefix : -Infinity,
-        };
+        run = textRuns(part, marker);
       } else if (Array.isArray(part) || part.type === "fill") {
         run = sequence(Array.isArray(part) ? part : part.parts);
       } else if (part.type === "if-break") {
@@ -133,7 +117,17 @@ function describeFenceRuns(doc, marker) {
         run = part.hard ? { ...noRun, whole: -Infinity } : noRun;
       } else if (part.type === "line-suffix") {
         const suffix = runs.get(part.contents);
-        run = { ...noRun, deferred: suffix.longest + suffix.deferred };
+        // Only the leading run can extend the preceding text. Count that
+        // prefix once, even when it is the longest run of the suffix.
+        run = {
+          ...noRun,
+          longest: suffix.longest - suffix.prefix,
+          deferred: suffix.prefix + suffix.deferred,
+        };
+      } else if (part.type === "align" && typeof part.n === "string") {
+        const contents = runs.get(part.contents);
+        const prefix = textRuns(part.n, marker);
+        run = { ...contents, deferred: contents.deferred + prefix.longest };
       } else {
         run = runs.get(part.contents) ?? noRun;
       }
@@ -142,6 +136,27 @@ function describeFenceRuns(doc, marker) {
     true,
   );
   return runs.get(doc);
+}
+
+function textRuns(text, marker) {
+  // A later trim may remove horizontal whitespace at a Doc boundary.
+  let end = text.length;
+  while (end && (text[end - 1] === " " || text[end - 1] === "\t")) end--;
+  let prefix = 0;
+  while (prefix < end && text[prefix] === marker) prefix++;
+  let suffix = prefix;
+  let longest = prefix;
+  for (let index = prefix; index < end; index++) {
+    suffix = text[index] === marker ? suffix + 1 : 0;
+    longest = Math.max(longest, suffix);
+  }
+  return {
+    ...noRun,
+    prefix,
+    suffix,
+    longest,
+    whole: prefix === end ? prefix : -Infinity,
+  };
 }
 
 function concatRuns(left, right) {

@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use swc_next_formatter_core::{Doc, LabelId, LineEnding, Writer};
+use swc_next_formatter_core::{LabelId, LineEnding, Writer};
 use swc_next_formatter_host::{DispatchOutcome, EmbeddedError, InputKind};
 use swc_next_markdown_parser::{Block, Code, Fence};
 
@@ -121,7 +121,16 @@ impl<'a> Formatter<'a, '_, '_> {
                     });
                     return Ok(());
                 }
-                let minimum = self.guest_maximum_run(&guest, info.marker) + 1;
+                // An enclosing document may choose a narrower layout than the
+                // one requested here. Protect every layout the guest can emit.
+                let longest = guest.max_punctuation_run(info.marker);
+                // Repeated shared fragments can exceed the size of a single
+                // Doc string even when the source itself is small.
+                if longest >= u32::MAX as usize {
+                    self.source_fence(writer, info, code);
+                    return Ok(());
+                }
+                let minimum = longest + 1;
                 writer.mark_as_root(|writer| {
                     self.write_fence(writer, info, minimum, |writer| {
                         writer.hard_line();
@@ -135,28 +144,6 @@ impl<'a> Formatter<'a, '_, '_> {
             }
         }
         Ok(())
-    }
-
-    fn guest_maximum_run(&self, guest: &Doc<'a>, marker: u8) -> usize {
-        let mut options = self.context.print_options();
-        options.line_ending = LineEnding::Lf;
-        let prefix = self
-            .context
-            .allocator()
-            .alloc_str(&" ".repeat(self.prefix_columns));
-        let projected = |width| {
-            let mut probe = Writer::new(self.context.allocator());
-            probe.text(&*prefix);
-            probe.align_text(prefix, |writer| {
-                writer.mark_as_root(|writer| writer.write_doc(guest));
-            });
-            let printed = probe.finish().print(swc_next_formatter_core::PrintOptions {
-                line_width: width,
-                ..options
-            });
-            maximum_run(&printed, marker)
-        };
-        projected(options.line_width).max(projected(u16::MAX))
     }
 
     pub(super) fn unlabelled_fence(&self, code: &Code, writer: &mut Writer<'a>) {

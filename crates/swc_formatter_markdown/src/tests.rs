@@ -1766,6 +1766,14 @@ impl EmbeddedDispatcher for TestDispatcher {
             "short" => writer.text("short"),
             "~foo" => writer.text("formatted"),
             "long" => writer.text("line\n````\nline\n"),
+            "conditional" => writer.group(false, |writer| {
+                writer.text("before");
+                writer.line();
+                writer.if_break("````");
+                writer.if_flat("ok");
+                writer.line();
+                writer.text("after");
+            }),
             "md" => {
                 let doc = context.produce(
                     &MarkdownDocumentProducer,
@@ -1848,6 +1856,20 @@ fn fence_dispatch() {
     let source = "[^n]:\n    > ~~~short\n    > input\n    > ~~~\n";
     let result = format_ast(&parse(source), context, options).unwrap();
     assert_eq!(result, "[^n]:\n    > ```short\n    > short\n    > ```\n");
+
+    let source = "~~~conditional\ninput\n~~~\n";
+    let doc = context
+        .produce(&MarkdownDocumentProducer, source, &options)
+        .unwrap();
+    let mut writer = Writer::new(context.allocator());
+    writer.write_doc(&doc);
+    let wide = writer.finish().print(session.print_options());
+    assert_eq!(wide, "`````conditional\nbefore ok after\n`````\n");
+    let narrow = doc.print(PrintOptions {
+        line_width: 10,
+        ..session.print_options()
+    });
+    assert_eq!(narrow, "`````conditional\nbefore\n````\nafter\n`````\n");
 }
 
 #[test]
