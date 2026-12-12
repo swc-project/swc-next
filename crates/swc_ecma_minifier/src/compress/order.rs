@@ -7,8 +7,8 @@
 
 use swc_next_ecma_ast::NodeId;
 
-/// High bit marking an entry in `TreeOrder::starts` as an index into
-/// `TreeOrder::containers` rather than a direct leaf pre-order start.
+/// High bit marking an entry in `TreeOrder::data` as an offset into the
+/// container tail of `TreeOrder::data` rather than a direct leaf start.
 const CONTAINER_BIT: u32 = 1 << 31;
 
 /// The extent of a node in a pre-order numbering of the tree: `start` is the
@@ -40,28 +40,35 @@ impl Extent {
 /// detached, has the empty extent at 0: no other extent holds it, and it comes
 /// before all code.
 ///
-/// Only nodes whose extents are queried are written into `starts`, each in a
-/// single write (on visit for leaf nodes, and on exit for container nodes).
-/// Leaf nodes store their 4-byte `start` directly in `starts` (`end = start + 1`);
-/// container nodes store `CONTAINER_BIT | index` pointing into `containers`.
+/// Only nodes whose extents are queried are written into `data[..node_count]`,
+/// each in a single write (on visit for leaf nodes, and on exit for container
+/// nodes). Leaf nodes store their 4-byte `start` directly (`end = start + 1`);
+/// container nodes store `CONTAINER_BIT | offset` pointing to `[start, end]`
+/// stored in `data[node_count..]`, keeping all storage in a single allocation.
 #[derive(Default)]
 pub(super) struct TreeOrder {
-    starts: Vec<u32>,
-    containers: Vec<Extent>,
+    data: Vec<u32>,
+    node_count: u32,
     /// The last number given.
     last: u32,
 }
 
 impl TreeOrder {
     pub(super) fn with_capacity(nodes: usize) -> Self {
+        if nodes == 0 {
+            return Self::default();
+        }
+        let extra = (nodes >> 3).max(8) * 2;
+        let mut data = vec![0; nodes + extra];
+        data.truncate(nodes);
         Self {
-            starts: vec![0; nodes],
-            containers: Vec::with_capacity(nodes >> 5),
+            data,
+            node_count: u32::try_from(nodes).unwrap_or(u32::MAX),
             last: 0,
         }
     }
 
-    /// Allocates the next pre-order number without writing to `starts`.
+    /// Allocates the next pre-order number without writing to `data`.
     #[inline]
     pub(super) fn tick(&mut self) -> u32 {
         self.last += 1;
@@ -78,63 +85,110 @@ impl TreeOrder {
     #[inline]
     pub(super) fn leaf(&mut self, node: NodeId) {
         let start = self.tick();
-        if let Some(slot) = self.starts.get_mut(node.index()) {
+        let index = node.index();
+        if index < self.node_count as usize
+            && let Some(slot) = self.data.get_mut(index)
+        {
             if start < CONTAINER_BIT {
                 *slot = start;
             } else {
-                let index = self.containers.len() as u32;
-                debug_assert!(index < CONTAINER_BIT);
-                self.containers.push(Extent {
-                    start,
-                    end: start + 1,
-                });
-                *slot = CONTAINER_BIT | index;
+                self.record_leaf_overflow(index, start);
             }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn record_leaf_overflow(&mut self, index: usize, start: u32) {
+        let encoded = self.push_container(Extent {
+            start,
+            end: start + 1,
+        });
+        if let Some(slot) = self.data.get_mut(index) {
+            *slot = encoded;
         }
     }
 
     /// Records and returns the completed extent of a container `node` entered
     /// at `start` (from [`Self::tick`]) after its descendants have been walked.
-    #[inline]
+    #[inline(never)]
     pub(super) fn finish(&mut self, node: NodeId, start: u32) -> Extent {
         let extent = Extent {
             start,
             end: self.last + 1,
         };
-        if let Some(slot) = self.starts.get_mut(node.index()) {
-            if extent.end == start + 1 && start != 0 && start < CONTAINER_BIT {
-                *slot = start;
+        let index = node.index();
+        if index < self.node_count as usize {
+            let encoded = if extent.end == start + 1 && start.wrapping_sub(1) < CONTAINER_BIT - 1 {
+                start
             } else {
-                let index = self.containers.len() as u32;
-                debug_assert!(index < CONTAINER_BIT);
-                self.containers.push(extent);
-                *slot = CONTAINER_BIT | index;
+                self.push_container(extent)
+            };
+            if let Some(slot) = self.data.get_mut(index) {
+                *slot = encoded;
             }
         }
         extent
     }
 
+    #[inline]
+    fn push_container(&mut self, extent: Extent) -> u32 {
+        let offset = self.data.len() as u32;
+        debug_assert!(offset < CONTAINER_BIT);
+        self.data.extend_from_slice(&[extent.start, extent.end]);
+        CONTAINER_BIT | offset
+    }
+
+    #[inline]
+    fn container(&self, raw: u32) -> Extent {
+        let offset = (raw & !CONTAINER_BIT) as usize;
+        if let Some(&[start, end]) = self.data.get(offset..offset + 2) {
+            Extent { start, end }
+        } else {
+            Extent::default()
+        }
+    }
+
     /// The pre-order start number of `node`, or `0` if unvisited.
     #[inline]
     pub(super) fn start(&self, node: NodeId) -> u32 {
-        let raw = self.starts.get(node.index()).copied().unwrap_or(0);
+        let index = node.index();
+        let raw = if index < self.node_count as usize {
+            self.data.get(index).copied().unwrap_or(0)
+        } else {
+            0
+        };
         if raw & CONTAINER_BIT == 0 {
             raw
         } else {
-            self.containers[(raw & !CONTAINER_BIT) as usize].start
+            self.container_start(raw)
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn container_start(&self, raw: u32) -> u32 {
+        self.data
+            .get((raw & !CONTAINER_BIT) as usize)
+            .copied()
+            .unwrap_or(0)
     }
 
     #[inline]
     pub(super) fn extent(&self, node: NodeId) -> Extent {
-        let raw = self.starts.get(node.index()).copied().unwrap_or(0);
+        let index = node.index();
+        let raw = if index < self.node_count as usize {
+            self.data.get(index).copied().unwrap_or(0)
+        } else {
+            0
+        };
         if raw & CONTAINER_BIT == 0 {
             Extent {
                 start: raw,
                 end: raw + u32::from(raw != 0),
             }
         } else {
-            self.containers[(raw & !CONTAINER_BIT) as usize]
+            self.container(raw)
         }
     }
 }
