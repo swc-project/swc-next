@@ -17,8 +17,8 @@ use swc_next_ecma_semantic::{Semantic, SymbolFlags};
 
 use super::declarations::{
     CalleeCall, DECL_EMPTY, DECL_FLAG_CALL_OR_CHAIN_INIT, DECL_FLAG_JOINABLE, DECL_FLAG_LOOP_HEAD,
-    DECL_FLAG_MAY_CONST_INIT, DECL_FLAG_MEMBER_INIT, Declarations, Declarator, StatementListInfo,
-    Write, collect_callable,
+    DECL_FLAG_MAY_CONST_INIT, DECL_FLAG_MEMBER_INIT, DECL_FLAG_OBJECT_INIT, Declarations,
+    Declarator, StatementListInfo, Write, collect_callable,
 };
 use crate::{
     CompressOptions,
@@ -87,6 +87,9 @@ struct Scan<'a, 'b> {
     unused_assignments: Vec<NodeId>,
     /// Whether `options.defines.is_empty()` (no member chains can be constant).
     no_member_defines: bool,
+    /// Whether `options.reduce_vars` is enabled (constant record member reads
+    /// may fold to constants).
+    reduce_vars: bool,
     /// Whether `!options.drop_console` (no call or chain is dropped to `undefined`).
     no_drop_console: bool,
     declarations: Declarations,
@@ -124,6 +127,24 @@ impl Scan<'_, '_> {
         self.flags & bit != 0
     }
 
+    #[inline]
+    fn member_never_constant(&self, expr: Expr) -> bool {
+        if !self.no_member_defines {
+            return false;
+        }
+        if !self.reduce_vars {
+            return true;
+        }
+        let ExprData::MemberExpression(member) = self.ast.expr_data(expr) else {
+            return true;
+        };
+        member.optional(self.ast)
+            || self
+                .ast
+                .node_kind(unwrap_parens(self.ast, member.object(self.ast)).node_id())
+                != NodeKind::IdentifierReference
+    }
+
     /// Fast O(1) check for whether `expr` can never evaluate to a constant in
     /// `Reduction::eval` under the current options, allowing obviously
     /// non-constant branches to be skipped during `Declarations::scan` without
@@ -144,21 +165,24 @@ impl Scan<'_, '_> {
             | ExprData::ConditionalExpression(_)
             | ExprData::SequenceExpression(_)
             | ExprData::TemplateLiteral(_) => false,
-            ExprData::MemberExpression(_) => no_member_defines,
+            ExprData::MemberExpression(_) => self.member_never_constant(inner),
             ExprData::UnaryExpression(unary) => {
                 unary.operator(ast) == UnaryOperator::Delete
                     || (no_member_defines
                         && ast.node_kind(unary.argument(ast).node_id())
-                            == NodeKind::MemberExpression)
+                            == NodeKind::MemberExpression
+                        && self.member_never_constant(unary.argument(ast)))
             }
             ExprData::BinaryExpression(binary) => {
                 matches!(
                     binary.operator(ast),
                     BinaryOperator::In | BinaryOperator::Instanceof
                 ) || (no_member_defines
-                    && (ast.node_kind(binary.left(ast).node_id()) == NodeKind::MemberExpression
-                        || ast.node_kind(binary.right(ast).node_id())
-                            == NodeKind::MemberExpression))
+                    && ((ast.node_kind(binary.left(ast).node_id()) == NodeKind::MemberExpression
+                        && self.member_never_constant(binary.left(ast)))
+                        || (ast.node_kind(binary.right(ast).node_id())
+                            == NodeKind::MemberExpression
+                            && self.member_never_constant(binary.right(ast)))))
             }
             ExprData::CallExpression(call) => {
                 if !self.no_drop_console {
@@ -1169,6 +1193,9 @@ impl Scan<'_, '_> {
         let saved = self.top_level_state;
         self.top_level_state = TopLevelState::None;
         if let Some(param) = catch.param(ast) {
+            if let Some(scope) = self.semantic.scope_of(catch.node_id()) {
+                self.declarations.catch_scopes.push(scope);
+            }
             let param_id = param.node_id();
             if ast.node_kind(param_id) == NodeKind::BindingIdentifier {
                 self.order.leaf(param_id);
@@ -1498,6 +1525,9 @@ impl Scan<'_, '_> {
                     }
                     ExprData::ChainExpression(_) => {
                         decl_flags |= DECL_FLAG_CALL_OR_CHAIN_INIT;
+                    }
+                    ExprData::ObjectExpression(_) => {
+                        decl_flags |= DECL_FLAG_OBJECT_INIT;
                     }
                     _ => {}
                 }
@@ -2208,6 +2238,7 @@ impl Declarations {
             enclosing_fn: None,
             unused_assignments: Vec::new(),
             no_member_defines: options.defines.is_empty(),
+            reduce_vars: options.reduce_vars,
             no_drop_console: !options.drop_console,
             declarations,
         };

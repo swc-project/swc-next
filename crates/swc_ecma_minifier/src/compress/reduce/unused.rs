@@ -34,7 +34,6 @@ use super::{
         DECL_INDEX_MASK, DECL_TAG_CLASS, DECL_TAG_DECLARATOR, DECL_TAG_FUNC_DECLARATOR,
         DECL_TAG_FUNCTION, DECL_TAG_MASK, Write,
     },
-    eval::may_become_constant,
     in_nested_code,
 };
 use crate::{
@@ -109,7 +108,7 @@ fn trackable_extent(declarations: &Declarations, symbol: SymbolId) -> Extent {
     let idx = (raw & DECL_INDEX_MASK) as usize;
     match raw & DECL_TAG_MASK {
         DECL_TAG_DECLARATOR | DECL_TAG_FUNC_DECLARATOR => {
-            declarations.declarator_list[idx].1.extent
+            declarations.declarator_list[idx].2.extent
         }
         DECL_TAG_FUNCTION => declarations.function_list[idx].extent,
         DECL_TAG_CLASS => declarations.class_list[idx].2,
@@ -585,7 +584,7 @@ impl Reduction {
         // binding, see `Compressor::extractable`, and keeps the whole
         // initializer without `side_effects`.
         (!self.dead.contains(declarator.node.node_id())
-            && !may_become_constant(ast, context, init)
+            && !self.may_become_constant(ast, context, init)
             && !crate::mangle::takes_name(
                 ast,
                 init,
@@ -1070,7 +1069,7 @@ pub(super) fn removable_kind(
     if tag != DECL_TAG_DECLARATOR && tag != DECL_TAG_FUNC_DECLARATOR {
         return None;
     }
-    let (recorded, declarator) = declarations.declarator_list[idx];
+    let (_, recorded, declarator) = declarations.declarator_list[idx];
     if recorded != declaration.node {
         return None;
     }

@@ -21,8 +21,8 @@
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     ArgumentData, Ast, BinaryOperator, CallExpression, Expr, ExprData, FormalParameterItemData,
-    FormalParameterPatternData, FormalParameters, LogicalOperator, NodeId, NodeKind, SymbolId,
-    UnaryOperator,
+    FormalParameterPatternData, FormalParameters, LogicalOperator, MemberExpression, NodeId,
+    NodeKind, SymbolId, UnaryOperator,
 };
 use swc_next_ecma_semantic::{NameResolution, SymbolFlags, scope::ScopeKind};
 
@@ -119,7 +119,7 @@ impl Reduction {
     /// Lazily checks the cheap shape preconditions for `symbol` (at
     /// `declarations.function_list[fn_idx]`) being an inlinable local function
     /// declaration, without walking its body or uses.
-    fn may_be_inlinable_function_at(
+    pub(super) fn may_be_inlinable_function_at(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
@@ -140,11 +140,16 @@ impl Reduction {
                 }
             }
         }
-        let state =
-            match check_inlinable_function_shape_at(ast, context, declarations, symbol, fn_idx) {
-                Some((params, value)) => InlinableFn::Maybe(params, value),
-                None => InlinableFn::No,
-            };
+        let state = match self.check_inlinable_function_shape_at(
+            ast,
+            context,
+            declarations,
+            symbol,
+            fn_idx,
+        ) {
+            Some((params, value)) => InlinableFn::Maybe(params, value),
+            None => InlinableFn::No,
+        };
         let mut cache = self.inlinable_functions.borrow_mut();
         if cache.is_empty() {
             cache.resize(declarations.function_list.len(), InlinableFn::Unknown);
@@ -179,8 +184,13 @@ impl Reduction {
             InlinableFn::No => return None,
             InlinableFn::Maybe(params, value) => (params, value),
             InlinableFn::Unknown => {
-                match check_inlinable_function_shape_at(ast, context, declarations, symbol, fn_idx)
-                {
+                match self.check_inlinable_function_shape_at(
+                    ast,
+                    context,
+                    declarations,
+                    symbol,
+                    fn_idx,
+                ) {
                     Some(pair) => pair,
                     None => {
                         let mut cache = self.inlinable_functions.borrow_mut();
@@ -460,12 +470,12 @@ impl Reduction {
                     .unwrap_or(DECL_EMPTY);
                 if raw & DECL_TAG_MASK == DECL_TAG_DECLARATOR {
                     if context.in_function.contains(symbol) {
-                        let (_, decl) =
+                        let (_, _, decl) =
                             declarations.declarator_list[(raw & DECL_INDEX_MASK) as usize];
                         if decl.init.is_some()
                             && !decl.is_loop_head()
                             && decl.may_be_const_init(
-                                context.has_replaced_members,
+                                context.has_replaced_members || self.has_record_candidates,
                                 !context.removed_code.is_empty(),
                             )
                         {
@@ -487,8 +497,12 @@ impl Reduction {
                     ConstInit::Never
                 }
             }
-            ExprData::MemberExpression(_) => {
-                if context.has_replaced_members && context.globals_set.contains(expr.node_id()) {
+            ExprData::MemberExpression(member) => {
+                if (context.has_replaced_members && context.globals_set.contains(expr.node_id()))
+                    || (self.has_record_candidates
+                        && !member.optional(ast)
+                        && self.may_inline_record_member(ast, member))
+                {
                     ConstInit::Possible
                 } else {
                     ConstInit::Never
@@ -572,7 +586,8 @@ impl Reduction {
                 // before paying for semantic lookup on the callee.
                 let arguments = call.arguments(ast);
                 if !arguments.is_empty() {
-                    let has_member_defines = context.has_replaced_members;
+                    let has_member_defines =
+                        context.has_replaced_members || self.has_record_candidates;
                     let has_dropped_calls = !context.removed_code.is_empty();
                     for id in arguments.iter() {
                         let ArgumentData::Expr(arg) =
@@ -687,8 +702,12 @@ impl Reduction {
                     PruneInit::Drop
                 }
             }
-            ExprData::MemberExpression(_) => {
-                if context.has_replaced_members && context.globals_set.contains(expr.node_id()) {
+            ExprData::MemberExpression(member) => {
+                if (context.has_replaced_members && context.globals_set.contains(expr.node_id()))
+                    || (self.has_record_candidates
+                        && !member.optional(ast)
+                        && self.may_inline_record_member(ast, member))
+                {
                     PruneInit::Keep
                 } else {
                     PruneInit::Drop
@@ -794,6 +813,13 @@ impl Reduction {
     }
 
     #[inline]
+    fn may_inline_record_member(&self, ast: &Ast<'_>, member: MemberExpression) -> bool {
+        let object = skip_parentheses(ast, member.object(ast));
+        matches!(ast.expr_data(object), ExprData::IdentifierReference(_))
+            && self.record_candidate_reads.contains(object.node_id())
+    }
+
+    #[inline]
     fn may_inline_identifier<const ALLOW_IIFE_PARAMS: bool, const INCLUDE_DORMANT: bool>(
         &self,
         context: &Context<'_, '_>,
@@ -819,10 +845,14 @@ impl Reduction {
                     .as_ref()
                     .is_some_and(|dormant| dormant.symbols.contains(symbol)))
             || (allow_params
-                && semantic
+                && (semantic
                     .symbol(symbol)
                     .flags
-                    .contains(SymbolFlags::PARAMETER))
+                    .contains(SymbolFlags::PARAMETER)
+                    || self
+                        .deferred_param
+                        .as_ref()
+                        .is_some_and(|deferred| deferred.symbols.contains(symbol))))
     }
 
     /// Evaluates `expr` in a single pass, reporting whether it is currently a
@@ -925,12 +955,25 @@ impl Reduction {
                     Eval::Never
                 }
             }
-            ExprData::MemberExpression(_) => {
-                if context.has_replaced_members
-                    && context.globals_set.contains(expr.node_id())
-                    && let Some(constant) = context.globals.get(&expr.node_id())
+            ExprData::MemberExpression(member) => {
+                let node = expr.node_id();
+                if self.has_inlined_members
+                    && self.inlined_set.contains(node)
+                    && let Some(constant) = self.inlined.get(&node)
                 {
-                    Eval::Constant(constant.value(ast))
+                    return Eval::Constant(constant.value(ast));
+                }
+                if context.has_replaced_members
+                    && context.globals_set.contains(node)
+                    && let Some(constant) = context.globals.get(&node)
+                {
+                    return Eval::Constant(constant.value(ast));
+                }
+                if self.has_record_candidates
+                    && !member.optional(ast)
+                    && self.may_inline_record_member(ast, member)
+                {
+                    Eval::Pending
                 } else {
                     Eval::Never
                 }
@@ -1232,8 +1275,15 @@ impl Reduction {
                 None
             }
             ExprData::MemberExpression(_) => {
-                if context.has_replaced_members && context.globals_set.contains(expr.node_id()) {
-                    context.globals.get(&expr.node_id()).map(|c| c.value(ast))
+                let node = expr.node_id();
+                if self.has_inlined_members
+                    && self.inlined_set.contains(node)
+                    && let Some(constant) = self.inlined.get(&node)
+                {
+                    return Some(constant.value(ast));
+                }
+                if context.has_replaced_members && context.globals_set.contains(node) {
+                    context.globals.get(&node).map(|c| c.value(ast))
                 } else {
                     None
                 }
@@ -1354,6 +1404,233 @@ impl Reduction {
             _ => None,
         }
     }
+    /// Checks the cheap O(1) shape preconditions for `symbol` (at
+    /// `declarations.function_list[fn_idx]`) being an inlinable local function
+    /// declaration.
+    fn check_inlinable_function_shape_at(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        symbol: SymbolId,
+        fn_idx: usize,
+    ) -> Option<(FormalParameters, Expr)> {
+        let semantic = context.semantic;
+        let info = semantic.symbol(symbol);
+        let flags = info.flags;
+        if !flags.contains(SymbolFlags::FUNCTION)
+            || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+            || !context.in_function.contains(symbol)
+            || context.dynamic.contains(semantic, symbol)
+        {
+            return None;
+        }
+        if semantic.declaration_ids(symbol).len() != 1 {
+            return None;
+        }
+        let declaration = semantic.declaration(info.declaration);
+        if !matches!(
+            semantic.scope(declaration.scope).kind,
+            ScopeKind::Function | ScopeKind::FunctionBody
+        ) {
+            return None;
+        }
+        let entry = declarations.function_list[fn_idx];
+        let (binding, Some(function)) = (entry.binding, entry.function) else {
+            return None;
+        };
+        if binding != declaration.node {
+            return None;
+        }
+        let body = function.body(ast);
+        if body.body(ast).len() != 1
+            || !body.directives(ast).is_empty()
+            || function.generator(ast)
+            || function.r#async(ast)
+        {
+            return None;
+        }
+        let value = iife::returned_value(ast, body)?;
+        if !self.may_become_constant_body(ast, context, value) {
+            return None;
+        }
+        let params = function.params(ast);
+        if params.rest(ast).is_some()
+            || !params.items(ast).iter().all(|id| {
+                let FormalParameterItemData::FormalParameter(parameter) =
+                    ast.formal_parameter_item_data(ast.get_node_in_sub_range(id))
+                else {
+                    return false;
+                };
+                parameter.initializer(ast).is_none()
+                    && matches!(
+                        ast.formal_parameter_pattern_data(parameter.pattern(ast)),
+                        FormalParameterPatternData::BindingIdentifier(_)
+                    )
+            })
+        {
+            return None;
+        }
+        Some((params, value))
+    }
+
+    /// Whether the value of `expr` can become constant when more bindings are
+    /// inlined, as `Reduction::constant` computes it. Reads of bindings can.
+    pub(super) fn may_become_constant(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        expr: Expr,
+    ) -> bool {
+        match ast.expr_data(expr) {
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                self.may_become_constant(ast, context, parenthesized.expression(ast))
+            }
+            ExprData::IdentifierReference(_) => true,
+            ExprData::MemberExpression(member) => {
+                let node = expr.node_id();
+                (self.has_inlined_members && self.inlined_set.contains(node))
+                    || (context.has_replaced_members && context.globals_set.contains(node))
+                    || (self.has_record_candidates
+                        && !member.optional(ast)
+                        && self.may_inline_record_member(ast, member))
+            }
+            ExprData::UnaryExpression(unary) => {
+                unary.operator(ast) != UnaryOperator::Delete
+                    && self.may_become_constant(ast, context, unary.argument(ast))
+            }
+            ExprData::BinaryExpression(binary) => {
+                self.may_become_constant(ast, context, binary.left(ast))
+                    && self.may_become_constant(ast, context, binary.right(ast))
+            }
+            ExprData::LogicalExpression(logical) => {
+                self.may_become_constant(ast, context, logical.left(ast))
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                self.may_become_constant(ast, context, conditional.test(ast))
+            }
+            ExprData::SequenceExpression(sequence) => sequence
+                .expressions(ast)
+                .iter()
+                .next_back()
+                .is_some_and(|id| {
+                    self.may_become_constant(ast, context, ast.get_node_in_sub_range(id))
+                }),
+            ExprData::CallExpression(_) | ExprData::ChainExpression(_) => {
+                context.dropped_calls.contains(expr.node_id())
+            }
+            ExprData::TemplateLiteral(template) => {
+                context.options.evaluate
+                    && template.expressions(ast).iter().all(|id| {
+                        self.may_become_constant(ast, context, ast.get_node_in_sub_range(id))
+                    })
+            }
+            _ => Value::of(ast, expr).is_some(),
+        }
+    }
+
+    /// Whether the returned value of an inlinable function can ever evaluate to a
+    /// constant in `Reduction::constant_with` for some constant parameter values.
+    fn may_become_constant_body(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        expr: Expr,
+    ) -> bool {
+        let options = context.options;
+        match ast.expr_data(expr) {
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                self.may_become_constant_body(ast, context, parenthesized.expression(ast))
+            }
+            ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::IdentifierReference(_) => true,
+            ExprData::MemberExpression(member) => {
+                let node = expr.node_id();
+                (self.has_inlined_members && self.inlined_set.contains(node))
+                    || (context.has_replaced_members && context.globals_set.contains(node))
+                    || (self.has_record_candidates
+                        && !member.optional(ast)
+                        && self.may_inline_record_member(ast, member))
+            }
+            ExprData::UnaryExpression(unary) => {
+                if unary.operator(ast) == UnaryOperator::Delete {
+                    false
+                } else if options.evaluate {
+                    self.may_become_constant_body(ast, context, unary.argument(ast))
+                } else {
+                    Value::of(ast, expr).is_some()
+                }
+            }
+            ExprData::BinaryExpression(binary) => {
+                if matches!(
+                    binary.operator(ast),
+                    BinaryOperator::In | BinaryOperator::Instanceof
+                ) {
+                    false
+                } else if options.evaluate {
+                    self.may_become_constant_body(ast, context, binary.left(ast))
+                        && self.may_become_constant_body(ast, context, binary.right(ast))
+                } else {
+                    Value::of(ast, expr).is_some()
+                }
+            }
+            ExprData::LogicalExpression(logical) => {
+                options.dead_code && self.may_become_constant_body(ast, context, logical.left(ast))
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                options.dead_code
+                    && self.may_become_constant_body(ast, context, conditional.test(ast))
+            }
+            ExprData::SequenceExpression(sequence) => {
+                options.side_effects
+                    && sequence
+                        .expressions(ast)
+                        .iter()
+                        .next_back()
+                        .is_some_and(|id| {
+                            self.may_become_constant_body(
+                                ast,
+                                context,
+                                ast.get_node_in_sub_range(id),
+                            )
+                        })
+            }
+            ExprData::CallExpression(call) => {
+                context.dropped_calls.contains(expr.node_id())
+                    || options.inline
+                        && !call.optional(ast)
+                        && matches!(
+                            ast.expr_data(skip_parentheses(ast, call.callee(ast))),
+                            ExprData::IdentifierReference(_)
+                                | ExprData::Function(_)
+                                | ExprData::ArrowFunctionExpression(_)
+                        )
+                        && call.arguments(ast).iter().all(|id| {
+                            let ArgumentData::Expr(arg) =
+                                ast.argument_data(ast.get_node_in_sub_range(id))
+                            else {
+                                return false;
+                            };
+                            self.may_become_constant_body(ast, context, arg)
+                        })
+            }
+            ExprData::ChainExpression(_) => context.dropped_calls.contains(expr.node_id()),
+            ExprData::TemplateLiteral(template) => {
+                if !options.evaluate {
+                    Value::of(ast, expr).is_some()
+                } else {
+                    template.expressions(ast).iter().all(|id| {
+                        self.may_become_constant_body(ast, context, ast.get_node_in_sub_range(id))
+                    })
+                }
+            }
+            _ => false,
+        }
+    }
 }
 
 /// Fast node-kind filter for whether `expr` can possibly evaluate to a
@@ -1382,208 +1659,6 @@ fn expr_kind_may_be_const(
         | NodeKind::TemplateLiteral => true,
         NodeKind::MemberExpression => has_member_defines,
         NodeKind::ChainExpression => has_dropped_calls,
-        _ => false,
-    }
-}
-
-/// Checks the cheap O(1) shape preconditions for `symbol` (at
-/// `declarations.function_list[fn_idx]`) being an inlinable local function
-/// declaration.
-fn check_inlinable_function_shape_at(
-    ast: &Ast<'_>,
-    context: &Context<'_, '_>,
-    declarations: &Declarations,
-    symbol: SymbolId,
-    fn_idx: usize,
-) -> Option<(FormalParameters, Expr)> {
-    let semantic = context.semantic;
-    let info = semantic.symbol(symbol);
-    let flags = info.flags;
-    if !flags.contains(SymbolFlags::FUNCTION)
-        || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
-        || !context.in_function.contains(symbol)
-        || context.dynamic.contains(semantic, symbol)
-    {
-        return None;
-    }
-    if semantic.declaration_ids(symbol).len() != 1 {
-        return None;
-    }
-    let declaration = semantic.declaration(info.declaration);
-    if !matches!(
-        semantic.scope(declaration.scope).kind,
-        ScopeKind::Function | ScopeKind::FunctionBody
-    ) {
-        return None;
-    }
-    let entry = declarations.function_list[fn_idx];
-    let (binding, Some(function)) = (entry.binding, entry.function) else {
-        return None;
-    };
-    if binding != declaration.node {
-        return None;
-    }
-    let body = function.body(ast);
-    if body.body(ast).len() != 1
-        || !body.directives(ast).is_empty()
-        || function.generator(ast)
-        || function.r#async(ast)
-    {
-        return None;
-    }
-    let value = iife::returned_value(ast, body)?;
-    if !may_become_constant_body(ast, context, value) {
-        return None;
-    }
-    let params = function.params(ast);
-    if params.rest(ast).is_some()
-        || !params.items(ast).iter().all(|id| {
-            let FormalParameterItemData::FormalParameter(parameter) =
-                ast.formal_parameter_item_data(ast.get_node_in_sub_range(id))
-            else {
-                return false;
-            };
-            parameter.initializer(ast).is_none()
-                && matches!(
-                    ast.formal_parameter_pattern_data(parameter.pattern(ast)),
-                    FormalParameterPatternData::BindingIdentifier(_)
-                )
-        })
-    {
-        return None;
-    }
-    Some((params, value))
-}
-
-/// Whether the value of `expr` can become constant when more bindings are
-/// inlined, as `Reduction::constant` computes it. Reads of bindings can.
-pub(super) fn may_become_constant(ast: &Ast<'_>, context: &Context<'_, '_>, expr: Expr) -> bool {
-    match ast.expr_data(expr) {
-        ExprData::ParenthesizedExpression(parenthesized) => {
-            may_become_constant(ast, context, parenthesized.expression(ast))
-        }
-        ExprData::IdentifierReference(_) => true,
-        ExprData::MemberExpression(_) => {
-            context.has_replaced_members && context.globals_set.contains(expr.node_id())
-        }
-        ExprData::UnaryExpression(unary) => {
-            unary.operator(ast) != UnaryOperator::Delete
-                && may_become_constant(ast, context, unary.argument(ast))
-        }
-        ExprData::BinaryExpression(binary) => {
-            may_become_constant(ast, context, binary.left(ast))
-                && may_become_constant(ast, context, binary.right(ast))
-        }
-        ExprData::LogicalExpression(logical) => {
-            may_become_constant(ast, context, logical.left(ast))
-        }
-        ExprData::ConditionalExpression(conditional) => {
-            may_become_constant(ast, context, conditional.test(ast))
-        }
-        ExprData::SequenceExpression(sequence) => sequence
-            .expressions(ast)
-            .iter()
-            .next_back()
-            .is_some_and(|id| may_become_constant(ast, context, ast.get_node_in_sub_range(id))),
-        ExprData::CallExpression(_) | ExprData::ChainExpression(_) => {
-            context.dropped_calls.contains(expr.node_id())
-        }
-        ExprData::TemplateLiteral(template) => {
-            context.options.evaluate
-                && template
-                    .expressions(ast)
-                    .iter()
-                    .all(|id| may_become_constant(ast, context, ast.get_node_in_sub_range(id)))
-        }
-        _ => Value::of(ast, expr).is_some(),
-    }
-}
-
-/// Whether the returned value of an inlinable function can ever evaluate to a
-/// constant in `Reduction::constant_with` for some constant parameter values.
-fn may_become_constant_body(ast: &Ast<'_>, context: &Context<'_, '_>, expr: Expr) -> bool {
-    let options = context.options;
-    match ast.expr_data(expr) {
-        ExprData::ParenthesizedExpression(parenthesized) => {
-            may_become_constant_body(ast, context, parenthesized.expression(ast))
-        }
-        ExprData::StringLiteral(_)
-        | ExprData::NumericLiteral(_)
-        | ExprData::BigIntLiteral(_)
-        | ExprData::BooleanLiteral(_)
-        | ExprData::NullLiteral(_)
-        | ExprData::IdentifierReference(_) => true,
-        ExprData::MemberExpression(_) => {
-            context.has_replaced_members && context.globals_set.contains(expr.node_id())
-        }
-        ExprData::UnaryExpression(unary) => {
-            if unary.operator(ast) == UnaryOperator::Delete {
-                false
-            } else if options.evaluate {
-                may_become_constant_body(ast, context, unary.argument(ast))
-            } else {
-                Value::of(ast, expr).is_some()
-            }
-        }
-        ExprData::BinaryExpression(binary) => {
-            if matches!(
-                binary.operator(ast),
-                BinaryOperator::In | BinaryOperator::Instanceof
-            ) {
-                false
-            } else if options.evaluate {
-                may_become_constant_body(ast, context, binary.left(ast))
-                    && may_become_constant_body(ast, context, binary.right(ast))
-            } else {
-                Value::of(ast, expr).is_some()
-            }
-        }
-        ExprData::LogicalExpression(logical) => {
-            options.dead_code && may_become_constant_body(ast, context, logical.left(ast))
-        }
-        ExprData::ConditionalExpression(conditional) => {
-            options.dead_code && may_become_constant_body(ast, context, conditional.test(ast))
-        }
-        ExprData::SequenceExpression(sequence) => {
-            options.side_effects
-                && sequence
-                    .expressions(ast)
-                    .iter()
-                    .next_back()
-                    .is_some_and(|id| {
-                        may_become_constant_body(ast, context, ast.get_node_in_sub_range(id))
-                    })
-        }
-        ExprData::CallExpression(call) => {
-            context.dropped_calls.contains(expr.node_id())
-                || options.inline
-                    && !call.optional(ast)
-                    && matches!(
-                        ast.expr_data(skip_parentheses(ast, call.callee(ast))),
-                        ExprData::IdentifierReference(_)
-                            | ExprData::Function(_)
-                            | ExprData::ArrowFunctionExpression(_)
-                    )
-                    && call.arguments(ast).iter().all(|id| {
-                        let ArgumentData::Expr(arg) =
-                            ast.argument_data(ast.get_node_in_sub_range(id))
-                        else {
-                            return false;
-                        };
-                        may_become_constant_body(ast, context, arg)
-                    })
-        }
-        ExprData::ChainExpression(_) => context.dropped_calls.contains(expr.node_id()),
-        ExprData::TemplateLiteral(template) => {
-            if !options.evaluate {
-                Value::of(ast, expr).is_some()
-            } else {
-                template
-                    .expressions(ast)
-                    .iter()
-                    .all(|id| may_become_constant_body(ast, context, ast.get_node_in_sub_range(id)))
-            }
-        }
         _ => false,
     }
 }

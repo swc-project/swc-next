@@ -7,7 +7,7 @@ use swc_next_ecma_ast::{
     NodeKindData, ScopeId, SimpleAssignmentTargetData, Stmt, SubRange, SymbolId,
     VariableDeclaration, VariableDeclarator, VariableKind,
 };
-use swc_next_ecma_semantic::{Declaration, Semantic, Symbol, SymbolFlags, scope::ScopeKind};
+use swc_next_ecma_semantic::{Declaration, Semantic, Symbol, SymbolFlags};
 
 use crate::{
     compress::{effects::pure_arguments, order::Extent, parameters, value::skip_parentheses},
@@ -38,6 +38,7 @@ pub(super) const DECL_FLAG_JOINABLE: u8 = 1 << 1;
 pub(super) const DECL_FLAG_MAY_CONST_INIT: u8 = 1 << 2;
 pub(super) const DECL_FLAG_MEMBER_INIT: u8 = 1 << 3;
 pub(super) const DECL_FLAG_CALL_OR_CHAIN_INIT: u8 = 1 << 4;
+pub(super) const DECL_FLAG_OBJECT_INIT: u8 = 1 << 5;
 
 /// A recorded single-symbol function declaration with its parameters and extent.
 #[derive(Clone, Copy)]
@@ -73,7 +74,7 @@ pub(in crate::compress) struct Declarations {
     /// and falls back to the `overflow_*` maps.
     pub(super) symbol_decls: Vec<u32>,
     /// Single-symbol declarators, referenced by `symbol_decls`.
-    pub(super) declarator_list: Vec<(NodeId, Declarator)>,
+    pub(super) declarator_list: Vec<(SymbolId, NodeId, Declarator)>,
     /// Single-symbol function declarations with their parameters and extent,
     /// referenced by `symbol_decls`. Entries spilled into `overflow_functions`
     /// become `None`.
@@ -163,6 +164,8 @@ pub(in crate::compress) struct Declarations {
     /// Additional enclosing function nodes directly containing a `typeof`
     /// expression.
     pub(in crate::compress) typeof_functions: Vec<NodeId>,
+    /// Scopes of `catch` clauses that declare a parameter binding.
+    pub(in crate::compress) catch_scopes: Vec<ScopeId>,
 }
 
 /// A call with the reference that it calls and the number of its arguments.
@@ -201,13 +204,18 @@ pub(in crate::compress) struct Declarator {
 
 impl Declarator {
     #[inline]
-    pub(super) fn is_loop_head(self) -> bool {
+    pub(in crate::compress) fn is_loop_head(self) -> bool {
         self.flags & DECL_FLAG_LOOP_HEAD != 0
     }
 
     #[inline]
     pub(super) fn is_joinable(self) -> bool {
         self.flags & DECL_FLAG_JOINABLE != 0
+    }
+
+    #[inline]
+    pub(super) fn is_object_init(self) -> bool {
+        self.flags & DECL_FLAG_OBJECT_INIT != 0
     }
 
     #[inline]
@@ -284,12 +292,16 @@ impl Declarations {
     /// Records the name of a function declaration that is in a block or is
     /// the body of an `if` outside strict code; see `block_functions`.
     #[inline]
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::compress) fn record_block_function(
         &mut self,
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
+        scopes: &crate::compress::ScopeInfo,
         symbol: SymbolId,
         info: Symbol,
+        first_decl: Option<Declaration>,
+        has_multiple_decls: bool,
     ) {
         let flags = info.flags;
         if !flags.contains(SymbolFlags::FUNCTION) {
@@ -297,17 +309,13 @@ impl Declarations {
         }
         // Strict code has no such binding in the enclosing function.
         let in_block = || {
-            semantic.declarations(symbol).any(|declaration| {
-                let scope = semantic.scope(declaration.scope);
-                !scope.flags.strict
-                    && !matches!(
-                        scope.kind,
-                        ScopeKind::Function
-                            | ScopeKind::FunctionBody
-                            | ScopeKind::Global
-                            | ScopeKind::Module
-                    )
-            })
+            if !has_multiple_decls {
+                first_decl.is_some_and(|d| scopes.is_non_strict_block(d.scope))
+            } else {
+                semantic
+                    .declarations(symbol)
+                    .any(|d| scopes.is_non_strict_block(d.scope))
+            }
         };
         if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) || in_block() {
             let name = ast.get_wtf8(info.name).as_bytes().to_vec();
@@ -343,7 +351,7 @@ impl Declarations {
         let idx = (existing & DECL_INDEX_MASK) as usize;
         match existing & DECL_TAG_MASK {
             DECL_TAG_DECLARATOR | DECL_TAG_FUNC_DECLARATOR => {
-                let (binding, decl) = self.declarator_list[idx];
+                let (_, binding, decl) = self.declarator_list[idx];
                 record(&mut self.overflow_declarators, binding, decl);
             }
             DECL_TAG_FUNCTION => {
@@ -380,7 +388,7 @@ impl Declarations {
         if slot == DECL_EMPTY {
             let idx = self.declarator_list.len() as u32;
             debug_assert!(idx <= DECL_INDEX_MASK);
-            self.declarator_list.push((binding, decl));
+            self.declarator_list.push((symbol, binding, decl));
             let tag = if is_function_init {
                 DECL_TAG_FUNC_DECLARATOR
             } else {
@@ -479,7 +487,7 @@ impl Declarations {
             .unwrap_or(DECL_EMPTY);
         let tag = raw & DECL_TAG_MASK;
         if tag == DECL_TAG_DECLARATOR || tag == DECL_TAG_FUNC_DECLARATOR {
-            let (recorded, decl) = self.declarator_list[(raw & DECL_INDEX_MASK) as usize];
+            let (_, recorded, decl) = self.declarator_list[(raw & DECL_INDEX_MASK) as usize];
             return (recorded == binding).then_some(decl);
         }
         if raw == DECL_OVERFLOW {
