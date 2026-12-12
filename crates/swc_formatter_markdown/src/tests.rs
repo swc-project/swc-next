@@ -1391,6 +1391,18 @@ fn tables() {
         format(source, layout, syntax),
         "[a]:\n\n| name | value |\n| ---- | ----- |\n"
     );
+
+    let narrow = PrintOptions {
+        line_width: 8,
+        ..layout
+    };
+    let wrap = SyntaxOptions {
+        prose_wrap: ProseWrap::Always,
+        ..syntax
+    };
+    let source = "1. [r]: /u \"t\"\n   :---:\n";
+    let result = format(source, narrow, wrap);
+    assert_eq!(result, "1. | [r]: /u \"t\" |\n   | :---------: |\n");
 }
 
 #[test]

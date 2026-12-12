@@ -884,6 +884,9 @@ mod tests {
 
             let parsed = links("See [overview][guide](draft link).", options);
             assert_eq!(parsed, [("[overview][guide]", None)]);
+
+            let parsed = links("See [r].\n\n[r]: /u\n:---:\n\n[r]: /later", options);
+            assert_eq!(parsed, [("[r]", Some("/later"))]);
         }
     }
 
@@ -1471,6 +1474,19 @@ mod tests {
         assert_eq!(doc.blocks.len(), 2);
         assert!(matches!(doc.blocks[0].kind, BlockKind::Definition(_)));
         assert!(matches!(doc.blocks[1].kind, BlockKind::Table(_)));
+
+        let doc = parse("[r]: /u \"t\"\n:---:");
+        assert!(matches!(doc.blocks[0].kind, BlockKind::Table(_)));
+        assert!(doc.definitions.is_empty());
+
+        let doc = parse("[a]: /first\n[b]: /second\n|---|");
+        assert!(doc.definition("a").is_some());
+        assert!(doc.definition("b").is_none());
+        assert!(matches!(doc.blocks[1].kind, BlockKind::Table(_)));
+
+        let doc = parse("[r]: /u\n:---: | ---");
+        assert!(doc.definition("r").is_some());
+        assert!(matches!(doc.blocks[1].kind, BlockKind::Paragraph(_)));
     }
 
     #[test]

@@ -752,16 +752,22 @@ fn frontmatter(source: &str, lines: &[SourceLine], dialect: Dialect) -> Option<(
     ))
 }
 
+// A table claims its header before the paragraph's leading definitions are
+// extracted. This applies to the opening line as well as any continuation.
+fn is_table_header(source: &str, line: SourceLine, following: Option<SourceLine>) -> bool {
+    following.is_some_and(|next| {
+        table::is_delimiter_start(next.first_content_byte(source))
+            && matches!(
+                paragraph_continuation(source, line, next),
+                ParagraphContinuation::Table(_)
+            )
+    })
+}
+
 fn definition_continuation(source: &str, line: SourceLine, following: Option<SourceLine>) -> bool {
     continues_paragraph(source, line)
         && setext(source, line).is_none()
-        && !following.is_some_and(|next| {
-            table::is_delimiter_start(next.first_content_byte(source))
-                && matches!(
-                    paragraph_continuation(source, line, next),
-                    ParagraphContinuation::Table(_)
-                )
-        })
+        && !is_table_header(source, line, following)
 }
 
 /// Whether an unindented line can interrupt an open paragraph.
@@ -783,7 +789,7 @@ fn parse_definition(source: &str, lines: &[SourceLine]) -> Option<(usize, Defini
         .content
         .text(source)
         .trim_start_matches([' ', '\t']);
-    if !first_text.starts_with('[') {
+    if !first_text.starts_with('[') || is_table_header(source, lines[0], lines.get(1).copied()) {
         return None;
     }
     let continuation = |index| {
