@@ -7,47 +7,7 @@ use swc_next_ecma_ast::{Comment, CommentKind, Span};
 
 use super::Formatter;
 use super::line_layout::LineConstraint;
-use super::source::{is_directive_whitespace, is_source_whitespace};
-
-const LINE_TERMINATORS: [char; 4] = ['\n', '\r', '\u{2028}', '\u{2029}'];
-
-#[derive(Clone, Copy)]
-struct SourceLine {
-    start: usize,
-    end: usize,
-    next: usize,
-}
-
-impl SourceLine {
-    fn containing(source: &str, offset: usize, lower_bound: usize) -> Self {
-        let start =
-            source[lower_bound..offset]
-                .rfind(LINE_TERMINATORS)
-                .map_or(lower_bound, |index| {
-                    let terminator = lower_bound + index;
-                    let width = if source.as_bytes()[terminator].is_ascii() {
-                        1
-                    } else {
-                        '\u{2028}'.len_utf8()
-                    };
-                    terminator + width
-                });
-        Self::from_start(source, start, offset)
-    }
-
-    fn from_start(source: &str, start: usize, search_start: usize) -> Self {
-        let end = source[search_start..]
-            .find(LINE_TERMINATORS)
-            .map_or(source.len(), |index| search_start + index);
-        let next = match source.as_bytes().get(end) {
-            Some(b'\r') if source.as_bytes().get(end + 1) == Some(&b'\n') => end + 2,
-            Some(b'\r' | b'\n') => end + 1,
-            Some(_) => end + '\u{2028}'.len_utf8(),
-            None => end,
-        };
-        Self { start, end, next }
-    }
-}
+use super::source::{SourceLine, is_directive_whitespace, is_source_whitespace};
 
 #[derive(Clone, Copy)]
 struct LineOrigin {
@@ -118,7 +78,7 @@ fn push_covered_lines(
 ) {
     push_line(lines, line, same_line, LintLineKind::SameLine);
     if next_line.is_some() && line.next < source.len() {
-        let target = SourceLine::from_start(source, line.next, line.next);
+        let target = SourceLine::starting_at(source, line.next);
         // The source suffix before a covered line cannot acquire an extra
         // break. Keep this geometry separate from the line ESLint suppresses.
         if let Some(marker) = next_line.and_then(|origin| origin.marker)
@@ -220,8 +180,9 @@ pub(super) struct RuntimeListLint {
 #[derive(Default)]
 pub(super) struct LintLineCoverage {
     lines: Vec<LintLine>,
-    /// A grouped continuation can leave a preceding next-line target with its caller.
-    layout_start: u32,
+    /// Bounds of the covered lines still visible to this layout. A grouped
+    /// continuation can leave the preceding next-line target with its caller.
+    layout_extent: Span,
     suppression_markers: Vec<Span>,
     directives: Vec<DirectiveMarker>,
     // Raw directive facts include invalid multiline same-line markers;
@@ -366,9 +327,13 @@ impl LintLineCoverage {
                     has_next_line,
                 }
             });
+        let layout_extent = match (lines.first(), lines.last()) {
+            (Some(first), Some(last)) => Span::new(first.span.start, last.span.end),
+            _ => Span::default(),
+        };
         Self {
             lines,
-            layout_start: 0,
+            layout_extent,
             suppression_markers,
             directives,
             effective,
@@ -387,14 +352,8 @@ impl LintLineCoverage {
     }
 
     fn first_intersection(&self, span: Span) -> Option<usize> {
-        let start = span.start.max(self.layout_start);
-        if start >= span.end
-            || self
-                .lines
-                .first()
-                .is_none_or(|line| span.end <= line.span.start)
-            || self.lines.last().is_some_and(|line| line.span.end <= start)
-        {
+        let start = span.start.max(self.layout_extent.start);
+        if start >= span.end || start >= self.layout_extent.end {
             return None;
         }
         let first = self.lines.partition_point(|line| line.span.end <= start);
@@ -420,7 +379,7 @@ impl LintLineCoverage {
 
     #[cold]
     fn touches_gap(&self, start: u32, end: u32) -> bool {
-        let start = start.max(self.layout_start);
+        let start = start.max(self.layout_extent.start);
         if start > end {
             return false;
         }
@@ -430,15 +389,14 @@ impl LintLineCoverage {
             .is_some_and(|line| line.span.start <= end)
     }
 
-    fn entry_at(&self, offset: u32) -> Option<LintLine> {
-        if offset < self.layout_start {
+    fn entry_at(&self, offset: u32) -> Option<&LintLine> {
+        if offset >= self.layout_extent.end || offset < self.layout_extent.start {
             return None;
         }
         let first = self.lines.partition_point(|line| line.span.end <= offset);
         self.lines
             .get(first)
             .filter(|line| line.span.start <= offset)
-            .copied()
     }
 
     fn line_at(&self, offset: u32) -> Option<Span> {
@@ -606,12 +564,8 @@ impl Formatter<'_, '_> {
     #[inline]
     pub(super) fn lint_gap_is_covered(&self, start: u32, end: u32) -> bool {
         let lines = &self.lint_lines;
-        start <= end
-            && lines
-                .lines
-                .first()
-                .is_some_and(|line| line.span.start <= end)
-            && lines.lines.last().is_some_and(|line| start < line.span.end)
+        start < lines.layout_extent.end
+            && lines.layout_extent.start <= end
             && lines.touches_gap(start, end)
     }
 
@@ -680,6 +634,16 @@ impl Formatter<'_, '_> {
         body_start: u32,
     ) -> Option<NonZeroU32> {
         let line = self.lint_lines.entry_at(keyword_end.checked_sub(1)?)?;
+        self.covered_control_header_line_end(line, closing_end, body_start)
+    }
+
+    #[cold]
+    fn covered_control_header_line_end(
+        &self,
+        line: &LintLine,
+        closing_end: u32,
+        body_start: u32,
+    ) -> Option<NonZeroU32> {
         if line.kind == LintLineKind::NextLine {
             return NonZeroU32::new(line.span.end);
         }
@@ -776,9 +740,10 @@ impl Formatter<'_, '_> {
             && line.marker.is_some()
             && opening < line.span.end
         {
-            let previous = std::mem::replace(&mut self.lint_lines.layout_start, line.span.end);
+            let end = line.span.end;
+            let previous = std::mem::replace(&mut self.lint_lines.layout_extent.start, end);
             let result = write(self, true);
-            self.lint_lines.layout_start = previous;
+            self.lint_lines.layout_extent.start = previous;
             result
         } else {
             write(self, false)
@@ -880,18 +845,18 @@ impl Formatter<'_, '_> {
     /// A closer can be the first token after a directive. A marker owned by
     /// the last item only constrains that item, even if the closer shares its line.
     pub(super) fn enclosing_lint_close(&self, content: Span, end: u32) -> Option<LineConstraint> {
-        if !self.has_lint_line_directives() || end > content.end {
+        if end > content.end {
             return None;
         }
-        if matches!(
-            self.lint_adjacent_to_token(content.end),
-            Some(LintLineDirective::NextLine)
-        ) && self.source_line_breaks(end, content.end) != 0
+        let line = self.lint_lines.entry_at(content.end)?;
+        if line.kind == LintLineKind::NextLine
+            && self.lint_adjacent_to_token(line, content.end)
+            && self.source_line_breaks(end, content.end) != 0
         {
             return Some(LineConstraint::NewLine(1));
         }
-        let line = self.lint_lines.entry_at(end.checked_sub(1)?)?;
-        if content.end >= line.span.end
+        // Both edges must lie on the closer's covered line.
+        if end <= line.span.start
             || line
                 .marker
                 .is_some_and(|marker| content.start <= marker.end && marker.end <= content.end)
@@ -904,27 +869,29 @@ impl Formatter<'_, '_> {
     /// A comma on a later source line can itself be adjacent to the directive.
     pub(super) fn lint_attaches_to_detached_comma(&self, item_end: u32, position: u32) -> bool {
         item_end < position
-            && self.lint_adjacent_to_token(position).is_some()
+            && self
+                .lint_lines
+                .entry_at(position)
+                .is_some_and(|line| self.lint_adjacent_to_token(line, position))
             && self.source_line_breaks(item_end, position) != 0
     }
 
-    fn lint_adjacent_to_token(&self, position: u32) -> Option<LintLineDirective> {
-        let line = self.lint_lines.entry_at(position)?;
-        let marker = line.marker?;
+    fn lint_adjacent_to_token(&self, line: &LintLine, position: u32) -> bool {
+        let Some(marker) = line.marker else {
+            return false;
+        };
         if line.kind == LintLineKind::NextLine {
             return self
                 .source(Span::new(line.span.start, position))
                 .chars()
-                .all(super::source::is_source_horizontal_whitespace)
-                .then_some(LintLineDirective::NextLine);
+                .all(super::source::is_source_horizontal_whitespace);
         }
-        (position < marker.start
+        position < marker.start
             && self
                 .source(Span::new(position, marker.start))
                 .chars()
                 .skip(1)
-                .all(super::source::is_source_horizontal_whitespace))
-        .then_some(LintLineDirective::SameLine)
+                .all(super::source::is_source_horizontal_whitespace)
     }
 
     pub(super) fn has_suppression_in(&self, span: Span) -> bool {

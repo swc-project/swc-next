@@ -136,7 +136,9 @@ impl<'ast> Iterator for JsxTextChunks<'ast> {
         Some((
             JsxTextChunk::Word {
                 text: word,
-                starts_with_space: jsx_text_starts_with_edge_space(word),
+                // The scan already ruled out opaque spaces in ordinary text.
+                starts_with_space: self.preserves_whitespace
+                    && jsx_text_starts_with_edge_space(word),
                 ends_with_space,
             },
             source,
