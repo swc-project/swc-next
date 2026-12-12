@@ -1709,7 +1709,7 @@ impl<'o> ParameterStarts<'o> {
     const NONE: u32 = u32::MAX - 1;
 
     /// `parameter_ends` holds the scopes of the functions that the tree walk
-    /// found, with the ends of their parameters.
+    /// found, with their `parameters_end` values.
     fn new(order: &'o TreeOrder, scope_count: usize, parameter_ends: &[(ScopeId, u32)]) -> Self {
         let mut starts = Vec::new();
         if !parameter_ends.is_empty() {
@@ -1749,10 +1749,7 @@ impl<'o> ParameterStarts<'o> {
         let cached = self.starts[index];
         if cached != Self::UNCOMPUTED {
             let start = (cached != Self::NONE).then_some(cached);
-            debug_assert_eq!(
-                start,
-                parameters_end(ast, self.order, semantic.scope(scope).node)
-            );
+            debug_assert_eq!(start, parameters_end(ast, semantic, self.order, scope));
             return start;
         }
         let start = parameters_end(ast, semantic, self.order, scope);
