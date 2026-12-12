@@ -350,7 +350,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 tail,
             ));
         };
-        let lint_line_end = self.lint_control_header_line_end(keyword_end, body_start);
+        let lint_line_end = self.lint_control_header_line_end(keyword_end, closing + 1, body_start);
         let (header, leading, leading_mode, inline) = match prefix {
             ConditionPrefix::Canonical => {
                 let split = leading.partition_point(|comment| comment.span.end <= opening);

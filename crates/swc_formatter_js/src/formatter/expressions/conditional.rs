@@ -95,6 +95,7 @@ struct PreparedConditionalTest<'ast> {
 
 struct ConditionalBranch<'ast> {
     operand: ConditionalOperand,
+    inline_operators: bool,
     previous_end: u32,
     operand_indent: OperandIndent,
     position: ExpressionPosition,
@@ -962,6 +963,12 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.format_conditional_tail(&tail, writer)?;
         let options = self.options;
         let consequent_end = consequent.source_end;
+        // If the lint target keeps both operators and the start of the
+        // alternate on one line, neither continuation indent applies.
+        let inline_operators = question.before_operator == LineConstraint::SameLine
+            && self
+                .lint_line_at(test.source_end.saturating_sub(1))
+                .is_some_and(|line| alternate.source_start < line.end);
         let write_branches = |writer: &mut Writer<'ast>| {
             let (question_layout, colon_layout) = groups.unzip();
             if let Some(head) = question_head {
@@ -975,6 +982,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             let colon = self.format_conditional_branch(
                 ConditionalBranch {
                     operand: consequent,
+                    inline_operators,
                     previous_end: test.source_end,
                     operand_indent,
                     position: ExpressionPosition::ConditionalConsequent,
@@ -1001,6 +1009,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             self.format_conditional_branch(
                 ConditionalBranch {
                     operand: alternate,
+                    inline_operators,
                     previous_end: consequent_end,
                     operand_indent,
                     position: ExpressionPosition::ConditionalAlternate,
@@ -1027,7 +1036,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 },
             )
         };
-        if chain.is_jsx() || options.experimental_ternaries {
+        if chain.is_jsx() || options.experimental_ternaries || inline_operators {
             return write_branches(writer);
         }
         match layout {
@@ -1896,6 +1905,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<T, FormatError> {
         let ConditionalBranch {
             operand,
+            inline_operators,
             previous_end,
             operand_indent,
             position,
@@ -2090,7 +2100,7 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             writer.if_break(")");
             return Ok(result);
         }
-        if chain.is_jsx() {
+        if chain.is_jsx() || inline_operators {
             return write(writer);
         }
         match options.indent_style {

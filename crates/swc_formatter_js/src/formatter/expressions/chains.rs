@@ -1468,7 +1468,6 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             head.has_comments = false;
             chain.set_expression_start(start);
         }
-        let context = chain.context;
         let terminal_member = matches!(
             self.ast.expr_data(expression),
             ExprData::MemberExpression(_)
@@ -1478,6 +1477,23 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         if chain.cast_head.is_some() || terminal_member && chain.calls <= 1 {
             return self.format_local_chain(chain, writer);
         }
+        // The head stays on the targeted line. Each later call can move with
+        // its group, even when an earlier callback expands only at print time.
+        if chain.groups > 1 && self.has_lint_line_directives() {
+            let head = chain.head.span(self.ast);
+            return self.with_lint_continuation(head.start + 1, head.end, |formatter, _| {
+                formatter.format_grouped_chain(chain, writer)
+            });
+        }
+        self.format_grouped_chain(chain, writer)
+    }
+
+    fn format_grouped_chain(
+        &mut self,
+        mut chain: PreparedChain<'ast>,
+        writer: &mut Writer<'ast>,
+    ) -> Result<ExpressionOutput<'ast>, FormatError> {
+        let context = chain.context;
         let head_comments = chain
             .prepared_head
             .as_ref()

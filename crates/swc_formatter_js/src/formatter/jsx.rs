@@ -363,7 +363,16 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
     ) -> Result<Fragment<'ast>, FormatError> {
         let (opening, ()) = writer.record_with_value(|writer| {
             writer.group(false, |writer| {
-                self.format_jsx_opening_content(node, writer)
+                if self.has_lint_line_directives() {
+                    let start = node.span(self.ast).start;
+                    self.with_lint_continuation(
+                        start + 1,
+                        node.name(self.ast).span(self.ast).start,
+                        |formatter, _| formatter.format_jsx_opening_content(node, writer),
+                    )
+                } else {
+                    self.format_jsx_opening_content(node, writer)
+                }
             })
         })?;
         Ok(opening)

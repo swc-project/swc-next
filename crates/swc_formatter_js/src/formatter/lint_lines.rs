@@ -581,10 +581,15 @@ impl Formatter<'_, '_> {
             .map(|line| line.span)
     }
 
-    pub(super) fn lint_next_line_covers(&self, offset: u32) -> bool {
+    pub(super) fn lint_next_line_at(&self, offset: u32) -> Option<Span> {
         self.lint_lines
             .entry_at(offset)
-            .is_some_and(|line| line.kind == LintLineKind::NextLine)
+            .filter(|line| line.kind == LintLineKind::NextLine)
+            .map(|line| line.span)
+    }
+
+    pub(super) fn lint_next_line_covers(&self, offset: u32) -> bool {
+        self.lint_next_line_at(offset).is_some()
     }
 
     /// A child on a covered line owns the trailing same-line marker inside it.
@@ -665,21 +670,25 @@ impl Formatter<'_, '_> {
         {
             return None;
         }
-        let line = lines.entry_at(keyword_end.checked_sub(1)?)?;
-        if line.kind == LintLineKind::NextLine {
-            NonZeroU32::new(line.span.end)
-        } else {
-            None
-        }
+        NonZeroU32::new(self.lint_next_line_at(keyword_end.checked_sub(1)?)?.end)
     }
 
     pub(super) fn lint_control_header_line_end(
         &self,
         keyword_end: u32,
+        closing_end: u32,
         body_start: u32,
     ) -> Option<NonZeroU32> {
         let line = self.lint_lines.entry_at(keyword_end.checked_sub(1)?)?;
         if line.kind == LintLineKind::NextLine {
+            return NonZeroU32::new(line.span.end);
+        }
+        // A block marker between `)` and the body is not a line suffix
+        // when the opening brace follows it on the same line.
+        if line.kind == LintLineKind::SameLine
+            && closing_end < line.span.end
+            && self.has_line_directive_in(Span::new(closing_end, body_start.min(line.span.end)))
+        {
             return NonZeroU32::new(line.span.end);
         }
         let marker = line.marker.filter(|marker| body_start < marker.start)?;
