@@ -440,30 +440,36 @@ fn return_chain(ast: &Ast<'_>, statements: &[Stmt]) -> Option<(usize, usize)> {
 }
 
 /// Extracts `expr` from `return void expr;`, or `a, expr` from
-/// `return a, void expr;`.
+/// `return a, void expr;` (including nested parenthesized sequences).
 fn return_void_expr(ast: &mut Ast<'_>, statement: Stmt) -> Option<Expr> {
     let StmtData::ReturnStatement(ret) = ast.stmt_data(statement) else {
         return None;
     };
-    let arg = skip_parentheses(ast, ret.argument(ast)?);
-    if let ExprData::UnaryExpression(unary) = ast.expr_data(arg)
+    strip_trailing_void(ast, ret.argument(ast)?)
+}
+
+fn strip_trailing_void(ast: &mut Ast<'_>, expr: Expr) -> Option<Expr> {
+    let inner = skip_parentheses(ast, expr);
+    if let ExprData::UnaryExpression(unary) = ast.expr_data(inner)
         && unary.operator(ast) == UnaryOperator::Void
     {
         return Some(unary.argument(ast));
     }
-    if let ExprData::SequenceExpression(seq) = ast.expr_data(arg) {
+    if let ExprData::SequenceExpression(seq) = ast.expr_data(inner) {
         let exprs = seq.expressions(ast);
         let last = ast.get_node_in_sub_range(exprs.iter().next_back()?);
-        if let ExprData::UnaryExpression(unary) = ast.expr_data(skip_parentheses(ast, last))
-            && unary.operator(ast) == UnaryOperator::Void
-        {
-            let mut items: Vec<_> = exprs
-                .iter()
-                .map(|id| ast.get_node_in_sub_range(id))
-                .collect();
-            *items.last_mut().unwrap() = unary.argument(ast);
-            return Some(statements::sequence(ast, &items));
+        let stripped_last = strip_trailing_void(ast, last)?;
+        let mut items = Vec::with_capacity(exprs.len());
+        let last_idx = exprs.len() - 1;
+        for (i, id) in exprs.iter().enumerate() {
+            let item = if i == last_idx {
+                stripped_last
+            } else {
+                ast.get_node_in_sub_range(id)
+            };
+            statements::push_expressions(ast, item, &mut items);
         }
+        return Some(statements::sequence(ast, &items));
     }
     None
 }

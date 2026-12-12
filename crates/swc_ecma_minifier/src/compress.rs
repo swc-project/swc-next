@@ -9659,6 +9659,9 @@ mod tests {
         let output = minify_stable("function f(){return x(),void g()}", &no_mangle);
         assert_eq!(output, "function f(){x(),g()}");
 
+        let output = minify_stable("function f(){return a(),(b(),void c())}", &no_mangle);
+        assert_eq!(output, "function f(){a(),b(),c()}");
+
         let output = minify_stable("async function*f(a){if(a)return void g();h()}", &no_mangle);
         assert_eq!(output, "async function*f(a){if(a)return void g();h()}");
     }
