@@ -546,8 +546,9 @@ pub(super) struct Declarations {
     /// branches in them.
     joinable: IdSet<NodeId>,
     /// `if`, `while`, and `for` statements, and conditional and logical
-    /// expressions, whose tests may become constant.
-    pub(super) branches: Vec<NodeId>,
+    /// expressions, whose tests may become constant, paired with their
+    /// pre-order start positions.
+    pub(super) branches: Vec<(NodeId, u32)>,
     /// Calls with `/* #__PURE__ */` annotations whose values expression
     /// statements leave unused. The traversal keeps only their arguments.
     unused_calls: Vec<Expr>,
@@ -1373,7 +1374,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
             self.declarations.loops.push(extent);
         }
         if self.flag(SCAN_BRANCHES) {
-            self.declarations.branches.push(node);
+            self.declarations.branches.push((node, start));
         }
         if let Some(init) = statement.init(self.ast)
             && let ForStatementInitData::VariableDeclaration(declaration) =
@@ -1425,20 +1426,16 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         statement.visit_children_with(self);
         self.top_level_state = saved;
         if need_extent {
-            let node = statement.node_id();
-            let extent = if self.flag(SCAN_BRANCHES) {
-                self.order.finish(node, start)
-            } else {
-                Extent {
+            if self.flag(SCAN_LOOPS) {
+                self.declarations.loops.push(Extent {
                     start,
                     end: self.order.end(),
-                }
-            };
-            if self.flag(SCAN_LOOPS) {
-                self.declarations.loops.push(extent);
+                });
             }
             if self.flag(SCAN_BRANCHES) {
-                self.declarations.branches.push(node);
+                self.declarations
+                    .branches
+                    .push((statement.node_id(), start));
             }
         }
     }
@@ -1486,8 +1483,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         }
         self.top_level_state = saved;
         if self.flag(SCAN_BRANCHES) {
-            self.order.finish(node, start);
-            self.declarations.branches.push(node);
+            self.declarations.branches.push((node, start));
         }
     }
 
@@ -1499,11 +1495,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         };
         expr.visit_children_with(self);
         if self.flag(SCAN_CONDITIONALS) {
-            let node = expr.node_id();
-            if self.flag(SCAN_BRANCHES) {
-                self.order.finish(node, start);
-            }
-            self.declarations.branches.push(node);
+            self.declarations.branches.push((expr.node_id(), start));
         }
     }
 
@@ -1511,9 +1503,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         if self.flag(SCAN_BRANCHES) {
             let start = self.order.tick();
             expr.visit_children_with(self);
-            let node = expr.node_id();
-            self.order.finish(node, start);
-            self.declarations.branches.push(node);
+            self.declarations.branches.push((expr.node_id(), start));
         } else {
             expr.visit_children_with(self);
         }
@@ -3644,12 +3634,8 @@ impl Reduction {
                     || declaration
                         .flags
                         .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-                        && super::parameters_end(
-                            ast,
-                            context.order,
-                            semantic.scope(declaration.scope).node,
-                        )
-                        .is_none_or(|end| context.order.extent(node).start < end)
+                        && super::parameters_end(ast, semantic, context.order, declaration.scope)
+                            .is_none_or(|end| end != 0 && context.order.start(node) < end)
             })
     }
 
@@ -3743,7 +3729,7 @@ impl Reduction {
                 let reference = semantic.reference(read);
                 (reference.resolution() == NameResolution::Resolved(entry.id)
                     && reference.flags.is_read_only()
-                    && context.order.extent(reference.node).start >= declarator.extent.end)
+                    && context.order.start(reference.node) >= declarator.extent.end)
                     .then_some(reference.node)
             };
             // Constants are left to `reduce_vars`, and a local `typeof`
@@ -3779,7 +3765,7 @@ impl Reduction {
                         continue;
                     };
                     let order = context.order;
-                    let pair = if order.extent(read).start < order.extent(second).start {
+                    let pair = if order.start(read) < order.start(second) {
                         (read, second)
                     } else {
                         (second, read)
@@ -3873,7 +3859,7 @@ impl Reduction {
                 if reference.flags.is_read_only() {
                     if sole_read.is_some()
                         || declarations.noinline.contains(reference.node)
-                        || context.order.extent(reference.node).start < declarator.extent.end
+                        || context.order.start(reference.node) < declarator.extent.end
                     {
                         ok = false;
                         break;
@@ -4146,7 +4132,7 @@ impl Reduction {
             }
             for &id in uses {
                 let reference = semantic.reference(id);
-                if context.order.extent(reference.node).start < initialized
+                if context.order.start(reference.node) < initialized
                     || in_nested_code(semantic, reference.scope, declaration.scope)
                 {
                     continue;
@@ -4204,8 +4190,8 @@ impl Reduction {
             !declaration
                 .flags
                 .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-                || parameters_end(ast, context.order, semantic.scope(declaration.scope).node)
-                    .is_some_and(|end| context.order.extent(node).start >= end)
+                || parameters_end(ast, semantic, context.order, declaration.scope)
+                    .is_some_and(|end| end == 0 || context.order.start(node) >= end)
         })
     }
 
@@ -4863,7 +4849,7 @@ impl Reduction {
             };
         if fresh {
             let mut pending = Vec::new();
-            for &node in &declarations.branches {
+            for &(node, _) in &declarations.branches {
                 match self.branch::<true>(
                     ast,
                     context,
@@ -4894,14 +4880,13 @@ impl Reduction {
             for &node in &self.pending_branches {
                 existing.insert(node);
             }
-            let order = context.order;
             let mut pending = Vec::new();
-            for &node in &declarations.branches {
+            for &(node, branch_start) in &declarations.branches {
                 if !existing.contains(node)
                     && (self.branches_set.contains(node)
                         || !recheck_extents
                             .iter()
-                            .any(|extent| extent.contains(order.extent(node))))
+                            .any(|extent| extent.contains_start(branch_start)))
                 {
                     continue;
                 }
@@ -6517,7 +6502,7 @@ pub(super) fn reads_follow(
         {
             return false;
         }
-        let mut position = order.extent(reference.node).start;
+        let mut position = order.start(reference.node);
         let mut current = reference.scope;
         // Following more uses than there are functions means that the
         // functions contain each other's uses, so none of them runs.
@@ -6534,7 +6519,7 @@ pub(super) fn reads_follow(
             {
                 moves -= 1;
                 let target = semantic.reference(target);
-                position = order.extent(target.node).start;
+                position = order.start(target.node);
                 current = target.scope;
                 continue;
             }

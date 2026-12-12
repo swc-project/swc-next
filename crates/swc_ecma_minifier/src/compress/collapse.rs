@@ -451,13 +451,24 @@ impl Builder {
                     if own_arguments.contains(semantic.scope(scope).node) {
                         continue;
                     }
-                    for &id in semantic.uses(entry.symbol) {
-                        let reference = semantic.reference(id);
-                        if reference.resolution() == NameResolution::Resolved(entry.symbol)
-                            && reference.flags.is_read_only()
-                            && (start == 0 || order.extent(reference.node).start >= start)
-                        {
-                            collapse.stable.insert(reference.node);
+                    if start == 0 {
+                        for &id in semantic.uses(entry.symbol) {
+                            let reference = semantic.reference(id);
+                            if reference.resolution() == NameResolution::Resolved(entry.symbol)
+                                && reference.flags.is_read_only()
+                            {
+                                collapse.stable.insert(reference.node);
+                            }
+                        }
+                    } else {
+                        for &id in semantic.uses(entry.symbol) {
+                            let reference = semantic.reference(id);
+                            if reference.resolution() == NameResolution::Resolved(entry.symbol)
+                                && reference.flags.is_read_only()
+                                && order.start(reference.node) >= start
+                            {
+                                collapse.stable.insert(reference.node);
+                            }
                         }
                     }
                 }
