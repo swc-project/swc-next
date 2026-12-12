@@ -296,9 +296,8 @@ impl Compressor {
         match method {
             "isNaN" => self.fold_number_predicate(ast, span, arguments, f64::is_nan),
             "isFinite" => self.fold_number_predicate(ast, span, arguments, f64::is_finite),
-            "isInteger" => self.fold_number_predicate(ast, span, arguments, |n| {
-                n.is_finite() && n.fract() == 0.0
-            }),
+            "isInteger" => self
+                .fold_number_predicate(ast, span, arguments, |n| n.is_finite() && n.fract() == 0.0),
             "isSafeInteger" => self.fold_number_predicate(ast, span, arguments, |n| {
                 n.is_finite() && n.fract() == 0.0 && n.abs() <= MAX_SAFE_INTEGER
             }),
@@ -561,8 +560,7 @@ impl Compressor {
         let Some(first_id) = iter.next() else {
             return self.value_expr(ast, span, Value::Number(f64::NAN));
         };
-        let ArgumentData::Expr(first_expr) =
-            ast.argument_data(ast.get_node_in_sub_range(first_id))
+        let ArgumentData::Expr(first_expr) = ast.argument_data(ast.get_node_in_sub_range(first_id))
         else {
             return None;
         };
@@ -597,8 +595,7 @@ impl Compressor {
         let Some(first_id) = arguments.iter().next() else {
             return self.value_expr(ast, span, Value::Number(f64::NAN));
         };
-        let ArgumentData::Expr(first_expr) =
-            ast.argument_data(ast.get_node_in_sub_range(first_id))
+        let ArgumentData::Expr(first_expr) = ast.argument_data(ast.get_node_in_sub_range(first_id))
         else {
             return None;
         };
@@ -1896,68 +1893,155 @@ mod tests {
             ..CompressOptions::default()
         };
 
-        assert_eq!(minify("function f(){return isNaN()}"), "function f(){return!0}");
+        assert_eq!(
+            minify("function f(){return isNaN()}"),
+            "function f(){return!0}"
+        );
 
-        assert_eq!(minify("function f(){return isNaN('abc')}"), "function f(){return!0}");
+        assert_eq!(
+            minify("function f(){return isNaN('abc')}"),
+            "function f(){return!0}"
+        );
 
-        assert_eq!(minify("function f(){return isNaN('42')}"), "function f(){return!1}");
+        assert_eq!(
+            minify("function f(){return isNaN('42')}"),
+            "function f(){return!1}"
+        );
 
-        assert_eq!(minify("function f(){return isNaN(1n)}"), "function f(){return isNaN(1n)}");
+        assert_eq!(
+            minify("function f(){return isNaN(1n)}"),
+            "function f(){return isNaN(1n)}"
+        );
 
-        assert_eq!(minify("function f(){return isFinite()}"), "function f(){return!1}");
+        assert_eq!(
+            minify("function f(){return isFinite()}"),
+            "function f(){return!1}"
+        );
 
-        assert_eq!(minify("function f(){return isFinite('1e5')}"), "function f(){return!0}");
+        assert_eq!(
+            minify("function f(){return isFinite('1e5')}"),
+            "function f(){return!0}"
+        );
 
-        assert_eq!(minify("function f(){return isFinite(1/0)}"), "function f(){return!1}");
+        assert_eq!(
+            minify("function f(){return isFinite(1/0)}"),
+            "function f(){return!1}"
+        );
 
-        assert_eq!(minify("function f(){return parseInt('42px')}"), "function f(){return 42}");
+        assert_eq!(
+            minify("function f(){return parseInt('42px')}"),
+            "function f(){return 42}"
+        );
 
-        assert_eq!(minify("function f(){return parseInt('0x10')}"), "function f(){return 16}");
+        assert_eq!(
+            minify("function f(){return parseInt('0x10')}"),
+            "function f(){return 16}"
+        );
 
-        assert_eq!(minify("function f(){return parseInt('0x10',10)}"), "function f(){return 0}");
+        assert_eq!(
+            minify("function f(){return parseInt('0x10',10)}"),
+            "function f(){return 0}"
+        );
 
-        assert_eq!(minify("function f(){return parseInt('0x10',16)}"), "function f(){return 16}");
+        assert_eq!(
+            minify("function f(){return parseInt('0x10',16)}"),
+            "function f(){return 16}"
+        );
 
-        assert_eq!(minify("function f(){return parseInt('010')}"), "function f(){return 10}");
+        assert_eq!(
+            minify("function f(){return parseInt('010')}"),
+            "function f(){return 10}"
+        );
 
-        assert_eq!(minify("function f(){return parseInt('-0')}"), "function f(){return-0}");
+        assert_eq!(
+            minify("function f(){return parseInt('-0')}"),
+            "function f(){return-0}"
+        );
 
-        assert_eq!(minify("function f(){return parseInt('10',1)}"), "function f(){return 0/0}");
+        assert_eq!(
+            minify("function f(){return parseInt('10',1)}"),
+            "function f(){return 0/0}"
+        );
 
-        assert_eq!(minify("function f(){return parseInt('10',37)}"), "function f(){return 0/0}");
+        assert_eq!(
+            minify("function f(){return parseInt('10',37)}"),
+            "function f(){return 0/0}"
+        );
 
-        assert_eq!(minify("function f(){return parseInt(1e21)}"), "function f(){return 1}");
+        assert_eq!(
+            minify("function f(){return parseInt(1e21)}"),
+            "function f(){return 1}"
+        );
 
         assert_eq!(
             minify("function f(){return parseInt('99999999999999999999')}"),
             "function f(){return parseInt(\"99999999999999999999\")}"
         );
 
-        assert_eq!(minify("function f(){return parseFloat(' 3.14px')}"), "function f(){return 3.14}");
+        assert_eq!(
+            minify("function f(){return parseFloat(' 3.14px')}"),
+            "function f(){return 3.14}"
+        );
 
-        assert_eq!(minify("function f(){return parseFloat('0x10')}"), "function f(){return 0}");
+        assert_eq!(
+            minify("function f(){return parseFloat('0x10')}"),
+            "function f(){return 0}"
+        );
 
-        assert_eq!(minify("function f(){return parseFloat('1e')}"), "function f(){return 1}");
+        assert_eq!(
+            minify("function f(){return parseFloat('1e')}"),
+            "function f(){return 1}"
+        );
 
-        assert_eq!(minify("function f(){return parseFloat('.5e2')}"), "function f(){return 50}");
+        assert_eq!(
+            minify("function f(){return parseFloat('.5e2')}"),
+            "function f(){return 50}"
+        );
 
-        assert_eq!(minify("function f(){return parseFloat('-Infinity!')}"), "function f(){return-1/0}");
+        assert_eq!(
+            minify("function f(){return parseFloat('-Infinity!')}"),
+            "function f(){return-1/0}"
+        );
 
-        assert_eq!(minify("function f(){return parseFloat('.')}"), "function f(){return 0/0}");
+        assert_eq!(
+            minify("function f(){return parseFloat('.')}"),
+            "function f(){return 0/0}"
+        );
 
-        assert_eq!(minify("function f(){return Number.isNaN(0/0)}"), "function f(){return!0}");
+        assert_eq!(
+            minify("function f(){return Number.isNaN(0/0)}"),
+            "function f(){return!0}"
+        );
 
-        assert_eq!(minify("function f(){return Number.isNaN('NaN')}"), "function f(){return!1}");
+        assert_eq!(
+            minify("function f(){return Number.isNaN('NaN')}"),
+            "function f(){return!1}"
+        );
 
-        assert_eq!(minify("function f(){return Number.isNaN(1n)}"), "function f(){return!1}");
+        assert_eq!(
+            minify("function f(){return Number.isNaN(1n)}"),
+            "function f(){return!1}"
+        );
 
-        assert_eq!(minify("function f(){return Number.isFinite(42)}"), "function f(){return!0}");
+        assert_eq!(
+            minify("function f(){return Number.isFinite(42)}"),
+            "function f(){return!0}"
+        );
 
-        assert_eq!(minify("function f(){return Number.isFinite('42')}"), "function f(){return!1}");
+        assert_eq!(
+            minify("function f(){return Number.isFinite('42')}"),
+            "function f(){return!1}"
+        );
 
-        assert_eq!(minify("function f(){return Number.isInteger(4.0)}"), "function f(){return!0}");
+        assert_eq!(
+            minify("function f(){return Number.isInteger(4.0)}"),
+            "function f(){return!0}"
+        );
 
-        assert_eq!(minify("function f(){return Number.isInteger(4.5)}"), "function f(){return!1}");
+        assert_eq!(
+            minify("function f(){return Number.isInteger(4.5)}"),
+            "function f(){return!1}"
+        );
 
         assert_eq!(
             minify("function f(){return Number.isSafeInteger(9007199254740991)}"),
@@ -1969,12 +2053,22 @@ mod tests {
             "function f(){return!1}"
         );
 
-        assert_eq!(minify("function f(){return Number.parseInt('ff',16)}"), "function f(){return 255}");
-
-        assert_eq!(minify("function f(){return Number.parseFloat('-0.5')}"), "function f(){return-.5}");
+        assert_eq!(
+            minify("function f(){return Number.parseInt('ff',16)}"),
+            "function f(){return 255}"
+        );
 
         assert_eq!(
-            minify_with("function f(){return Number.isNaN(0/0)}", SourceType::Module, es5),
+            minify("function f(){return Number.parseFloat('-0.5')}"),
+            "function f(){return-.5}"
+        );
+
+        assert_eq!(
+            minify_with(
+                "function f(){return Number.isNaN(0/0)}",
+                SourceType::Module,
+                es5
+            ),
             "function f(){return Number.isNaN(0/0)}"
         );
 
