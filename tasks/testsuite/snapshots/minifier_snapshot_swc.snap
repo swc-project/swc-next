@@ -1,6 +1,6 @@
 minifier_snapshot * swc
 ========================
-Positive Passed: 170/864 (19.68%)
+Positive Passed: 172/864 (19.91%)
 Negative Passed: 97/104 (93.27%)
 Panicked: 0/968 (0.00%)
 Skipped: 57/968 (5.89%)
@@ -316,7 +316,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8718/5/input.
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8718/6/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8737/2/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8737/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8806/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8813/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8826/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/issues/8841/input.js - output differs from reference output
@@ -638,7 +637,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/pass-1/9/2/input.js - output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/pass-1/compute/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/pass-1/issue-6123/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/pass-1/issue-6405/1/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/pass-1/issue-6788/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/pass-1/issues/6407/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/pass-1/joda/1/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/pass-1/joda/2/input.js - output differs from reference output
