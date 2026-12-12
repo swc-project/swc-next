@@ -16,258 +16,344 @@
 //! }
 //! ```
 
-use swc_next_ecma_ast::{Ast, ExprData, SymbolId, VariableKind};
-use swc_next_ecma_semantic::{NameResolution, ReferenceId, Symbol, SymbolFlags};
+use rustc_hash::FxHashSet;
+use swc_next_ecma_ast::{Ast, ExprData, NodeId, SymbolId, VariableKind};
+use swc_next_ecma_semantic::{NameResolution, Reference, SymbolFlags};
 
-use super::{Context, Declarations, Reduction, collect_callable, in_nested_code};
-use crate::{
-    compress::{inline::folded, value::Value},
-    id_set::IdSet,
-};
+#[cfg(debug_assertions)]
+use super::in_nested_code;
+use super::{Context, Declarations, Reduction, collect_callable};
+use crate::compress::{inline::folded, value::Value};
 
 impl Reduction {
-    /// Records `symbol` if it is a binding that `collapse_vars` can remove: a
-    /// local variable declared once by a declaration statement, with an
-    /// initializer that is not a primitive constant, and with one use
-    /// outside removed code that is a read after the declarator, outside
-    /// functions and classes. The traversal moves the initializer only into
-    /// a read in the following code of the same statement list.
-    pub(in crate::compress) fn collect_collapse_read(
+    /// Collects `collapse_vars` read targets (1–2 live reads of initialized
+    /// local declarators) and, when `collect_single_writes` is set,
+    /// uninitialized single-read local `var`/`let` bindings with plain
+    /// assignments, in a single pass over `declarations.declarator_list`.
+    ///
+    /// Every single-declaration variable declarator is stored in
+    /// `declarator_list`; symbols spilled to `overflow_declarators` have
+    /// multiple declarations and are never eligible.
+    pub(in crate::compress) fn collect_collapse_candidates(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
-        symbol: SymbolId,
-        info: Symbol,
+        node_count: usize,
+        collect_single_writes: bool,
     ) {
+        if declarations.declarator_list.is_empty() {
+            return;
+        }
         let semantic = context.semantic;
         // Only the conditionals rewrite removes a repeated read.
         let max_uses = if context.options.conditionals { 2 } else { 1 };
-        // Most symbols have no use or more than one.
-        let uses = semantic.uses(symbol).len();
-        if uses == 0
-            || uses > max_uses && self.removed_count == 0
-            || !info.flags.intersects(
-                SymbolFlags::FUNCTION_SCOPED_VAR
-                    | SymbolFlags::BLOCK_SCOPED_VAR
-                    | SymbolFlags::CONST_VAR,
-            )
-            || !context.in_function.contains(symbol)
-            || self.removed_symbols.contains(symbol)
-            || self.inlined_symbols.contains(symbol)
-        {
-            return;
-        }
-        let mut uses = self.live_uses(semantic, symbol);
-        let (Some(read), second, None) = (uses.next(), uses.next(), uses.next()) else {
-            return;
-        };
-        drop(uses);
-        if second.is_some() && max_uses < 2 {
-            return;
-        }
-        // `arguments` can also name the arguments object, and a value
-        // in place of `__proto__` in `{ __proto__ }` sets the prototype.
-        if matches!(
-            ast.get_wtf8(info.name).as_bytes(),
-            b"arguments" | b"__proto__"
-        ) {
-            return;
-        }
-        let mut iter = semantic.declarations(symbol);
-        let (Some(declaration), None) = (iter.next(), iter.next()) else {
-            return;
-        };
-        let Some(declarator) = declarations.statement(symbol, declaration.node) else {
-            return;
-        };
-        let Some(init) = declarator.init else {
-            return;
-        };
-        for read in std::iter::once(read).chain(second) {
-            let reference = semantic.reference(read);
-            if in_nested_code(semantic, reference.scope, declaration.scope) {
-                self.nested_collapse_reads.insert(reference.node);
+        let check_single_writes = collect_single_writes && !declarations.writes.is_empty();
+        if declarations.declarator_list.len() >= 64 {
+            let est = declarations.declarator_list.len() / 4;
+            self.collapse_reads.reserve(est);
+            if max_uses == 2 {
+                self.collapse_pairs.reserve(est);
             }
         }
-        // A function that moves to its use leaves its declarator, and a
-        // binding that keeps a function from moving stays.
-        if self.moved.declarators.contains(declaration.node)
-            || self.moved.blockers.contains(declaration.node)
-        {
-            return;
-        }
-        let kind = match declarator.kind {
-            VariableKind::Var => true,
-            VariableKind::Let | VariableKind::Const => {
-                !declarations.blocks_function(ast, info.name)
+        let mut nested_grown = false;
+        let mut srw_candidates: Vec<(SymbolId, NodeId, NodeId, usize, usize)> = Vec::new();
+        let mut srw_write_nodes: Vec<NodeId> = Vec::new();
+        let mut needed_writes: FxHashSet<NodeId> = FxHashSet::default();
+        let mut writes_scratch: Vec<NodeId> = Vec::new();
+
+        for &(symbol, binding, declarator) in &declarations.declarator_list {
+            if declarator.in_loop_head
+                || !context.in_function.contains(symbol)
+                || self.removed_symbols.contains(symbol)
+                || self.inlined_symbols.contains(symbol)
+            {
+                continue;
             }
-            _ => false,
-        };
-        // A read in a function or a class is not a target. Such a
-        // declarator stays and stops the earlier values that can call
-        // the function, which would see the binding initialized.
-        let nested = |read: ReferenceId| {
-            in_nested_code(semantic, semantic.reference(read).scope, declaration.scope)
-        };
-        if nested(read) || second.is_some_and(nested) {
-            return;
-        }
-        let movable = |read: ReferenceId| {
-            let reference = semantic.reference(read);
-            (reference.resolution() == NameResolution::Resolved(symbol)
-                && reference.flags.is_read_only()
-                && context.order.start(reference.node) >= declarator.extent.end)
-                .then_some(reference.node)
-        };
-        // Constants are left to `reduce_vars`, and a local `typeof`
-        // comparison may still name a binding with a primitive value.
-        if !kind || Value::of(ast, init).is_some() {
-            return;
-        }
-        let Some(read) = movable(read) else {
-            return;
-        };
-        // A function stays out of a call annotated with
-        // `/*@__NOINLINE__*/`, as it does for `reduce_funcs`.
-        if (declarations.noinline.contains(read)
-            || second.is_some_and(|second| {
-                declarations
-                    .noinline
-                    .contains(semantic.reference(second).node)
-            }))
-            && matches!(
-                ast.expr_data(folded(ast, context, init)),
-                ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
-            )
-        {
-            return;
-        }
-        match second {
-            None => {
-                self.collapse_reads.insert(declaration.node, read);
-                collect_callable(ast, init, &mut self.collapse_functions);
-            }
-            Some(second) => {
-                let Some(second) = movable(second) else {
-                    return;
+            let live_count = match self.live_uses.get(symbol.index()) {
+                Some(&live) => live as usize,
+                None => semantic.uses(symbol).len(),
+            };
+            if let Some(init) = declarator.init {
+                if live_count == 0 || live_count > max_uses {
+                    continue;
+                }
+                let info = semantic.symbol(symbol);
+                if !info.flags.intersects(
+                    SymbolFlags::FUNCTION_SCOPED_VAR
+                        | SymbolFlags::BLOCK_SCOPED_VAR
+                        | SymbolFlags::CONST_VAR,
+                ) || (info.name.len() == 9
+                    && matches!(
+                        ast.get_wtf8(info.name).as_bytes(),
+                        b"arguments" | b"__proto__"
+                    ))
+                {
+                    continue;
+                }
+                let mut iter = semantic.declarations(symbol);
+                if iter.len() != 1 {
+                    continue;
+                }
+                let declaration = iter.next().unwrap();
+                debug_assert_eq!(declaration.node, binding);
+                let raw_uses = semantic.uses(symbol);
+                let (read, second) = if raw_uses.len() == live_count {
+                    (raw_uses[0], raw_uses.get(1).copied())
+                } else {
+                    let mut uses = self.live_uses(semantic, symbol);
+                    let Some(first) = uses.next() else {
+                        continue;
+                    };
+                    (first, uses.next())
+                };
+                let decl_boundary = context.scopes.enclosing_boundary(declaration.scope);
+                let is_nested = |reference: Reference| {
+                    let nested = reference.scope != declaration.scope
+                        && context.scopes.enclosing_boundary(reference.scope) != decl_boundary;
+                    #[cfg(debug_assertions)]
+                    debug_assert_eq!(
+                        nested,
+                        in_nested_code(semantic, reference.scope, declaration.scope)
+                    );
+                    nested
+                };
+                let ref1 = semantic.reference(read);
+                let nested1 = is_nested(ref1);
+                if nested1 {
+                    if !nested_grown {
+                        self.nested_collapse_reads.grow_to(node_count);
+                        nested_grown = true;
+                    }
+                    self.nested_collapse_reads.insert(ref1.node);
+                }
+                let ref2 = second.map(|id| semantic.reference(id));
+                let nested2 = ref2.is_some_and(is_nested);
+                if nested2 {
+                    if !nested_grown {
+                        self.nested_collapse_reads.grow_to(node_count);
+                        nested_grown = true;
+                    }
+                    self.nested_collapse_reads.insert(ref2.unwrap().node);
+                }
+                // A read in a function or a class is not a target. Such a
+                // declarator stays and stops the earlier values that can call
+                // the function, which would see the binding initialized.
+                if nested1 || nested2 {
+                    continue;
+                }
+                if ref1.resolution() != NameResolution::Resolved(symbol)
+                    || !ref1.flags.is_read_only()
+                {
+                    continue;
+                }
+                if let Some(ref2) = ref2
+                    && (ref2.resolution() != NameResolution::Resolved(symbol)
+                        || !ref2.flags.is_read_only())
+                {
+                    continue;
+                }
+                // A function that moves to its use leaves its declarator, and a
+                // binding that keeps a function from moving stays.
+                if self.moved.declarators.contains(declaration.node)
+                    || self.moved.blockers.contains(declaration.node)
+                {
+                    continue;
+                }
+                let kind = match declarator.kind {
+                    VariableKind::Var => true,
+                    VariableKind::Let | VariableKind::Const => {
+                        !declarations.blocks_function(ast, info.name)
+                    }
+                    _ => false,
+                };
+                if !kind {
+                    continue;
+                }
+                // Dispatch once on `init` to reject constant initializers
+                // (left to `reduce_vars`) and avoid a second AST read in
+                // `collect_callable` for common non-callable expressions.
+                let may_be_callable = match ast.expr_data(init) {
+                    ExprData::StringLiteral(_)
+                    | ExprData::NumericLiteral(_)
+                    | ExprData::BigIntLiteral(_)
+                    | ExprData::BooleanLiteral(_)
+                    | ExprData::NullLiteral(_) => continue,
+                    ExprData::UnaryExpression(_)
+                    | ExprData::BinaryExpression(_)
+                    | ExprData::TemplateLiteral(_) => {
+                        if Value::of(ast, init).is_some() {
+                            continue;
+                        }
+                        false
+                    }
+                    ExprData::ParenthesizedExpression(_) => {
+                        if Value::of(ast, init).is_some() {
+                            continue;
+                        }
+                        true
+                    }
+                    ExprData::Function(_)
+                    | ExprData::ArrowFunctionExpression(_)
+                    | ExprData::ConditionalExpression(_)
+                    | ExprData::LogicalExpression(_)
+                    | ExprData::SequenceExpression(_)
+                    | ExprData::AssignmentExpression(_)
+                    | ExprData::ChainExpression(_) => true,
+                    _ => false,
                 };
                 let order = context.order;
-                let pair = if order.start(read) < order.start(second) {
-                    (read, second)
-                } else {
-                    (second, read)
-                };
-                self.collapse_pairs.insert(declaration.node, pair);
-                collect_callable(ast, init, &mut self.collapse_functions);
-            }
-        }
-    }
-
-    /// Collects uninitialized local `var` and `let` bindings declared once in
-    /// a statement whose live uses are one read and one or more plain
-    /// assignments in the same function. When conditional hoisting merges all
-    /// writes into one, `collapse_vars` can drop both the assignment target
-    /// and the declarator together.
-    pub(in crate::compress) fn collect_single_read_writes(
-        &mut self,
-        ast: &Ast<'_>,
-        context: &Context<'_, '_>,
-        declarations: &Declarations,
-    ) {
-        if declarations.writes.is_empty() {
-            return;
-        }
-        let semantic = context.semantic;
-        let mut candidates = IdSet::default();
-        let mut plain_writes = IdSet::default();
-        for &(node, _) in &declarations.writes {
-            let Some(id) = semantic.reference_of(node) else {
-                continue;
-            };
-            if self.is_removed(id) {
-                continue;
-            }
-            let reference = semantic.reference(id);
-            if reference.flags.is_write()
-                && !reference.flags.is_read()
-                && let NameResolution::Resolved(symbol) = reference.resolution()
-                && context.in_function.contains(symbol)
-                && !self.removed_symbols.contains(symbol)
-                && !self.inlined_symbols.contains(symbol)
-            {
-                candidates.insert(symbol);
-                plain_writes.insert(node);
-            }
-        }
-        let mut writes = Vec::new();
-        for symbol in candidates.iter() {
-            let info = semantic.symbol(symbol);
-            if !info
-                .flags
-                .intersects(SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::BLOCK_SCOPED_VAR)
-                || info.flags.contains(SymbolFlags::CONST_VAR)
-                || matches!(
-                    ast.get_wtf8(info.name).as_bytes(),
-                    b"arguments" | b"__proto__"
-                )
-            {
-                continue;
-            }
-            let mut iter = semantic.declarations(symbol);
-            let (Some(declaration), None) = (iter.next(), iter.next()) else {
-                continue;
-            };
-            let Some(declarator) = declarations.statement(symbol, declaration.node) else {
-                continue;
-            };
-            if declarator.init.is_some()
-                || self.moved.declarators.contains(declaration.node)
-                || self.moved.blockers.contains(declaration.node)
-            {
-                continue;
-            }
-            match declarator.kind {
-                VariableKind::Var => {}
-                VariableKind::Let if !declarations.blocks_function(ast, info.name) => {}
-                _ => continue,
-            }
-            writes.clear();
-            let mut sole_read = None;
-            let mut ok = true;
-            for id in self.live_uses(semantic, symbol) {
-                let reference = semantic.reference(id);
-                if reference.resolution() != NameResolution::Resolved(symbol)
-                    || in_nested_code(semantic, reference.scope, declaration.scope)
-                {
-                    ok = false;
-                    break;
+                let read_node = ref1.node;
+                let read_start = order.start(read_node);
+                if read_start < declarator.extent.end {
+                    continue;
                 }
-                if reference.flags.is_read_only() {
-                    if sole_read.is_some()
-                        || declarations.noinline.contains(reference.node)
-                        || context.order.start(reference.node) < declarator.extent.end
-                    {
+                let second_info = match ref2 {
+                    None => None,
+                    Some(ref2) => {
+                        let node = ref2.node;
+                        let start = order.start(node);
+                        if start < declarator.extent.end {
+                            continue;
+                        }
+                        Some((node, start))
+                    }
+                };
+                // A function stays out of a call annotated with
+                // `/*@__NOINLINE__*/`, as it does for `reduce_funcs`.
+                if (declarations.noinline.contains(read_node)
+                    || second_info.is_some_and(|(node, _)| declarations.noinline.contains(node)))
+                    && matches!(
+                        ast.expr_data(folded(ast, context, init)),
+                        ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
+                    )
+                {
+                    continue;
+                }
+                match second_info {
+                    None => {
+                        self.collapse_reads.insert(declaration.node, read_node);
+                    }
+                    Some((second_node, second_start)) => {
+                        let pair = if read_start < second_start {
+                            (read_node, second_node)
+                        } else {
+                            (second_node, read_node)
+                        };
+                        self.collapse_pairs.insert(declaration.node, pair);
+                    }
+                }
+                if may_be_callable {
+                    collect_callable(ast, init, &mut self.collapse_functions);
+                }
+            } else if check_single_writes {
+                if live_count < 2
+                    || !matches!(declarator.kind, VariableKind::Var | VariableKind::Let)
+                {
+                    continue;
+                }
+                let info = semantic.symbol(symbol);
+                if !info
+                    .flags
+                    .intersects(SymbolFlags::FUNCTION_SCOPED_VAR | SymbolFlags::BLOCK_SCOPED_VAR)
+                    || info.flags.contains(SymbolFlags::CONST_VAR)
+                    || (info.name.len() == 9
+                        && matches!(
+                            ast.get_wtf8(info.name).as_bytes(),
+                            b"arguments" | b"__proto__"
+                        ))
+                {
+                    continue;
+                }
+                let mut iter = semantic.declarations(symbol);
+                if iter.len() != 1 {
+                    continue;
+                }
+                let declaration = iter.next().unwrap();
+                debug_assert_eq!(declaration.node, binding);
+                if self.moved.declarators.contains(declaration.node)
+                    || self.moved.blockers.contains(declaration.node)
+                {
+                    continue;
+                }
+                if declarator.kind == VariableKind::Let
+                    && declarations.blocks_function(ast, info.name)
+                {
+                    continue;
+                }
+                let decl_boundary = context.scopes.enclosing_boundary(declaration.scope);
+                writes_scratch.clear();
+                let mut sole_read = None;
+                let mut ok = true;
+                let raw_uses = semantic.uses(symbol);
+                let check_removed = raw_uses.len() != live_count;
+                for &id in raw_uses {
+                    if check_removed && self.is_removed(id) {
+                        continue;
+                    }
+                    let reference = semantic.reference(id);
+                    let nested = reference.scope != declaration.scope
+                        && context.scopes.enclosing_boundary(reference.scope) != decl_boundary;
+                    #[cfg(debug_assertions)]
+                    debug_assert_eq!(
+                        nested,
+                        in_nested_code(semantic, reference.scope, declaration.scope)
+                    );
+                    if reference.resolution() != NameResolution::Resolved(symbol) || nested {
                         ok = false;
                         break;
                     }
-                    sole_read = Some(reference.node);
-                } else if reference.flags.is_write()
-                    && !reference.flags.is_read()
-                    && plain_writes.contains(reference.node)
+                    if reference.flags.is_read_only() {
+                        if sole_read.is_some()
+                            || declarations.noinline.contains(reference.node)
+                            || context.order.start(reference.node) < declarator.extent.end
+                        {
+                            ok = false;
+                            break;
+                        }
+                        sole_read = Some(reference.node);
+                    } else if reference.flags.is_write() && !reference.flags.is_read() {
+                        writes_scratch.push(reference.node);
+                    } else {
+                        ok = false;
+                        break;
+                    }
+                }
+                if ok
+                    && let Some(read) = sole_read
+                    && !writes_scratch.is_empty()
                 {
-                    writes.push(reference.node);
-                } else {
-                    ok = false;
+                    let start = srw_write_nodes.len();
+                    srw_write_nodes.extend_from_slice(&writes_scratch);
+                    for &node in &writes_scratch {
+                        needed_writes.insert(node);
+                    }
+                    srw_candidates.push((
+                        symbol,
+                        declarator.node.node_id(),
+                        read,
+                        start,
+                        srw_write_nodes.len(),
+                    ));
+                }
+            }
+        }
+
+        if !srw_candidates.is_empty() {
+            // Confirm that each candidate's write-only references are plain
+            // assignments (`a = expr`, not destructuring or for-in/of targets).
+            for &(node, _) in &declarations.writes {
+                if needed_writes.remove(&node) && needed_writes.is_empty() {
                     break;
                 }
             }
-            if ok
-                && let Some(read) = sole_read
-                && !writes.is_empty()
-            {
-                self.single_writes
-                    .insert(symbol, declarator.node.node_id(), read, &writes);
+            for (symbol, declarator, read, start, end) in srw_candidates {
+                let writes = &srw_write_nodes[start..end];
+                if needed_writes.is_empty()
+                    || writes.iter().all(|node| !needed_writes.contains(node))
+                {
+                    self.single_writes.insert(symbol, declarator, read, writes);
+                }
             }
         }
     }
