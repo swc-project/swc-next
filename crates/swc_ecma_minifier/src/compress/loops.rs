@@ -259,11 +259,7 @@ fn trailing_break_to_do(ast: &mut Ast<'_>, statement: ForStatement) -> Option<St
     if count < 2 {
         return None;
     }
-    let mut statements: Vec<Stmt> = list
-        .iter()
-        .map(|id| ast.get_node_in_sub_range(id))
-        .collect();
-    let last = statements.pop()?;
+    let last = list.get_node(ast, count - 1)?;
     let StmtData::IfStatement(branch) = ast.stmt_data(last) else {
         return None;
     };
@@ -276,14 +272,20 @@ fn trailing_break_to_do(ast: &mut Ast<'_>, statement: ForStatement) -> Option<St
     {
         return None;
     }
-    if statements
+    if list
         .iter()
-        .any(|statement| jumps_out(ast, *statement, false))
+        .take(count - 1)
+        .any(|id| jumps_out(ast, ast.get_node_in_sub_range(id), false))
     {
         return None;
     }
     let test = negate(ast, test, true);
-    let list = ast.add_sub_range(statements.iter().copied());
+    let statements: Vec<Stmt> = list
+        .iter()
+        .take(count - 1)
+        .map(|id| ast.get_node_in_sub_range(id))
+        .collect();
+    let list = ast.add_sub_range(statements);
     block.set_body(ast, list);
     let span = statement.span(ast);
     Some(ast.stmt_do_while_statement(span, Stmt::BlockStatement(block), test))

@@ -3246,6 +3246,9 @@ impl Compressor {
         list: SubRange<Stmt>,
         scope_list: bool,
     ) -> Option<SubRange<Stmt>> {
+        if list.is_empty() {
+            return None;
+        }
         let hoist_functions = scope_list && self.options.hoist_funs;
         let mut collapsed = self.collapse(ast, list, scope_list);
         let mut result = None;
@@ -3409,11 +3412,14 @@ impl Compressor {
     /// declarator lists first, the enclosing list would copy them again, and
     /// nested blocks would copy them once for each level.
     fn compress_held_block(&mut self, ast: &mut Ast<'_>, block: BlockStatement) {
-        if self.options.blocks
-            && !statements::declares_lexical(ast, block)
-            && let Some(body) = self.compress_list(ast, block.body(ast))
-        {
-            block.set_body(ast, body);
+        if self.options.blocks {
+            let list = block.body(ast);
+            if !list.is_empty()
+                && !statements::declares_lexical(ast, block)
+                && let Some(body) = self.compress_list(ast, list)
+            {
+                block.set_body(ast, body);
+            }
         }
     }
 
@@ -4480,13 +4486,28 @@ impl Compressor {
                     expr = replacement;
                 }
                 if (self.options.side_effects || self.options.negate_iife)
-                    && !matches!(
-                        ast.expr_data(expr),
+                    && !match ast.expr_data(expr) {
                         ExprData::AssignmentExpression(_)
-                            | ExprData::UpdateExpression(_)
-                            | ExprData::AwaitExpression(_)
-                            | ExprData::YieldExpression(_)
-                    )
+                        | ExprData::UpdateExpression(_)
+                        | ExprData::AwaitExpression(_)
+                        | ExprData::YieldExpression(_)
+                        | ExprData::MemberExpression(_)
+                        | ExprData::TaggedTemplateExpression(_)
+                        | ExprData::ChainExpression(_)
+                        | ExprData::ThisExpression(_)
+                        | ExprData::Super(_)
+                        | ExprData::ImportExpression(_) => true,
+                        ExprData::CallExpression(call) => {
+                            ast.comments().is_empty()
+                                && self.options.pure_funcs.is_empty()
+                                && !matches!(
+                                    ast.expr_data(call.callee(ast)),
+                                    ExprData::Function(_) | ExprData::ParenthesizedExpression(_)
+                                )
+                        }
+                        ExprData::NewExpression(_) => ast.comments().is_empty(),
+                        _ => false,
+                    }
                 {
                     return self.drop_statement_values(ast, node);
                 }
@@ -4954,13 +4975,14 @@ impl Compressor {
                 break;
             }
         }
-        if self.options.if_return {
-            tails::merge_switch_cases(
+        if self.options.if_return
+            && tails::merge_switch_cases(
                 ast,
                 node,
                 &self.candidates.local_references,
                 &mut self.removed_reads.borrow_mut(),
-            );
+            )
+        {
             tails::trim_trailing_empty_cases(
                 ast,
                 statement,
@@ -5141,11 +5163,22 @@ impl Compressor {
             scope.lexical = Some(block.node_id());
         }
         let body = block.body(ast);
-        self.walk_stmt_list(ast, body);
+        let check_lexical = self.options.blocks;
+        let mut has_lexical = false;
+        for slot in body.iter() {
+            let mut stmt = ast.get_node_in_sub_range(slot);
+            if let Some(replacement) = self.walk_stmt(ast, stmt) {
+                body.replace_slot(ast, slot, replacement);
+                stmt = replacement;
+            }
+            if check_lexical && !has_lexical && dead_code::is_lexical(ast, stmt) {
+                has_lexical = true;
+            }
+        }
         self.exit_lexical(block.node_id());
         // A block without block-scoped declarations is compressed by the
         // node that holds it; see `compress_held_block`.
-        if (!self.options.blocks || statements::declares_lexical(ast, block))
+        if (!self.options.blocks || has_lexical)
             && let Some(body) = self.compress_list(ast, body)
         {
             block.set_body(ast, body);
