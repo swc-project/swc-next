@@ -4951,11 +4951,15 @@ impl<'a> SymbolTracker<'a> {
     ) {
         #[derive(Clone, Copy)]
         struct ScopeJump {
+            // A missing bit rules out a name without probing the scope map.
+            // Collisions still go through the normal exact comparison.
+            names: u64,
             effective: Option<ScopeId>,
             next: Option<ScopeId>,
         }
 
         const EMPTY_JUMP: ScopeJump = ScopeJump {
+            names: 0,
             effective: None,
             next: None,
         };
@@ -4981,7 +4985,16 @@ impl<'a> SymbolTracker<'a> {
             let jump = if self.scope_maps[id].is_empty() {
                 parent_jump.unwrap_or(EMPTY_JUMP)
             } else {
+                let bindings = &self.scope_maps[id];
+                let names = if bindings.len() >= u64::BITS as usize {
+                    u64::MAX
+                } else {
+                    bindings.keys().fold(0, |mask, name| {
+                        mask | (1 << (FxBuildHasher.hash_one(name) >> 58))
+                    })
+                };
                 ScopeJump {
+                    names,
                     effective: Some(id),
                     next: parent_jump.and_then(|jump| jump.effective),
                 }
@@ -5015,22 +5028,26 @@ impl<'a> SymbolTracker<'a> {
                 let jump = jumps[reference.scope.index()];
                 if let Some(first) = jump.effective {
                     let hash = FxBuildHasher.hash_one(name);
-                    if let Some((_, &sym)) = scope_maps[first]
-                        .raw_entry()
-                        .from_hash(hash, |candidate| *candidate == name)
+                    let bit = 1u64 << (hash >> 58);
+                    if jump.names & bit != 0
+                        && let Some((_, &sym)) = scope_maps[first]
+                            .raw_entry()
+                            .from_hash(hash, |candidate| *candidate == name)
                     {
                         Some(sym)
                     } else if let Some(mut current) = jump.next {
                         let mut found = None;
                         loop {
-                            if let Some((_, &sym)) = scope_maps[current]
-                                .raw_entry()
-                                .from_hash(hash, |candidate| *candidate == name)
+                            let ancestor = jumps[current.index()];
+                            if ancestor.names & bit != 0
+                                && let Some((_, &sym)) = scope_maps[current]
+                                    .raw_entry()
+                                    .from_hash(hash, |candidate| *candidate == name)
                             {
                                 found = Some(sym);
                                 break;
                             }
-                            let Some(next) = jumps[current.index()].next else {
+                            let Some(next) = ancestor.next else {
                                 break;
                             };
                             current = next;
