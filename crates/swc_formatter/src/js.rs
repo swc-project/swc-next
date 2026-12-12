@@ -370,10 +370,9 @@ pub mod bridge {
     use swc_next_ecma_ast::Severity;
     use swc_next_ecma_parser::Options as ParserOptions;
     use swc_next_formatter_core::Writer;
-    use swc_next_formatter_host::FormatSession;
+    use swc_next_formatter_host::{FormatSession, protocol::SourceDiagnostic};
     use swc_next_formatter_js::{
-        DOCUMENT_FORMAT_VERSION, EcmaDocumentProducer, FormatError, FormatErrorKind, FormatOptions,
-        FormatRangeError,
+        EcmaDocumentProducer, FormatError, FormatErrorKind, FormatOptions, FormatRangeError,
     };
 
     use super::{
@@ -403,14 +402,7 @@ pub mod bridge {
                     start,
                     end,
                     message,
-                } => {
-                    let mut output = b"SWCE".to_vec();
-                    output.extend(DOCUMENT_FORMAT_VERSION.to_le_bytes());
-                    output.extend(start.to_le_bytes());
-                    output.extend(end.to_le_bytes());
-                    output.extend(message.as_bytes());
-                    output
-                }
+                } => SourceDiagnostic::new(start..end, message).encode(),
             }
         }
     }
@@ -506,23 +498,30 @@ pub mod bridge {
 
     impl FormatDocOutput {
         fn from_error(error: FormatError) -> Result<Self, String> {
-            let (span, message) = match error.kind() {
-                FormatErrorKind::Parse(diagnostics) => {
-                    let diagnostic = diagnostics
-                        .iter()
-                        .find(|d| d.severity == Severity::Error)
-                        .ok_or("formatter returned parse failure without error diagnostic")?;
-                    (diagnostic.span, diagnostic.message.to_string())
-                }
-                FormatErrorKind::Unsupported { span, .. } => (*span, error.to_string()),
-                FormatErrorKind::Embedded(_) => return Err(error.to_string()),
-            };
+            let diagnostic = source_diagnostic(error)?;
             Ok(FormatDocOutput::Error {
-                start: span.start,
-                end: span.end,
-                message,
+                start: diagnostic.range.start,
+                end: diagnostic.range.end,
+                message: diagnostic.message,
             })
         }
+    }
+
+    /// Select the source diagnostic shared by JS bindings and Wasm producers.
+    /// Operational errors have no source span.
+    pub fn source_diagnostic(error: FormatError) -> Result<SourceDiagnostic, String> {
+        let (span, message) = match error.kind() {
+            FormatErrorKind::Parse(diagnostics) => {
+                let diagnostic = diagnostics
+                    .iter()
+                    .find(|d| d.severity == Severity::Error)
+                    .ok_or("formatter returned parse failure without error diagnostic")?;
+                (diagnostic.span, diagnostic.message.to_string())
+            }
+            FormatErrorKind::Unsupported { span, .. } => (*span, error.to_string()),
+            FormatErrorKind::Embedded(_) => return Err(error.to_string()),
+        };
+        Ok(SourceDiagnostic::new(span.start..span.end, message))
     }
 
     #[bridge]

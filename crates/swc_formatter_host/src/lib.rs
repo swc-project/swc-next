@@ -15,6 +15,7 @@
 
 mod context;
 mod embedded;
+pub mod protocol;
 mod range;
 
 use std::{fmt, ops::Range};

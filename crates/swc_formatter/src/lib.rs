@@ -333,6 +333,9 @@ pub mod bridge {
             assert_eq!(configured.indent_width.value(), 4);
             assert_eq!(configured.line_ending, LineEnding::CrLf);
 
+            let frame = swc_next_formatter_host::protocol::encode_print_options(configured);
+            assert_eq!(options(&frame), Some(configured));
+
             let omitted = options(&[]).unwrap();
             assert_eq!(omitted, PrintOptions::default());
 
