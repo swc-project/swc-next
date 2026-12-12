@@ -323,6 +323,8 @@ struct Candidates {
     /// Local identifier references whose binding is initialized and never
     /// reassigned, safe as a hoisted member assignment base.
     stable_bases: IdSet<NodeId>,
+    /// References to movable local functions with exactly two live uses.
+    two_use_functions: IdSet<NodeId>,
     /// Reads in `globals` or `inlined`, which most reads are not.
     replaced: IdSet<NodeId>,
     /// Bindings of `const` declarations that cannot become `let`.
@@ -952,6 +954,19 @@ impl Candidates {
             order: &order,
         };
         let mut reduction = Reduction::build(ast, &context, &mut declarations);
+        if options.conditionals && options.reduce_funcs {
+            for symbol in reduction.moved.pending_symbols() {
+                let mut uses = reduction.live_uses(&semantic, symbol);
+                if let (Some(a), Some(b), None) = (uses.next(), uses.next(), uses.next()) {
+                    candidates
+                        .two_use_functions
+                        .insert(semantic.reference(a).node);
+                    candidates
+                        .two_use_functions
+                        .insert(semantic.reference(b).node);
+                }
+            }
+        }
         for (name, node) in unused_lexical {
             if !reduction.blocks_function(ast, name) {
                 candidates.unused.insert(node);
@@ -3270,6 +3285,7 @@ impl Compressor {
             sequences: self.options.sequences,
             local_references: &self.candidates.local_references,
             stable_bases: &self.candidates.stable_bases,
+            two_use_functions: &self.candidates.two_use_functions,
             this_stable,
             removed_reads: &self.removed_reads,
             single_writes: &self.candidates.collapse.single_writes,
@@ -3488,6 +3504,14 @@ impl Compressor {
                     right_val,
                 );
             }
+            if matches!(
+                operator,
+                BinaryOperator::BitwiseOr | BinaryOperator::BitwiseXor | BinaryOperator::BitwiseAnd
+            ) {
+                return fold_redundant_int32(
+                    ast, operator, left_expr, right_expr, left_val, right_val,
+                );
+            }
             return None;
         }
         match operator {
@@ -3512,6 +3536,15 @@ impl Compressor {
                     None,
                     Some(right_val),
                 )
+            }
+            BinaryOperator::BitwiseOr
+            | BinaryOperator::BitwiseXor
+            | BinaryOperator::BitwiseAnd
+            | BinaryOperator::LeftShift
+            | BinaryOperator::RightShift => {
+                let right_expr = binary.right(ast);
+                let right_val = Value::of(ast, right_expr)?;
+                fold_redundant_int32(ast, operator, left_expr, right_expr, None, Some(right_val))
             }
             _ => None,
         }
@@ -4041,7 +4074,15 @@ impl Compressor {
     }
 
     #[inline]
-    fn walk_arguments(&mut self, ast: &mut Ast<'_>, args: SubRange<Argument>) {
+    fn walk_arguments(
+        &mut self,
+        ast: &mut Ast<'_>,
+        args: SubRange<Argument>,
+    ) -> Option<SubRange<Argument>> {
+        let flatten_spreads = self.options.evaluate
+            && self.options.pristine_globals
+            && !self.candidates.array_prototype_used;
+        let mut has_flattenable = false;
         for slot in args.iter() {
             let arg = ast.get_node_in_sub_range(slot);
             match ast.argument_data(arg) {
@@ -4055,9 +4096,33 @@ impl Compressor {
                     if let Some(replacement) = self.traverse_expr(ast, expr, 0) {
                         spread.set_argument(ast, replacement);
                     }
+                    if flatten_spreads && is_dense_array_literal(ast, spread.argument(ast)) {
+                        has_flattenable = true;
+                    }
                 }
             }
         }
+        if !has_flattenable {
+            return None;
+        }
+        let mut flat = Vec::with_capacity(args.len());
+        for slot in args.iter() {
+            let arg = ast.get_node_in_sub_range(slot);
+            if let ArgumentData::SpreadElement(spread) = ast.argument_data(arg)
+                && let ExprData::ArrayExpression(inner) =
+                    ast.expr_data(skip_parentheses(ast, spread.argument(ast)))
+                && is_dense_array(ast, inner)
+            {
+                for el_slot in inner.elements(ast).iter() {
+                    if let Some(el) = ast.get_node_in_sub_range(el_slot) {
+                        flat.push(el);
+                    }
+                }
+            } else {
+                flat.push(arg);
+            }
+        }
+        Some(ast.add_sub_range(flat))
     }
 
     #[cold]
@@ -4988,14 +5053,31 @@ impl Compressor {
             }
             _ => {}
         }
+        let is_let = node.kind(ast) == VariableKind::Let;
         for slot in node.declarators(ast).iter() {
             let decl = ast.get_node_in_sub_range(slot);
             let init = decl.init(ast);
-            self.walk_binding_pattern(ast, decl.id(ast));
-            if let Some(init) = init
-                && let Some(replacement) = self.traverse_expr(ast, init, NAMING_POSITION)
-            {
-                decl.set_init(ast, Some(replacement));
+            if let Some(replacement) = self.walk_binding_pattern(ast, decl.id(ast)) {
+                decl.set_id(ast, replacement);
+            }
+            if let Some(mut init) = init {
+                if let Some(replacement) = self.traverse_expr(ast, init, NAMING_POSITION) {
+                    decl.set_init(ast, Some(replacement));
+                    init = replacement;
+                }
+                let decl_id = decl.node_id();
+                if is_let
+                    && self.options.side_effects
+                    && !self.extracted.contains(decl_id)
+                    && !self.trailing.contains(&decl_id)
+                    && matches!(
+                        ast.binding_pattern_data(decl.id(ast)),
+                        BindingPatternData::BindingIdentifier(_)
+                    )
+                    && Value::of(ast, init) == Some(Value::Undefined)
+                {
+                    decl.set_init(ast, None);
+                }
             }
         }
     }
@@ -5058,40 +5140,64 @@ impl Compressor {
     }
 
     #[inline]
-    fn walk_binding_pattern(&mut self, ast: &mut Ast<'_>, pattern: BindingPattern) {
+    fn walk_binding_pattern(
+        &mut self,
+        ast: &mut Ast<'_>,
+        pattern: BindingPattern,
+    ) -> Option<BindingPattern> {
         match ast.binding_pattern_data(pattern) {
-            BindingPatternData::BindingIdentifier(_) => {}
+            BindingPatternData::BindingIdentifier(_) => None,
             BindingPatternData::SimpleAssignmentTarget(target) => {
                 self.walk_simple_assignment_target(ast, target);
+                None
             }
             BindingPatternData::AssignmentPattern(assign) => {
-                let right = assign.right(ast);
-                self.walk_binding_pattern(ast, assign.left(ast));
+                let mut right = assign.right(ast);
+                let mut left = assign.left(ast);
+                if let Some(replacement) = self.walk_binding_pattern(ast, left) {
+                    assign.set_left(ast, replacement);
+                    left = replacement;
+                }
                 if let Some(replacement) = self.traverse_expr(ast, right, NAMING_POSITION) {
                     assign.set_right(ast, replacement);
+                    right = replacement;
                 }
+                if self.options.side_effects && Value::of(ast, right) == Some(Value::Undefined) {
+                    return Some(left);
+                }
+                None
             }
             BindingPatternData::BindingRestElement(rest) => {
-                self.walk_binding_pattern(ast, rest.argument(ast));
+                if let Some(replacement) = self.walk_binding_pattern(ast, rest.argument(ast)) {
+                    rest.set_argument(ast, replacement);
+                }
+                None
             }
             BindingPatternData::ArrayPattern(array) => {
                 self.walk_array_pattern(ast, array);
+                None
             }
             BindingPatternData::ObjectPattern(object) => {
                 self.walk_object_pattern(ast, object);
+                None
             }
         }
     }
 
     #[inline(never)]
     fn walk_array_pattern(&mut self, ast: &mut Ast<'_>, array: ArrayPattern) {
-        for slot in array.elements(ast).iter() {
-            if let Some(elem) = ast.get_node_in_sub_range(slot) {
-                self.walk_binding_pattern(ast, elem);
+        let elements = array.elements(ast);
+        for slot in elements.iter() {
+            if let Some(elem) = ast.get_node_in_sub_range(slot)
+                && let Some(replacement) = self.walk_binding_pattern(ast, elem)
+            {
+                elements.replace_slot(ast, slot, Some(replacement));
             }
         }
-        if let Some(rest) = array.rest(ast) {
-            self.walk_binding_pattern(ast, rest.argument(ast));
+        if let Some(rest) = array.rest(ast)
+            && let Some(replacement) = self.walk_binding_pattern(ast, rest.argument(ast))
+        {
+            rest.set_argument(ast, replacement);
         }
     }
 
@@ -5107,7 +5213,9 @@ impl Compressor {
                     prop.set_key(ast, PropertyKey::Expr(replacement));
                 }
             }
-            self.walk_binding_pattern(ast, prop.value(ast));
+            if let Some(replacement) = self.walk_binding_pattern(ast, prop.value(ast)) {
+                prop.set_value(ast, replacement);
+            }
             let renames = &self.candidates.property_renames;
             if !renames.is_empty() && !renames.is_external_read(prop.node_id()) {
                 renames.rename_key(ast, prop.key(ast));
@@ -5121,8 +5229,10 @@ impl Compressor {
                 prop.set_shorthand(ast, false);
             }
         }
-        if let Some(rest) = object.rest(ast) {
-            self.walk_binding_pattern(ast, rest.argument(ast));
+        if let Some(rest) = object.rest(ast)
+            && let Some(replacement) = self.walk_binding_pattern(ast, rest.argument(ast))
+        {
+            rest.set_argument(ast, replacement);
         }
     }
 
@@ -5317,8 +5427,10 @@ impl Compressor {
                     callee = replacement;
                 }
                 let arguments = call.arguments(ast);
-                if !arguments.is_empty() {
-                    self.walk_arguments(ast, arguments);
+                if !arguments.is_empty()
+                    && let Some(flat) = self.walk_arguments(ast, arguments)
+                {
+                    call.set_arguments(ast, flat);
                 }
                 if !self.candidates.property_renames.is_empty() {
                     self.candidates.property_renames.rename_call(ast, call);
@@ -5450,6 +5562,11 @@ impl Compressor {
                 }
                 if self.options.evaluate
                     && let Some(replacement) = self.fold_binary(ast, node, binary)
+                {
+                    return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
+                }
+                if self.options.comparisons
+                    && let Some(replacement) = fold_bool_comparison(ast, binary)
                 {
                     return self.keep_unnamed_data(ast, node, data, Some(replacement), ctx);
                 }
@@ -5887,6 +6004,10 @@ impl Compressor {
     #[inline(never)]
     fn walk_array_expr(&mut self, ast: &mut Ast<'_>, array: ArrayExpression) {
         let elements = array.elements(ast);
+        let flatten_spreads = self.options.evaluate
+            && self.options.pristine_globals
+            && !self.candidates.array_prototype_used;
+        let mut has_flattenable = false;
         for slot in elements.iter() {
             let Some(arg) = ast.get_node_in_sub_range(slot) else {
                 continue;
@@ -5902,13 +6023,39 @@ impl Compressor {
                     if let Some(replacement) = self.traverse_expr(ast, expr, 0) {
                         spread.set_argument(ast, replacement);
                     }
+                    if flatten_spreads && is_dense_array_literal(ast, spread.argument(ast)) {
+                        has_flattenable = true;
+                    }
                 }
             }
+        }
+        if has_flattenable {
+            let mut flat = Vec::with_capacity(elements.len());
+            for slot in elements.iter() {
+                let Some(arg) = ast.get_node_in_sub_range(slot) else {
+                    flat.push(None);
+                    continue;
+                };
+                if let ArgumentData::SpreadElement(spread) = ast.argument_data(arg)
+                    && let ExprData::ArrayExpression(inner) =
+                        ast.expr_data(skip_parentheses(ast, spread.argument(ast)))
+                    && is_dense_array(ast, inner)
+                {
+                    for el_slot in inner.elements(ast).iter() {
+                        flat.push(ast.get_node_in_sub_range(el_slot));
+                    }
+                } else {
+                    flat.push(Some(arg));
+                }
+            }
+            let range = ast.add_sub_range(flat);
+            array.set_elements(ast, range);
         }
     }
 
     #[inline(never)]
     fn walk_object_expr(&mut self, ast: &mut Ast<'_>, object: ObjectExpression) {
+        let mut has_flattenable = false;
         for slot in object.properties(ast).iter() {
             match ast.object_property_kind_data(ast.get_node_in_sub_range(slot)) {
                 ObjectPropertyKindData::ObjectProperty(prop) => {
@@ -5943,8 +6090,39 @@ impl Compressor {
                     if let Some(replacement) = self.traverse_expr(ast, expr, 0) {
                         spread.set_argument(ast, replacement);
                     }
+                    if self.options.evaluate
+                        && is_flattenable_object_spread(ast, spread.argument(ast))
+                    {
+                        has_flattenable = true;
+                    }
                 }
             }
+        }
+        if has_flattenable {
+            let props = object.properties(ast);
+            let mut flat = Vec::with_capacity(props.len());
+            for slot in props.iter() {
+                let kind = ast.get_node_in_sub_range(slot);
+                if let ObjectPropertyKindData::SpreadElement(spread) =
+                    ast.object_property_kind_data(kind)
+                {
+                    let arg = skip_parentheses(ast, spread.argument(ast));
+                    if is_noop_object_spread(ast, arg) {
+                        continue;
+                    }
+                    if let ExprData::ObjectExpression(inner) = ast.expr_data(arg)
+                        && is_flattenable_object(ast, inner)
+                    {
+                        for inner_slot in inner.properties(ast).iter() {
+                            flat.push(ast.get_node_in_sub_range(inner_slot));
+                        }
+                        continue;
+                    }
+                }
+                flat.push(kind);
+            }
+            let range = ast.add_sub_range(flat);
+            object.set_properties(ast, range);
         }
     }
 
@@ -5993,8 +6171,10 @@ impl Compressor {
             new.set_callee(ast, replacement);
         }
         let arguments = new.arguments(ast);
-        if !arguments.is_empty() {
-            self.walk_arguments(ast, arguments);
+        if !arguments.is_empty()
+            && let Some(flat) = self.walk_arguments(ast, arguments)
+        {
+            new.set_arguments(ast, flat);
         }
         if self.options.pristine_globals
             && let Some(replacement) = self.compress_new(ast, node, new)
@@ -6313,7 +6493,7 @@ impl Compressor {
         {
             self.inline_wrapper_call(ast, call, body)
         } else {
-            self.inline_call(ast, call)?
+            self.inline_call(ast, call, context.flags() & UNUSED != 0)?
         };
         // The value takes the place of the call, also for
         // `collapse_vars`, which finds the reads that follow a value by
@@ -6591,6 +6771,13 @@ impl Compressor {
         }
         self.logical_assignment(ast, logical)
             .or_else(|| {
+                (self.options.booleans || self.options.conditionals)
+                    .then(|| {
+                        self.compress_duplicate_logical(ast, node, logical, reference_position)
+                    })
+                    .flatten()
+            })
+            .or_else(|| {
                 self.options
                     .comparisons
                     .then(|| self.compress_nullish_check(ast, logical))
@@ -6641,7 +6828,51 @@ impl Compressor {
         {
             return self.value_expr(ast, span, value);
         }
-        self.fold_partial_template(ast, span, template)
+        if let Some(folded) = self.fold_partial_template(ast, span, template) {
+            return Some(folded);
+        }
+        unwrap_single_string_template(ast, template)
+    }
+
+    /// Simplifies duplicate local reads in `x && x`, `x || x`, `x ?? x`, and
+    /// left-associated chains such as `a && x && x` -> `a && x`.
+    fn compress_duplicate_logical(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        logical: LogicalExpression,
+        reference_position: bool,
+    ) -> Option<Expr> {
+        let left = logical.left(ast);
+        let right = skip_parentheses(ast, logical.right(ast));
+        if !self.candidates.local_references.contains(right.node_id()) {
+            return None;
+        }
+        let left_inner = skip_parentheses(ast, left);
+        if booleans::same_read(ast, &self.candidates.local_references, left_inner, right)
+            && !self
+                .candidates
+                .two_use_functions
+                .contains(left_inner.node_id())
+        {
+            self.removed_reads.borrow_mut().push(right.node_id());
+            return Some(Self::kept_branch(ast, node, left, reference_position));
+        }
+        if let ExprData::LogicalExpression(prev) = ast.expr_data(left_inner)
+            && prev.operator(ast) == logical.operator(ast)
+        {
+            let prev_right = skip_parentheses(ast, prev.right(ast));
+            if booleans::same_read(ast, &self.candidates.local_references, prev_right, right)
+                && !self
+                    .candidates
+                    .two_use_functions
+                    .contains(prev_right.node_id())
+            {
+                self.removed_reads.borrow_mut().push(right.node_id());
+                return Some(left);
+            }
+        }
+        None
     }
 
     /// Folds reads of known array literal elements (`[a(), b()][1]` ->
@@ -7071,6 +7302,200 @@ fn is_empty_class_constructor(ast: &Ast<'_>, method: swc_next_ecma_ast::MethodDe
         }
 }
 
+/// Simplifies comparisons between a known boolean expression and a boolean
+/// constant: `b === true` / `b == !0` / `b !== false` -> `b`, and
+/// `b === false` / `b == !1` / `b !== true` -> `negate(b)`.
+fn fold_bool_comparison(ast: &mut Ast<'_>, binary: BinaryExpression) -> Option<Expr> {
+    let equal = match binary.operator(ast) {
+        BinaryOperator::Equal | BinaryOperator::StrictEqual => true,
+        BinaryOperator::NotEqual | BinaryOperator::StrictNotEqual => false,
+        _ => return None,
+    };
+    let (left, right) = (binary.left(ast), binary.right(ast));
+    let (other, flag) = match (Value::of(ast, left), Value::of(ast, right)) {
+        (Some(Value::Boolean(b)), None) => (right, b),
+        (None, Some(Value::Boolean(b))) => (left, b),
+        _ => return None,
+    };
+    if types::primitive_type(ast, other) != Some(types::PrimitiveType::Boolean) {
+        return None;
+    }
+    if equal == flag {
+        Some(other)
+    } else {
+        Some(booleans::negate(ast, other, false))
+    }
+}
+
+/// Drops redundant signed 32-bit integer coercions (`x | 0`, `x ^ 0`, `x << 0`,
+/// `x >> 0`, `x & -1`) when `x` is already guaranteed to evaluate to an `Int32`.
+fn fold_redundant_int32(
+    ast: &Ast<'_>,
+    operator: BinaryOperator,
+    left_expr: Expr,
+    right_expr: Expr,
+    left_val: Option<Value<'_>>,
+    right_val: Option<Value<'_>>,
+) -> Option<Expr> {
+    let candidate = match operator {
+        BinaryOperator::BitwiseOr | BinaryOperator::BitwiseXor => {
+            if right_val == Some(Value::Number(0.0)) {
+                left_expr
+            } else if left_val == Some(Value::Number(0.0)) {
+                right_expr
+            } else {
+                return None;
+            }
+        }
+        BinaryOperator::LeftShift | BinaryOperator::RightShift => {
+            if right_val == Some(Value::Number(0.0)) {
+                left_expr
+            } else {
+                return None;
+            }
+        }
+        BinaryOperator::BitwiseAnd => {
+            if right_val == Some(Value::Number(-1.0)) {
+                left_expr
+            } else if left_val == Some(Value::Number(-1.0)) {
+                right_expr
+            } else {
+                return None;
+            }
+        }
+        _ => return None,
+    };
+    is_int32_expr(ast, candidate, 0).then_some(candidate)
+}
+
+fn is_non_bigint_operand(ast: &Ast<'_>, expr: Expr) -> bool {
+    types::primitive_type(ast, expr).is_some()
+        || matches!(Value::of(ast, expr), Some(Value::Null | Value::Undefined))
+}
+
+/// Whether `expr` is guaranteed to produce a signed 32-bit integer `Number`
+/// (never a `BigInt`, `-0`, `NaN`, or out-of-range float) or throw.
+fn is_int32_expr(ast: &Ast<'_>, expr: Expr, depth: u32) -> bool {
+    if depth >= 8 {
+        return false;
+    }
+    let expr = skip_parentheses(ast, expr);
+    match ast.expr_data(expr) {
+        ExprData::NumericLiteral(n) => {
+            let v = n.value(ast);
+            v.is_finite()
+                && v.fract() == 0.0
+                && (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&v)
+                && !(v == 0.0 && v.is_sign_negative())
+        }
+        ExprData::UnaryExpression(u) if u.operator(ast) == UnaryOperator::BitwiseNot => {
+            is_non_bigint_operand(ast, u.argument(ast))
+        }
+        ExprData::BinaryExpression(b) => match b.operator(ast) {
+            BinaryOperator::BitwiseOr
+            | BinaryOperator::BitwiseAnd
+            | BinaryOperator::BitwiseXor
+            | BinaryOperator::LeftShift
+            | BinaryOperator::RightShift => {
+                is_non_bigint_operand(ast, b.left(ast)) || is_non_bigint_operand(ast, b.right(ast))
+            }
+            BinaryOperator::UnsignedRightShift => {
+                matches!(
+                    Value::of(ast, b.right(ast)),
+                    Some(Value::Number(n)) if (value::to_uint32(n) & 31) >= 1
+                )
+            }
+            _ => false,
+        },
+        ExprData::ConditionalExpression(c) => {
+            is_int32_expr(ast, c.consequent(ast), depth + 1)
+                && is_int32_expr(ast, c.alternate(ast), depth + 1)
+        }
+        _ => false,
+    }
+}
+
+/// Unwraps `` `${s}` `` to `s` when `s` is already guaranteed to be a string.
+fn unwrap_single_string_template(ast: &Ast<'_>, template: TemplateLiteral) -> Option<Expr> {
+    let exprs = template.expressions(ast);
+    let quasis = template.quasis(ast);
+    if exprs.len() != 1 || quasis.len() != 2 {
+        return None;
+    }
+    let mut q_iter = quasis.iter();
+    let q0 = ast.get_node_in_sub_range(q_iter.next()?);
+    let q1 = ast.get_node_in_sub_range(q_iter.next()?);
+    if q0.is_cooked_undefined(ast)
+        || q1.is_cooked_undefined(ast)
+        || !ast.get_wtf8(q0.cooked(ast)).is_empty()
+        || !ast.get_wtf8(q1.cooked(ast)).is_empty()
+    {
+        return None;
+    }
+    let expr = ast.get_node_in_sub_range(exprs.iter().next()?);
+    (types::primitive_type(ast, expr) == Some(types::PrimitiveType::String)).then_some(expr)
+}
+
+/// Whether `array` has no sparse holes (`[a, , b]`), so spreading it yields its
+/// exact elements.
+fn is_dense_array(ast: &Ast<'_>, array: ArrayExpression) -> bool {
+    array
+        .elements(ast)
+        .iter()
+        .all(|slot| ast.get_node_in_sub_range(slot).is_some())
+}
+
+fn is_dense_array_literal(ast: &Ast<'_>, expr: Expr) -> bool {
+    matches!(
+        ast.expr_data(skip_parentheses(ast, expr)),
+        ExprData::ArrayExpression(inner) if is_dense_array(ast, inner)
+    )
+}
+
+/// Whether spreading `expr` into an object literal is a pure no-op (`null`,
+/// `undefined`, booleans, numbers, and BigInts have no own enumerable
+/// properties; strings do and must be kept).
+fn is_noop_object_spread(ast: &Ast<'_>, expr: Expr) -> bool {
+    matches!(
+        Value::of(ast, expr),
+        Some(Value::Null | Value::Undefined | Value::Boolean(_) | Value::Number(_) | Value::BigInt)
+    )
+}
+
+fn is_non_computed_proto(ast: &Ast<'_>, prop: ObjectProperty) -> bool {
+    if prop.computed(ast) {
+        return false;
+    }
+    match ast.property_key_data(prop.key(ast)) {
+        PropertyKeyData::IdentifierName(id) => ast.get_utf8(id.name(ast)) == "__proto__",
+        PropertyKeyData::Expr(expr) => matches!(
+            ast.expr_data(skip_parentheses(ast, expr)),
+            ExprData::StringLiteral(s) if ast.get_wtf8(s.value(ast)).as_bytes() == b"__proto__"
+        ),
+    }
+}
+
+/// Whether all properties of `object` are plain own data properties or spreads
+/// that can be flattened directly into an enclosing object literal.
+fn is_flattenable_object(ast: &Ast<'_>, object: ObjectExpression) -> bool {
+    object.properties(ast).iter().all(|slot| {
+        match ast.object_property_kind_data(ast.get_node_in_sub_range(slot)) {
+            ObjectPropertyKindData::SpreadElement(_) => true,
+            ObjectPropertyKindData::ObjectProperty(prop) => {
+                prop.kind(ast) == PropertyKind::Init
+                    && !prop.method(ast)
+                    && !is_non_computed_proto(ast, prop)
+            }
+        }
+    })
+}
+
+fn is_flattenable_object_spread(ast: &Ast<'_>, expr: Expr) -> bool {
+    let expr = skip_parentheses(ast, expr);
+    is_noop_object_spread(ast, expr)
+        || matches!(ast.expr_data(expr), ExprData::ObjectExpression(inner) if is_flattenable_object(ast, inner))
+}
+
 #[cfg(test)]
 mod tests {
     use swc_next_allocator::Allocator;
@@ -7405,7 +7830,7 @@ mod tests {
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/* note */g()}");
-        assert_eq!(output, "function f(){/* note */(()=>{h()})()}");
+        assert_eq!(output, "function f(){/* note */h()}");
 
         let output = minify_with_comments("function f(){return/*@__NOINLINE__*/(()=>1)()}");
         assert_eq!(output, "function f(){return/*@__NOINLINE__*/(()=>1)()}");
@@ -7684,8 +8109,17 @@ mod tests {
     }
 
     fn minify_once(source: &str, options: &MinifierOptions) -> String {
+        minify_once_with_source_type(source, swc_next_ecma_ast::SourceType::Module, options)
+    }
+
+    fn minify_once_with_source_type(
+        source: &str,
+        source_type: swc_next_ecma_ast::SourceType,
+        options: &MinifierOptions,
+    ) -> String {
         let allocator = Allocator::new();
         let parse_options = Options {
+            source_type,
             preserve_parens: false,
             comments: swc_next_ecma_parser::CommentMode::Annotations,
             ..Options::default()
@@ -7700,6 +8134,20 @@ mod tests {
             ..GeneratorOptions::default()
         };
         generate(&ast, generator_options).code
+    }
+
+    fn minify_script_stable(source: &str, options: &MinifierOptions) -> String {
+        let output =
+            minify_once_with_source_type(source, swc_next_ecma_ast::SourceType::Script, options);
+        let repeat = MinifierOptions {
+            mangle: None,
+            ..options.clone()
+        };
+        assert_eq!(
+            minify_once_with_source_type(&output, swc_next_ecma_ast::SourceType::Script, &repeat),
+            output
+        );
+        output
     }
 
     fn minify_stable(source: &str, options: &MinifierOptions) -> String {
@@ -9243,6 +9691,289 @@ mod tests {
             &typeofs_only,
         );
         assert_eq!(output, "function f(){var x;return x===void 0}");
+    }
+    #[test]
+    fn drop_undefined_defaults_and_let_inits() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(x){let{a=void 0,b=1}=x;return[a,b]}", &no_mangle);
+        assert_eq!(output, "function f(x){let{a,b=1}=x;return[a,b]}");
+
+        let output = minify_stable(
+            "function f(x){let[a=undefined,[b=void 0]=void 0]=x;return[a,b]}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x){let[a,[b]]=x;return[a,b]}");
+
+        let output = minify_stable("function f(x){let a;({a=void 0}=x);return a}", &no_mangle);
+        assert_eq!(output, "function f(x){let a;return{a}=x,a}");
+
+        let output = minify_stable("function f({a=void 0}){return a}", &no_mangle);
+        assert_eq!(output, "function f({a}){return a}");
+
+        let output = minify_stable("function f(a=void 0){return a}", &no_mangle);
+        assert_eq!(output, "function f(a=void 0){return a}");
+
+        let output = minify_stable("function f(x){let{a=void g()}=x;return a}", &no_mangle);
+        assert_eq!(output, "function f(x){let{a=void g()}=x;return a}");
+
+        let output = minify_stable("function f(x){let a=void 0;if(x)a=1;return a}", &no_mangle);
+        assert_eq!(output, "function f(x){let a;return x&&(a=1),a}");
+
+        let output = minify_stable(
+            "function f(x){for(let i=0;i<2;i++){var a=void 0;if(x)a=1;use(a)}}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function f(x){for(let i=0;i<2;i++){var a=void 0;x&&(a=1),use(a)}}"
+        );
+
+        let output = minify_stable("export const a=void 0;export let b=void 0;", &no_mangle);
+        assert_eq!(output, "export const a=void 0;export let b;");
+    }
+
+    #[test]
+    fn conditional_wrapper_factoring() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(c,a,b){return c?a.length:b.length}", &no_mangle);
+        assert_eq!(output, "function f(c,a,b){return(c?a:b).length}");
+
+        let output = minify_stable("function f(c,a,b){return c?a.x:b.x}", &no_mangle);
+        assert_eq!(output, "function f(c,a,b){return c?a.x:b.x}");
+
+        let output = minify_stable("function f(c,a,b){return c?a[0]:b[0]}", &no_mangle);
+        assert_eq!(output, "function f(c,a,b){return(c?a:b)[0]}");
+
+        let output = minify_stable("function f(c,a,b){return(c?a.fn:b.fn)()}", &no_mangle);
+        assert_eq!(output, "function f(c,a,b){return(c?a.fn:b.fn)()}");
+
+        let output = minify_stable(
+            "function f(c,a,b){return delete(c?a.foo:b.foo)}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c,a,b){return delete(c?a.foo:b.foo)}");
+
+        let output = minify_stable(
+            "class B extends A{m(c,b){return c?super.foo:b.foo}}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "class B extends A{m(c,b){return c?super.foo:b.foo}}"
+        );
+
+        let output = minify_stable(
+            "function f(c,a,b){function g(x){return x}return c?g(a):g(b)}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c,a,b){return c?a:b}");
+
+        let output = minify_stable("function f(c,g,a,b){return c?g(a):g(b)}", &no_mangle);
+        assert_eq!(output, "function f(c,g,a,b){return g(c?a:b)}");
+
+        let output = minify_stable("function f(c,g,x,a,b){return c?g(x,a):g(x,b)}", &no_mangle);
+        assert_eq!(output, "function f(c,g,x,a,b){return g(x,c?a:b)}");
+
+        let output = minify_stable(
+            "function f(c,g,a,b){return c?g(h(),a):g(h(),b)}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c,g,a,b){return c?g(h(),a):g(h(),b)}");
+
+        let output = minify_stable(
+            "function f(c,g,a,b){return c?g(a,h()):g(b,h())}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c,g,a,b){return g(c?a:b,h())}");
+
+        let output = minify_stable("function f(c,a,b){return c?u(a):u(b)}", &no_mangle);
+        assert_eq!(output, "function f(c,a,b){return c?u(a):u(b)}");
+
+        let output = minify_stable(
+            "function f(c,a,b,x,y){return c?a.run(x,y):b.run(x,y)}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c,a,b,x,y){return(c?a:b).run(x,y)}");
+
+        let output = minify_stable(
+            "function f(c,F,a,b){return c?new F(a):new F(b)}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c,F,a,b){return new F(c?a:b)}");
+
+        let output = minify_stable("function f(r,e){r===1?e+='a':e+='b';return e}", &no_mangle);
+        assert_eq!(output, "function f(r,e){return e+=r===1?\"a\":\"b\"}");
+
+        let output = minify_stable(
+            "function f(r,e){r!=null?e+='a':e+='b';return e}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(r,e){return e+=r!=null?\"a\":\"b\"}");
+    }
+    #[test]
+    fn bool_cmp_int32_duplicate_logical_and_string_template() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable(
+            "function f(a,B){return(a instanceof B)===false}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(a,B){return!(a instanceof B)}");
+
+        let output = minify_stable("function f(a,B){return(a instanceof B)==true}", &no_mangle);
+        assert_eq!(output, "function f(a,B){return a instanceof B}");
+
+        let output = minify_stable("function f(x){return!!x==!0}", &no_mangle);
+        assert_eq!(output, "function f(x){return!!x}");
+
+        let output = minify_stable("function f(x){return x===true}", &no_mangle);
+        assert_eq!(output, "function f(x){return x===!0}");
+
+        let output = minify_stable("function f(x){return(x&255)>>0}", &no_mangle);
+        assert_eq!(output, "function f(x){return x&255}");
+
+        let output = minify_stable("function f(x){return x&65535|0}", &no_mangle);
+        assert_eq!(output, "function f(x){return x&65535}");
+
+        let output = minify_stable("function f(x){return(x>>>1)|0}", &no_mangle);
+        assert_eq!(output, "function f(x){return x>>>1}");
+
+        let output = minify_stable("function f(x){return(x>>>0)|0}", &no_mangle);
+        assert_eq!(output, "function f(x){return x>>>0|0}");
+
+        let output = minify_stable("function f(x,y){return(x&y)|0}", &no_mangle);
+        assert_eq!(output, "function f(x,y){return x&y|0}");
+
+        let output = minify_stable("function f(x){return x&&x}", &no_mangle);
+        assert_eq!(output, "function f(x){return x}");
+
+        let output = minify_stable("function f(x){return x||x}", &no_mangle);
+        assert_eq!(output, "function f(x){return x}");
+
+        let output = minify_stable("function f(a,x){return a&&x&&x}", &no_mangle);
+        assert_eq!(output, "function f(a,x){return a&&x}");
+
+        let output = minify_stable("function f(){return g&&g}", &no_mangle);
+        assert_eq!(output, "function f(){return g&&g}");
+
+        let output = minify_stable("function f(x){return delete(x&&x)}", &no_mangle);
+        assert_eq!(output, "function f(x){return delete(0,x)}");
+
+        let output = minify_stable("function f(x){return`${typeof x}`}", &no_mangle);
+        assert_eq!(output, "function f(x){return typeof x}");
+
+        let output = minify_stable("function f(x){return`${x}`}", &no_mangle);
+        assert_eq!(output, "function f(x){return`${x}`}");
+    }
+
+    #[test]
+    fn void_body_iife_inlining() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("(() => { a(); b(); })();", &no_mangle);
+        assert_eq!(output, "a(),b();");
+
+        let output = minify_stable("(function(x) { a(x); b(x); })(1);", &no_mangle);
+        assert_eq!(output, "a(1),b(1);");
+
+        let output = minify_stable("(() => {})();", &no_mangle);
+        assert_eq!(output, "");
+
+        let output = minify_stable("var x = (() => {})();", &no_mangle);
+        assert_eq!(output, "var x=void 0;");
+
+        let output = minify_stable("var x = (() => { a(); })();", &no_mangle);
+        assert_eq!(output, "var x=void a();");
+
+        let output = minify_stable("var x = (() => { 1; })();", &no_mangle);
+        assert_eq!(output, "var x=void 0;");
+
+        let output = minify_stable("function f(){return (()=>{a();b();})();}", &no_mangle);
+        assert_eq!(output, "function f(){a(),b()}");
+
+        let output = minify_script_stable("(() => { 'use strict'; a(); })();", &no_mangle);
+        assert_eq!(output, "(()=>{\"use strict\";a()})();");
+
+        let output = minify_stable("(function() { a(this); })();", &no_mangle);
+        assert_eq!(output, "!function(){a(this)}();");
+
+        let output = minify_stable(
+            "(() => { return c--, c--, void c.toString(); })();",
+            &no_mangle,
+        );
+        assert_eq!(output, "c--,c--,c.toString();");
+
+        let output = minify_stable("/* @__PURE__ */ (function() { a(); })();", &no_mangle);
+        assert_eq!(output, "");
+    }
+
+    #[test]
+    fn return_void_tail_guards() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(a){if(a)return void g();h()}", &no_mangle);
+        assert_eq!(output, "function f(a){a?g():h()}");
+
+        let output = minify_stable("function f(a){if(a){x();return void g()}h()}", &no_mangle);
+        assert_eq!(output, "function f(a){a?(x(),g()):h()}");
+
+        let output = minify_stable("async function*f(a){if(a)return void g();h()}", &no_mangle);
+        assert_eq!(output, "async function*f(a){if(a)return void g();h()}");
+    }
+
+    #[test]
+    fn literal_spread_flattening() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(a,b){return[1,...[a,b],...[],2]}", &no_mangle);
+        assert_eq!(output, "function f(a,b){return[1,a,b,2]}");
+
+        let output = minify_stable("function f(){return[...[1,,2]]}", &no_mangle);
+        assert_eq!(output, "function f(){return[...[1,,2]]}");
+
+        let output = minify_stable("function f(a,b){return g(1,...[a,b],...[])}", &no_mangle);
+        assert_eq!(output, "function f(a,b){return g(1,a,b)}");
+
+        let output = minify_stable("function f(a){return new C(...[a,2])}", &no_mangle);
+        assert_eq!(output, "function f(a){return new C(a,2)}");
+
+        let output = minify_stable("function f(){return g(...[,],1)}", &no_mangle);
+        assert_eq!(output, "function f(){return g(...[,],1)}");
+
+        let output = minify_stable(
+            "Array.prototype[Symbol.iterator]=h;function f(a){return[...[a]]}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function f(a){return[...[a]]}Array.prototype[Symbol.iterator]=h;"
+        );
+
+        let output = minify_stable(
+            "function f(x){return{...{},a:1,...{b:2,...x},...null,...void 0,...!0,...1}}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x){return{a:1,b:2,...x}}");
+
+        let output = minify_stable("function f(){return{...'ab'}}", &no_mangle);
+        assert_eq!(output, "function f(){return{...\"ab\"}}");
+
+        let output = minify_stable("function f(){return{...void g()}}", &no_mangle);
+        assert_eq!(output, "function f(){return{...void g()}}");
+
+        let output = minify_stable("function f(){return{...{get a(){return 1}}}}", &no_mangle);
+        assert_eq!(output, "function f(){return{...{get a(){return 1}}}}");
+
+        let output = minify_stable("function f(p){return{...{__proto__:p}}}", &no_mangle);
+        assert_eq!(output, "function f(p){return{...{__proto__:p}}}");
+
+        let output = minify_stable("function f(p){return{...{['__proto__']:p}}}", &no_mangle);
+        assert_eq!(output, "function f(p){return{[\"__proto__\"]:p}}");
+
+        let output = minify_stable("function f(){return{...{m(){return super.x}}}}", &no_mangle);
+        assert_eq!(output, "function f(){return{...{m(){return super.x}}}}");
     }
 
     #[test]
