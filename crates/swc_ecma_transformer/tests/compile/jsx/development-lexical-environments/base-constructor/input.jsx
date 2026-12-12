@@ -1,1 +1,5 @@
-class B { constructor() { <div />; } }
+class B {
+  constructor() {
+    <div />;
+  }
+}

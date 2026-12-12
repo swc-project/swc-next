@@ -72,11 +72,52 @@ impl Compressor {
         list: SubRange<Stmt>,
         jump: Jump,
     ) -> Option<SubRange<Stmt>> {
+        if list.is_empty() {
+            return None;
+        }
+        if list.len() == 1 {
+            let stmt = ast.get_node_in_sub_range(list.first().unwrap());
+            let may_change = match ast.stmt_data(stmt) {
+                StmtData::ReturnStatement(ret) => {
+                    jump == Jump::Return
+                        && ret.argument(ast).is_none_or(|arg| {
+                            !self.async_generator()
+                                && (matches!(
+                                    ast.expr_data(arg),
+                                    ExprData::SequenceExpression(_)
+                                        | ExprData::ParenthesizedExpression(_)
+                                ) || matches!(
+                                    ast.expr_data(arg),
+                                    ExprData::UnaryExpression(unary)
+                                        if unary.operator(ast) == UnaryOperator::Void
+                                ))
+                        })
+                }
+                StmtData::ContinueStatement(cont) => {
+                    jump == Jump::Continue && cont.label(ast).is_none()
+                }
+                StmtData::BlockStatement(_) | StmtData::IfStatement(_) => true,
+                StmtData::EmptyStatement(_) => self.options.blocks,
+                StmtData::Declaration(decl) => {
+                    self.options.join_vars
+                        && self.hoisting_vars()
+                        && matches!(
+                            ast.decl_data(decl),
+                            DeclData::VariableDeclaration(vd)
+                                if vd.kind(ast) == VariableKind::Var
+                        )
+                }
+                _ => false,
+            };
+            if !may_change {
+                return None;
+            }
+        }
         let mut statements = std::mem::take(&mut self.function_tail);
         statements.clear();
         let mut changed = self.flatten_held_blocks(ast, list, &mut statements);
         changed |= self.compress_tail_statements(ast, &mut statements, jump);
-        let body = changed.then(|| ast.add_sub_range(statements.iter().copied()));
+        let body = changed.then(|| statements::replace_list(ast, list, &statements));
         self.function_tail = statements;
         body
     }
@@ -292,22 +333,14 @@ impl Compressor {
         ast: &mut Ast<'_>,
         list: SubRange<Stmt>,
     ) -> Option<SubRange<Stmt>> {
-        if self.async_generator() {
+        if self.async_generator() || list.len() < 2 {
             return None;
         }
-        // Most lists do not end so.
-        let last = ast.get_node_in_sub_range(list.iter().next_back()?);
-        if !matches!(
-            ast.stmt_data(last),
-            StmtData::ExpressionStatement(_) | StmtData::IfStatement(_)
-        ) {
-            return None;
-        }
+        let (effects, start) = return_chain_range(ast, list)?;
         let mut statements: Vec<_> = list
             .iter()
             .map(|id| ast.get_node_in_sub_range(id))
             .collect();
-        let (effects, start) = return_chain(ast, &statements)?;
         let last = *statements.last()?;
         let span = Span::new(statements[start].span(ast).start, last.span(ast).end);
         let mut value = if effects == 0 {
@@ -336,7 +369,7 @@ impl Compressor {
             value = conditional(ast, branches, span, test, consequent, value, false);
         }
         statements.push(ast.stmt_return_statement(span, Some(value)));
-        Some(ast.add_sub_range(statements))
+        Some(statements::replace_list(ast, list, &statements))
     }
 
     /// Compresses the list of a block that no exit hook compresses.
@@ -415,6 +448,15 @@ impl Compressor {
     }
 }
 
+/// Whether `statement` is `if (a) return b;` with a return value and no `else`.
+#[inline]
+fn is_if_return_value(ast: &Ast<'_>, statement: Stmt) -> bool {
+    matches!(ast.stmt_data(statement), StmtData::IfStatement(branch)
+        if branch.alternate(ast).is_none()
+            && matches!(ast.stmt_data(branch.consequent(ast)),
+                StmtData::ReturnStatement(statement) if statement.argument(ast).is_some()))
+}
+
 /// The number of expression statements that end `statements`, and the
 /// start of the two or more `if (a) return b;` statements before them.
 fn return_chain(ast: &Ast<'_>, statements: &[Stmt]) -> Option<(usize, usize)> {
@@ -429,14 +471,39 @@ fn return_chain(ast: &Ast<'_>, statements: &[Stmt]) -> Option<(usize, usize)> {
     let returns = statements[..end]
         .iter()
         .rev()
-        .take_while(|statement| {
-            matches!(ast.stmt_data(**statement), StmtData::IfStatement(branch)
-                if branch.alternate(ast).is_none()
-                    && matches!(ast.stmt_data(branch.consequent(ast)),
-                        StmtData::ReturnStatement(statement) if statement.argument(ast).is_some()))
-        })
+        .take_while(|statement| is_if_return_value(ast, **statement))
         .count();
     (returns >= 2).then_some((effects, end - returns))
+}
+
+/// Like `return_chain`, scanning `list` directly without allocating a `Vec`.
+fn return_chain_range(ast: &Ast<'_>, list: SubRange<Stmt>) -> Option<(usize, usize)> {
+    let mut rev = list.iter().rev();
+    let mut effects = 0usize;
+    let mut returns = 0usize;
+    for id in &mut rev {
+        let statement = ast.get_node_in_sub_range(id);
+        if matches!(ast.stmt_data(statement), StmtData::ExpressionStatement(_)) {
+            effects += 1;
+        } else if is_if_return_value(ast, statement) {
+            returns = 1;
+            break;
+        } else {
+            return None;
+        }
+    }
+    if returns == 0 {
+        return None;
+    }
+    for id in rev {
+        let statement = ast.get_node_in_sub_range(id);
+        if is_if_return_value(ast, statement) {
+            returns += 1;
+        } else {
+            break;
+        }
+    }
+    (returns >= 2).then_some((effects, list.len() - effects - returns))
 }
 
 /// Extracts `expr` from `return void expr;`, or `a, expr` from
@@ -531,7 +598,23 @@ pub(super) fn trim_trailing_empty_cases(
     removed_reads: &mut RemovedReads,
 ) -> bool {
     let cases = statement.cases(ast);
-    if cases.is_empty() {
+    let len = cases.len();
+    let Some(last) = len.checked_sub(1).and_then(|i| cases.get_node(ast, i)) else {
+        return false;
+    };
+    let can_trim = if last.consequent(ast).is_empty() {
+        last.test(ast)
+            .is_none_or(|test| !may_have_side_effects(ast, test))
+    } else if len >= 2 && last.test(ast).is_none() {
+        let prev = cases.get_node(ast, len - 2).unwrap();
+        prev.consequent(ast).is_empty()
+            && prev
+                .test(ast)
+                .is_some_and(|test| !may_have_side_effects(ast, test))
+    } else {
+        false
+    };
+    if !can_trim {
         return false;
     }
     let mut kept: Vec<_> = cases
@@ -732,32 +815,29 @@ pub(super) fn trim_switch_break(ast: &mut Ast<'_>, node: Stmt) -> bool {
 
 /// Shares identical terminating bodies across adjacent `switch` cases by
 /// clearing the earlier case's consequent so it falls through into the next.
+/// Returns whether any case changed.
 ///
 /// Falling through an intervening `case expr:` does not evaluate `expr` in
-/// ECMAScript, and `equiv::stmts_eq` rejects declarations and inner scopes so
+/// ECMAScript, and `equiv::stmt_ranges_eq` rejects declarations and inner scopes so
 /// hoisted bindings are never dropped.
 pub(super) fn merge_switch_cases(
     ast: &mut Ast<'_>,
     node: Stmt,
     local_references: &IdSet<NodeId>,
     removed_reads: &mut RemovedReads,
-) {
+) -> bool {
     let StmtData::SwitchStatement(statement) = ast.stmt_data(node) else {
-        return;
+        return false;
     };
     let cases = statement.cases(ast);
     let len = cases.len();
     if len < 2 {
-        return;
+        return false;
     }
-    let cases: Vec<_> = cases
-        .iter()
-        .map(|id| ast.get_node_in_sub_range(id))
-        .collect();
-    let mut curr_stmts = Vec::new();
-    let mut next_stmts = Vec::new();
+    let mut changed = false;
     for i in 0..len - 1 {
-        let curr = cases[i].consequent(ast);
+        let curr_case = cases.get_node(ast, i).unwrap();
+        let curr = curr_case.consequent(ast);
         if curr.is_empty() {
             continue;
         }
@@ -770,10 +850,16 @@ pub(super) fn merge_switch_cases(
         // Skip empty fallthrough cases to find the body `cases[i]` would execute
         // if cleared.
         let mut next_idx = i + 1;
-        while next_idx + 1 < len && cases[next_idx].consequent(ast).is_empty() {
+        while next_idx + 1 < len
+            && cases
+                .get_node(ast, next_idx)
+                .unwrap()
+                .consequent(ast)
+                .is_empty()
+        {
             next_idx += 1;
         }
-        let next = cases[next_idx].consequent(ast);
+        let next = cases.get_node(ast, next_idx).unwrap().consequent(ast);
         let next_is_last = next_idx == len - 1;
         let curr_ends_unlabeled_break = is_unlabeled_break(ast, last_stmt);
         // When `next` is the last case, `trim_switch_break` has already removed
@@ -794,21 +880,21 @@ pub(super) fn merge_switch_cases(
         if curr_len != next.len() {
             continue;
         }
-        curr_stmts.clear();
-        curr_stmts.extend(
-            curr.iter()
-                .take(curr_len)
-                .map(|id| ast.get_node_in_sub_range(id)),
-        );
-        next_stmts.clear();
-        next_stmts.extend(next.iter().map(|id| ast.get_node_in_sub_range(id)));
-        if !equiv::stmts_eq(ast, &curr_stmts, &next_stmts) {
+        if !equiv::stmt_ranges_eq(ast, curr, curr_len, next) {
             continue;
         }
-        equiv::record_removed_stmt_reads(ast, &curr_stmts, local_references, removed_reads);
+        equiv::record_removed_stmt_range_reads(
+            ast,
+            curr,
+            curr_len,
+            local_references,
+            removed_reads,
+        );
         let empty = ast.add_sub_range(std::iter::empty::<Stmt>());
-        cases[i].set_consequent(ast, empty);
+        curr_case.set_consequent(ast, empty);
+        changed = true;
     }
+    changed
 }
 
 pub(super) fn is_unlabeled_break(ast: &Ast<'_>, statement: Stmt) -> bool {

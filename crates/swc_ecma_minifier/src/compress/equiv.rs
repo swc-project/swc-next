@@ -27,16 +27,27 @@ use crate::id_set::IdSet;
 /// Maximum AST nodes compared in one equivalence check so comparisons stay O(1).
 pub(super) const MAX_NODES: u32 = 32;
 
-/// Whether two statement slices are structurally identical within `MAX_NODES`,
-/// restricted to simple statements without declarations or inner scopes.
-pub(super) fn stmts_eq(ast: &Ast<'_>, left: &[Stmt], right: &[Stmt]) -> bool {
-    if left.len() != right.len() {
+/// Whether the first `left_len` statements of `left` and all statements of
+/// `right` are structurally identical within `MAX_NODES`, restricted to simple
+/// statements without declarations or inner scopes.
+pub(super) fn stmt_ranges_eq(
+    ast: &Ast<'_>,
+    left: SubRange<Stmt>,
+    left_len: usize,
+    right: SubRange<Stmt>,
+) -> bool {
+    if left_len != right.len() {
         return false;
     }
     let mut budget = MAX_NODES;
-    left.iter()
-        .zip(right)
-        .all(|(&a, &b)| stmt_eq_budget(ast, a, b, &mut budget))
+    left.iter().take(left_len).zip(right.iter()).all(|(a, b)| {
+        stmt_eq_budget(
+            ast,
+            ast.get_node_in_sub_range(a),
+            ast.get_node_in_sub_range(b),
+            &mut budget,
+        )
+    })
 }
 
 /// Whether two expressions are structurally identical within the remaining
@@ -355,6 +366,25 @@ pub(super) fn record_removed_stmt_reads(
     };
     for &stmt in stmts {
         stmt.visit_with(&mut collector);
+    }
+}
+
+/// Records all local identifier references inside the first `len` statements of
+/// `stmts` as removed reads.
+pub(super) fn record_removed_stmt_range_reads(
+    ast: &Ast<'_>,
+    stmts: SubRange<Stmt>,
+    len: usize,
+    local_references: &IdSet<NodeId>,
+    removed: &mut RemovedReads,
+) {
+    let mut collector = ReadCollector {
+        ast,
+        local_references,
+        removed,
+    };
+    for id in stmts.iter().take(len) {
+        ast.get_node_in_sub_range(id).visit_with(&mut collector);
     }
 }
 

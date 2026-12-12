@@ -105,21 +105,40 @@ enum WrapperKind {
     Empty,
 }
 
-const TRIM_NOT_ELIGIBLE: u32 = u32::MAX;
-const TRIM_NO_LIMIT: u32 = u32::MAX - 1;
-
+/// What `Reduction::trim_call_arguments` knows about a function declaration.
 #[derive(Clone, Copy)]
 struct TrimFunction {
-    symbol: SymbolId,
-    params: FormalParameters,
-    check_dynamic: bool,
+    params: parameters::ParamList,
+    /// The number of leading parameters that are left when the trailing
+    /// unused ones are dropped, without regard to dynamic lookup. A parameter
+    /// that is unused stays unused, so a later search starts here.
+    needed: u32,
+    eligible: TrimEligible,
+}
+
+/// The number of arguments of a function whose calls keep all arguments.
+const TRIM_NO_LIMIT: u32 = u32::MAX;
+
+/// Whether the calls of a function can lose arguments.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TrimEligible {
+    /// Not checked yet. The check reads every use of the function, so it
+    /// waits for a call that has arguments to drop.
+    Unknown,
+    No,
+    Yes {
+        /// Whether dynamic lookup can see the parameters.
+        check_dynamic: bool,
+    },
 }
 
 #[derive(Clone, Copy)]
 struct TrimCall {
     ref_id: ReferenceId,
     symbol: SymbolId,
-    call: CallExpression,
+    /// The index of the function in `TrimState::functions`.
+    function: u32,
+    call: NodeId,
     arg_len: u32,
 }
 
@@ -139,96 +158,147 @@ enum PrelimIife {
     NonEmpty(Box<PrelimIifeData>),
 }
 
+/// The calls whose callee is a function that moves to that use.
+#[derive(Default)]
+struct MovedCalls {
+    calls: Vec<parameters::Iife>,
+    /// The list that holds the parameters of `calls`.
+    symbols: Vec<u32>,
+}
+
 /// Reusable state across `Reduction::trim_call_arguments` calls within one
 /// `Reduction::build`.
-#[derive(Default)]
 struct TrimState {
+    /// By the index of the function in `Declarations::function_list`.
     functions: Vec<TrimFunction>,
-    max_needed: Vec<u32>,
+    /// The most arguments that a call of each function can have without
+    /// arguments to drop, by the same index. Dynamic lookup can only raise
+    /// the limit, so the calls within the limit are skipped without it.
+    limits: Vec<u32>,
+    /// The calls with arguments of the functions.
     calls: Option<Vec<TrimCall>>,
 }
 
 impl TrimState {
-    fn new(
-        ast: &Ast<'_>,
+    fn new(declarations: &Declarations) -> Self {
+        let functions: Vec<_> = if declarations.callee_calls.is_empty()
+            && declarations.sequence_callee_calls.is_empty()
+        {
+            Vec::new()
+        } else {
+            declarations
+                .function_list
+                .iter()
+                .map(|&(_, _, params)| TrimFunction {
+                    params,
+                    needed: params.len() as u32,
+                    // A rest parameter that is not a name takes every argument.
+                    eligible: if params.rest() == Some(None) {
+                        TrimEligible::No
+                    } else {
+                        TrimEligible::Unknown
+                    },
+                })
+                .collect()
+        };
+        Self {
+            limits: vec![TRIM_NO_LIMIT; functions.len()],
+            functions,
+            calls: None,
+        }
+    }
+
+    /// The calls with arguments whose callee is a function declaration with
+    /// one recorded declaration, in tree order.
+    fn collect_calls(
         context: &Context<'_, '_>,
         declarations: &Declarations,
-        removed_symbols: &IdSet<SymbolId>,
-    ) -> Self {
-        if declarations.callee_calls.is_empty() && declarations.sequence_callee_calls.is_empty() {
-            return Self::default();
-        }
+        reduction: &Reduction,
+    ) -> Vec<TrimCall> {
         let semantic = context.semantic;
-        let mut functions = Vec::new();
-        let mut max_symbol = 0usize;
-        for (name, function) in declarations.iter_functions() {
-            let Some(symbol) = semantic.symbol_of(name) else {
+        let mut calls = Vec::new();
+        for call in declarations
+            .callee_calls
+            .iter()
+            .filter(|call| declarations.callees.contains(call.callee))
+            .chain(&declarations.sequence_callee_calls)
+        {
+            if call.arguments == 0 {
+                continue;
+            }
+            let Some(ref_id) = semantic.reference_of(call.callee) else {
                 continue;
             };
-            if removed_symbols.contains(symbol) {
+            if reduction.is_removed(ref_id) {
                 continue;
             }
-            let uses = semantic.uses(symbol);
-            if uses.is_empty() {
+            let NameResolution::Resolved(symbol) = semantic.reference(ref_id).resolution() else {
                 continue;
-            }
-            let flags = semantic.symbol(symbol).flags;
-            if !flags.contains(SymbolFlags::FUNCTION)
-                || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
-                || !context.in_function.contains(symbol)
-                || context.dynamic.contains(semantic, symbol)
-                || context.own_arguments.contains(function.node_id())
-            {
+            };
+            let Some(function) = declarations.function_index(symbol) else {
                 continue;
-            }
-            let check_dynamic = match semantic.scope_of(function.node_id()) {
+            };
+            calls.push(TrimCall {
+                ref_id,
+                symbol,
+                function: function as u32,
+                call: call.call,
+                arg_len: call.arguments,
+            });
+        }
+        calls
+    }
+
+    /// Whether the calls of the function at `index` can lose the arguments
+    /// of its unused trailing parameters.
+    fn eligible(
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        params: parameters::ParamList,
+        index: usize,
+    ) -> TrimEligible {
+        let semantic = context.semantic;
+        let (name, Some(function), _) = declarations.function_list[index] else {
+            return TrimEligible::No;
+        };
+        let Some(symbol) = semantic.symbol_of(name) else {
+            return TrimEligible::No;
+        };
+        let flags = semantic.symbol(symbol).flags;
+        if !flags.contains(SymbolFlags::FUNCTION)
+            || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
+            || !context.in_function.contains(symbol)
+            || context.dynamic.contains(semantic, symbol)
+            || context.own_arguments.contains(function.node_id())
+        {
+            return TrimEligible::No;
+        }
+        // Without dynamic lookup, no scope is visible to it.
+        let check_dynamic = !context.dynamic.is_empty()
+            && match semantic.scope_of(function.node_id()) {
                 Some(scope) => {
                     if context.dynamic.is_visible(scope) {
-                        continue;
+                        return TrimEligible::No;
                     }
                     false
                 }
-                None => !context.dynamic.is_empty(),
+                None => true,
             };
-            let mut decls = semantic.declarations(symbol);
-            let (Some(declaration), None) = (decls.next(), decls.next()) else {
-                continue;
-            };
-            if declaration.node != name {
-                continue;
-            }
-            if uses
-                .iter()
-                .any(|id| !semantic.reference(*id).flags.is_read_only())
-            {
-                continue;
-            }
-            let params = function.params(ast);
-            if let Some(rest) = params.rest(ast) {
-                let FormalParameterPatternData::BindingIdentifier(binding) =
-                    ast.formal_parameter_pattern_data(rest.argument(ast))
-                else {
-                    continue;
-                };
-                let Some(rest_symbol) = semantic.symbol_of(binding.node_id()) else {
-                    continue;
-                };
-                if check_dynamic && context.dynamic.contains(semantic, rest_symbol) {
-                    continue;
-                }
-            }
-            max_symbol = max_symbol.max(symbol.index() + 1);
-            functions.push(TrimFunction {
-                symbol,
-                params,
-                check_dynamic,
-            });
+        let mut decls = semantic.declarations(symbol);
+        let (Some(declaration), None) = (decls.next(), decls.next()) else {
+            return TrimEligible::No;
+        };
+        if declaration.node != name
+            || context.not_read_only.contains(symbol)
+            || check_dynamic
+                && params
+                    .rest()
+                    .flatten()
+                    .is_some_and(|rest| context.dynamic.contains(semantic, rest))
+        {
+            return TrimEligible::No;
         }
-        Self {
-            functions,
-            max_needed: vec![TRIM_NOT_ELIGIBLE; max_symbol],
-            calls: None,
-        }
+        TrimEligible::Yes { check_dynamic }
     }
 }
 
@@ -318,6 +388,9 @@ pub(super) struct Reduction {
     /// maximum extent whose references their removal drops. Drained on the
     /// first `remove_unused` call to initialize `unused_states`.
     trackable: Vec<(SymbolId, Extent)>,
+    /// The number of uses of each symbol outside removed code, by symbol.
+    /// Empty until a reference is in removed code.
+    live_uses: Vec<u32>,
     /// Whether each reference is in removed code.
     removed_references: IdSet<ReferenceId>,
     /// Number of references in removed code.
@@ -519,9 +592,10 @@ pub(super) struct Declarations {
     symbol_decls: Vec<u32>,
     /// Single-symbol declarators, referenced by `symbol_decls`.
     declarator_list: Vec<(NodeId, Declarator)>,
-    /// Single-symbol function declarations, referenced by `symbol_decls`.
-    /// Entries spilled into `overflow_functions` become `None`.
-    function_list: Vec<(NodeId, Option<Function>)>,
+    /// Single-symbol function declarations with their parameters, referenced
+    /// by `symbol_decls`. Entries spilled into `overflow_functions` become
+    /// `None`.
+    function_list: Vec<(NodeId, Option<Function>, parameters::ParamList)>,
     /// Single-symbol class declarations, referenced by `symbol_decls`.
     class_list: Vec<(NodeId, Class)>,
     /// Fallback for redeclared symbols or bindings without a symbol.
@@ -546,19 +620,19 @@ pub(super) struct Declarations {
     /// branches in them.
     joinable: IdSet<NodeId>,
     /// `if`, `while`, and `for` statements, and conditional and logical
-    /// expressions, whose tests may become constant.
-    pub(super) branches: Vec<NodeId>,
+    /// expressions, whose tests may become constant, paired with their
+    /// pre-order start positions.
+    pub(super) branches: Vec<(NodeId, u32)>,
     /// Calls with `/* #__PURE__ */` annotations whose values expression
     /// statements leave unused. The traversal keeps only their arguments.
     unused_calls: Vec<Expr>,
     /// References that are the callee of a call that is not optional.
     pub(super) callees: IdSet<NodeId>,
-    /// The calls whose callee is a reference, optional or not, with their
-    /// callees.
-    callee_calls: Vec<(NodeId, NodeId)>,
+    /// The calls whose callee is a reference, optional or not.
+    callee_calls: Vec<CalleeCall>,
     /// Non-optional calls whose callee is a sequence ending in a reference,
-    /// with that trailing reference.
-    sequence_callee_calls: Vec<(NodeId, NodeId)>,
+    /// with that trailing reference as the callee.
+    sequence_callee_calls: Vec<CalleeCall>,
     /// References that are the callee of a call, optional or not, annotated
     /// with `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/`.
     pub(super) noinline: IdSet<NodeId>,
@@ -573,7 +647,13 @@ pub(super) struct Declarations {
     /// `let` or `const` of the name in an enclosing block prevents it.
     block_functions: FxHashSet<Vec<u8>>,
     /// Calls whose callee is a function expression.
-    pub(super) iife_calls: Vec<NodeId>,
+    pub(super) iife_calls: Vec<parameters::Iife>,
+    /// The list that holds the parameters of `function_list` and of
+    /// `iife_calls`.
+    param_symbols: Vec<u32>,
+    /// The scope of each function and arrow function that has parameters,
+    /// with its `parameters_end` value.
+    pub(super) parameter_ends: Vec<(ScopeId, u32)>,
     /// Calls of function expressions or arrow functions that initialize a
     /// variable declarator.
     pub(super) iife_inits: Vec<CallExpression>,
@@ -589,6 +669,9 @@ pub(super) struct Declarations {
     /// Globals from `collapse::stable_global_index` written through a member
     /// property, as in `globalThis.Object = a` or `globalThis.Object.assign = a`.
     pub(super) patched_globals: u32,
+    /// Global numeric functions from `builtins::numeric_global_bit` written or
+    /// deleted through a member property, as in `globalThis.isNaN = f`.
+    pub(super) patched_numeric_globals: u32,
     /// `IdentifierReference` nodes in non-escaping positions for
     /// `collapse::Builder` (an unwritten member object, a call or `new`
     /// callee, a `typeof` operand, or a binary operand).
@@ -599,6 +682,14 @@ pub(super) struct Declarations {
     /// Additional enclosing function nodes directly containing a `typeof`
     /// expression.
     pub(super) typeof_functions: Vec<NodeId>,
+}
+
+/// A call with the reference that it calls and the number of its arguments.
+#[derive(Clone, Copy)]
+struct CalleeCall {
+    callee: NodeId,
+    call: NodeId,
+    arguments: u32,
 }
 
 /// An assignment whose right-hand side survives removal of its target.
@@ -690,6 +781,36 @@ impl Scan<'_, '_> {
         self.flags & bit != 0
     }
 
+    /// Records the value of `parameters_end` for `function`, after the walk
+    /// numbered its parameters. Without parameters, nothing asks for the end.
+    /// A separate body scope exists only when the parameters contain
+    /// expressions, so a function or block-body arrow without one records `0`.
+    /// An expression-body arrow without one is left for `parameters_end`, which
+    /// checks its parameters for expressions.
+    #[inline]
+    fn record_parameters_end(
+        &mut self,
+        function: NodeId,
+        params: FormalParameters,
+        expression_body: bool,
+    ) {
+        let extent = self.order.extent(params.node_id());
+        if extent.end - extent.start <= 1 {
+            return;
+        }
+        let Some(scope) = self.semantic.scope_of(function) else {
+            return;
+        };
+        let end = if self.semantic.scope(scope).function_body.is_some() {
+            extent.end
+        } else if expression_body {
+            return;
+        } else {
+            0
+        };
+        self.declarations.parameter_ends.push((scope, end));
+    }
+
     /// Pushes the target assignment of an unused expression onto
     /// `unused_assignments`, following parentheses and the last item of
     /// sequences.
@@ -766,10 +887,10 @@ impl Scan<'_, '_> {
         }
     }
 
-    /// Treats `globalThis.Math` or `globalThis.String` as a write to that
-    /// global unless it only names the object of another member, as the
-    /// namespace is otherwise stored or passed on and can be modified through
-    /// that alias.
+    /// Treats `globalThis.Math`, `globalThis.Number`, or `globalThis.String`
+    /// as a write to that global unless it only names the object of another
+    /// member, as the namespace is otherwise stored or passed on and can be
+    /// modified through that alias.
     #[inline]
     fn track_global_namespace(&mut self, member: MemberExpression) {
         let ast = self.ast;
@@ -777,6 +898,9 @@ impl Scan<'_, '_> {
             match super::calls::property_name(ast, member) {
                 Some("Math") => {
                     self.declarations.patched_globals |= 1 << super::collapse::MATH_INDEX;
+                }
+                Some("Number") => {
+                    self.declarations.patched_globals |= 1 << super::collapse::NUMBER_INDEX;
                 }
                 Some("String") => {
                     self.declarations.patched_globals |= 1 << super::collapse::STRING_INDEX;
@@ -943,11 +1067,24 @@ impl Scan<'_, '_> {
                     if !call.optional(ast) {
                         self.declarations.callees.insert(callee_id);
                     }
-                    self.declarations.callee_calls.push((callee_id, node));
+                    self.declarations.callee_calls.push(CalleeCall {
+                        callee: callee_id,
+                        call: node,
+                        arguments: call.arguments(ast).len() as u32,
+                    });
                 }
             }
             NodeKind::Function | NodeKind::ArrowFunctionExpression => {
-                self.declarations.iife_calls.push(node);
+                let declarations = &mut self.declarations;
+                if let Some(iife) = parameters::Iife::read(
+                    ast,
+                    self.semantic,
+                    call,
+                    callee,
+                    &mut declarations.param_symbols,
+                ) {
+                    declarations.iife_calls.push(iife);
+                }
             }
             NodeKind::SequenceExpression => {
                 if self.flag(SCAN_REDUCE_FUNCS) && !call.optional(ast) {
@@ -960,9 +1097,11 @@ impl Scan<'_, '_> {
                     }
                     let tail_id = tail.node_id();
                     if ast.node_kind(tail_id) == NodeKind::IdentifierReference {
-                        self.declarations
-                            .sequence_callee_calls
-                            .push((tail_id, node));
+                        self.declarations.sequence_callee_calls.push(CalleeCall {
+                            callee: tail_id,
+                            call: node,
+                            arguments: call.arguments(ast).len() as u32,
+                        });
                     }
                 }
                 if self.flag(SCAN_INLINE) {
@@ -1165,21 +1304,30 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         let saved_async_gen = self.async_generator;
         let saved_fn = self.enclosing_fn;
         self.top_level_state = TopLevelState::None;
-        self.async_generator = function.r#async(self.ast) && function.generator(self.ast);
+        let ast = self.ast;
+        self.async_generator = function.r#async(ast) && function.generator(ast);
         self.enclosing_fn = Some(function.node_id());
+        let params = function.params(ast);
+        // The walk reads the parameters next, so they are read here first.
+        let declared = (function.function_type(ast) == FunctionType::FunctionDeclaration)
+            .then(|| function.id(ast))
+            .flatten()
+            .map(|binding| {
+                let symbols = &mut self.declarations.param_symbols;
+                let params = parameters::ParamList::read(ast, self.semantic, params, symbols);
+                (binding.node_id(), params)
+            });
         function.visit_children_with(self);
         self.top_level_state = saved;
         self.async_generator = saved_async_gen;
         self.enclosing_fn = saved_fn;
-        let ast = self.ast;
-        if function.function_type(ast) == FunctionType::FunctionDeclaration
-            && let Some(binding) = function.id(ast)
-        {
-            let binding_id = binding.node_id();
+        self.record_parameters_end(function.node_id(), params, false);
+        if let Some((binding, params)) = declared {
             self.declarations.record_function(
-                self.semantic.symbol_of(binding_id),
-                binding_id,
+                self.semantic.symbol_of(binding),
+                binding,
                 function,
+                params,
             );
         }
         self.order.finish(function.node_id(), start);
@@ -1193,13 +1341,16 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         self.top_level_state = TopLevelState::None;
         self.async_generator = false;
         self.enclosing_fn = Some(arrow.node_id());
+        let params = arrow.params(self.ast);
         arrow.visit_children_with(self);
         self.top_level_state = saved;
         self.async_generator = saved_async_gen;
         self.enclosing_fn = saved_fn;
+        let body = self.ast.arrow_function_body_data(arrow.body(self.ast));
+        let expression_body = matches!(body, ArrowFunctionBodyData::Expr(_));
+        self.record_parameters_end(arrow.node_id(), params, expression_body);
         if self.flag(SCAN_INLINE)
-            && let ArrowFunctionBodyData::Expr(expr) =
-                self.ast.arrow_function_body_data(arrow.body(self.ast))
+            && let ArrowFunctionBodyData::Expr(expr) = body
         {
             maybe_collect_callable(self.ast, expr, &mut self.declarations.inline_candidates);
         }
@@ -1380,7 +1531,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
             self.declarations.loops.push(extent);
         }
         if self.flag(SCAN_BRANCHES) {
-            self.declarations.branches.push(node);
+            self.declarations.branches.push((node, start));
         }
         if let Some(init) = statement.init(self.ast)
             && let ForStatementInitData::VariableDeclaration(declaration) =
@@ -1432,20 +1583,16 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         statement.visit_children_with(self);
         self.top_level_state = saved;
         if need_extent {
-            let node = statement.node_id();
-            let extent = if self.flag(SCAN_BRANCHES) {
-                self.order.finish(node, start)
-            } else {
-                Extent {
+            if self.flag(SCAN_LOOPS) {
+                self.declarations.loops.push(Extent {
                     start,
                     end: self.order.end(),
-                }
-            };
-            if self.flag(SCAN_LOOPS) {
-                self.declarations.loops.push(extent);
+                });
             }
             if self.flag(SCAN_BRANCHES) {
-                self.declarations.branches.push(node);
+                self.declarations
+                    .branches
+                    .push((statement.node_id(), start));
             }
         }
     }
@@ -1493,8 +1640,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         }
         self.top_level_state = saved;
         if self.flag(SCAN_BRANCHES) {
-            self.order.finish(node, start);
-            self.declarations.branches.push(node);
+            self.declarations.branches.push((node, start));
         }
     }
 
@@ -1506,11 +1652,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         };
         expr.visit_children_with(self);
         if self.flag(SCAN_CONDITIONALS) {
-            let node = expr.node_id();
-            if self.flag(SCAN_BRANCHES) {
-                self.order.finish(node, start);
-            }
-            self.declarations.branches.push(node);
+            self.declarations.branches.push((expr.node_id(), start));
         }
     }
 
@@ -1518,9 +1660,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         if self.flag(SCAN_BRANCHES) {
             let start = self.order.tick();
             expr.visit_children_with(self);
-            let node = expr.node_id();
-            self.order.finish(node, start);
-            self.declarations.branches.push(node);
+            self.declarations.branches.push((expr.node_id(), start));
         } else {
             expr.visit_children_with(self);
         }
@@ -1548,7 +1688,11 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
                 if !call.optional(ast) {
                     self.declarations.callees.insert(callee_id);
                 }
-                self.declarations.callee_calls.push((callee_id, node));
+                self.declarations.callee_calls.push(CalleeCall {
+                    callee: callee_id,
+                    call: node,
+                    arguments: call.arguments(ast).len() as u32,
+                });
             }
         } else {
             callee.visit_with(self);
@@ -1851,6 +1995,40 @@ impl Declarations {
         (declarations, scan.order)
     }
 
+    /// Records the name of a function declaration that is in a block or is
+    /// the body of an `if` outside strict code; see `block_functions`.
+    #[inline]
+    pub(super) fn record_block_function(
+        &mut self,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        symbol: SymbolId,
+        info: Symbol,
+    ) {
+        let flags = info.flags;
+        if !flags.contains(SymbolFlags::FUNCTION) {
+            return;
+        }
+        // Strict code has no such binding in the enclosing function.
+        let in_block = || {
+            semantic.declarations(symbol).any(|declaration| {
+                let scope = semantic.scope(declaration.scope);
+                !scope.flags.strict
+                    && !matches!(
+                        scope.kind,
+                        ScopeKind::Function
+                            | ScopeKind::FunctionBody
+                            | ScopeKind::Global
+                            | ScopeKind::Module
+                    )
+            })
+        };
+        if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) || in_block() {
+            let name = ast.get_wtf8(info.name).as_bytes().to_vec();
+            self.block_functions.insert(name);
+        }
+    }
+
     #[inline]
     fn record_typeof_fn(&mut self, enclosing_fn: NodeId) {
         match self.typeof_fn {
@@ -1883,7 +2061,7 @@ impl Declarations {
                 record(&mut self.overflow_declarators, binding, decl);
             }
             DECL_TAG_FUNCTION => {
-                let (binding, function) = &mut self.function_list[idx];
+                let (binding, function, _) = &mut self.function_list[idx];
                 if let Some(function) = function.take() {
                     record(&mut self.overflow_functions, *binding, function);
                 }
@@ -1932,7 +2110,13 @@ impl Declarations {
     }
 
     #[inline]
-    fn record_function(&mut self, symbol: Option<SymbolId>, binding: NodeId, function: Function) {
+    fn record_function(
+        &mut self,
+        symbol: Option<SymbolId>,
+        binding: NodeId,
+        function: Function,
+        params: parameters::ParamList,
+    ) {
         let Some(symbol) = symbol else {
             record(&mut self.overflow_functions, binding, function);
             return;
@@ -1945,7 +2129,7 @@ impl Declarations {
         if slot == DECL_EMPTY {
             let idx = self.function_list.len() as u32;
             debug_assert!(idx <= DECL_INDEX_MASK);
-            self.function_list.push((binding, Some(function)));
+            self.function_list.push((binding, Some(function), params));
             self.symbol_decls[symbol_idx] = DECL_TAG_FUNCTION | idx;
         } else {
             if slot != DECL_OVERFLOW {
@@ -2012,7 +2196,7 @@ impl Declarations {
             .copied()
             .unwrap_or(DECL_EMPTY);
         if raw & DECL_TAG_MASK == DECL_TAG_FUNCTION {
-            let (recorded, function) = self.function_list[(raw & DECL_INDEX_MASK) as usize];
+            let (recorded, function, _) = self.function_list[(raw & DECL_INDEX_MASK) as usize];
             return (recorded == binding).then_some(function).flatten();
         }
         if raw == DECL_OVERFLOW {
@@ -2021,10 +2205,22 @@ impl Declarations {
         None
     }
 
+    /// The index in `function_list` of the only function declaration of
+    /// `symbol` that is its only recorded declaration.
+    #[inline]
+    fn function_index(&self, symbol: SymbolId) -> Option<usize> {
+        let raw = self
+            .symbol_decls
+            .get(symbol.index())
+            .copied()
+            .unwrap_or(DECL_EMPTY);
+        (raw & DECL_TAG_MASK == DECL_TAG_FUNCTION).then_some((raw & DECL_INDEX_MASK) as usize)
+    }
+
     fn iter_functions(&self) -> impl Iterator<Item = (NodeId, Function)> + '_ {
         self.function_list
             .iter()
-            .filter_map(|&(binding, function)| function.map(|function| (binding, function)))
+            .filter_map(|&(binding, function, _)| function.map(|function| (binding, function)))
             .chain(
                 self.overflow_functions
                     .iter()
@@ -2096,10 +2292,13 @@ impl Declarations {
 
     #[inline]
     fn unmark_member_global(&mut self, ast: &Ast<'_>, member: MemberExpression) {
-        if let Some(name) = super::calls::property_name(ast, member)
-            && let Some(index) = super::collapse::stable_global_index(name.as_bytes())
-        {
-            self.patched_globals |= 1 << index;
+        if let Some(name) = super::calls::property_name(ast, member) {
+            let bytes = name.as_bytes();
+            if let Some(index) = super::collapse::stable_global_index(bytes) {
+                self.patched_globals |= 1 << index;
+            } else {
+                self.patched_numeric_globals |= super::builtins::numeric_global_bit(bytes);
+            }
         }
         let object = unwrap_parens(ast, member.object(ast));
         match ast.expr_data(object) {
@@ -2329,6 +2528,8 @@ pub(super) struct Context<'s, 'a> {
     /// The positions of the nodes in the tree, which the analysis compares
     /// in place of source spans.
     pub(super) order: &'s TreeOrder,
+    /// Symbols with a use that does not only read them, such as a write.
+    pub(super) not_read_only: &'s IdSet<SymbolId>,
 }
 
 impl Reduction {
@@ -2361,7 +2562,6 @@ impl Reduction {
             let (kept, undefined) = parameters::trailing_parameters(
                 ast,
                 None,
-                &FxHashMap::default(),
                 context,
                 &|symbol| !context.semantic.uses(symbol).is_empty(),
                 &|_| false,
@@ -2380,29 +2580,6 @@ impl Reduction {
                 },
             );
             return reduction;
-        }
-        for entry in context.semantic.iter_symbols() {
-            let flags = entry.symbol.flags;
-            // Strict code has no such binding in the enclosing function.
-            let in_block = || {
-                context.semantic.declarations(entry.id).any(|declaration| {
-                    let scope = context.semantic.scope(declaration.scope);
-                    !scope.flags.strict
-                        && !matches!(
-                            scope.kind,
-                            ScopeKind::Function
-                                | ScopeKind::FunctionBody
-                                | ScopeKind::Global
-                                | ScopeKind::Module
-                        )
-                })
-            };
-            if flags.contains(SymbolFlags::FUNCTION)
-                && (flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) || in_block())
-            {
-                let name = ast.get_wtf8(entry.symbol.name).as_bytes().to_vec();
-                declarations.block_functions.insert(name);
-            }
         }
         reduction.block_functions = declarations.block_functions.clone();
         if options.reduce_funcs {
@@ -2502,9 +2679,7 @@ impl Reduction {
         if options.inline {
             reduction.collect_wrapper_candidates(ast, context, declarations);
         }
-        let mut trim_state = options
-            .side_effects
-            .then(|| TrimState::new(ast, context, declarations, &reduction.removed_symbols));
+        let mut trim_state = options.side_effects.then(|| TrimState::new(declarations));
         // Inline trivial multi-call local wrappers and drop unused pure
         // arguments before deciding single-use moves so newly unused or
         // single-use declarations are handled in the same pass.
@@ -2521,8 +2696,12 @@ impl Reduction {
                 let mut iife_trimmed = FxHashMap::default();
                 let (kept, undefined) = parameters::trailing_parameters(
                     ast,
-                    Some(&declarations.iife_calls),
-                    &FxHashMap::default(),
+                    Some(parameters::Calls {
+                        iife: &declarations.iife_calls,
+                        symbols: &declarations.param_symbols,
+                        moved: &[],
+                        moved_symbols: &[],
+                    }),
                     context,
                     &|symbol| reduction.is_used(context.semantic, symbol),
                     &|expr| reduction.expr_is_pure(ast, context, expr),
@@ -2550,7 +2729,7 @@ impl Reduction {
                     context,
                     declarations,
                     state,
-                    &[],
+                    &MovedCalls::default(),
                     &mut call_trimmed,
                     &mut dropped_args,
                 );
@@ -2566,7 +2745,7 @@ impl Reduction {
         if options.reduce_funcs {
             reduction.decide_moves(ast, context, &mut move_state);
         }
-        let mut moved_calls = reduction.collect_moved_calls(declarations);
+        let mut moved_calls = reduction.collect_moved_calls(ast, context, declarations);
         // A parameter that receives no argument reads `undefined`, which can
         // make a test constant, and dropping pure arguments can remove
         // references. The moves that the parameters depend on stay, so the
@@ -2577,7 +2756,7 @@ impl Reduction {
             let mut trimmed_args = FxHashMap::default();
             let mut dropped_args = Vec::new();
             reduction.parameters = match std::mem::replace(&mut prelim_iife, PrelimIife::None) {
-                PrelimIife::Empty if moved_calls.is_empty() => FxHashMap::default(),
+                PrelimIife::Empty if moved_calls.calls.is_empty() => FxHashMap::default(),
                 PrelimIife::Empty => reduction.apply_prelim_iife(
                     ast,
                     context,
@@ -2610,15 +2789,13 @@ impl Reduction {
             if let Some(state) = trim_state.as_mut() {
                 if let Some(prelim) = cached_prelim.filter(|_| reduction.inlined.len() == inlined) {
                     merge_trimmed_args(&mut trimmed_args, prelim);
-                    if !moved_calls.is_empty() {
-                        reduction.trim_iife_calls(
-                            ast,
-                            context,
-                            &moved_calls,
-                            &mut trimmed_args,
-                            &mut dropped_args,
-                        );
-                    }
+                    reduction.trim_moved_calls(
+                        ast,
+                        context,
+                        &moved_calls,
+                        &mut trimmed_args,
+                        &mut dropped_args,
+                    );
                 } else {
                     reduction.trim_call_arguments(
                         ast,
@@ -2675,7 +2852,7 @@ impl Reduction {
                 }
                 break;
             }
-            moved_calls = reduction.collect_moved_calls(declarations);
+            moved_calls = reduction.collect_moved_calls(ast, context, declarations);
         }
         let semantic = context.semantic;
         for symbol in reduction.removed_symbols.iter() {
@@ -2702,12 +2879,8 @@ impl Reduction {
                 reduction.extracted.insert(declaration.node);
             }
         }
-        if options.collapse_vars {
-            reduction.collect_collapse_reads(ast, context, declarations);
-            if options.unused {
-                reduction.collect_single_read_writes(ast, context, declarations);
-            }
-        }
+        // `collapse_vars` reads are collected by `collect_collapse_read` and
+        // `collect_single_read_writes` in the symbol scan that follows.
         reduction
     }
 
@@ -2793,18 +2966,51 @@ impl Reduction {
         applied
     }
 
-    /// Collects the `CallExpression` nodes whose callee is a function that
-    /// `decide_moves` moved to that use.
-    fn collect_moved_calls(&self, declarations: &Declarations) -> Vec<NodeId> {
+    /// Collects the calls whose callee is a function that `decide_moves`
+    /// moved to that use.
+    fn collect_moved_calls(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) -> MovedCalls {
+        let mut moved = MovedCalls::default();
         if self.moved.uses.is_empty() {
-            return Vec::new();
+            return moved;
         }
-        declarations
+        let semantic = context.semantic;
+        for callee_call in declarations
             .callee_calls
             .iter()
-            .filter(|(callee, _)| self.moved.use_nodes.contains(*callee))
-            .map(|&(_, call)| call)
-            .collect()
+            .filter(|call| self.moved.use_nodes.contains(call.callee))
+        {
+            let Some(&function) = self.moved.uses.get(&callee_call.callee) else {
+                continue;
+            };
+            let NodeKindData::CallExpression(call) = ast.kind_data(callee_call.call) else {
+                continue;
+            };
+            // The parameters of a function declaration are known.
+            let declared = semantic
+                .reference_of(callee_call.callee)
+                .and_then(|id| semantic.reference(id).symbol)
+                .and_then(|symbol| declarations.function_index(symbol))
+                .map(|index| declarations.function_list[index])
+                .filter(|(_, declared, _)| {
+                    declared.is_some_and(|declared| declared.node_id() == function.node_id())
+                });
+            let iife = match declared {
+                Some((_, _, params)) => Some(parameters::Iife::moved(
+                    call,
+                    function.node_id(),
+                    params.copy(&declarations.param_symbols, &mut moved.symbols),
+                    callee_call.arguments,
+                )),
+                None => parameters::Iife::read(ast, semantic, call, function, &mut moved.symbols),
+            };
+            moved.calls.extend(iife);
+        }
+        moved
     }
 
     /// Collects candidate trivial multi-call local wrapper functions after the
@@ -2873,30 +3079,30 @@ impl Reduction {
             {
                 continue;
             }
-            let check_dynamic = match semantic.scope_of(function.node_id()) {
-                Some(scope) => {
-                    if context.dynamic.is_visible(scope) {
-                        continue;
+            // Without dynamic lookup, no scope is visible to it.
+            let check_dynamic = if context.dynamic.is_empty() {
+                None
+            } else {
+                match semantic.scope_of(function.node_id()) {
+                    Some(scope) => {
+                        if context.dynamic.is_visible(scope) {
+                            continue;
+                        }
+                        None
                     }
-                    None
+                    None => Some(context.dynamic),
                 }
-                None => (!context.dynamic.is_empty()).then_some(context.dynamic),
             };
             if has_comments && noinline(ast, ast.span(function.node_id())) {
                 continue;
             }
-            let mut live_count = 0usize;
-            let mut all_read_only = true;
-            for &id in uses {
-                if !semantic.reference(id).flags.is_read_only() {
-                    all_read_only = false;
-                    break;
-                }
-                if !self.is_removed(id) {
-                    live_count += 1;
-                }
-            }
-            if !all_read_only || live_count < 2 {
+            if context.not_read_only.contains(symbol)
+                || uses
+                    .iter()
+                    .filter(|&&id| !self.is_removed(id))
+                    .nth(1)
+                    .is_none()
+            {
                 continue;
             }
             if !simple_params(ast, semantic, check_dynamic, params) {
@@ -2940,7 +3146,7 @@ impl Reduction {
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         prelim: Option<PrelimIifeData>,
-        moved_calls: &[NodeId],
+        moved_calls: &MovedCalls,
         trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
         dropped_args: &mut Vec<Expr>,
         shorthand_values: &mut Option<IdSet<NodeId>>,
@@ -2952,13 +3158,17 @@ impl Reduction {
             }
             None => (FxHashMap::default(), Vec::new()),
         };
-        let moved_undefined = if moved_calls.is_empty() {
+        let moved_undefined = if moved_calls.calls.is_empty() {
             Vec::new()
         } else {
             let (moved_kept, moved_undefined) = parameters::trailing_parameters(
                 ast,
-                Some(moved_calls),
-                &self.moved.uses,
+                Some(parameters::Calls {
+                    iife: &[],
+                    symbols: &[],
+                    moved: &moved_calls.calls,
+                    moved_symbols: &moved_calls.symbols,
+                }),
                 context,
                 &|symbol| self.is_used(context.semantic, symbol),
                 &|expr| self.expr_is_pure(ast, context, expr),
@@ -2997,7 +3207,7 @@ impl Reduction {
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
-        moved_calls: &[NodeId],
+        moved_calls: &MovedCalls,
         trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
         dropped_args: &mut Vec<Expr>,
         shorthand_values: &mut Option<IdSet<NodeId>>,
@@ -3006,14 +3216,11 @@ impl Reduction {
             return FxHashMap::default();
         }
         // A function that moves to a call is called immediately.
-        let mut owned_calls;
-        let calls: &[NodeId] = if moved_calls.is_empty() {
-            &declarations.iife_calls
-        } else {
-            owned_calls = Vec::with_capacity(declarations.iife_calls.len() + moved_calls.len());
-            owned_calls.extend_from_slice(&declarations.iife_calls);
-            owned_calls.extend_from_slice(moved_calls);
-            &owned_calls
+        let calls = parameters::Calls {
+            iife: &declarations.iife_calls,
+            symbols: &declarations.param_symbols,
+            moved: &moved_calls.calls,
+            moved_symbols: &moved_calls.symbols,
         };
         let (kept, undefined) = {
             let is_used = |symbol| self.is_used(context.semantic, symbol);
@@ -3021,7 +3228,6 @@ impl Reduction {
             parameters::trailing_parameters(
                 ast,
                 Some(calls),
-                &self.moved.uses,
                 context,
                 &is_used,
                 &is_pure_expr,
@@ -3141,9 +3347,9 @@ impl Reduction {
                             }
                         }
                     }
-                    for &(callee, call_node) in &declarations.callee_calls {
-                        if wanted.contains(callee) {
-                            self.wrapper_callee_calls.insert(callee, call_node);
+                    for call in &declarations.callee_calls {
+                        if wanted.contains(call.callee) {
+                            self.wrapper_callee_calls.insert(call.callee, call.call);
                         }
                     }
                     self.wrapper_callee_calls_built = true;
@@ -3360,170 +3566,164 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
         state: &mut TrimState,
-        moved_calls: &[NodeId],
+        moved_calls: &MovedCalls,
         trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
         dropped_args: &mut Vec<Expr>,
     ) {
         let semantic = context.semantic;
-        let is_used = |symbol| self.is_used(semantic, symbol);
-        let mut has_max_needed = false;
-        for &func in &state.functions {
-            let slot = &mut state.max_needed[func.symbol.index()];
-            if self.removed_symbols.contains(func.symbol) {
-                *slot = TRIM_NOT_ELIGIBLE;
-                continue;
+        let symbols = &declarations.param_symbols;
+        let is_unused = |symbol| !self.is_used(semantic, symbol);
+        if !state.functions.is_empty() {
+            for (function, limit) in state.functions.iter_mut().zip(&mut state.limits) {
+                if function.eligible == TrimEligible::No {
+                    continue;
+                }
+                let params = function.params;
+                let needed = params.needed(symbols, function.needed as usize, is_unused);
+                function.needed = needed as u32;
+                *limit = if params.rest().flatten().is_some_and(|rest| !is_unused(rest)) {
+                    TRIM_NO_LIMIT
+                } else {
+                    needed as u32
+                };
             }
-            let dynamic = func.check_dynamic.then_some(context.dynamic);
-            match parameters::max_needed_args(ast, semantic, dynamic, &is_used, func.params) {
-                Some(needed) => {
-                    *slot = needed as u32;
-                    has_max_needed = true;
-                }
-                None => {
-                    *slot = TRIM_NO_LIMIT;
-                }
-            }
-        }
-        if has_max_needed {
-            if let Some(calls) = &state.calls {
-                for &tc in calls {
-                    let needed = state.max_needed[tc.symbol.index()];
-                    if tc.arg_len <= needed || self.is_removed(tc.ref_id) {
-                        continue;
-                    }
-                    self.trim_single_call(
-                        ast,
-                        context,
-                        tc.call,
-                        needed as usize,
-                        trimmed_args,
-                        dropped_args,
-                    );
-                }
-            } else {
-                let mut calls = Vec::new();
-                for &(callee, call_node) in declarations
-                    .callee_calls
-                    .iter()
-                    .filter(|(callee, _)| declarations.callees.contains(*callee))
-                    .chain(&declarations.sequence_callee_calls)
+            let calls = state
+                .calls
+                .get_or_insert_with(|| TrimState::collect_calls(context, declarations, self));
+            for &tc in calls.iter() {
+                let index = tc.function as usize;
+                let limit = state.limits[index];
+                if tc.arg_len <= limit
+                    || self.is_removed(tc.ref_id)
+                    || self.removed_symbols.contains(tc.symbol)
                 {
-                    let Some(ref_id) = semantic.reference_of(callee) else {
-                        continue;
-                    };
-                    if self.is_removed(ref_id) {
-                        continue;
-                    }
-                    let NameResolution::Resolved(symbol) = semantic.reference(ref_id).resolution()
-                    else {
-                        continue;
-                    };
-                    let needed = state
-                        .max_needed
-                        .get(symbol.index())
-                        .copied()
-                        .unwrap_or(TRIM_NOT_ELIGIBLE);
-                    if needed == TRIM_NOT_ELIGIBLE {
-                        continue;
-                    }
-                    let NodeKindData::CallExpression(call) = ast.kind_data(call_node) else {
-                        continue;
-                    };
-                    if call.optional(ast)
-                        || context.dropped_calls.contains(call_node)
-                        || !self.wrapper_calls.is_empty()
-                            && self.wrapper_calls.contains_key(&call_node)
-                    {
-                        continue;
-                    }
-                    let arg_len = call.arguments(ast).len();
-                    if arg_len == 0 {
-                        continue;
-                    }
-                    let arg_len_u32 = arg_len as u32;
-                    calls.push(TrimCall {
-                        ref_id,
-                        symbol,
-                        call,
-                        arg_len: arg_len_u32,
-                    });
-                    if arg_len_u32 > needed {
-                        self.trim_single_call(
-                            ast,
-                            context,
-                            call,
-                            needed as usize,
-                            trimmed_args,
-                            dropped_args,
-                        );
-                    }
+                    continue;
                 }
-                state.calls = Some(calls);
+                let function = &mut state.functions[index];
+                if function.eligible == TrimEligible::Unknown {
+                    function.eligible =
+                        TrimState::eligible(context, declarations, function.params, index);
+                }
+                let needed = match function.eligible {
+                    TrimEligible::Yes {
+                        check_dynamic: false,
+                    } => limit as usize,
+                    TrimEligible::Yes {
+                        check_dynamic: true,
+                    } => {
+                        let is_unused = |symbol| {
+                            is_unused(symbol) && !context.dynamic.contains(semantic, symbol)
+                        };
+                        match function.params.max_needed_args(symbols, is_unused) {
+                            Some(needed) => needed,
+                            None => continue,
+                        }
+                    }
+                    TrimEligible::No | TrimEligible::Unknown => {
+                        state.limits[index] = TRIM_NO_LIMIT;
+                        continue;
+                    }
+                };
+                if let NodeKindData::CallExpression(call) = ast.kind_data(tc.call) {
+                    self.trim_single_call(ast, context, call, needed, trimmed_args, dropped_args);
+                }
             }
         }
         // Also trim trailing pure arguments on IIFE calls (including moved ones).
-        self.trim_iife_calls(
-            ast,
-            context,
-            &declarations.iife_calls,
-            trimmed_args,
-            dropped_args,
-        );
-        if !moved_calls.is_empty() {
-            self.trim_iife_calls(ast, context, moved_calls, trimmed_args, dropped_args);
-        }
+        self.trim_iife_calls(ast, context, declarations, trimmed_args, dropped_args);
+        self.trim_moved_calls(ast, context, moved_calls, trimmed_args, dropped_args);
     }
 
+    /// The fewest leading arguments that a call of a function expression
+    /// with `params` needs, or `None` when the call keeps all of them.
+    fn iife_needed_args(
+        &self,
+        context: &Context<'_, '_>,
+        function: NodeId,
+        arrow: bool,
+        params: parameters::ParamList,
+        symbols: &[u32],
+    ) -> Option<usize> {
+        let semantic = context.semantic;
+        if !arrow && context.own_arguments.contains(function) {
+            return None;
+        }
+        let dynamic = context.dynamic;
+        let check_dynamic = !dynamic.is_empty()
+            && match semantic.scope_of(function) {
+                Some(scope) => {
+                    if dynamic.is_visible(scope) {
+                        return None;
+                    }
+                    false
+                }
+                None => true,
+            };
+        params.max_needed_args(symbols, |symbol| {
+            !(check_dynamic && dynamic.contains(semantic, symbol))
+                && !self.is_used(semantic, symbol)
+        })
+    }
+
+    /// Drops unused trailing side-effect-free arguments of the calls of
+    /// function expressions.
     fn trim_iife_calls(
         &self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
-        calls: &[NodeId],
+        declarations: &Declarations,
         trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
         dropped_args: &mut Vec<Expr>,
     ) {
-        if calls.is_empty() {
-            return;
-        }
-        let semantic = context.semantic;
-        let is_used = |symbol| self.is_used(semantic, symbol);
-        let has_moved = !self.moved.uses.is_empty();
-        for &call_node in calls {
-            let NodeKindData::CallExpression(call) = ast.kind_data(call_node) else {
-                continue;
-            };
-            let mut callee = skip_parentheses(ast, call.callee(ast));
-            if has_moved
-                && self.moved.use_nodes.contains(callee.node_id())
-                && let Some(&function) = self.moved.uses.get(&callee.node_id())
-            {
-                callee = function;
-            }
-            let (function_node, params) = match ast.expr_data(callee) {
-                ExprData::Function(function) => {
-                    if context.own_arguments.contains(function.node_id()) {
-                        continue;
-                    }
-                    (function.node_id(), function.params(ast))
-                }
-                ExprData::ArrowFunctionExpression(arrow) => (arrow.node_id(), arrow.params(ast)),
-                _ => continue,
-            };
-            let dynamic = match semantic.scope_of(function_node) {
-                Some(scope) => {
-                    if context.dynamic.is_visible(scope) {
-                        continue;
-                    }
-                    None
-                }
-                None => (!context.dynamic.is_empty()).then_some(context.dynamic),
-            };
+        self.trim_iifes(
+            ast,
+            context,
+            &declarations.iife_calls,
+            &declarations.param_symbols,
+            trimmed_args,
+            dropped_args,
+        );
+    }
+
+    /// Drops unused trailing side-effect-free arguments of `calls`, whose
+    /// parameters are in `symbols`.
+    fn trim_iifes(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        calls: &[parameters::Iife],
+        symbols: &[u32],
+        trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
+        dropped_args: &mut Vec<Expr>,
+    ) {
+        for iife in calls {
             if let Some(needed) =
-                parameters::max_needed_args(ast, semantic, dynamic, &is_used, params)
+                self.iife_needed_args(context, iife.function, iife.arrow, iife.list, symbols)
+                && (iife.arguments as usize) > needed
             {
-                self.trim_single_call(ast, context, call, needed, trimmed_args, dropped_args);
+                self.trim_single_call(ast, context, iife.call, needed, trimmed_args, dropped_args);
             }
         }
+    }
+
+    /// Drops unused trailing side-effect-free arguments of the calls that
+    /// functions move to.
+    fn trim_moved_calls(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        calls: &MovedCalls,
+        trimmed_args: &mut FxHashMap<NodeId, parameters::TrimmedArgs>,
+        dropped_args: &mut Vec<Expr>,
+    ) {
+        self.trim_iifes(
+            ast,
+            context,
+            &calls.calls,
+            &calls.symbols,
+            trimmed_args,
+            dropped_args,
+        );
     }
 
     fn trim_single_call(
@@ -3651,149 +3851,145 @@ impl Reduction {
                     || declaration
                         .flags
                         .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-                        && super::parameters_end(
-                            ast,
-                            context.order,
-                            semantic.scope(declaration.scope).node,
-                        )
-                        .is_none_or(|end| context.order.extent(node).start < end)
+                        && super::parameters_end(ast, semantic, context.order, declaration.scope)
+                            .is_none_or(|end| end != 0 && context.order.start(node) < end)
             })
     }
 
-    /// Collects the bindings that `collapse_vars` can remove: a local
-    /// variable declared once by a declaration statement, with an
+    /// Records `symbol` if it is a binding that `collapse_vars` can remove: a
+    /// local variable declared once by a declaration statement, with an
     /// initializer that is not a primitive constant, and with one use
     /// outside removed code that is a read after the declarator, outside
     /// functions and classes. The traversal moves the initializer only into
     /// a read in the following code of the same statement list.
-    fn collect_collapse_reads(
+    pub(super) fn collect_collapse_read(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
+        symbol: SymbolId,
+        info: Symbol,
     ) {
         let semantic = context.semantic;
         // Only the conditionals rewrite removes a repeated read.
         let max_uses = if context.options.conditionals { 2 } else { 1 };
-        for entry in semantic.iter_symbols() {
-            // Most symbols have no use or more than one.
-            let uses = semantic.uses(entry.id).len();
-            if uses == 0
-                || uses > max_uses && self.removed_count == 0
-                || !entry.symbol.flags.intersects(
-                    SymbolFlags::FUNCTION_SCOPED_VAR
-                        | SymbolFlags::BLOCK_SCOPED_VAR
-                        | SymbolFlags::CONST_VAR,
-                )
-                || !context.in_function.contains(entry.id)
-                || self.removed_symbols.contains(entry.id)
-                || self.inlined_symbols.contains(entry.id)
-            {
-                continue;
+        // Most symbols have no use or more than one.
+        let uses = semantic.uses(symbol).len();
+        if uses == 0
+            || uses > max_uses && self.removed_count == 0
+            || !info.flags.intersects(
+                SymbolFlags::FUNCTION_SCOPED_VAR
+                    | SymbolFlags::BLOCK_SCOPED_VAR
+                    | SymbolFlags::CONST_VAR,
+            )
+            || !context.in_function.contains(symbol)
+            || self.removed_symbols.contains(symbol)
+            || self.inlined_symbols.contains(symbol)
+        {
+            return;
+        }
+        let mut uses = self.live_uses(semantic, symbol);
+        let (Some(read), second, None) = (uses.next(), uses.next(), uses.next()) else {
+            return;
+        };
+        drop(uses);
+        if second.is_some() && max_uses < 2 {
+            return;
+        }
+        // `arguments` can also name the arguments object, and a value
+        // in place of `__proto__` in `{ __proto__ }` sets the prototype.
+        if matches!(
+            ast.get_wtf8(info.name).as_bytes(),
+            b"arguments" | b"__proto__"
+        ) {
+            return;
+        }
+        let mut iter = semantic.declarations(symbol);
+        let (Some(declaration), None) = (iter.next(), iter.next()) else {
+            return;
+        };
+        let Some(declarator) = declarations.statement(symbol, declaration.node) else {
+            return;
+        };
+        let Some(init) = declarator.init else {
+            return;
+        };
+        for read in std::iter::once(read).chain(second) {
+            let reference = semantic.reference(read);
+            if in_nested_code(semantic, reference.scope, declaration.scope) {
+                self.nested_collapse_reads.insert(reference.node);
             }
-            let mut uses = self.live_uses(semantic, entry.id);
-            let (Some(read), second, None) = (uses.next(), uses.next(), uses.next()) else {
-                continue;
-            };
-            drop(uses);
-            if second.is_some() && max_uses < 2 {
-                continue;
+        }
+        // A function that moves to its use leaves its declarator, and a
+        // binding that keeps a function from moving stays.
+        if self.moved.declarators.contains(declaration.node)
+            || self.moved.blockers.contains(declaration.node)
+        {
+            return;
+        }
+        let kind = match declarator.kind {
+            VariableKind::Var => true,
+            VariableKind::Let | VariableKind::Const => {
+                !declarations.blocks_function(ast, info.name)
             }
-            // `arguments` can also name the arguments object, and a value
-            // in place of `__proto__` in `{ __proto__ }` sets the prototype.
-            if matches!(
-                ast.get_wtf8(entry.symbol.name).as_bytes(),
-                b"arguments" | b"__proto__"
-            ) {
-                continue;
+            _ => false,
+        };
+        // A read in a function or a class is not a target. Such a
+        // declarator stays and stops the earlier values that can call
+        // the function, which would see the binding initialized.
+        let nested = |read: ReferenceId| {
+            in_nested_code(semantic, semantic.reference(read).scope, declaration.scope)
+        };
+        if nested(read) || second.is_some_and(nested) {
+            return;
+        }
+        let movable = |read: ReferenceId| {
+            let reference = semantic.reference(read);
+            (reference.resolution() == NameResolution::Resolved(symbol)
+                && reference.flags.is_read_only()
+                && context.order.start(reference.node) >= declarator.extent.end)
+                .then_some(reference.node)
+        };
+        // Constants are left to `reduce_vars`, and a local `typeof`
+        // comparison may still name a binding with a primitive value.
+        if !kind || Value::of(ast, init).is_some() {
+            return;
+        }
+        let Some(read) = movable(read) else {
+            return;
+        };
+        // A function stays out of a call annotated with
+        // `/*@__NOINLINE__*/`, as it does for `reduce_funcs`.
+        if (declarations.noinline.contains(read)
+            || second.is_some_and(|second| {
+                declarations
+                    .noinline
+                    .contains(semantic.reference(second).node)
+            }))
+            && matches!(
+                ast.expr_data(folded(ast, context, init)),
+                ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
+            )
+        {
+            return;
+        }
+        match second {
+            None => {
+                self.collapse_reads.insert(declaration.node, read);
+                collect_callable(ast, init, &mut self.collapse_functions);
             }
-            let mut iter = semantic.declarations(entry.id);
-            let (Some(declaration), None) = (iter.next(), iter.next()) else {
-                continue;
-            };
-            let Some(declarator) = declarations.statement(entry.id, declaration.node) else {
-                continue;
-            };
-            let Some(init) = declarator.init else {
-                continue;
-            };
-            for read in std::iter::once(read).chain(second) {
-                let reference = semantic.reference(read);
-                if in_nested_code(semantic, reference.scope, declaration.scope) {
-                    self.nested_collapse_reads.insert(reference.node);
-                }
-            }
-            // A function that moves to its use leaves its declarator, and a
-            // binding that keeps a function from moving stays.
-            if self.moved.declarators.contains(declaration.node)
-                || self.moved.blockers.contains(declaration.node)
-            {
-                continue;
-            }
-            let kind = match declarator.kind {
-                VariableKind::Var => true,
-                VariableKind::Let | VariableKind::Const => {
-                    !declarations.blocks_function(ast, entry.symbol.name)
-                }
-                _ => false,
-            };
-            // A read in a function or a class is not a target. Such a
-            // declarator stays and stops the earlier values that can call
-            // the function, which would see the binding initialized.
-            let nested = |read: ReferenceId| {
-                in_nested_code(semantic, semantic.reference(read).scope, declaration.scope)
-            };
-            if nested(read) || second.is_some_and(nested) {
-                continue;
-            }
-            let movable = |read: ReferenceId| {
-                let reference = semantic.reference(read);
-                (reference.resolution() == NameResolution::Resolved(entry.id)
-                    && reference.flags.is_read_only()
-                    && context.order.extent(reference.node).start >= declarator.extent.end)
-                    .then_some(reference.node)
-            };
-            // Constants are left to `reduce_vars`, and a local `typeof`
-            // comparison may still name a binding with a primitive value.
-            if !kind || Value::of(ast, init).is_some() {
-                continue;
-            }
-            let Some(read) = movable(read) else {
-                continue;
-            };
-            // A function stays out of a call annotated with
-            // `/*@__NOINLINE__*/`, as it does for `reduce_funcs`.
-            if (declarations.noinline.contains(read)
-                || second.is_some_and(|second| {
-                    declarations
-                        .noinline
-                        .contains(semantic.reference(second).node)
-                }))
-                && matches!(
-                    ast.expr_data(folded(ast, context, init)),
-                    ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
-                )
-            {
-                continue;
-            }
-            match second {
-                None => {
-                    self.collapse_reads.insert(declaration.node, read);
-                    collect_callable(ast, init, &mut self.collapse_functions);
-                }
-                Some(second) => {
-                    let Some(second) = movable(second) else {
-                        continue;
-                    };
-                    let order = context.order;
-                    let pair = if order.extent(read).start < order.extent(second).start {
-                        (read, second)
-                    } else {
-                        (second, read)
-                    };
-                    self.collapse_pairs.insert(declaration.node, pair);
-                    collect_callable(ast, init, &mut self.collapse_functions);
-                }
+            Some(second) => {
+                let Some(second) = movable(second) else {
+                    return;
+                };
+                let order = context.order;
+                let pair = if order.start(read) < order.start(second) {
+                    (read, second)
+                } else {
+                    (second, read)
+                };
+                self.collapse_pairs.insert(declaration.node, pair);
+                collect_callable(ast, init, &mut self.collapse_functions);
             }
         }
     }
@@ -3803,7 +3999,7 @@ impl Reduction {
     /// assignments in the same function. When conditional hoisting merges all
     /// writes into one, `collapse_vars` can drop both the assignment target
     /// and the declarator together.
-    fn collect_single_read_writes(
+    pub(super) fn collect_single_read_writes(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
@@ -3880,7 +4076,7 @@ impl Reduction {
                 if reference.flags.is_read_only() {
                     if sole_read.is_some()
                         || declarations.noinline.contains(reference.node)
-                        || context.order.extent(reference.node).start < declarator.extent.end
+                        || context.order.start(reference.node) < declarator.extent.end
                     {
                         ok = false;
                         break;
@@ -3945,8 +4141,14 @@ impl Reduction {
     }
 
     /// Whether `symbol` has uses outside removed code.
+    #[inline]
     pub(super) fn is_used(&self, semantic: &Semantic<'_>, symbol: SymbolId) -> bool {
-        self.live_uses(semantic, symbol).next().is_some()
+        let used = match self.live_uses.get(symbol.index()) {
+            Some(&live) => live != 0,
+            None => !semantic.uses(symbol).is_empty(),
+        };
+        debug_assert_eq!(used, self.live_uses(semantic, symbol).next().is_some());
+        used
     }
 
     /// The uses of `symbol` outside removed code.
@@ -4144,16 +4346,12 @@ impl Reduction {
             else {
                 continue;
             };
-            let uses = semantic.uses(symbol);
-            if uses
-                .iter()
-                .any(|&id| !semantic.reference(id).flags.is_read_only())
-            {
+            if context.not_read_only.contains(symbol) {
                 continue;
             }
-            for &id in uses {
+            for &id in semantic.uses(symbol) {
                 let reference = semantic.reference(id);
-                if context.order.extent(reference.node).start < initialized
+                if context.order.start(reference.node) < initialized
                     || in_nested_code(semantic, reference.scope, declaration.scope)
                 {
                     continue;
@@ -4211,8 +4409,8 @@ impl Reduction {
             !declaration
                 .flags
                 .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
-                || parameters_end(ast, context.order, semantic.scope(declaration.scope).node)
-                    .is_some_and(|end| context.order.extent(node).start >= end)
+                || parameters_end(ast, semantic, context.order, declaration.scope)
+                    .is_some_and(|end| end == 0 || context.order.start(node) >= end)
         })
     }
 
@@ -4381,6 +4579,22 @@ impl Reduction {
         }
         self.removed_count += 1;
         let reference = semantic.reference(id);
+        if self.live_uses.is_empty() {
+            self.live_uses = semantic
+                .iter_symbols()
+                .map(|entry| semantic.uses(entry.id).len() as u32)
+                .collect();
+        }
+        match reference.resolution() {
+            NameResolution::Resolved(symbol) => self.live_uses[symbol.index()] -= 1,
+            // The reference is a use of each candidate.
+            NameResolution::Uncertain { .. } => {
+                for symbol in semantic.reference_candidates(id) {
+                    self.live_uses[symbol.index()] -= 1;
+                }
+            }
+            NameResolution::Unresolved => {}
+        }
         if let Some(lost) = &mut self.lost_uses {
             match reference.resolution() {
                 NameResolution::Resolved(symbol) => {
@@ -4870,7 +5084,7 @@ impl Reduction {
             };
         if fresh {
             let mut pending = Vec::new();
-            for &node in &declarations.branches {
+            for &(node, _) in &declarations.branches {
                 match self.branch::<true>(
                     ast,
                     context,
@@ -4901,14 +5115,13 @@ impl Reduction {
             for &node in &self.pending_branches {
                 existing.insert(node);
             }
-            let order = context.order;
             let mut pending = Vec::new();
-            for &node in &declarations.branches {
+            for &(node, branch_start) in &declarations.branches {
                 if !existing.contains(node)
                     && (self.branches_set.contains(node)
                         || !recheck_extents
                             .iter()
-                            .any(|extent| extent.contains(order.extent(node))))
+                            .any(|extent| extent.contains_start(branch_start)))
                 {
                     continue;
                 }
@@ -5287,12 +5500,7 @@ impl Reduction {
             None => check_inlinable_function_shape(ast, context, declarations, symbol),
         };
         let result = state.and_then(|(function, params, value)| {
-            let semantic = context.semantic;
-            if semantic
-                .uses(symbol)
-                .iter()
-                .any(|id| !semantic.reference(*id).flags.is_read_only())
-                || iife::uses_function_context(ast, function)
+            if context.not_read_only.contains(symbol) || iife::uses_function_context(ast, function)
             {
                 None
             } else {
@@ -6236,7 +6444,11 @@ fn dropped_parts<'a>(
                 _ => unreachable!(),
             };
             callee.visit_with(finder);
-            for argument in arguments {
+            for id in arguments.iter() {
+                let ArgumentData::Expr(argument) = ast.argument_data(ast.get_node_in_sub_range(id))
+                else {
+                    unreachable!();
+                };
                 dropped_parts(ast, argument, finder, pure, reads);
             }
         }
@@ -6524,7 +6736,7 @@ pub(super) fn reads_follow(
         {
             return false;
         }
-        let mut position = order.extent(reference.node).start;
+        let mut position = order.start(reference.node);
         let mut current = reference.scope;
         // Following more uses than there are functions means that the
         // functions contain each other's uses, so none of them runs.
@@ -6541,7 +6753,7 @@ pub(super) fn reads_follow(
             {
                 moves -= 1;
                 let target = semantic.reference(target);
-                position = order.extent(target.node).start;
+                position = order.start(target.node);
                 current = target.scope;
                 continue;
             }

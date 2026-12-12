@@ -1,1 +1,5 @@
-<Comp>{before()}{...items()}{after()}</Comp>;
+<Comp>
+  {before()}
+  {...items()}
+  {after()}
+</Comp>;

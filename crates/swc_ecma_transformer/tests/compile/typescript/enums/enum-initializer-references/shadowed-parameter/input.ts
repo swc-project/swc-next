@@ -1,1 +1,4 @@
-enum E { A = 1, B = ((A: number) => ++A)(2) }
+enum E {
+  A = 1,
+  B = ((A: number) => ++A)(2),
+}
