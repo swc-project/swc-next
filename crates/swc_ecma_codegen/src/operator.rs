@@ -100,6 +100,18 @@ bitflags::bitflags! {
 }
 
 impl ExprContext {
+    pub(crate) fn before_comma(may_close_type_arguments: bool) -> Self {
+        if may_close_type_arguments {
+            Self::WRAP_TS_COMPARISON
+        } else {
+            Self::empty()
+        }
+    }
+
+    pub(crate) fn comparison_tail(self, grouped: bool) -> Self {
+        self.inside_group(grouped) & Self::WRAP_TS_COMPARISON
+    }
+
     pub(crate) fn inside_group(self, grouped: bool) -> Self {
         if grouped { Self::empty() } else { self }
     }

@@ -99,6 +99,87 @@ fn test_comparison_grouping() {
 }
 
 #[test]
+fn test_comparison_lists() {
+    // Dropping the right argument's parentheses would form the generic call
+    // `a<b, c>(d & e)`. Group the first comparison to keep both arguments.
+    expect_generated_ts_pair(
+        "f(a < b, (c > (d & e)));",
+        "f((a < b), c > (d & e));\n",
+        "f((a<b),c>(d&e));",
+    );
+
+    for lang in [Lang::Ts, Lang::Tsx] {
+        let expect =
+            |source, compact| expect_round_trip(source, lang, &format!("{source}\n"), compact);
+
+        expect("f(a < b, c);", "f(a<b,c);");
+
+        expect("f(a < b, c > d);", "f(a<b,c>d);");
+
+        expect("f((a < b), g<T>());", "f((a<b),g<T>());");
+
+        expect(
+            "f((a < b), c > (d || e) as boolean);",
+            "f((a<b),c>(d||e) as boolean);",
+        );
+
+        expect(
+            "f((a < b), (c < d), e >> (f || g));",
+            "f((a<b),(c<d),e>>(f||g));",
+        );
+
+        expect("f((a < b), [c > (d || e)]);", "f((a<b),[c>(d||e)]);");
+
+        expect(
+            "[(low < max), high > (limit ?? 0)];",
+            "[(low<max),high>(limit??0)];",
+        );
+
+        expect("[(a < b), , c > (d || e)];", "[(a<b),,c>(d||e)];");
+
+        expect("new F((a < b), c > (d || e));", "new F((a<b),c>(d||e));");
+
+        expect("import((a < b), c > (d || e));", "import((a<b),c>(d||e));");
+
+        expect(
+            "const x = ((a < b), c > (d || e));",
+            "const x=((a<b),c>(d||e));",
+        );
+
+        expect("f(x = (a < b), c > (d || e));", "f(x=(a<b),c>(d||e));");
+
+        expect(
+            "f(x ? y : (a < b), c > (d || e));",
+            "f(x?y:(a<b),c>(d||e));",
+        );
+
+        expect("f((x) => (a < b), c > (d || e));", "f(x=>(a<b),c>(d||e));");
+
+        expect_round_trip(
+            "function* g() { f(yield (a < b), c > (d || e)); }",
+            lang,
+            "function* g() {\n  f(yield (a < b), c > (d || e));\n}\n",
+            "function*g(){f(yield(a<b),c>(d||e))}",
+        );
+
+        // A template following `>` can turn a comparison into a tagged template.
+        expect_round_trip(
+            r#"f(a < b, c > "a\"'" as boolean);"#,
+            lang,
+            "f((a < b), c > \"a\\\"'\" as boolean);\n",
+            "f((a<b),c>`a\"'` as boolean);",
+        );
+
+        expect_round_trip(
+            "f(a < b, c // comment\n > d as boolean);",
+            lang,
+            "f((a < b), c // comment\n> d as boolean);\n",
+            "f((a<b),c// comment\n>d as boolean);",
+        );
+    }
+}
+
+#[test]
 fn test_class_heritage() {
     for lang in [Lang::Js, Lang::Ts, Lang::Tsx] {
         expect_round_trip(

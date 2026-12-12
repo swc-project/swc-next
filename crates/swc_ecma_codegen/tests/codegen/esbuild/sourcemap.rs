@@ -207,6 +207,25 @@ fn test_unicode() {
 }
 
 #[test]
+fn test_comparisons() {
+    for config in configurations() {
+        let output = generate_output(
+            r#"f(𠮷 < max, high > "a\"'" as boolean);"#,
+            Lang::Ts,
+            &config,
+        );
+        output.expect_name("𠮷");
+        output.expect_name("max");
+        output.expect_name("high");
+
+        let output = generate_output("[(low < max), high > (limit ?? 0)];", Lang::Tsx, &config);
+        output.expect_name("low");
+        output.expect_name("limit");
+        output.expect_mapping("]", "]");
+    }
+}
+
+#[test]
 fn test_names() {
     // testCaseNames, with the /**/ position markers removed.
     let js = Lang::Js;

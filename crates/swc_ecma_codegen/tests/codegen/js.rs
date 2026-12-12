@@ -340,6 +340,8 @@ fn test_expression_token_boundaries() {
 
 #[test]
 fn test_expression_token_boundary_controls() {
+    expect_generated_minify("f((a < b), c > (d || e));", "f(a<b,c>(d||e));");
+
     expect_generated_minify("(a < b) > (c || d);", "a<b>(c||d);");
 
     expect_token_boundary("await x", "await x;");

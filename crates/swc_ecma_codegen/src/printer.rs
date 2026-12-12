@@ -1086,7 +1086,11 @@ impl<'a> Printer<'a> {
                 self.print("return");
                 if let Some(value) = s.argument(self.ast) {
                     self.print_space();
-                    self.print_expr_without_leading_line_terminator(value, Precedence::Lowest);
+                    self.print_expr_without_leading_line_terminator(
+                        value,
+                        Precedence::Lowest,
+                        ExprContext::empty(),
+                    );
                 }
                 self.print_semicolon_after_statement();
             }
@@ -1099,6 +1103,7 @@ impl<'a> Printer<'a> {
                 self.print_expr_without_leading_line_terminator(
                     s.argument(self.ast),
                     Precedence::Lowest,
+                    ExprContext::empty(),
                 );
                 self.print_semicolon_after_statement();
             }
@@ -2014,13 +2019,18 @@ impl<'a> Printer<'a> {
         self.has_leading_line_terminator_before(offset)
     }
 
-    fn print_expr_without_leading_line_terminator(&mut self, expr: Expr, level: Precedence) {
+    fn print_expr_without_leading_line_terminator(
+        &mut self,
+        expr: Expr,
+        level: Precedence,
+        context: ExprContext,
+    ) {
         if self.expr_has_leading_line_terminator(expr) {
             self.print("(");
             self.print_expr(expr, Precedence::Lowest);
             self.print(")");
         } else {
-            self.print_expr(expr, level);
+            self.print_expr_with_context(expr, level, context);
         }
     }
 
@@ -2177,7 +2187,11 @@ impl<'a> Printer<'a> {
                 let operator = e.operator(self.ast);
                 self.print_operator(OperatorCode::Assignment, operator.as_str());
                 self.print_space();
-                self.print_expr(e.right(self.ast), Precedence::Assignment);
+                self.print_expr_with_context(
+                    e.right(self.ast),
+                    Precedence::Assignment,
+                    context.comparison_tail(wrap),
+                );
                 if wrap {
                     self.print(")");
                 }
@@ -2210,7 +2224,11 @@ impl<'a> Printer<'a> {
                 self.print(":");
                 self.print_space();
                 self.forbid_in = old_forbid_in && !wrap;
-                self.print_expr(e.alternate(self.ast), Precedence::Yield);
+                self.print_expr_with_context(
+                    e.alternate(self.ast),
+                    Precedence::Yield,
+                    context.comparison_tail(wrap),
+                );
                 if wrap {
                     self.print(")");
                 }
@@ -2221,7 +2239,13 @@ impl<'a> Printer<'a> {
                 if wrap {
                     self.print("(");
                 }
-                for (i, id) in e.expressions(self.ast).iter().enumerate() {
+                let expressions = e.expressions(self.ast);
+                let last_close = self.last_ts_close(
+                    expressions
+                        .iter()
+                        .map(|slot| Some(self.ast.get_node_in_sub_range(slot))),
+                );
+                for (i, id) in expressions.iter().enumerate() {
                     if i != 0 {
                         self.print(",");
                         self.print_space();
@@ -2231,7 +2255,13 @@ impl<'a> Printer<'a> {
                     } else {
                         Precedence::Assignment
                     };
-                    self.print_expr(self.ast.get_node_in_sub_range(id), member_level);
+                    let tail = if i < last_close {
+                        ExprContext::WRAP_TS_COMPARISON
+                    } else {
+                        context.comparison_tail(wrap)
+                    };
+                    let item = self.ast.get_node_in_sub_range(id);
+                    self.print_expr_with_context(item, member_level, tail);
                 }
                 if wrap {
                     self.print(")");
@@ -2282,7 +2312,7 @@ impl<'a> Printer<'a> {
                 }
                 self.print_template(e.quasi(self.ast), true);
             }
-            ExprData::ArrowFunctionExpression(e) => self.print_arrow(e, level),
+            ExprData::ArrowFunctionExpression(e) => self.print_arrow(e, level, context),
             ExprData::ArrayExpression(e) => self.print_array(e),
             ExprData::ObjectExpression(e) => self.print_object(e, level),
             ExprData::ParenthesizedExpression(e) => {
@@ -2331,7 +2361,11 @@ impl<'a> Printer<'a> {
                 }
                 if let Some(value) = e.argument(self.ast) {
                     self.print_space();
-                    self.print_expr_without_leading_line_terminator(value, Precedence::Yield);
+                    self.print_expr_without_leading_line_terminator(
+                        value,
+                        Precedence::Yield,
+                        context.comparison_tail(wrap),
+                    );
                 }
                 if wrap {
                     self.print(")");
@@ -2861,6 +2895,59 @@ impl<'a> Printer<'a> {
         )
     }
 
+    fn may_close_type_arguments(&self, expr: Expr) -> bool {
+        let data = self.ast.expr_data(expr);
+        let ExprData::BinaryExpression(binary) = data else {
+            return !Self::simple_ts_operand(data);
+        };
+        if !Self::simple_ts_operand(self.ast.expr_data(binary.left(self.ast))) {
+            return true;
+        }
+        let right = binary.right(self.ast);
+        match binary.operator(self.ast) {
+            BinaryOperator::GreaterThan
+            | BinaryOperator::RightShift
+            | BinaryOperator::UnsignedRightShift => !self.rejects_type_arguments(right),
+            _ => !Self::simple_ts_operand(self.ast.expr_data(right)),
+        }
+    }
+
+    // A list can contain `f(a < b, c > (d || e))`. Protect exposed comparisons
+    // before the last possible closing angle. Keep the scan shallow by
+    // treating complex items as potential type argument closers.
+    fn last_ts_close(
+        &self,
+        items: impl DoubleEndedIterator<Item = Option<Expr>> + ExactSizeIterator,
+    ) -> usize {
+        if !self.ast.is_ts() || items.len() < 2 {
+            return 0;
+        }
+        items
+            .enumerate()
+            .skip(1)
+            .rfind(|(_, item)| item.is_some_and(|e| self.may_close_type_arguments(e)))
+            .map_or(0, |(i, _)| i)
+    }
+
+    fn argument_expr(&self, arg: Argument) -> Expr {
+        match self.ast.argument_data(arg) {
+            ArgumentData::Expr(e) => e,
+            ArgumentData::SpreadElement(s) => s.argument(self.ast),
+        }
+    }
+
+    fn print_list_argument(&mut self, arg: Argument, more: bool) {
+        if arg.as_spread_element(self.ast).is_some() {
+            self.print("...");
+        }
+        let expr = self.argument_expr(arg);
+        self.print_expr_with_context(
+            expr,
+            Precedence::Assignment,
+            ExprContext::before_comma(more),
+        );
+    }
+
     fn print_arguments(&mut self, args: SubRange<Argument>, close_offset: u32) {
         let ast = self.ast;
         self.print_argument_list(
@@ -2886,6 +2973,7 @@ impl<'a> Printer<'a> {
             self.indent += 1;
             self.print_newline();
         }
+        let last_close = self.last_ts_close(args.clone().map(|arg| Some(self.argument_expr(arg))));
         for (i, argument) in args.enumerate() {
             if i != 0 {
                 self.print(",");
@@ -2899,13 +2987,7 @@ impl<'a> Printer<'a> {
                 self.print_comments_before(argument.span(self.ast).start, true, true);
                 self.print_indent();
             }
-            match self.ast.argument_data(argument) {
-                ArgumentData::Expr(e) => self.print_expr(e, Precedence::Assignment),
-                ArgumentData::SpreadElement(s) => {
-                    self.print("...");
-                    self.print_expr(s.argument(self.ast), Precedence::Assignment);
-                }
-            }
+            self.print_list_argument(argument, i < last_close);
         }
         if multiline {
             self.print_newline();
@@ -2927,19 +3009,18 @@ impl<'a> Printer<'a> {
         self.add_source_mapping(e.span(self.ast).start);
         self.print("[");
         let elements = e.elements(self.ast);
+        let last_close = self.last_ts_close(elements.iter().map(|slot| {
+            self.ast
+                .get_node_in_sub_range(slot)
+                .map(|arg| self.argument_expr(arg))
+        }));
         for (i, id) in elements.iter().enumerate() {
             if i != 0 {
                 self.print(",");
                 self.print_space();
             }
             if let Some(arg) = self.ast.get_node_in_sub_range(id) {
-                match self.ast.argument_data(arg) {
-                    ArgumentData::Expr(e) => self.print_expr(e, Precedence::Assignment),
-                    ArgumentData::SpreadElement(s) => {
-                        self.print("...");
-                        self.print_expr(s.argument(self.ast), Precedence::Assignment);
-                    }
-                }
+                self.print_list_argument(arg, i < last_close);
             }
         }
         if !elements.is_empty()
@@ -3204,7 +3285,7 @@ impl<'a> Printer<'a> {
         self.print("`");
     }
 
-    fn print_arrow(&mut self, e: ArrowFunctionExpression, level: Precedence) {
+    fn print_arrow(&mut self, e: ArrowFunctionExpression, level: Precedence, context: ExprContext) {
         let old_forbid_in = self.forbid_in;
         let wrap = level > Precedence::Assignment;
         if wrap {
@@ -3274,7 +3355,11 @@ impl<'a> Printer<'a> {
                 }
                 let old_arrow_expr_start = self.arrow_expr_start;
                 self.arrow_expr_start = self.js.len();
-                self.print_expr(value, Precedence::Assignment);
+                self.print_expr_with_context(
+                    value,
+                    Precedence::Assignment,
+                    context.comparison_tail(wrap),
+                );
                 self.arrow_expr_start = old_arrow_expr_start;
             }
         }
