@@ -792,7 +792,9 @@ impl<'a> RegExpValidator<'a> {
                 self.out.push(']');
                 return Some(());
             }
-            if b == b'-' && !matches!(prev, Prev::None) && self.bytes.get(self.pos + 1) != Some(&b']')
+            if b == b'-'
+                && !matches!(prev, Prev::None)
+                && self.bytes.get(self.pos + 1) != Some(&b']')
             {
                 let Prev::Char(lo) = prev else {
                     return None;
@@ -1599,38 +1601,87 @@ mod tests {
             ..CompressOptions::default()
         };
 
-        assert_eq!(minify("function f(){return new RegExp('foo','g')}"), "function f(){return/foo/g}");
-
-        assert_eq!(minify("function f(){return RegExp('foo','gi')}"), "function f(){return/foo/gi}");
-
-        assert_eq!(minify("function f(){return new RegExp()}"), "function f(){return/(?:)/}");
-
-        assert_eq!(minify("function f(){return RegExp('')}"), "function f(){return/(?:)/}");
-
-        assert_eq!(minify("function f(){return RegExp('a/b','i')}"), "function f(){return/a\\/b/i}");
-
-        assert_eq!(minify(r"function f(){return RegExp('a\\\\/b')}"), r"function f(){return/a\\\/b/}");
-
-        assert_eq!(minify(r"function f(){return RegExp('a\\/b')}"), r"function f(){return/a\/b/}");
-
-        assert_eq!(minify("function f(){return RegExp('a[a/b]c')}"), "function f(){return/a[a/b]c/}");
-
-        assert_eq!(minify("function f(){return RegExp('a\\nb')}"), "function f(){return/a\\nb/}");
-
-        assert_eq!(minify("function f(){return RegExp('(a)\\\\1')}"), "function f(){return/(a)\\1/}");
-
-        assert_eq!(minify("function f(){return RegExp('a\\\\1')}"), "function f(){return RegExp(\"a\\\\1\")}");
-
-        assert_eq!(minify("function f(){return RegExp('(?<=a)')}"), "function f(){return RegExp(\"(?<=a)\")}");
-
-        assert_eq!(minify("function f(){return RegExp('[')}"), "function f(){return RegExp(\"[\")}");
-
-        assert_eq!(minify("function f(){return RegExp('a','gg')}"), "function f(){return RegExp(\"a\",\"gg\")}");
-
-        assert_eq!(minify("function f(){return RegExp('a','u')}"), "function f(){return RegExp(\"a\",\"u\")}");
+        assert_eq!(
+            minify("function f(){return new RegExp('foo','g')}"),
+            "function f(){return/foo/g}"
+        );
 
         assert_eq!(
-            minify_with("function f(){return RegExp('a','s')}", SourceType::Module, es5.clone()),
+            minify("function f(){return RegExp('foo','gi')}"),
+            "function f(){return/foo/gi}"
+        );
+
+        assert_eq!(
+            minify("function f(){return new RegExp()}"),
+            "function f(){return/(?:)/}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('')}"),
+            "function f(){return/(?:)/}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('a/b','i')}"),
+            "function f(){return/a\\/b/i}"
+        );
+
+        assert_eq!(
+            minify(r"function f(){return RegExp('a\\\\/b')}"),
+            r"function f(){return/a\\\/b/}"
+        );
+
+        assert_eq!(
+            minify(r"function f(){return RegExp('a\\/b')}"),
+            r"function f(){return/a\/b/}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('a[a/b]c')}"),
+            "function f(){return/a[a/b]c/}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('a\\nb')}"),
+            "function f(){return/a\\nb/}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('(a)\\\\1')}"),
+            "function f(){return/(a)\\1/}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('a\\\\1')}"),
+            "function f(){return RegExp(\"a\\\\1\")}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('(?<=a)')}"),
+            "function f(){return RegExp(\"(?<=a)\")}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('[')}"),
+            "function f(){return RegExp(\"[\")}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('a','gg')}"),
+            "function f(){return RegExp(\"a\",\"gg\")}"
+        );
+
+        assert_eq!(
+            minify("function f(){return RegExp('a','u')}"),
+            "function f(){return RegExp(\"a\",\"u\")}"
+        );
+
+        assert_eq!(
+            minify_with(
+                "function f(){return RegExp('a','s')}",
+                SourceType::Module,
+                es5.clone()
+            ),
             "function f(){return RegExp(\"a\",\"s\")}"
         );
 
@@ -1640,7 +1691,11 @@ mod tests {
         );
 
         assert_eq!(
-            minify_with("function f(){return RegExp('a','d')}", SourceType::Module, es2022),
+            minify_with(
+                "function f(){return RegExp('a','d')}",
+                SourceType::Module,
+                es2022
+            ),
             "function f(){return/a/d}"
         );
 
@@ -1655,7 +1710,11 @@ mod tests {
         );
 
         assert_eq!(
-            minify_with("function f(){return new RegExp('a','g')}", SourceType::Module, no_pristine()),
+            minify_with(
+                "function f(){return new RegExp('a','g')}",
+                SourceType::Module,
+                no_pristine()
+            ),
             "function f(){return new RegExp(\"a\",\"g\")}"
         );
     }
