@@ -571,6 +571,10 @@ impl<'a> Printer<'a> {
             }
             match comment.kind {
                 CommentKind::Line => {
+                    // In JSX, `<//` starts a closing tag instead of a line comment.
+                    if self.js.last() == Some(&b'<') && self.ast.is_jsx() {
+                        self.print(" ");
+                    }
                     self.print("//");
                     self.print_script_text(value);
                     self.print("\n");
@@ -2192,10 +2196,10 @@ impl<'a> Printer<'a> {
                 self.print("null");
             }
             ExprData::RegExpLiteral(e) => {
-                // Avoid forming a single-line comment or a "</script"
-                // sequence across the token boundary.
+                // Avoid starting a comment, JSX closing tag or "</script".
                 if let Some(&last) = self.js.last()
                     && (last == b'/'
+                        || (last == b'<' && self.ast.is_jsx())
                         || (self.options.inline_script
                             && last == b'<'
                             && self
@@ -5335,6 +5339,7 @@ impl<'a> Printer<'a> {
 
     fn print_jsx_element(&mut self, e: JsxElement) {
         let o = e.opening_element(self.ast);
+        self.print_space_before_operator(OperatorCode::TsTypeOpen, "<");
         self.add_source_mapping(e.span(self.ast).start);
         self.print("<");
         self.print_jsx_name(o.name(self.ast));
@@ -5395,6 +5400,7 @@ impl<'a> Printer<'a> {
     }
 
     fn print_jsx_fragment(&mut self, e: JsxFragment) {
+        self.print_space_before_operator(OperatorCode::TsTypeOpen, "<");
         self.add_source_mapping(e.span(self.ast).start);
         self.print("<>");
         for id in e.children(self.ast).iter() {
@@ -5533,7 +5539,7 @@ impl<'a> Printer<'a> {
             JsxChildData::JsxExpressionContainer(c) => self.print_jsx_container(c),
             JsxChildData::JsxSpreadChild(s) => {
                 self.print("{...");
-                self.print_expr(s.expression(self.ast), Precedence::Lowest);
+                self.print_expr(s.expression(self.ast), Precedence::Assignment);
                 self.print_comments_before(s.span(self.ast).end.saturating_sub(1), false, true);
                 self.print("}");
             }

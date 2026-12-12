@@ -156,6 +156,24 @@ fn test_jsx_expression_contexts() {
 
         expect("x = !<></>;", "x = !<></>;\n", "x=!<></>;");
 
+        expect("a < <A>x</A>;", "a < <A>x</A>;\n", "a< <A>x</A>;");
+
+        expect("a < <></>;", "a < <></>;\n", "a< <></>;");
+
+        expect("a < /x/(b);", "a < /x/(b);\n", "a< /x/(b);");
+
+        expect(
+            "value < // bound\nlimit;",
+            "value < // bound\nlimit;\n",
+            "value< // bound\nlimit;",
+        );
+
+        expect(
+            "<C>{...(prepareChildren(), children)}</C>;",
+            "<C>{...(prepareChildren(), children)}</C>;\n",
+            "<C>{...(prepareChildren(),children)}</C>;",
+        );
+
         expect(
             "x = <div child=<span /> />;",
             "x = <div child=<span /> />;\n",
