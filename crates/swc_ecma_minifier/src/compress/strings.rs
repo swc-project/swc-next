@@ -21,8 +21,8 @@ use swc_next_allocator::{
     wtf8::{Wtf8, Wtf8Buf},
 };
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, Ast, BinaryOperator, CallExpression, Expr, ExprData, GetSpan,
-    MemberExpression, PropertyKeyData, SubRange, TemplateLiteral,
+    Argument, ArgumentData, ArrayExpression, Ast, BinaryOperator, CallExpression, Expr, ExprData,
+    GetSpan, MemberExpression, PropertyKeyData, StringLiteral, SubRange, TemplateLiteral,
 };
 
 use super::{
@@ -954,52 +954,39 @@ impl Compressor {
         None
     }
 
-    /// Folds constant method calls on string literals and restores template
-    /// literals from `.concat(...)` chains.
-    pub(super) fn compress_string_call(
+    /// Folds constant `String.fromCharCode` / `String.fromCodePoint` calls when
+    /// `String` is unshadowed and unmodified.
+    #[inline(never)]
+    pub(super) fn compress_string_static_call(
         &self,
         ast: &mut Ast<'_>,
         node: Expr,
         call: CallExpression,
+        member: MemberExpression,
     ) -> Option<Expr> {
-        if !self.options.evaluate
-            || !self.options.pristine_globals
-            || self.candidates.string_prototype_used
-            || call.optional(ast)
-        {
-            return None;
-        }
-        let ExprData::MemberExpression(member) =
-            ast.expr_data(skip_parentheses(ast, call.callee(ast)))
-        else {
-            return None;
-        };
-        if member.optional(ast) {
-            return None;
-        }
-        let receiver = skip_parentheses(ast, member.object(ast));
-        if !matches!(
-            ast.expr_data(receiver),
-            ExprData::StringLiteral(_)
-                | ExprData::TemplateLiteral(_)
-                | ExprData::IdentifierReference(_)
-        ) {
-            return None;
-        }
         let method = calls::property_name(ast, member)?;
-
-        if matches!(method, "fromCharCode" | "fromCodePoint")
-            && self.candidates.string_static_safe
-            && self.candidates.constructors.contains(receiver.node_id())
-            && let ExprData::IdentifierReference(ident) = ast.expr_data(receiver)
-            && ast.get_utf8(ident.name(ast)) == "String"
-        {
-            return self.fold_string_from_codes(ast, node, call, method);
+        if matches!(method, "fromCharCode" | "fromCodePoint") {
+            self.fold_string_from_codes(ast, node, call, method)
+        } else {
+            None
         }
+    }
 
+    /// Folds constant method calls on string literals and restores template
+    /// literals from `.concat(...)` chains.
+    #[inline(never)]
+    pub(super) fn compress_string_literal_call(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        call: CallExpression,
+        member: MemberExpression,
+        receiver: Expr,
+        literal: StringLiteral,
+    ) -> Option<Expr> {
+        let method = calls::property_name(ast, member)?;
         if method == "concat" {
-            if let Some(folded) =
-                self.fold_constant_string_method(ast, node, call, receiver, method)
+            if let Some(folded) = self.fold_constant_string_method(ast, node, call, literal, method)
             {
                 return Some(folded);
             }
@@ -1008,8 +995,23 @@ impl Compressor {
             }
             return None;
         }
+        self.fold_constant_string_method(ast, node, call, literal, method)
+    }
 
-        self.fold_constant_string_method(ast, node, call, receiver, method)
+    /// Restores template literals from `` `a`.concat(...) `` chains.
+    #[inline(never)]
+    pub(super) fn compress_template_concat_call(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        call: CallExpression,
+        member: MemberExpression,
+        receiver: Expr,
+    ) -> Option<Expr> {
+        if calls::property_name(ast, member) != Some("concat") {
+            return None;
+        }
+        self.concat_to_template(ast, node, call, receiver)
     }
 
     /// Folds `[...].join(sep)` on array literals when `Array.prototype` is
@@ -1017,32 +1019,18 @@ impl Compressor {
     /// - folds all-constant arrays into a single string literal when shorter,
     /// - merges adjacent constant elements in mixed arrays when shorter, and
     /// - drops redundant default `","` / `void 0` separator arguments.
-    pub(super) fn compress_array_join(
+    #[inline(never)]
+    pub(super) fn compress_array_join_member(
         &self,
         ast: &mut Ast<'_>,
         node: Expr,
         call: CallExpression,
+        member: MemberExpression,
+        array: ArrayExpression,
     ) -> Option<Expr> {
-        if !self.options.evaluate
-            || !self.options.pristine_globals
-            || self.candidates.array_prototype_used
-            || call.optional(ast)
-        {
+        if calls::property_name(ast, member) != Some("join") {
             return None;
         }
-        let ExprData::MemberExpression(member) =
-            ast.expr_data(skip_parentheses(ast, call.callee(ast)))
-        else {
-            return None;
-        };
-        if member.optional(ast) || calls::property_name(ast, member) != Some("join") {
-            return None;
-        }
-        let ExprData::ArrayExpression(array) =
-            ast.expr_data(skip_parentheses(ast, member.object(ast)))
-        else {
-            return None;
-        };
         let arguments = call.arguments(ast);
         let (sep, sep_cost, drop_default_arg) = match arguments.len() {
             0 => (Wtf8Buf::from_str(","), 0usize, false),
@@ -1261,12 +1249,9 @@ impl Compressor {
         ast: &mut Ast<'_>,
         node: Expr,
         call: CallExpression,
-        receiver: Expr,
+        literal: StringLiteral,
         method: &str,
     ) -> Option<Expr> {
-        let ExprData::StringLiteral(literal) = ast.expr_data(receiver) else {
-            return None;
-        };
         if !matches!(
             method,
             "charAt"

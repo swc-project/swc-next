@@ -58,15 +58,15 @@ fn parse_canonical_integer(bytes: &[u8]) -> Option<u64> {
     }
 }
 
-enum ShortKey {
-    Identifier(String),
+enum ShortKey<'a> {
+    Identifier(&'a str),
     Integer(u64),
 }
 
 /// Extracts the cooked string and printed template length (including backticks)
 /// of a no-expression template literal.
 fn template_literal_string<'a>(
-    ast: &'a Ast<'a>,
+    ast: &Ast<'a>,
     template: TemplateLiteral,
 ) -> Option<(&'a Wtf8, usize)> {
     if !template.expressions(ast).is_empty() {
@@ -80,22 +80,24 @@ fn template_literal_string<'a>(
     Some((cooked, 2 + template_quasi_length(cooked)))
 }
 
-/// Returns a shorter key representation when `key` is a string literal or
-/// no-expression template literal spelling an ASCII identifier name or a
-/// canonical safe integer.
-fn shorten_string_key(ast: &Ast<'_>, key: PropertyKey) -> Option<ShortKey> {
+fn string_key_name<'a>(ast: &Ast<'a>, key: PropertyKey) -> Option<&'a str> {
     let PropertyKeyData::Expr(expr) = ast.property_key_data(key) else {
         return None;
     };
-    let name = match ast.expr_data(skip_parentheses(ast, expr)) {
-        ExprData::StringLiteral(literal) => ast.get_wtf8(literal.value(ast)).as_str()?,
-        ExprData::TemplateLiteral(template) => {
-            template_literal_string(ast, template)?.0.as_str()?
-        }
-        _ => return None,
-    };
+    match ast.expr_data(skip_parentheses(ast, expr)) {
+        ExprData::StringLiteral(literal) => ast.get_wtf8(literal.value(ast)).as_str(),
+        ExprData::TemplateLiteral(template) => template_literal_string(ast, template)?.0.as_str(),
+        _ => None,
+    }
+}
+
+/// Returns a shorter key representation when `key` is a string literal or
+/// no-expression template literal spelling an ASCII identifier name or a
+/// canonical safe integer.
+fn shorten_string_key<'a>(ast: &Ast<'a>, key: PropertyKey) -> Option<ShortKey<'a>> {
+    let name = string_key_name(ast, key)?;
     if is_ascii_identifier_name(name) {
-        return Some(ShortKey::Identifier(name.to_owned()));
+        return Some(ShortKey::Identifier(name));
     }
     parse_canonical_integer(name.as_bytes()).map(ShortKey::Integer)
 }
@@ -143,11 +145,11 @@ fn uncomputable_key(
     }
 }
 
-fn make_short_key(ast: &mut Ast<'_>, key: PropertyKey, short: ShortKey) -> PropertyKey {
+fn make_short_key<'a>(ast: &mut Ast<'a>, key: PropertyKey, short: ShortKey<'a>) -> PropertyKey {
     let span = ast.span(key.node_id());
     match short {
         ShortKey::Identifier(name) => {
-            let name = ast.add_utf8(&name);
+            let name = ast.add_utf8(name);
             PropertyKey::IdentifierName(ast.identifier_name(span, name))
         }
         ShortKey::Integer(number) => {
@@ -168,34 +170,49 @@ pub(super) fn member(ast: &mut Ast<'_>, node: MemberExpression) {
         return;
     }
     let key = node.property(ast);
-    let Some(short) = shorten_string_key(ast, key) else {
+    let Some(name) = string_key_name(ast, key) else {
         return;
     };
-    match short {
-        ShortKey::Identifier(name) => {
-            // `1.b` does not parse.
-            if matches!(
-                ast.expr_data(skip_parentheses(ast, node.object(ast))),
-                ExprData::NumericLiteral(_)
-            ) {
-                return;
-            }
-            let property = make_short_key(ast, key, ShortKey::Identifier(name));
-            node.set_property(ast, property);
-            node.set_computed(ast, false);
+    let (short, is_identifier) = if is_ascii_identifier_name(name) {
+        // `1.b` does not parse.
+        if matches!(
+            ast.expr_data(skip_parentheses(ast, node.object(ast))),
+            ExprData::NumericLiteral(_)
+        ) {
+            return;
         }
-        ShortKey::Integer(number) => {
-            let property = make_short_key(ast, key, ShortKey::Integer(number));
-            node.set_property(ast, property);
-        }
+        (ShortKey::Identifier(name), true)
+    } else if let Some(number) = parse_canonical_integer(name.as_bytes()) {
+        (ShortKey::Integer(number), false)
+    } else {
+        return;
+    };
+    let property = make_short_key(ast, key, short);
+    node.set_property(ast, property);
+    if is_identifier {
+        node.set_computed(ast, false);
     }
 }
 
 /// Shortens computed and string keys of an object property, keeping
 /// `{ ["__proto__"]: v }` computed because `{ __proto__: v }` sets the
 /// prototype.
+#[inline]
 pub(super) fn object_property(ast: &mut Ast<'_>, node: ObjectProperty) {
-    let mut key = node.key(ast);
+    let key = node.key(ast);
+    if !node.computed(ast)
+        && matches!(
+            ast.property_key_data(key),
+            PropertyKeyData::IdentifierName(_)
+        )
+    {
+        return;
+    }
+    object_property_slow(ast, node, key);
+}
+
+#[inline(never)]
+fn object_property_slow(ast: &mut Ast<'_>, node: ObjectProperty, mut key: PropertyKey) {
     if node.computed(ast) {
         let is_data = node.kind(ast) == PropertyKind::Init && !node.method(ast);
         let Some(inner) = uncomputable_key(ast, key, |bytes| !is_data || bytes != b"__proto__")
@@ -216,8 +233,22 @@ pub(super) fn object_property(ast: &mut Ast<'_>, node: ObjectProperty) {
 
 /// Shortens computed and string keys of a class method, keeping non-static
 /// `["constructor"]`, `["#constructor"]`, and `static ["prototype"]` computed.
+#[inline]
 pub(super) fn method_definition(ast: &mut Ast<'_>, node: MethodDefinition) {
-    let mut key = node.key(ast);
+    let key = node.key(ast);
+    if !node.computed(ast)
+        && matches!(
+            ast.property_key_data(key),
+            PropertyKeyData::IdentifierName(_)
+        )
+    {
+        return;
+    }
+    method_definition_slow(ast, node, key);
+}
+
+#[inline(never)]
+fn method_definition_slow(ast: &mut Ast<'_>, node: MethodDefinition, mut key: PropertyKey) {
     if node.computed(ast) {
         let is_static = node.r#static(ast);
         let Some(inner) = uncomputable_key(ast, key, |bytes| {
@@ -244,8 +275,22 @@ pub(super) fn method_definition(ast: &mut Ast<'_>, node: MethodDefinition) {
 
 /// Shortens computed and string keys of a class field, keeping
 /// `["constructor"]`, `["#constructor"]`, and `static ["prototype"]` computed.
+#[inline]
 pub(super) fn property_definition(ast: &mut Ast<'_>, node: PropertyDefinition) {
-    let mut key = node.key(ast);
+    let key = node.key(ast);
+    if !node.computed(ast)
+        && matches!(
+            ast.property_key_data(key),
+            PropertyKeyData::IdentifierName(_)
+        )
+    {
+        return;
+    }
+    property_definition_slow(ast, node, key);
+}
+
+#[inline(never)]
+fn property_definition_slow(ast: &mut Ast<'_>, node: PropertyDefinition, mut key: PropertyKey) {
     if node.computed(ast) {
         let is_static = node.r#static(ast);
         let Some(inner) = uncomputable_key(ast, key, |bytes| {
@@ -268,8 +313,22 @@ pub(super) fn property_definition(ast: &mut Ast<'_>, node: PropertyDefinition) {
 }
 
 /// Shortens computed and string keys of an object destructuring property.
+#[inline]
 pub(super) fn binding_property(ast: &mut Ast<'_>, node: BindingProperty) {
-    let mut key = node.key(ast);
+    let key = node.key(ast);
+    if !node.computed(ast)
+        && matches!(
+            ast.property_key_data(key),
+            PropertyKeyData::IdentifierName(_)
+        )
+    {
+        return;
+    }
+    binding_property_slow(ast, node, key);
+}
+
+#[inline(never)]
+fn binding_property_slow(ast: &mut Ast<'_>, node: BindingProperty, mut key: PropertyKey) {
     if node.computed(ast) {
         let Some(inner) = uncomputable_key(ast, key, |_| true) else {
             return;
