@@ -9192,7 +9192,10 @@ mod tests {
         let output = minify_stable("function f(x){let{a=void 0,b=1}=x;return[a,b]}", &no_mangle);
         assert_eq!(output, "function f(x){let{a,b=1}=x;return[a,b]}");
 
-        let output = minify_stable("function f(x){let[a=undefined,[b=void 0]=void 0]=x;return[a,b]}", &no_mangle);
+        let output = minify_stable(
+            "function f(x){let[a=undefined,[b=void 0]=void 0]=x;return[a,b]}",
+            &no_mangle,
+        );
         assert_eq!(output, "function f(x){let[a,[b]]=x;return[a,b]}");
 
         let output = minify_stable("function f(x){let a;({a=void 0}=x);return a}", &no_mangle);
@@ -9210,8 +9213,14 @@ mod tests {
         let output = minify_stable("function f(x){let a=void 0;if(x)a=1;return a}", &no_mangle);
         assert_eq!(output, "function f(x){let a;return x&&(a=1),a}");
 
-        let output = minify_stable("function f(x){for(let i=0;i<2;i++){var a=void 0;if(x)a=1;use(a)}}", &no_mangle);
-        assert_eq!(output, "function f(x){for(let i=0;i<2;i++){var a=void 0;x&&(a=1),use(a)}}");
+        let output = minify_stable(
+            "function f(x){for(let i=0;i<2;i++){var a=void 0;if(x)a=1;use(a)}}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function f(x){for(let i=0;i<2;i++){var a=void 0;x&&(a=1),use(a)}}"
+        );
 
         let output = minify_stable("export const a=void 0;export let b=void 0;", &no_mangle);
         assert_eq!(output, "export const a=void 0;export let b;");
