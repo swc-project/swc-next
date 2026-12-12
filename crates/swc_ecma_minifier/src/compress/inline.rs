@@ -17,9 +17,9 @@ use std::cell::Cell;
 use rustc_hash::FxHashMap;
 use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{
-    Ast, BindingIdentifier, BindingPattern, Expr, ExprData, FormalParameters, FunctionType,
-    IdentifierReference, JsxIdentifier, NodeId, NodeKind, NodeKindData, ScopeId, Stmt, SymbolId,
-    VariableKind, Visit, VisitWith,
+    ArrayPattern, Ast, BindingIdentifier, BindingPattern, BindingPatternData, Expr, ExprData,
+    FormalParameterItemData, FormalParameterPattern, FormalParameterPatternData, FormalParameters,
+    FunctionType, NodeId, NodeKind, NodeKindData, ObjectPattern, ScopeId, SymbolId, VariableKind,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, Symbol, SymbolFlags, scope::ScopeKind,
@@ -95,10 +95,15 @@ pub(super) struct MovedFunctions {
     /// Slot index in `renames.names` printed as `await`, if any, computed
     /// lazily only when an arrow function with parameters is inspected.
     await_slot: Option<Option<usize>>,
+    /// Tree positions of references and bindings printed as `await`, sorted,
+    /// computed lazily only when an arrow parameter contains an expression
+    /// (such as a default initializer or computed property key).
+    awaits: Option<Vec<u32>>,
 }
 
 impl MovedFunctions {
     /// Collects the local bindings that may name a function that moves.
+    #[inline(never)]
     pub(super) fn collect(
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
@@ -250,6 +255,7 @@ impl MovedFunctions {
                 declarations,
                 &self.loops,
                 &mut self.await_slot,
+                &mut self.awaits,
                 live,
                 symbol,
                 use_id,
@@ -528,6 +534,7 @@ impl MovedFunctions {
     /// The candidates that move, by index, given which ones a binding
     /// shadows. An alias moves only when the function it names moves to it.
     #[expect(clippy::too_many_arguments)]
+    #[inline(never)]
     fn moving(
         &self,
         ast: &Ast<'_>,
@@ -610,6 +617,7 @@ impl MovedFunctions {
 /// candidate with a private name, directly or through other candidates. A
 /// function moves with the code that holds its use, so it could move into
 /// the class too.
+#[inline(never)]
 fn without_carried_private_names(candidates: Vec<Candidate>) -> Vec<Candidate> {
     if !candidates.iter().any(|candidate| candidate.private)
         || !candidates.iter().any(|candidate| candidate.crosses_class)
@@ -659,6 +667,7 @@ fn without_carried_private_names(candidates: Vec<Candidate>) -> Vec<Candidate> {
 /// function take the context of the enclosing function, so the moved names
 /// would take the context of the new position. Whether the other function
 /// moves is not known yet, so any candidate counts.
+#[inline(never)]
 fn without_moved_await_operators(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
@@ -768,6 +777,7 @@ const DEPTH_FINDING: u32 = u32::MAX - 1;
 /// candidate moves is not known yet, so every other candidate counts as a
 /// move, which can only overcount the depth, except in functions that hold
 /// each other's uses, which no code reaches.
+#[inline(never)]
 fn without_deep_moves(
     semantic: &Semantic<'_>,
     candidate_functions: &IdSet<NodeId>,
@@ -1096,6 +1106,7 @@ fn candidate(
     declarations: &Declarations,
     loops: &Loops,
     await_slot: &mut Option<Option<usize>>,
+    awaits: &mut Option<Vec<u32>>,
     live: &dyn Fn(SymbolId) -> LiveUses,
     symbol: SymbolId,
     use_id: ReferenceId,
@@ -1182,7 +1193,7 @@ fn candidate(
                         .iter()
                         .position(|&name| name.len() == 5 && ast.get_utf8(name) == "await")
                 });
-                has_await_name(ast, context, formal, slot)
+                has_await_name(ast, context, formal, slot, awaits)
             }
         }
         _ => false,
@@ -1266,139 +1277,251 @@ fn exposes_identity(
 }
 
 /// Whether any reference or binding inside `formal` is printed as `await`.
+#[inline(never)]
 fn has_await_name(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
     formal: FormalParameters,
     await_slot: Option<usize>,
+    awaits: &mut Option<Vec<u32>>,
 ) -> bool {
-    let mut finder = AwaitNameFinder {
-        ast,
-        semantic: context.semantic,
-        renames: context.renames,
-        await_slot,
-        found: false,
-    };
-    formal.visit_with(&mut finder);
-    finder.found
+    if let Some(found) = check_formal_parameters(ast, context, formal, await_slot) {
+        return found;
+    }
+    has_await_name_slow(ast, context, formal, await_slot, awaits)
 }
 
-struct AwaitNameFinder<'a, 'b> {
-    ast: &'b Ast<'a>,
-    semantic: &'b Semantic<'a>,
-    renames: &'b Renames,
+#[inline]
+fn binding_is_await(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    renames: &Renames,
     await_slot: Option<usize>,
-    found: bool,
+    ident: BindingIdentifier,
+) -> bool {
+    let Some(symbol) = semantic.symbol_of(ident.node_id()) else {
+        return false;
+    };
+    let sym_slot = renames.symbol_slot(symbol);
+    let symbol_data = semantic.symbol(symbol);
+    match await_slot {
+        None => {
+            sym_slot.is_none()
+                && symbol_data.name.len() == 5
+                && ast.get_wtf8(symbol_data.name).as_bytes() == b"await"
+        }
+        Some(slot) => match sym_slot {
+            Some(sym_slot) => sym_slot == slot,
+            None => {
+                symbol_data.name.len() == 5 && ast.get_wtf8(symbol_data.name).as_bytes() == b"await"
+            }
+        },
+    }
 }
 
-impl AwaitNameFinder<'_, '_> {
-    #[inline]
-    fn check_reference(&mut self, node: NodeId) {
-        if self.found {
-            return;
-        }
-        let Some(ref_id) = self.semantic.reference_of(node) else {
-            return;
+/// Checks `formal` directly when it contains only binding patterns without
+/// embedded expressions (default initializers, computed property keys, or
+/// decorators). Returns `None` when an expression is present and the extent
+/// fallback is required.
+fn check_formal_parameters(
+    ast: &Ast<'_>,
+    context: &Context<'_, '_>,
+    formal: FormalParameters,
+    await_slot: Option<usize>,
+) -> Option<bool> {
+    let (semantic, renames) = (context.semantic, context.renames);
+    for slot in formal.items(ast).iter() {
+        let FormalParameterItemData::FormalParameter(param) =
+            ast.formal_parameter_item_data(ast.get_node_in_sub_range(slot))
+        else {
+            return None;
         };
-        let reference = self.semantic.reference(ref_id);
-        let is_await = match self.await_slot {
+        if !param.decorators(ast).is_empty() || param.initializer(ast).is_some() {
+            return None;
+        }
+        if check_formal_pattern(ast, semantic, renames, await_slot, param.pattern(ast))? {
+            return Some(true);
+        }
+    }
+    if let Some(rest) = formal.rest(ast) {
+        if !rest.decorators(ast).is_empty() {
+            return None;
+        }
+        if check_formal_pattern(ast, semantic, renames, await_slot, rest.argument(ast))? {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
+fn check_formal_pattern(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    renames: &Renames,
+    await_slot: Option<usize>,
+    pattern: FormalParameterPattern,
+) -> Option<bool> {
+    match ast.formal_parameter_pattern_data(pattern) {
+        FormalParameterPatternData::BindingIdentifier(ident) => {
+            Some(binding_is_await(ast, semantic, renames, await_slot, ident))
+        }
+        FormalParameterPatternData::ArrayPattern(array) => {
+            check_array_pattern(ast, semantic, renames, await_slot, array)
+        }
+        FormalParameterPatternData::ObjectPattern(object) => {
+            check_object_pattern(ast, semantic, renames, await_slot, object)
+        }
+    }
+}
+
+fn check_binding_pattern(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    renames: &Renames,
+    await_slot: Option<usize>,
+    pattern: BindingPattern,
+) -> Option<bool> {
+    match ast.binding_pattern_data(pattern) {
+        BindingPatternData::BindingIdentifier(ident) => {
+            Some(binding_is_await(ast, semantic, renames, await_slot, ident))
+        }
+        BindingPatternData::ArrayPattern(array) => {
+            check_array_pattern(ast, semantic, renames, await_slot, array)
+        }
+        BindingPatternData::ObjectPattern(object) => {
+            check_object_pattern(ast, semantic, renames, await_slot, object)
+        }
+        BindingPatternData::BindingRestElement(rest) => {
+            check_binding_pattern(ast, semantic, renames, await_slot, rest.argument(ast))
+        }
+        BindingPatternData::AssignmentPattern(_)
+        | BindingPatternData::SimpleAssignmentTarget(_) => None,
+    }
+}
+
+fn check_array_pattern(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    renames: &Renames,
+    await_slot: Option<usize>,
+    array: ArrayPattern,
+) -> Option<bool> {
+    for slot in array.elements(ast).iter() {
+        if let Some(elem) = ast.get_node_in_sub_range(slot)
+            && check_binding_pattern(ast, semantic, renames, await_slot, elem)?
+        {
+            return Some(true);
+        }
+    }
+    if let Some(rest) = array.rest(ast)
+        && check_binding_pattern(ast, semantic, renames, await_slot, rest.argument(ast))?
+    {
+        return Some(true);
+    }
+    Some(false)
+}
+
+fn check_object_pattern(
+    ast: &Ast<'_>,
+    semantic: &Semantic<'_>,
+    renames: &Renames,
+    await_slot: Option<usize>,
+    object: ObjectPattern,
+) -> Option<bool> {
+    for slot in object.properties(ast).iter() {
+        let prop = ast.get_node_in_sub_range(slot);
+        if prop.computed(ast) {
+            return None;
+        }
+        if check_binding_pattern(ast, semantic, renames, await_slot, prop.value(ast))? {
+            return Some(true);
+        }
+    }
+    if let Some(rest) = object.rest(ast)
+        && check_binding_pattern(ast, semantic, renames, await_slot, rest.argument(ast))?
+    {
+        return Some(true);
+    }
+    Some(false)
+}
+
+#[cold]
+#[inline(never)]
+fn has_await_name_slow(
+    ast: &Ast<'_>,
+    context: &Context<'_, '_>,
+    formal: FormalParameters,
+    await_slot: Option<usize>,
+    awaits: &mut Option<Vec<u32>>,
+) -> bool {
+    let awaits = awaits.get_or_insert_with(|| await_names(ast, context, await_slot));
+    if awaits.is_empty() {
+        return false;
+    }
+    let params = context.order.extent(formal.node_id());
+    let first = awaits.partition_point(|&start| start < params.start);
+    awaits.get(first).is_some_and(|&start| start < params.end)
+}
+
+/// The tree positions of the references and bindings that are printed as
+/// `await`, sorted.
+#[cold]
+#[inline(never)]
+fn await_names(ast: &Ast<'_>, context: &Context<'_, '_>, await_slot: Option<usize>) -> Vec<u32> {
+    let (semantic, renames, order) = (context.semantic, context.renames, context.order);
+    let mut starts: Vec<u32> = Vec::new();
+    for entry in semantic.iter_references() {
+        let reference = entry.reference;
+        let is_await = match await_slot {
             None => {
                 reference.name.len() == 5
-                    && self.ast.get_utf8(reference.name).as_bytes() == b"await"
+                    && ast.get_utf8(reference.name).as_bytes() == b"await"
                     && match reference.resolution() {
-                        NameResolution::Resolved(symbol) => {
-                            self.renames.symbol_slot(symbol).is_none()
-                        }
+                        NameResolution::Resolved(symbol) => renames.symbol_slot(symbol).is_none(),
                         _ => true,
                     }
             }
             Some(slot) => match reference.resolution() {
-                NameResolution::Resolved(symbol) => match self.renames.symbol_slot(symbol) {
+                NameResolution::Resolved(symbol) => match renames.symbol_slot(symbol) {
                     Some(node_slot) => node_slot == slot,
                     None => {
                         reference.name.len() == 5
-                            && self.ast.get_utf8(reference.name).as_bytes() == b"await"
+                            && ast.get_utf8(reference.name).as_bytes() == b"await"
                     }
                 },
                 _ => {
-                    reference.name.len() == 5
-                        && self.ast.get_utf8(reference.name).as_bytes() == b"await"
+                    reference.name.len() == 5 && ast.get_utf8(reference.name).as_bytes() == b"await"
                 }
             },
         };
         if is_await {
-            self.found = true;
+            starts.push(order.start(reference.node));
         }
     }
-}
-
-impl<'a> Visit<'a> for AwaitNameFinder<'a, '_> {
-    const VISIT_TS_TYPES: bool = false;
-
-    #[inline]
-    fn ast(&self) -> &Ast<'a> {
-        self.ast
-    }
-
-    #[inline]
-    fn visit_expr(&mut self, node: Expr) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_stmt(&mut self, node: Stmt) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_binding_pattern(&mut self, node: BindingPattern) {
-        if !self.found {
-            node.visit_children_with(self);
-        }
-    }
-
-    #[inline]
-    fn visit_identifier_reference(&mut self, node: IdentifierReference) {
-        self.check_reference(node.node_id());
-    }
-
-    #[inline]
-    fn visit_jsx_identifier(&mut self, node: JsxIdentifier) {
-        self.check_reference(node.node_id());
-    }
-
-    #[inline]
-    fn visit_binding_identifier(&mut self, node: BindingIdentifier) {
-        if self.found {
-            return;
-        }
-        let Some(symbol) = self.semantic.symbol_of(node.node_id()) else {
-            return;
-        };
-        let sym_slot = self.renames.symbol_slot(symbol);
-        let symbol_data = self.semantic.symbol(symbol);
-        let is_await = match self.await_slot {
+    for entry in semantic.iter_symbols() {
+        let sym_slot = renames.symbol_slot(entry.id);
+        let is_await = match await_slot {
             None => {
                 sym_slot.is_none()
-                    && symbol_data.name.len() == 5
-                    && self.ast.get_wtf8(symbol_data.name).as_bytes() == b"await"
+                    && entry.symbol.name.len() == 5
+                    && ast.get_wtf8(entry.symbol.name).as_bytes() == b"await"
             }
             Some(slot) => match sym_slot {
                 Some(sym_slot) => sym_slot == slot,
                 None => {
-                    symbol_data.name.len() == 5
-                        && self.ast.get_wtf8(symbol_data.name).as_bytes() == b"await"
+                    entry.symbol.name.len() == 5
+                        && ast.get_wtf8(entry.symbol.name).as_bytes() == b"await"
                 }
             },
         };
         if is_await {
-            self.found = true;
+            for declaration in semantic.declarations(entry.id) {
+                starts.push(order.start(declaration.node));
+            }
         }
     }
+    starts.sort_unstable();
+    starts
 }
 
 /// The function that `symbol` names, the declarator that holds it, and the
@@ -1720,6 +1843,8 @@ struct RenameLookup<'a> {
 }
 
 impl<'a> RenameLookup<'a> {
+    #[cold]
+    #[inline(never)]
     fn new<'ast: 'a>(ast: &Ast<'ast>, renames: &Renames) -> Self {
         let mut map = FxHashMap::with_capacity_and_hasher(renames.names.len(), Default::default());
         let mut len_mask = 0u64;
@@ -1852,6 +1977,7 @@ impl<'a> ScopeCache<'a> {
         self.insert_from_bindings(ast, semantic, renames, scope, idx)
     }
 
+    #[inline(never)]
     fn insert_from_mangled_slice(
         &mut self,
         renames: &'a Renames,
@@ -1890,6 +2016,7 @@ impl<'a> ScopeCache<'a> {
     }
 
     #[cold]
+    #[inline(never)]
     fn insert_from_bindings<'ast: 'a>(
         &mut self,
         ast: &Ast<'ast>,
@@ -1956,6 +2083,7 @@ impl<'a> ScopeCache<'a> {
 
     #[expect(clippy::too_many_arguments)]
     #[cold]
+    #[inline(never)]
     fn record_unrenamed_symbol<'ast: 'a>(
         &mut self,
         ast: &Ast<'ast>,
@@ -2045,6 +2173,8 @@ impl<'a> ScopeCache<'a> {
 /// pre-order (for example when a class decorator scope attaches to an outer
 /// parent). When `Some(ends)` is returned, scope `v` lies inside scope `u` iff
 /// `u <= v && v < ends[u]`.
+#[cold]
+#[inline(never)]
 fn compute_scope_ends(semantic: &Semantic<'_>) -> Option<Vec<u32>> {
     let scope_count = semantic.iter_scopes().size_hint().1.unwrap_or(0);
     if scope_count == 0 {
@@ -2233,6 +2363,7 @@ struct ShadowContext<'a> {
 }
 
 impl<'a> ShadowContext<'a> {
+    #[inline(never)]
     fn new(
         order: &super::order::TreeOrder,
         semantic: &Semantic<'_>,
@@ -2373,6 +2504,7 @@ impl<'a> ShadowContext<'a> {
     /// replaced, so a binding cannot shadow it, and a binding that `removed`
     /// accepts shadows nothing.
     #[expect(clippy::too_many_arguments)]
+    #[inline(never)]
     fn update<'ast: 'a>(
         &mut self,
         ast: &Ast<'ast>,
