@@ -739,6 +739,18 @@ fn prose_wrap_boundaries() {
     let source = "a $$b\n  $$ cc $e\n";
     assert_eq!(wrap(source), source);
 
+    let narrow = PrintOptions {
+        line_width: 10,
+        ..layout
+    };
+    let source = "- [r]: /x\n  \"Start\" the paragraph here.\n";
+    let result = format(source, narrow, syntax);
+    assert_eq!(result, "- [r]: /x\n  \"Start\" the\n  paragraph\n  here.\n");
+
+    let source = "- [r]: /x\n  (Read on) for details.\n";
+    let result = format(source, narrow, syntax);
+    assert_eq!(result, "- [r]: /x\n  (Read\n  on) for\n  details.\n");
+
     let source = "one alpha\\ beta\n";
     assert_eq!(wrap(source), "one\nalpha\\ beta\n");
 

@@ -15,7 +15,7 @@ pub use block::{
     starts_footnote_definition,
 };
 pub use inline::{delimiter_flanking, emphasis_runs_match};
-pub use link::link_suffix_fields;
+pub use link::{link_suffix_fields, link_title_end};
 pub use reference::character_reference;
 mod syntax;
 pub use syntax::{SyntaxCursor, SyntaxKind, SyntaxPart, SyntaxRole, SyntaxView};
