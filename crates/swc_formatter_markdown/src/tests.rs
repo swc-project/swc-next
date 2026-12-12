@@ -172,6 +172,27 @@ fn list_items() {
     };
     let syntax = SyntaxOptions::default();
 
+    let source = "- <!-- prettier-ignore -->\n  > a\n  >\n  b\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- > a\n  >\n  b\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- - > quote\n    >\n  outside\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- > quote\n  >\n  # Heading\n";
+    assert_eq!(format(source, layout, syntax), "- > quote\n  # Heading\n");
+
+    let source = "- > # Heading\n  >\n  outside\n";
+    assert_eq!(format(source, layout, syntax), "- > # Heading\n  outside\n");
+
+    let source = "- > quote\n  >\n  Heading\n  ===\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- > {% include note.html %}\n  >\n  outside\n";
+    assert_eq!(format(source, layout, syntax), source);
+
     let source = "- para\n  - a\n\n  1. x\n";
     assert_eq!(format(source, layout, syntax), source);
 

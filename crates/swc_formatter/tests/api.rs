@@ -1978,6 +1978,14 @@ fn markdown_range_blocks() {
 fn markdown_range_boundaries() {
     use swc_next_formatter::markdown::{self, FormatRangeError};
     let mut options = markdown::FormatOptions::default();
+    let source = "> one   two\n>\nbaz\n";
+    let edit = markdown_edit(source, "one", options).unwrap();
+    assert_eq!(apply_edit(source, edit), "> one two\n>\nbaz\n");
+
+    let source = "- > quoted   words\n  >\noutside\n";
+    let edit = markdown_edit(source, "quoted", options).unwrap();
+    assert_eq!(apply_edit(source, edit), "- > quoted words\n  >\noutside\n");
+
     let source = "+  one  word\n\n  # Heading";
     let edit = markdown_edit(source, "one", options).unwrap();
     assert_eq!(apply_edit(source, edit), "-  one word\n\n  # Heading");
