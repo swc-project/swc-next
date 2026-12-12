@@ -45,7 +45,7 @@ pub(super) struct InlineCandidate {
     holder: Option<NodeId>,
     declarator: VariableDeclarator,
     extent: Extent,
-    symbol: SymbolId,
+    pub(super) symbol: SymbolId,
     binding: NodeId,
     scope: ScopeId,
     init: Expr,
