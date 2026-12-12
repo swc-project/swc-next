@@ -2375,6 +2375,12 @@ impl Compressor {
                 Some(self.traverse_expr(ast, inner, ctx).unwrap_or(inner))
             }
             ExprData::MemberExpression(member) => {
+                if self.candidates.has_replaced_members
+                    && self.candidates.replaced.contains(node.node_id())
+                    && let Some(replacement) = self.global(ast, node)
+                {
+                    return Some(replacement);
+                }
                 let mut object = member.object(ast);
                 if let Some(replacement) = self.traverse_expr(ast, object, 0) {
                     member.set_object(ast, replacement);
@@ -2398,12 +2404,7 @@ impl Compressor {
                     properties::member(ast, member);
                 }
                 let optional = member.optional(ast);
-                let replacement = if self.candidates.has_replaced_members
-                    && self.candidates.replaced.contains(node.node_id())
-                    && let Some(replacement) = self.global(ast, node)
-                {
-                    Some(replacement)
-                } else if self.options.evaluate && !optional {
+                let replacement = if self.options.evaluate && !optional {
                     match ast.expr_data(object) {
                         ExprData::ArrayExpression(_) | ExprData::ObjectExpression(_) => {
                             self.fold_member(ast, node, member, ctx)
