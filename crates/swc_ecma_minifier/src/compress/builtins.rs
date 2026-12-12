@@ -37,7 +37,7 @@ use super::{
     calls, dead_code, quoted_length,
     types::{PrimitiveType, primitive_type},
     unbound_value,
-    value::{self, Value, skip_parentheses},
+    value::{self, Value, has_spread, skip_parentheses},
 };
 
 /// The index of `Object` in [`constructor_index`].
@@ -1244,12 +1244,7 @@ pub(super) fn array_literal(
             }
         }
         _ => {
-            if arguments.iter().any(|id| {
-                matches!(
-                    ast.argument_data(ast.get_node_in_sub_range(id)),
-                    ArgumentData::SpreadElement(_)
-                )
-            }) {
+            if has_spread(ast, arguments) {
                 return None;
             }
             let elements: Vec<_> = arguments
@@ -1394,50 +1389,21 @@ fn parse_float_str(text: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use swc_next_allocator::Allocator;
     use swc_next_ecma_ast::SourceType;
-    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
-    use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParserOptions, Parser};
 
-    use crate::{CompressOptions, Minifier, MinifierOptions};
+    use super::super::tests::{minify_compress_once, minify_compress_source};
+    use crate::CompressOptions;
 
     fn minify_with(source: &str, source_type: SourceType, compress: CompressOptions) -> String {
-        let allocator = Allocator::new();
-        let parser_options = ParserOptions {
-            source_type,
-            ..ParserOptions::default()
-        };
-        let result = Parser::init(&allocator, source, parser_options, NoTokenParserConfig).parse();
-        assert!(result.diagnostics.is_empty());
-        let mut ast = result.ast;
-        let options = MinifierOptions {
-            compress: Some(compress),
-            mangle: None,
-        };
-        Minifier::minify(&mut ast, options);
-        let options = GeneratorOptions {
-            minify: true,
-            ..GeneratorOptions::default()
-        };
-        generate(&ast, options).code
+        minify_compress_once(source, source_type, compress, false)
     }
 
     fn minify(source: &str) -> String {
-        let output = minify_with(source, SourceType::Module, CompressOptions::default());
-        assert_eq!(
-            minify_with(&output, SourceType::Module, CompressOptions::default()),
-            output
-        );
-        output
+        minify_compress_source(source, SourceType::Module, CompressOptions::default())
     }
 
     fn minify_script(source: &str) -> String {
-        let output = minify_with(source, SourceType::Script, CompressOptions::default());
-        assert_eq!(
-            minify_with(&output, SourceType::Script, CompressOptions::default()),
-            output
-        );
-        output
+        minify_compress_source(source, SourceType::Script, CompressOptions::default())
     }
 
     fn no_pristine() -> CompressOptions {

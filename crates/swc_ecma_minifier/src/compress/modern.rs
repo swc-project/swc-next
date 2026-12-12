@@ -433,52 +433,31 @@ impl Compressor {
 
 #[cfg(test)]
 mod tests {
-    use swc_next_allocator::Allocator;
     use swc_next_ecma_ast::SourceType;
-    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
-    use swc_next_ecma_parser::{NoTokenParserConfig, Options as ParseOptions, Parser};
 
-    use crate::{CompressOptions, Minifier, MinifierOptions};
-
-    fn minify_once(source: &str, target: u16, source_type: SourceType) -> String {
-        let allocator = Allocator::new();
-        let parse_options = ParseOptions {
-            source_type,
-            preserve_parens: false,
-            ..ParseOptions::default()
-        };
-        let parsed = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();
-        assert!(parsed.diagnostics.is_empty());
-        let mut ast = parsed.ast;
-        let options = MinifierOptions {
-            compress: Some(CompressOptions {
-                target,
-                ..CompressOptions::default()
-            }),
-            mangle: None,
-        };
-        Minifier::minify(&mut ast, options);
-        generate(
-            &ast,
-            GeneratorOptions {
-                minify: true,
-                comments: false,
-                ..GeneratorOptions::default()
-            },
-        )
-        .code
-    }
+    use super::super::tests::minify_compress_source;
+    use crate::CompressOptions;
 
     fn minify(source: &str, target: u16) -> String {
-        let output = minify_once(source, target, SourceType::Script);
-        assert_eq!(minify_once(&output, target, SourceType::Script), output);
-        output
+        minify_compress_source(
+            source,
+            SourceType::Script,
+            CompressOptions {
+                target,
+                ..CompressOptions::default()
+            },
+        )
     }
 
     fn minify_module(source: &str, target: u16) -> String {
-        let output = minify_once(source, target, SourceType::Module);
-        assert_eq!(minify_once(&output, target, SourceType::Module), output);
-        output
+        minify_compress_source(
+            source,
+            SourceType::Module,
+            CompressOptions {
+                target,
+                ..CompressOptions::default()
+            },
+        )
     }
 
     #[test]

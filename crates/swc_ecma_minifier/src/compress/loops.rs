@@ -23,7 +23,7 @@ use swc_next_ecma_ast::{
 
 use super::{
     Compressor, booleans::negate, conditionals::chain, dead_code::is_lexical, statements,
-    value::Value,
+    tails::is_unlabeled_break, value::Value,
 };
 
 impl Compressor {
@@ -224,7 +224,7 @@ fn leading_break(ast: &Ast<'_>, statement: Stmt) -> Option<Exit> {
     let test = branch.test(ast);
     let consequent = branch.consequent(ast);
     let alternate = branch.alternate(ast);
-    if is_break(ast, consequent) {
+    if is_unlabeled_break(ast, consequent) {
         return Some(Exit {
             test,
             when: true,
@@ -232,7 +232,7 @@ fn leading_break(ast: &Ast<'_>, statement: Stmt) -> Option<Exit> {
         });
     }
     alternate
-        .is_some_and(|alternate| is_break(ast, alternate))
+        .is_some_and(|alternate| is_unlabeled_break(ast, alternate))
         .then_some(Exit {
             test,
             when: false,
@@ -263,7 +263,7 @@ fn trailing_break_to_do(ast: &mut Ast<'_>, statement: ForStatement) -> Option<St
     let StmtData::IfStatement(branch) = ast.stmt_data(last) else {
         return None;
     };
-    if branch.alternate(ast).is_some() || !is_break(ast, branch.consequent(ast)) {
+    if branch.alternate(ast).is_some() || !is_unlabeled_break(ast, branch.consequent(ast)) {
         return None;
     }
     let test = branch.test(ast);
@@ -289,12 +289,6 @@ fn trailing_break_to_do(ast: &mut Ast<'_>, statement: ForStatement) -> Option<St
     block.set_body(ast, list);
     let span = statement.span(ast);
     Some(ast.stmt_do_while_statement(span, Stmt::BlockStatement(block), test))
-}
-
-/// Whether `statement` is an unlabeled `break`.
-fn is_break(ast: &Ast<'_>, statement: Stmt) -> bool {
-    matches!(ast.stmt_data(statement), StmtData::BreakStatement(statement)
-        if statement.label(ast).is_none())
 }
 
 /// The names that the lexical declarations of `block` bind, or `None` if a

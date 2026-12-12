@@ -29,7 +29,7 @@ use super::{
     conditionals::not,
     is_undefined_string,
     types::{PrimitiveType, primitive_type},
-    value::{Value, skip_parentheses},
+    value::{Value, skip_parentheses, string_literal},
 };
 
 /// The values that a comparison with `null` or `undefined` matches.
@@ -208,9 +208,7 @@ impl Compressor {
             } else {
                 start_of(ast, typeof_operand)
             };
-            let value = ast.add_wtf8(Wtf8::from_str("u"));
-            let raw = ast.empty_utf8();
-            let u = Expr::StringLiteral(ast.string_literal(span, value, raw));
+            let u = string_literal(ast, span, Wtf8::from_str("u"));
             binary.set_left(ast, u);
         } else if left != string {
             move_before(ast, string, typeof_operand);

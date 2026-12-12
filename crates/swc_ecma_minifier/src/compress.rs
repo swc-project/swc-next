@@ -56,6 +56,7 @@ use crate::{
     mangle_props::PropertyRenames,
 };
 
+mod annotations;
 mod booleans;
 mod builtins;
 mod calls;
@@ -1341,7 +1342,7 @@ pub(super) fn compress(
         converted_arrows: IdSet::default(),
     };
     compressor.walk_program(ast, program);
-    inline::drop_stale_annotations(ast);
+    annotations::drop_stale_annotations(ast);
 }
 
 /// Bit in `Compressor::function_flags`: innermost open function is an async generator.
@@ -8228,56 +8229,53 @@ mod tests {
     #[test]
     fn pure_annotations() {
         let output = minify_with_comments("function f(g){var a=/*#__PURE__*/g.h(1);return 1}");
-        assert!(output.ends_with("{return 1}"), "{output}");
+        assert!(output.ends_with("{return 1}"));
 
         let output = minify_with_comments("function f(g){/*#__PURE__*/g(h(),1);g()}");
-        assert!(
-            output.contains("{h(),") && !output.contains("PURE"),
-            "{output}"
-        );
+        assert!(output.contains("{h(),") && !output.contains("PURE"));
 
         let output = minify_with_comments("function f(g){var a=/*@__PURE__*/new g(h());return 1}");
-        assert!(output.ends_with("{return h(),1}"), "{output}");
+        assert!(output.ends_with("{return h(),1}"));
 
         let output = minify_with_comments("function f(g){var a=/*#__PURE__*/g(...h);return 1}");
-        assert!(output.contains("/* #__PURE__ */ "), "{output}");
+        assert!(output.contains("/* #__PURE__ */ "));
 
         let output = minify_with_comments("function f(g){return /*#__PURE__*/g()}");
-        assert!(output.contains("return/* #__PURE__ */ "), "{output}");
+        assert!(output.contains("return/* #__PURE__ */ "));
 
         let output = minify_with_comments("function f(g){return /*#__PURE__*/(g())}");
-        assert!(output.contains("return/* #__PURE__ */ _()"), "{output}");
+        assert!(output.contains("return/* #__PURE__ */ _()"));
 
         let output =
             minify_with_comments("function f(){var a=/*#__PURE__*/(function(){g()})();return 1}");
-        assert!(output.ends_with("{return 1}"), "{output}");
+        assert!(output.ends_with("{return 1}"));
 
         let output = minify_with_comments("function f(g){var a=/*#__PURE__*/(g(h()));return 1}");
-        assert!(output.ends_with("{return h(),1}"), "{output}");
+        assert!(output.ends_with("{return h(),1}"));
 
         let output = minify_with_comments("function f(g,h){return /*#__PURE__*/(g(), h)()}");
-        assert!(output.contains("(_(),"), "{output}");
+        assert!(output.contains("(_(),"));
 
         let output = minify_with_comments("function f(g){var a=g();/*#__PURE__*/a.b(h())}");
-        assert!(output.ends_with("{_(),h()}"), "{output}");
+        assert!(output.ends_with("{_(),h()}"));
 
         let output =
             minify_with_comments("function f(g){var a=g(1);var b=/*#__PURE__*/g.n(a);return g(2)}");
-        assert!(output.ends_with("{return n(1),n(2)}"), "{output}");
+        assert!(output.ends_with("{return n(1),n(2)}"));
 
         let output = minify_with_comments("function f(g){var a=g(1);/*#__PURE__*/g.n(a);return 1}");
-        assert!(output.ends_with("{return n(1),1}"), "{output}");
+        assert!(output.ends_with("{return n(1),1}"));
 
         let output =
             minify_with_comments("function f(c,g,k){return !c ? /*#__PURE__*/g(2) : k(1)}");
-        assert!(output.contains(":/* #__PURE__ */ "), "{output}");
+        assert!(output.contains(":/* #__PURE__ */ "));
 
         let output =
             minify_with_comments("function f(c,G,k){return !c ? /*#__PURE__*/new G() : k()}");
-        assert!(!output.contains("PURE"), "{output}");
+        assert!(!output.contains("PURE"));
 
         let output = minify_with_comments("function f(o){return /*#__PURE__*/o?.m().n}");
-        assert!(output.contains("?.m().n"), "{output}");
+        assert!(output.contains("?.m().n"));
 
         let options = Options {
             preserve_parens: false,
@@ -8286,7 +8284,7 @@ mod tests {
         let output =
             minify_parsed_with_comments("function f(C){(/*#__PURE__*/new C()).m()}", options);
         let output = minify_parsed_with_comments(&output, options);
-        assert!(output.contains(".m()"), "{output}");
+        assert!(output.contains(".m()"));
 
         let options = Options {
             preserve_parens: false,
@@ -8294,7 +8292,7 @@ mod tests {
         };
         let output = minify_parsed_with_comments("function f(g){(/*#__PURE__*/g()).h(1)}", options);
         let output = minify_parsed_with_comments(&output, options);
-        assert!(output.contains(".h(1)"), "{output}");
+        assert!(output.contains(".h(1)"));
     }
 
     #[test]
@@ -8412,7 +8410,7 @@ mod tests {
         // stays unnamed, as in the conditional.
         let output =
             minify_with_comments("function f(g){const h=false?/*#__PURE__*/i():()=>1;g(h)}");
-        assert!(output.contains("=(0,()=>1);"), "{output}");
+        assert!(output.contains("=(0,()=>1);"));
 
         let output =
             minify_with_comments("function f(g){/*#__NO_SIDE_EFFECTS__*/function h(){i()}g(h)}");
@@ -8492,7 +8490,7 @@ mod tests {
         let output = minify_spanless(
             "function read(input) { var payload = [input]; if (false) payload; return payload; }",
         );
-        assert!(output.contains("var "), "{output}");
+        assert!(output.contains("var "));
     }
 
     /// Minifies `source` without mangling, after `edit` changes the AST as a
@@ -8561,7 +8559,7 @@ mod tests {
             "function read() { var config = [7]; if (false) console.log(config); } read();",
             replace_ifs,
         );
-        assert!(output.contains("[7]"), "{output}");
+        assert!(output.contains("[7]"));
 
         // The read in the kept branch is live, though a skipped read has its
         // span.
@@ -8569,7 +8567,7 @@ mod tests {
             "function f() { var result = [7]; return false ? result : result[0]; } console.log(f());",
             |ast| share_read_spans(ast, "result"),
         );
-        assert!(output.contains("[7]"), "{output}");
+        assert!(output.contains("[7]"));
 
         // Removing the declarator in the dead branch keeps the live read,
         // though the skipped read has its span.
@@ -8577,7 +8575,7 @@ mod tests {
             "function f() { var payload = [7]; if (false) { let unused = consume(payload); } return payload[0]; } console.log(f());",
             |ast| share_read_spans(ast, "payload"),
         );
-        assert!(output.contains("[7]"), "{output}");
+        assert!(output.contains("[7]"));
 
         // Removing a live declarator that lost its use keeps the live read,
         // though a read in the declarator has its span.
@@ -8585,7 +8583,7 @@ mod tests {
             "function f() { var payload = [7]; let unused = () => payload; if (false) unused(); return payload[0]; } console.log(f());",
             |ast| share_read_spans(ast, "payload"),
         );
-        assert!(output.contains("[7]"), "{output}");
+        assert!(output.contains("[7]"));
     }
 
     /// Swaps the first two statements of each function body. The statements
@@ -8612,13 +8610,13 @@ mod tests {
             "function f() { { var value = 1; } console.log(value); } f();",
             swap_statements,
         );
-        assert!(output.contains("var "), "{output}");
+        assert!(output.contains("var "));
 
         let output = minify_edited(
             "function f() { if (1) { var value = 1; } console.log(value); } f();",
             swap_statements,
         );
-        assert!(output.contains("var "), "{output}");
+        assert!(output.contains("var "));
 
         // The moved statement has no source span.
         let output = minify_edited(
@@ -8628,7 +8626,7 @@ mod tests {
                 clear_first_statement_spans(ast);
             },
         );
-        assert!(output.contains("var "), "{output}");
+        assert!(output.contains("var "));
     }
 
     /// Removes the span of the first statement of each function body.
@@ -8644,37 +8642,83 @@ mod tests {
         }
     }
 
+    pub(super) fn minify_compress_once(
+        source: &str,
+        source_type: swc_next_ecma_ast::SourceType,
+        compress: CompressOptions,
+        preserve_parens: bool,
+    ) -> String {
+        let allocator = Allocator::new();
+        let parse_options = Options {
+            source_type,
+            preserve_parens,
+            comments: swc_next_ecma_parser::CommentMode::Annotations,
+            ..Options::default()
+        };
+        let result = Parser::init(&allocator, source, parse_options, NoTokenParserConfig).parse();
+        assert!(result.diagnostics.is_empty());
+        let mut ast = result.ast;
+        let options = MinifierOptions {
+            compress: Some(compress),
+            mangle: None,
+        };
+        Minifier::minify(&mut ast, options);
+        generate(
+            &ast,
+            GeneratorOptions {
+                minify: true,
+                comments: false,
+                ..GeneratorOptions::default()
+            },
+        )
+        .code
+    }
+
+    pub(super) fn minify_compress_source(
+        source: &str,
+        source_type: swc_next_ecma_ast::SourceType,
+        compress: CompressOptions,
+    ) -> String {
+        let output = minify_compress_once(source, source_type, compress.clone(), false);
+        assert_eq!(
+            minify_compress_once(&output, source_type, compress, false),
+            output
+        );
+        output
+    }
+
+    pub(super) fn minify_compress_with(source: &str, compress: CompressOptions) -> String {
+        minify_compress_source(source, swc_next_ecma_ast::SourceType::Module, compress)
+    }
+
+    pub(super) fn minify_compress(source: &str) -> String {
+        minify_compress_with(source, CompressOptions::default())
+    }
+
     fn minify_no_mangle(source: &str) -> String {
         minify_with_compress(source, CompressOptions::default())
     }
 
     fn minify_with_compress(source: &str, compress: CompressOptions) -> String {
-        let run = |input: &str| {
-            let allocator = Allocator::new();
-            let result =
-                Parser::init(&allocator, input, Options::default(), NoTokenParserConfig).parse();
-            assert!(result.diagnostics.is_empty());
-            let mut ast = result.ast;
-            let options = MinifierOptions {
-                compress: Some(compress.clone()),
-                mangle: None,
-            };
-            Minifier::minify(&mut ast, options);
-            generate(
-                &ast,
-                GeneratorOptions {
-                    minify: true,
-                    ..GeneratorOptions::default()
-                },
-            )
-            .code
-        };
-        let output = run(source);
-        assert_eq!(run(&output), output);
+        let output = minify_compress_once(
+            source,
+            swc_next_ecma_ast::SourceType::Module,
+            compress.clone(),
+            true,
+        );
+        assert_eq!(
+            minify_compress_once(
+                &output,
+                swc_next_ecma_ast::SourceType::Module,
+                compress,
+                true
+            ),
+            output
+        );
         output
     }
 
-    fn minify_once(source: &str, options: &MinifierOptions) -> String {
+    pub(super) fn minify_once(source: &str, options: &MinifierOptions) -> String {
         minify_once_with_source_type(source, swc_next_ecma_ast::SourceType::Module, options)
     }
 
@@ -8702,7 +8746,7 @@ mod tests {
         generate(&ast, generator_options).code
     }
 
-    fn minify_script_stable(source: &str, options: &MinifierOptions) -> String {
+    pub(super) fn minify_script_stable(source: &str, options: &MinifierOptions) -> String {
         let output =
             minify_once_with_source_type(source, swc_next_ecma_ast::SourceType::Script, options);
         let repeat = MinifierOptions {
@@ -8716,7 +8760,7 @@ mod tests {
         output
     }
 
-    fn minify_stable(source: &str, options: &MinifierOptions) -> String {
+    pub(super) fn minify_stable(source: &str, options: &MinifierOptions) -> String {
         let output = minify_once(source, options);
         let repeat = MinifierOptions {
             mangle: None,
@@ -8728,12 +8772,8 @@ mod tests {
 
     /// Minifies `source` with `compress` (no mangling) and asserts single-pass
     /// stability.
-    fn minify_compress_stable(source: &str, compress: CompressOptions) -> String {
-        let options = MinifierOptions {
-            compress: Some(compress),
-            mangle: None,
-        };
-        minify_stable(source, &options)
+    pub(super) fn minify_compress_stable(source: &str, compress: CompressOptions) -> String {
+        minify_compress_source(source, swc_next_ecma_ast::SourceType::Module, compress)
     }
 
     #[test]
@@ -10232,7 +10272,7 @@ mod tests {
     }
 
     #[test]
-    fn throw_conditionals_tail_void_and_computed_member_ternary() {
+    fn throw_conditionals() {
         let no_mangle = no_mangle();
 
         let input = "function f(a){if(a)throw Error('a');else throw Error('b')}";
@@ -10241,12 +10281,22 @@ mod tests {
 
         let output = minify_stable("function f(a){if(a)throw x;throw y}", &no_mangle);
         assert_eq!(output, "function f(a){throw a?x:y}");
+    }
+
+    #[test]
+    fn tail_return_void() {
+        let no_mangle = no_mangle();
 
         let output = minify_stable("function f(){return void side()}", &no_mangle);
         assert_eq!(output, "function f(){side()}");
 
         let output = minify_stable("async function* f(){return void side()}", &no_mangle);
         assert_eq!(output, "async function*f(){return void side()}");
+    }
+
+    #[test]
+    fn computed_member_ternary() {
+        let no_mangle = no_mangle();
 
         let input = "function f(c,i,j){const x=get();return c?x[i]:x[j]}";
         let output = minify_stable(input, &no_mangle);
@@ -10271,7 +10321,7 @@ mod tests {
     }
 
     #[test]
-    fn logical_flattening_and_typeof_nullish() {
+    fn logical_flattening() {
         let no_mangle = no_mangle();
 
         let output = minify_stable("function f(a,b,c,d){return a&&(b&&(c&&d))}", &no_mangle);
@@ -10282,6 +10332,11 @@ mod tests {
 
         let output = minify_stable("function f(a,b,c){return a??(b??c)}", &no_mangle);
         assert_eq!(output, "function f(a,b,c){return a??b??c}");
+    }
+
+    #[test]
+    fn typeof_nullish_checks() {
+        let no_mangle = no_mangle();
 
         let input = "function f(x){return typeof x==='undefined'||x===null}";
         let output = minify_stable(input, &no_mangle);
@@ -10468,7 +10523,7 @@ mod tests {
         assert_eq!(output, "function f(r,e){return e+=r!=null?\"a\":\"b\"}");
     }
     #[test]
-    fn bool_cmp_int32_duplicate_logical_and_string_template() {
+    fn boolean_comparisons() {
         let no_mangle = no_mangle();
 
         let output = minify_stable(
@@ -10485,6 +10540,11 @@ mod tests {
 
         let output = minify_stable("function f(x){return x===true}", &no_mangle);
         assert_eq!(output, "function f(x){return x===!0}");
+    }
+
+    #[test]
+    fn redundant_int32_coercions() {
+        let no_mangle = no_mangle();
 
         let output = minify_stable("function f(x){return(x&255)>>0}", &no_mangle);
         assert_eq!(output, "function f(x){return x&255}");
@@ -10500,6 +10560,11 @@ mod tests {
 
         let output = minify_stable("function f(x,y){return(x&y)|0}", &no_mangle);
         assert_eq!(output, "function f(x,y){return x&y|0}");
+    }
+
+    #[test]
+    fn duplicate_logical_operands() {
+        let no_mangle = no_mangle();
 
         let output = minify_stable("function f(x){return x&&x}", &no_mangle);
         assert_eq!(output, "function f(x){return x}");
@@ -10515,6 +10580,11 @@ mod tests {
 
         let output = minify_stable("function f(x){return delete(x&&x)}", &no_mangle);
         assert_eq!(output, "function f(x){return delete(0,x)}");
+    }
+
+    #[test]
+    fn single_string_template_unwrap() {
+        let no_mangle = no_mangle();
 
         let output = minify_stable("function f(x){return`${typeof x}`}", &no_mangle);
         assert_eq!(output, "function f(x){return typeof x}");

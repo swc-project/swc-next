@@ -34,7 +34,7 @@ use super::{
     equiv, statements,
     types::primitive_type,
     undefined,
-    value::{Value, skip_parentheses},
+    value::{Value, is_logical_assign, skip_parentheses},
 };
 
 impl Compressor {
@@ -1153,14 +1153,7 @@ fn hoist_assignment(
     right: AssignmentExpression,
 ) -> Option<Expr> {
     let operator = left.operator(ast);
-    if operator != right.operator(ast)
-        || matches!(
-            operator,
-            AssignmentOperator::LogicalAndAssign
-                | AssignmentOperator::LogicalOrAssign
-                | AssignmentOperator::NullishAssign
-        )
-    {
+    if operator != right.operator(ast) || is_logical_assign(operator) {
         return None;
     }
     let (left_target, right_target) = (left.left(ast), right.left(ast));

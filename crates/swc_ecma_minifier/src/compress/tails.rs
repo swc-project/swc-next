@@ -798,10 +798,10 @@ pub(super) fn trim_switch_break(ast: &mut Ast<'_>, node: Stmt) -> bool {
     let Some(last) = consequent.len().checked_sub(1) else {
         return false;
     };
-    if !consequent.get_node(ast, last).is_some_and(|statement| {
-        matches!(ast.stmt_data(statement), StmtData::BreakStatement(statement)
-            if statement.label(ast).is_none())
-    }) {
+    if !consequent
+        .get_node(ast, last)
+        .is_some_and(|statement| is_unlabeled_break(ast, statement))
+    {
         return false;
     }
     let kept: Vec<_> = consequent
