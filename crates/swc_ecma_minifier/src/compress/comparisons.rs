@@ -237,14 +237,22 @@ impl Compressor {
 
     /// Shortens a strict equality whose operands have the same type, such
     /// as `typeof a === "b"`, to `==`.
-    pub(super) fn loosen_equality(&self, ast: &mut Ast<'_>, binary: BinaryExpression) -> bool {
-        let operator = match binary.operator(ast) {
+    #[inline]
+    pub(super) fn loosen_equality_parts(
+        &self,
+        ast: &mut Ast<'_>,
+        binary: BinaryExpression,
+        operator: BinaryOperator,
+        left_expr: Expr,
+        right_expr: Expr,
+    ) -> bool {
+        let operator = match operator {
             BinaryOperator::StrictEqual => BinaryOperator::Equal,
             BinaryOperator::StrictNotEqual => BinaryOperator::NotEqual,
             _ => return false,
         };
-        let left = primitive_type(ast, binary.left(ast));
-        if left.is_some() && left == primitive_type(ast, binary.right(ast)) {
+        let left = primitive_type(ast, left_expr);
+        if left.is_some() && left == primitive_type(ast, right_expr) {
             binary.set_operator(ast, operator);
             return true;
         }

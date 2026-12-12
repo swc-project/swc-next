@@ -19,9 +19,9 @@ use swc_next_allocator::wtf8::Wtf8;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, AssignmentExpression, AssignmentOperator, AssignmentTarget,
     AssignmentTargetData, Ast, BinaryOperator, CallExpression, ConditionalExpression, Expr,
-    ExprData, GetSpan, LogicalOperator, MemberExpression, NewExpression, NodeId, PropertyKey,
-    PropertyKeyData, SetSpan, SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange,
-    UnaryOperator,
+    ExprData, GetSpan, IfStatement, LogicalOperator, MemberExpression, NewExpression, NodeId,
+    NodeKindData, PropertyKey, PropertyKeyData, ReturnStatement, SetSpan,
+    SimpleAssignmentTargetData, Span, Stmt, SubRange, UnaryOperator,
 };
 
 use super::{
@@ -47,10 +47,18 @@ impl Compressor {
     /// `return a ? b : c;`. Nested `if` statements without `else` join
     /// their tests, and an empty branch is removed.
     pub(super) fn compress_if(&self, ast: &mut Ast<'_>, node: Stmt) -> Option<Stmt> {
-        let StmtData::IfStatement(statement) = ast.stmt_data(node) else {
+        let NodeKindData::IfStatement(statement) = ast.kind_data(node.node_id()) else {
             return None;
         };
-        let span = node.span(ast);
+        self.compress_if_stmt(ast, node, statement)
+    }
+
+    pub(super) fn compress_if_stmt(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Stmt,
+        statement: IfStatement,
+    ) -> Option<Stmt> {
         let mut test = statement.test(ast);
         let mut consequent = statement.consequent(ast);
         let mut alternate = statement
@@ -58,9 +66,11 @@ impl Compressor {
             .filter(|alternate| !is_empty(ast, *alternate));
         if is_empty(ast, consequent) {
             let Some(kept) = alternate.take() else {
+                let span = node.span(ast);
                 return Some(ast.stmt_expression_statement(span, test));
             };
-            if let StmtData::ExpressionStatement(kept) = ast.stmt_data(kept) {
+            if let NodeKindData::ExpressionStatement(kept) = ast.kind_data(kept.node_id()) {
+                let span = node.span(ast);
                 let expression = guard(ast, span, test, kept.expression(ast), false);
                 let expression = self.shorten_guard(ast, expression);
                 return Some(ast.stmt_expression_statement(span, expression));
@@ -83,29 +93,35 @@ impl Compressor {
             consequent = kept;
         }
         if alternate.is_none() {
-            while let StmtData::IfStatement(inner) = ast.stmt_data(consequent)
+            while let NodeKindData::IfStatement(inner) = ast.kind_data(consequent.node_id())
                 && inner.alternate(ast).is_none()
             {
                 let inner_test = inner.test(ast);
+                let span = node.span(ast);
                 test = chain(ast, span, test, inner_test, LogicalOperator::And);
                 consequent = inner.consequent(ast);
             }
         }
         match (
-            ast.stmt_data(consequent),
-            alternate.map(|kept| ast.stmt_data(kept)),
+            ast.kind_data(consequent.node_id()),
+            alternate.map(|kept| ast.kind_data(kept.node_id())),
         ) {
-            (StmtData::ExpressionStatement(kept), None) => {
+            (NodeKindData::ExpressionStatement(kept), None) => {
+                let span = node.span(ast);
                 let expression = guard(ast, span, test, kept.expression(ast), true);
                 let expression = self.shorten_guard(ast, expression);
                 return Some(ast.stmt_expression_statement(span, expression));
             }
-            (StmtData::ExpressionStatement(left), Some(StmtData::ExpressionStatement(right))) => {
+            (
+                NodeKindData::ExpressionStatement(left),
+                Some(NodeKindData::ExpressionStatement(right)),
+            ) => {
+                let span = node.span(ast);
                 let (left, right) = (left.expression(ast), right.expression(ast));
                 let expression = conditional(ast, self.branches(), span, test, left, right, true);
                 return Some(ast.stmt_expression_statement(span, expression));
             }
-            (StmtData::ReturnStatement(left), Some(StmtData::ReturnStatement(right)))
+            (NodeKindData::ReturnStatement(left), Some(NodeKindData::ReturnStatement(right)))
                 if match (left.argument(ast), right.argument(ast)) {
                     (Some(_), Some(_)) => true,
                     (None, None) => false,
@@ -113,13 +129,15 @@ impl Compressor {
                     _ => !self.async_generator(),
                 } =>
             {
+                let span = node.span(ast);
                 let left = left.argument(ast).unwrap_or_else(|| undefined(ast, span));
                 let right = right.argument(ast).unwrap_or_else(|| undefined(ast, span));
                 let branches = self.branches();
                 let expression = conditional(ast, branches, span, test, left, right, false);
                 return Some(ast.stmt_return_statement(span, Some(expression)));
             }
-            (StmtData::ThrowStatement(left), Some(StmtData::ThrowStatement(right))) => {
+            (NodeKindData::ThrowStatement(left), Some(NodeKindData::ThrowStatement(right))) => {
+                let span = node.span(ast);
                 let left = left.argument(ast);
                 let right = right.argument(ast);
                 let branches = self.branches();
@@ -213,17 +231,18 @@ impl Compressor {
 /// return values are the same pure constant (or both empty) into
 /// `if (a || b) return X;`.
 pub(super) fn merge_if_returns(ast: &mut Ast<'_>, previous: Stmt, statement: Stmt) -> Option<Stmt> {
-    let (StmtData::IfStatement(first), StmtData::IfStatement(second)) =
-        (ast.stmt_data(previous), ast.stmt_data(statement))
-    else {
+    let (NodeKindData::IfStatement(first), NodeKindData::IfStatement(second)) = (
+        ast.kind_data(previous.node_id()),
+        ast.kind_data(statement.node_id()),
+    ) else {
         return None;
     };
     if first.alternate(ast).is_some() || second.alternate(ast).is_some() {
         return None;
     }
-    let (StmtData::ReturnStatement(first_ret), StmtData::ReturnStatement(second_ret)) = (
-        ast.stmt_data(first.consequent(ast)),
-        ast.stmt_data(second.consequent(ast)),
+    let (NodeKindData::ReturnStatement(first_ret), NodeKindData::ReturnStatement(second_ret)) = (
+        ast.kind_data(first.consequent(ast).node_id()),
+        ast.kind_data(second.consequent(ast).node_id()),
     ) else {
         return None;
     };
@@ -254,17 +273,17 @@ pub(super) fn join_returns(
     previous: Stmt,
     statement: Stmt,
 ) -> Option<Stmt> {
-    let StmtData::IfStatement(branch) = ast.stmt_data(previous) else {
+    let NodeKindData::IfStatement(branch) = ast.kind_data(previous.node_id()) else {
         return None;
     };
     if branch.alternate(ast).is_some() {
         return None;
     }
     match (
-        ast.stmt_data(branch.consequent(ast)),
-        ast.stmt_data(statement),
+        ast.kind_data(branch.consequent(ast).node_id()),
+        ast.kind_data(statement.node_id()),
     ) {
-        (StmtData::ReturnStatement(first), StmtData::ReturnStatement(last)) => {
+        (NodeKindData::ReturnStatement(first), NodeKindData::ReturnStatement(last)) => {
             let span = Span::new(previous.span(ast).start, statement.span(ast).end);
             // `return;` returns `undefined`.
             let (consequent, alternate) = match (first.argument(ast), last.argument(ast)) {
@@ -279,7 +298,7 @@ pub(super) fn join_returns(
             let expression = conditional(ast, branches, span, test, consequent, alternate, false);
             Some(ast.stmt_return_statement(span, Some(expression)))
         }
-        (StmtData::ThrowStatement(first), StmtData::ThrowStatement(last)) => {
+        (NodeKindData::ThrowStatement(first), NodeKindData::ThrowStatement(last)) => {
             let span = Span::new(previous.span(ast).start, statement.span(ast).end);
             let test = branch.test(ast);
             let expression = conditional(
@@ -300,27 +319,29 @@ pub(super) fn join_returns(
 /// Removes `undefined` from a `return`: `return void 0` becomes `return`, and
 /// `return a(), void 0` becomes `{ a(); return }`, which the enclosing list
 /// merges. Not for an async generator; see `Compressor::async_generator`.
-pub(super) fn return_undefined(ast: &mut Ast<'_>, node: Stmt) -> Option<Stmt> {
-    let StmtData::ReturnStatement(statement) = ast.stmt_data(node) else {
-        return None;
-    };
-    let argument = statement.argument(ast)?;
-    let is_undefined = |ast: &Ast<'_>, expr| Value::of(ast, expr) == Some(Value::Undefined);
-    if is_undefined(ast, argument) {
+pub(super) fn return_undefined(
+    ast: &mut Ast<'_>,
+    node: Stmt,
+    statement: ReturnStatement,
+    argument: Expr,
+) -> Option<Stmt> {
+    if Value::is_undefined(ast, argument) {
         statement.set_argument(ast, None);
         return None;
     }
     let ExprData::SequenceExpression(sequence) = ast.expr_data(argument) else {
         return None;
     };
-    let mut items: Vec<_> = sequence
-        .expressions(ast)
+    let exprs = sequence.expressions(ast);
+    let last_id = exprs.iter().next_back()?;
+    if !Value::is_undefined(ast, ast.get_node_in_sub_range(last_id)) {
+        return None;
+    }
+    let mut items: Vec<_> = exprs
         .iter()
         .map(|id| ast.get_node_in_sub_range(id))
         .collect();
-    if !is_undefined(ast, items.pop()?) {
-        return None;
-    }
+    items.pop()?;
     let span = node.span(ast);
     let effects = statements::sequence(ast, &items);
     let effects = ast.stmt_expression_statement(effects.span(ast), effects);
@@ -336,7 +357,7 @@ pub(super) fn return_undefined(ast: &mut Ast<'_>, node: Stmt) -> Option<Stmt> {
 pub(super) fn conditional_tail(ast: &mut Ast<'_>, list: SubRange<Stmt>) -> Option<SubRange<Stmt>> {
     let slot = list.iter().next_back()?;
     let last = ast.get_node_in_sub_range(slot);
-    let StmtData::ReturnStatement(statement) = ast.stmt_data(last) else {
+    let NodeKindData::ReturnStatement(statement) = ast.kind_data(last.node_id()) else {
         return None;
     };
     let argument = statement.argument(ast)?;
@@ -350,10 +371,9 @@ pub(super) fn conditional_tail(ast: &mut Ast<'_>, list: SubRange<Stmt>) -> Optio
     else {
         return None;
     };
-    let is_undefined = |expr| Value::of(ast, expr) == Some(Value::Undefined);
     let (test, value) = match (
-        is_undefined(conditional.consequent(ast)),
-        is_undefined(conditional.alternate(ast)),
+        Value::is_undefined(ast, conditional.consequent(ast)),
+        Value::is_undefined(ast, conditional.alternate(ast)),
     ) {
         (true, false) => {
             let test = conditional.test(ast);
@@ -1393,10 +1413,11 @@ pub(super) fn not(ast: &mut Ast<'_>, span: Span, expr: Expr) -> Expr {
 }
 
 /// Whether a statement does nothing.
+#[inline]
 fn is_empty(ast: &Ast<'_>, statement: Stmt) -> bool {
-    match ast.stmt_data(statement) {
-        StmtData::EmptyStatement(_) => true,
-        StmtData::BlockStatement(block) => block.body(ast).is_empty(),
+    match ast.kind_data(statement.node_id()) {
+        NodeKindData::EmptyStatement(_) => true,
+        NodeKindData::BlockStatement(block) => block.body(ast).is_empty(),
         _ => false,
     }
 }
