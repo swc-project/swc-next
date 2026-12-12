@@ -215,7 +215,7 @@ pub(super) fn stable_global_index(name: &[u8]) -> Option<usize> {
 
 /// The number of indices at the start of [`stable_global_index`] whose static
 /// properties are data.
-const STABLE_NAMESPACES: usize = 9;
+pub(super) const STABLE_NAMESPACES: usize = 9;
 
 impl Collapse {
     /// Whether `read` cannot throw and reads a binding that no code
