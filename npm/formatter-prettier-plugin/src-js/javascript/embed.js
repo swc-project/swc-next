@@ -1,4 +1,5 @@
 import { builders, utils } from "prettier/doc";
+import { frontMatterCloser } from "../markdown/front-matter.js";
 import { interpolationSlot } from "./templates.js";
 
 const {
@@ -181,13 +182,19 @@ function markdown({ quasis }) {
     return;
   const lines = cooked.split("\n");
   const indentation = commonIndent(lines);
-  const source = indentation
-    ? lines
-        .map((line) =>
-          line.startsWith(indentation) ? line.slice(indentation.length) : line,
-        )
-        .join("\n")
-    : cooked;
+  const body = indentation
+    ? lines.map((line) =>
+        line.startsWith(indentation) ? line.slice(indentation.length) : line,
+      )
+    : lines;
+  // A leading layout newline would move front matter away from the start.
+  const closer = frontMatterCloser(body[0]);
+  if (
+    body[0].startsWith("\uFEFF") ||
+    (closer && body.some((line, index) => index > 0 && closer.test(line)))
+  )
+    return;
+  const source = indentation ? body.join("\n") : cooked;
   return async (textToDoc) => {
     const doc = await textToDoc(source, {
       parser: "markdown",

@@ -8,6 +8,7 @@ use swc_next_formatter_host::{
     TemplateLayout, TemplateQuasi,
 };
 use swc_next_formatter_markdown::{MarkdownDocumentProducer, SyntaxOptions};
+use swc_next_markdown_parser::{Dialect, front_matter_opener, is_front_matter_closing_line};
 
 pub(super) fn format<'a>(
     context: FormatContext<'a, '_>,
@@ -36,6 +37,10 @@ pub(super) fn format<'a>(
     } else {
         text
     };
+    // A leading layout newline would move front matter away from the start.
+    if source.starts_with('\u{feff}') || has_front_matter(source) {
+        return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
+    }
     let doc = context
         .produce(&MarkdownDocumentProducer, source, &options)?
         .strip_trailing_hardline()
@@ -69,6 +74,17 @@ fn markdown_text(quasi: TemplateQuasi<'_>) -> Option<&str> {
             .or_else(|| escaped.strip_prefix("${"))?;
     }
     Some(cooked)
+}
+
+fn has_front_matter(text: &str) -> bool {
+    let mut lines = text.lines();
+    let Some((opening, language)) = lines
+        .next()
+        .and_then(|line| front_matter_opener(line, Dialect::Markdown))
+    else {
+        return false;
+    };
+    lines.any(|line| is_front_matter_closing_line(line, opening, language))
 }
 
 fn common_indent(text: &str) -> &str {
