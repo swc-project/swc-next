@@ -1,0 +1,1029 @@
+//! Alias elimination (`reduce_vars`) during reduction.
+//!
+//! Replaces reads of never-reassigned local alias bindings (`var b = a`) with
+//! their never-reassigned target binding when the target is already initialized,
+//! unshadowed at every read site (respecting mangled names and moved functions),
+//! and profitable in size.
+//!
+//! ```js
+//! // Before
+//! function m(ctx) {
+//!   var a = ctx.i(1);
+//!   function g(o) { return (0, a.f)(o); }
+//!   var b = a;
+//!   function h(o) { return (0, b.f)(o); }
+//!   return [g, h];
+//! }
+//!
+//! // After
+//! function m(ctx) {
+//!   var a = ctx.i(1);
+//!   return [function(o) { return (0, a.f)(o); }, function(o) { return (0, a.f)(o); }];
+//! }
+//! ```
+
+use rustc_hash::FxHashMap;
+use swc_next_ecma_ast::{
+    Ast, AstUtf8, ExprData, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId, VariableKind,
+};
+use swc_next_ecma_semantic::{
+    Declaration, NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
+};
+
+use super::{Context, Declarations, Declarator, Reduction, reads_follow};
+use crate::{
+    compress::{
+        annotations::{PURE_ANNOTATIONS, annotated_before, has_annotation},
+        parameters_end,
+        value::skip_parentheses,
+    },
+    id_set::IdSet,
+    mangle::Renames,
+};
+
+/// Maximum number of alias hops followed (`c -> b -> a`).
+const MAX_ALIAS_CHAIN: usize = 8;
+
+/// Target binding kinds that can be referenced directly in place of an alias.
+const ALLOWED_TARGET_FLAGS: SymbolFlags = SymbolFlags::FUNCTION
+    .union(SymbolFlags::FUNCTION_SCOPED_VAR)
+    .union(SymbolFlags::BLOCK_SCOPED_VAR)
+    .union(SymbolFlags::CONST_VAR)
+    .union(SymbolFlags::PARAMETER)
+    .union(SymbolFlags::CATCH_VAR)
+    .union(SymbolFlags::CLASS)
+    .union(SymbolFlags::FUNCTION_EXPRESSION)
+    .union(SymbolFlags::CLASS_EXPRESSION);
+
+/// An eliminated alias read to be renamed to its target's final printed name.
+#[derive(Clone, Copy)]
+pub(in crate::compress) struct AliasedRead {
+    pub(in crate::compress) node: NodeId,
+    pub(in crate::compress) target: SymbolId,
+    pub(in crate::compress) target_name: AstUtf8,
+}
+
+#[derive(Clone, Copy)]
+struct AliasCandidate {
+    symbol: SymbolId,
+    binding: NodeId,
+    declarator: Declarator,
+    init_ref: ReferenceId,
+    direct_target: SymbolId,
+}
+
+impl Reduction {
+    /// Resolves local read-only aliases of never-reassigned bindings after
+    /// dead-code, unused, constant-inlining, wrapper-inlining, and function-move
+    /// analyses have converged.
+    pub(super) fn resolve_aliases(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        shorthand_values: &mut Option<IdSet<NodeId>>,
+    ) {
+        if declarations.declarator_list.is_empty() {
+            return;
+        }
+        let semantic = context.semantic;
+        let has_comments = !ast.comments().is_empty();
+        let has_dynamic = !context.dynamic.is_empty();
+        let mut candidates: Vec<AliasCandidate> = Vec::new();
+        let mut uses_buf: Vec<ReferenceId> = Vec::new();
+
+        for &(binding, declarator) in &declarations.declarator_list {
+            let Some(init) = declarator.init else {
+                continue;
+            };
+            let init = skip_parentheses(ast, init);
+            let ExprData::IdentifierReference(init_ident) = ast.expr_data(init) else {
+                continue;
+            };
+            let init_node = init_ident.node_id();
+            if self.moved.use_nodes.contains(init_node)
+                || self.inlined_set.contains(init_node)
+                || context.globals_set.contains(init_node)
+            {
+                continue;
+            }
+            let Some(symbol) = semantic.symbol_of(binding) else {
+                continue;
+            };
+            if !context.in_function.contains(symbol)
+                || self.removed_symbols.contains(symbol)
+                || self.inlined_symbols.contains(symbol)
+                || self.moved.declarators.contains(binding)
+                || self.moved.blockers.contains(binding)
+                || declarations
+                    .loop_heads
+                    .contains(declarator.holder.node_id())
+            {
+                continue;
+            }
+            let sym = semantic.symbol(symbol);
+            if !sym.flags.intersects(
+                SymbolFlags::FUNCTION_SCOPED_VAR
+                    | SymbolFlags::BLOCK_SCOPED_VAR
+                    | SymbolFlags::CONST_VAR,
+            ) || sym
+                .flags
+                .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
+            {
+                continue;
+            }
+            if matches!(
+                ast.get_wtf8(sym.name).as_bytes(),
+                b"arguments" | b"__proto__"
+            ) {
+                continue;
+            }
+            let mut decls = semantic.declarations(symbol);
+            let (Some(decl), None) = (decls.next(), decls.next()) else {
+                continue;
+            };
+            if decl.node != binding || (has_dynamic && context.dynamic.contains(semantic, symbol)) {
+                continue;
+            }
+            let dominates = match declarator.kind {
+                VariableKind::Var => declarations.top_level.contains(declarator.holder.node_id()),
+                VariableKind::Let | VariableKind::Const => {
+                    ast.node_kind(semantic.scope(decl.scope).node) != NodeKind::SwitchStatement
+                        && !declarations.blocks_function(ast, sym.name)
+                }
+                _ => false,
+            };
+            if !dominates {
+                continue;
+            }
+            if has_comments {
+                let removed = ast.span(declarator.node.node_id());
+                let start = ast.span(declarator.holder.node_id()).start;
+                if has_annotation(ast, removed) || annotated_before(ast, start, &PURE_ANNOTATIONS) {
+                    continue;
+                }
+            }
+            let Some(init_ref) = semantic.reference_of(init_node) else {
+                continue;
+            };
+            if self.is_removed(init_ref) {
+                continue;
+            }
+            let NameResolution::Resolved(direct_target) = semantic.reference(init_ref).resolution()
+            else {
+                continue;
+            };
+            if direct_target == symbol {
+                continue;
+            }
+            uses_buf.clear();
+            uses_buf.extend(self.live_uses(semantic, symbol));
+            if uses_buf.is_empty() {
+                continue;
+            }
+            let all_valid_reads = uses_buf.iter().all(|&id| {
+                let reference = semantic.reference(id);
+                reference.resolution() == NameResolution::Resolved(symbol)
+                    && reference.flags.is_read_only()
+                    && ast.node_kind(reference.node) == NodeKind::IdentifierReference
+                    && !declarations.deleted.contains(reference.node)
+                    && !self.inlined_set.contains(reference.node)
+                    && !self.moved.use_nodes.contains(reference.node)
+                    && (!has_dynamic || !context.dynamic.shadows(reference.scope))
+            });
+            if !all_valid_reads {
+                continue;
+            }
+            if !reads_follow(
+                ast,
+                context,
+                &self.moved,
+                &uses_buf,
+                symbol,
+                decl.scope,
+                declarator.extent,
+            ) {
+                continue;
+            }
+            candidates.push(AliasCandidate {
+                symbol,
+                binding,
+                declarator,
+                init_ref,
+                direct_target,
+            });
+        }
+
+        if candidates.is_empty() {
+            return;
+        }
+
+        // Process downstream aliases before upstream aliases (reverse tree order
+        // is guaranteed topological because every valid hop requires `reads_follow`).
+        candidates.sort_unstable_by_key(|a| std::cmp::Reverse(a.declarator.extent.start));
+        let mut candidate_by_symbol: FxHashMap<SymbolId, usize> =
+            FxHashMap::with_capacity_and_hasher(candidates.len(), Default::default());
+        for (index, cand) in candidates.iter().enumerate() {
+            candidate_by_symbol.insert(cand.symbol, index);
+        }
+
+        let mut remaining_inline = IdSet::default();
+        for cand in &self.inline_candidates {
+            remaining_inline.insert(cand.symbol);
+        }
+        let mut wrappers = IdSet::default();
+        for cand in &self.wrapper_candidates {
+            wrappers.insert(cand.symbol);
+        }
+
+        let mut resolved_through = IdSet::default();
+        let mut surviving_uses: Vec<ReferenceId> = Vec::new();
+        let mut hops: Vec<(SymbolId, ReferenceId)> = Vec::with_capacity(MAX_ALIAS_CHAIN);
+        let mut bypassed: Vec<SymbolId> = Vec::with_capacity(MAX_ALIAS_CHAIN + 1);
+
+        for idx in 0..candidates.len() {
+            let cand = candidates[idx];
+            if self.removed_symbols.contains(cand.symbol)
+                || self.alias_targets.contains(cand.symbol)
+            {
+                continue;
+            }
+            surviving_uses.clear();
+            for id in self.live_uses(semantic, cand.symbol) {
+                if !self.alias_removed_refs.contains(id) {
+                    surviving_uses.push(id);
+                }
+            }
+            if surviving_uses.is_empty() {
+                // Intermediate alias whose only uses were child aliases that
+                // already resolved past it to an initialized target.
+                if resolved_through.contains(cand.symbol) {
+                    self.removed_symbols.insert(cand.symbol);
+                    self.removed.insert(cand.binding);
+                    self.constant_bindings.insert(cand.binding);
+                    self.alias_removed_refs.insert(cand.init_ref);
+                }
+                continue;
+            }
+
+            hops.clear();
+            bypassed.clear();
+            bypassed.push(cand.symbol);
+            let mut cur_target = cand.direct_target;
+            let mut cur_init_ref = cand.init_ref;
+            for _ in 0..MAX_ALIAS_CHAIN {
+                hops.push((cur_target, cur_init_ref));
+                if let Some(&next_idx) = candidate_by_symbol.get(&cur_target) {
+                    let next = candidates[next_idx];
+                    if !self.removed_symbols.contains(next.symbol)
+                        && !bypassed.contains(&next.symbol)
+                    {
+                        bypassed.push(next.symbol);
+                        cur_target = next.direct_target;
+                        cur_init_ref = next.init_ref;
+                        continue;
+                    }
+                }
+                break;
+            }
+
+            let Some(b_name_str) = printed_name(ast, semantic, context.renames, cand.symbol) else {
+                continue;
+            };
+            let b_len = b_name_str.len();
+            let b_orig = ast.get_wtf8(semantic.symbol(cand.symbol).name).as_bytes();
+            let b_keeps_key = b_name_str.as_bytes() == b_orig;
+            let reads = surviving_uses.len();
+
+            // Prefer the furthest (root) valid target in the chain; fall back to
+            // a closer target if the root is shadowed or fails the cost guard.
+            for (hop_pos, &(target, target_init_ref)) in hops.iter().enumerate().rev() {
+                let Some((target_decl, target_name)) = self.check_target(
+                    ast,
+                    context,
+                    declarations,
+                    &remaining_inline,
+                    &wrappers,
+                    target,
+                    target_init_ref,
+                    &surviving_uses,
+                ) else {
+                    continue;
+                };
+                let target_str = ast.get_utf8(target_name);
+                let a_len = target_str.len();
+
+                let shorthand_penalty = if b_keeps_key && target_str != b_name_str {
+                    let values =
+                        shorthand_values.get_or_insert_with(|| collect_shorthand_values(ast));
+                    let count = surviving_uses
+                        .iter()
+                        .filter(|&&id| values.contains(semantic.reference(id).node))
+                        .count();
+                    count.saturating_mul(b_len + 1)
+                } else {
+                    0
+                };
+                let new_cost = reads
+                    .saturating_mul(a_len)
+                    .saturating_add(shorthand_penalty);
+                let limit = reads
+                    .saturating_mul(b_len)
+                    .saturating_add(b_len)
+                    .saturating_add(a_len)
+                    .saturating_add(2);
+                if new_cost > limit {
+                    continue;
+                }
+
+                let shadowed = surviving_uses.iter().any(|&use_id| {
+                    let read_scope = semantic.reference(use_id).scope;
+                    self.is_shadowed_at(
+                        ast,
+                        context,
+                        declarations,
+                        read_scope,
+                        target_decl.scope,
+                        target_str,
+                        cand.symbol,
+                    )
+                });
+                if shadowed {
+                    continue;
+                }
+
+                // Accept `cand.symbol -> target`.
+                self.removed_symbols.insert(cand.symbol);
+                self.removed.insert(cand.binding);
+                self.constant_bindings.insert(cand.binding);
+                self.alias_removed_refs.insert(cand.init_ref);
+                self.alias_targets.insert(target);
+                for &intermediate in &bypassed[1..=hop_pos] {
+                    resolved_through.insert(intermediate);
+                }
+                let entry = self.alias_target_reads.entry(target).or_default();
+                entry.reserve(surviving_uses.len());
+                self.alias_reads.reserve(surviving_uses.len());
+                for &use_id in &surviving_uses {
+                    entry.push(use_id);
+                    self.alias_reads.push(AliasedRead {
+                        node: semantic.reference(use_id).node,
+                        target,
+                        target_name,
+                    });
+                }
+                break;
+            }
+        }
+    }
+
+    /// Iterates the post-alias live uses of `symbol` as `(ref_id, is_aliased)`.
+    /// Original uses that were removed as eliminated alias initializers are
+    /// excluded, and reads redirected from eliminated aliases are appended.
+    pub(in crate::compress) fn post_alias_live_uses<'s>(
+        &'s self,
+        semantic: &'s Semantic<'_>,
+        symbol: SymbolId,
+    ) -> impl Iterator<Item = (ReferenceId, bool)> + 's {
+        let original = self
+            .live_uses(semantic, symbol)
+            .filter(|&id| !self.alias_removed_refs.contains(id))
+            .map(|id| (id, false));
+        let added = self
+            .alias_target_reads
+            .get(&symbol)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+            .iter()
+            .copied()
+            .map(|id| (id, true));
+        original.chain(added)
+    }
+
+    #[expect(clippy::too_many_arguments)]
+    fn check_target(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        remaining_inline: &IdSet<SymbolId>,
+        wrappers: &IdSet<SymbolId>,
+        target: SymbolId,
+        init_ref: ReferenceId,
+        surviving_uses: &[ReferenceId],
+    ) -> Option<(Declaration, AstUtf8)> {
+        let semantic = context.semantic;
+        if !context.in_function.contains(target)
+            || self.removed_symbols.contains(target)
+            || self.inlined_symbols.contains(target)
+            || remaining_inline.contains(target)
+            || wrappers.contains(target)
+        {
+            return None;
+        }
+        let target_sym = semantic.symbol(target);
+        let flags = target_sym.flags;
+        if !flags.intersects(ALLOWED_TARGET_FLAGS)
+            || flags.intersects(SymbolFlags::ANY_IMPORT | SymbolFlags::ANNEX_B_IF_FUNCTION)
+        {
+            return None;
+        }
+        let mut decls = semantic.declarations(target);
+        let (Some(decl), None) = (decls.next(), decls.next()) else {
+            return None;
+        };
+        if semantic.linked_symbols(target).nth(1).is_some() {
+            return None;
+        }
+        if !context.dynamic.is_empty() && context.dynamic.contains(semantic, target) {
+            return None;
+        }
+        if self.moved.declarators.contains(decl.node) {
+            return None;
+        }
+        // Check never reassigned across all live uses.
+        if context.not_read_only.contains(target)
+            && !self
+                .live_uses(semantic, target)
+                .all(|id| semantic.reference(id).flags.is_read_only())
+        {
+            return None;
+        }
+        // Sloppy-mode `arguments` can alias and mutate formal parameters.
+        if flags.contains(SymbolFlags::PARAMETER)
+            && context
+                .own_arguments
+                .contains(semantic.scope(decl.scope).node)
+        {
+            return None;
+        }
+        let target_name = target_printed_utf8(ast, context.renames, target, decl.node)?;
+        if is_banned_target_name(ast.get_utf8(target_name)) {
+            return None;
+        }
+
+        // Verify `target` is already initialized when `init_ref` runs, and that
+        // replacing an alias with `target` cannot expose new single-use moves or
+        // direct-call folds only on a second pass.
+        if flags.contains(SymbolFlags::FUNCTION) {
+            let scope = semantic.scope(decl.scope);
+            if !scope.flags.strict
+                && !matches!(
+                    scope.kind,
+                    ScopeKind::Function
+                        | ScopeKind::FunctionBody
+                        | ScopeKind::Global
+                        | ScopeKind::Module
+                )
+            {
+                return None;
+            }
+            if let Some(function) = declarations.function(target, decl.node) {
+                let fn_node = function.node_id();
+                if self.moved.declarations.contains(fn_node)
+                    || self.moved.functions.contains(fn_node)
+                {
+                    return None;
+                }
+            }
+            if let Some(fn_idx) = declarations.function_index(target) {
+                let has_callee_use = surviving_uses
+                    .iter()
+                    .any(|&id| declarations.callees.contains(semantic.reference(id).node));
+                if has_callee_use {
+                    if self.may_be_inlinable_function(ast, context, declarations, target) {
+                        return None;
+                    }
+                    if context.options.side_effects
+                        && self.alias_call_would_trim(
+                            semantic,
+                            declarations,
+                            fn_idx,
+                            surviving_uses,
+                        )
+                    {
+                        return None;
+                    }
+                }
+            }
+        } else if flags.contains(SymbolFlags::FUNCTION_EXPRESSION) {
+            // Bound throughout its own function expression body.
+        } else if flags.contains(SymbolFlags::CLASS_EXPRESSION) {
+            if context.order.start(semantic.reference(init_ref).node)
+                < context.order.extent(decl.node).end
+            {
+                return None;
+            }
+        } else if flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
+            let end = parameters_end(ast, semantic, context.order, decl.scope)?;
+            if end != 0 && context.order.start(semantic.reference(init_ref).node) < end {
+                return None;
+            }
+        } else if flags.contains(SymbolFlags::CLASS) {
+            if ast.node_kind(semantic.scope(decl.scope).node) == NodeKind::SwitchStatement {
+                return None;
+            }
+            let class = declarations.class(target, decl.node)?;
+            let extent = context.order.extent(class.node_id());
+            if !reads_follow(
+                ast,
+                context,
+                &self.moved,
+                &[init_ref],
+                target,
+                decl.scope,
+                extent,
+            ) {
+                return None;
+            }
+        } else {
+            // `var`, `let`, or `const` statement declarator.
+            let declarator = declarations.statement(target, decl.node)?;
+            let dominates = match declarator.kind {
+                VariableKind::Var => declarations.top_level.contains(declarator.holder.node_id()),
+                VariableKind::Let | VariableKind::Const => {
+                    ast.node_kind(semantic.scope(decl.scope).node) != NodeKind::SwitchStatement
+                }
+                _ => false,
+            };
+            if !dominates {
+                return None;
+            }
+            if let Some(init) = declarator.init {
+                let init_node = skip_parentheses(ast, init).node_id();
+                if self.moved.functions.contains(init_node) {
+                    return None;
+                }
+            }
+            if !reads_follow(
+                ast,
+                context,
+                &self.moved,
+                &[init_ref],
+                target,
+                decl.scope,
+                declarator.extent,
+            ) {
+                return None;
+            }
+        }
+
+        Some((decl, target_name))
+    }
+
+    /// Whether replacing an alias call with a direct call to `function_list[fn_idx]`
+    /// could trigger trailing argument trimming on a second pass.
+    fn alias_call_would_trim(
+        &self,
+        semantic: &Semantic<'_>,
+        declarations: &Declarations,
+        fn_idx: usize,
+        surviving_uses: &[ReferenceId],
+    ) -> bool {
+        let (_, _, params) = declarations.function_list[fn_idx];
+        if params.rest() == Some(None) {
+            return false;
+        }
+        let needed = if params.rest().is_none() {
+            params.needed(&declarations.param_symbols, params.len(), |sym| {
+                !self.is_used(semantic, sym)
+            })
+        } else {
+            params.len()
+        };
+        let mut callee_nodes = IdSet::default();
+        for &id in surviving_uses {
+            let node = semantic.reference(id).node;
+            if declarations.callees.contains(node) {
+                callee_nodes.insert(node);
+            }
+        }
+        declarations
+            .callee_calls
+            .iter()
+            .chain(&declarations.sequence_callee_calls)
+            .any(|call| callee_nodes.contains(call.callee) && call.arguments as usize > needed)
+    }
+
+    /// Whether `target_name` is shadowed by a surviving binding between
+    /// `read_scope` and `target_scope` in the output AST (following moved
+    /// functions to their target sites).
+    #[expect(clippy::too_many_arguments)]
+    fn is_shadowed_at(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        read_scope: ScopeId,
+        target_scope: ScopeId,
+        target_name: &str,
+        eliminated_alias: SymbolId,
+    ) -> bool {
+        let semantic = context.semantic;
+        let has_dynamic = !context.dynamic.is_empty();
+        let mut current = read_scope;
+        let mut moves = self.moved.targets.len();
+        while current != target_scope {
+            let scope = semantic.scope(current);
+            if scope.kind == ScopeKind::With || (has_dynamic && context.dynamic.shadows(current)) {
+                return true;
+            }
+            // A moved function declaration that keeps its name becomes a named
+            // function expression whose name binds inside its own scope.
+            if scope.kind == ScopeKind::Function
+                && context.options.keep_fn_names
+                && self.moved.declarations.contains(scope.node)
+                && let NodeKindData::Function(function) = ast.kind_data(scope.node)
+                && let Some(binding) = function.id(ast)
+                && let Some(fn_sym) = semantic.symbol_of(binding.node_id())
+                && printed_name(ast, semantic, context.renames, fn_sym)
+                    .is_none_or(|name| name == target_name)
+            {
+                return true;
+            }
+            // A function or class expression's own name is bound in its scope
+            // even when a parameter or declaration hides it from `bindings`.
+            let own_name = match (scope.kind, ast.kind_data(scope.node)) {
+                (ScopeKind::Function, NodeKindData::Function(function)) => function
+                    .id(ast)
+                    .and_then(|binding| semantic.symbol_of(binding.node_id()))
+                    .filter(|&sym| semantic.scope_of_symbol(sym) == current),
+                (ScopeKind::Class, NodeKindData::Class(class)) => class
+                    .id(ast)
+                    .and_then(|binding| semantic.symbol_of(binding.node_id()))
+                    .filter(|&sym| semantic.scope_of_symbol(sym) == current),
+                _ => None,
+            };
+            for binding in semantic.bindings(current).chain(own_name) {
+                if binding == eliminated_alias
+                    || self.is_binding_removed(context, declarations, binding)
+                {
+                    continue;
+                }
+                if printed_name(ast, semantic, context.renames, binding)
+                    .is_none_or(|name| name == target_name)
+                {
+                    return true;
+                }
+            }
+            if moves != 0
+                && self.moved.functions.contains(scope.node)
+                && let Some(&target_ref) = self.moved.targets.get(&scope.node)
+                && self
+                    .moved
+                    .use_nodes
+                    .contains(semantic.reference(target_ref).node)
+            {
+                moves -= 1;
+                current = semantic.reference(target_ref).scope;
+                continue;
+            }
+            let Some(parent) = scope.parent else {
+                return true;
+            };
+            current = parent;
+        }
+        false
+    }
+
+    fn is_binding_removed(
+        &self,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+        symbol: SymbolId,
+    ) -> bool {
+        if self.removed_symbols.contains(symbol) || self.inlined_symbols.contains(symbol) {
+            return true;
+        }
+        let semantic = context.semantic;
+        let flags = semantic.symbol(symbol).flags;
+        if context.options.unused
+            && (!context.options.keep_fn_names && flags.contains(SymbolFlags::FUNCTION_EXPRESSION)
+                || !context.options.keep_class_names
+                    && flags.contains(SymbolFlags::CLASS_EXPRESSION))
+            && !self.is_used(semantic, symbol)
+        {
+            return true;
+        }
+        if !self.moved.uses.is_empty() {
+            if flags.contains(SymbolFlags::FUNCTION) {
+                let mut decls = semantic.declarations(symbol);
+                if let (Some(decl), None) = (decls.next(), decls.next())
+                    && let Some(function) = declarations.function(symbol, decl.node)
+                    && self.moved.declarations.contains(function.node_id())
+                {
+                    return true;
+                }
+            }
+            let mut decls = semantic.declarations(symbol);
+            if let (Some(decl), None) = (decls.next(), decls.next())
+                && self.moved.declarators.contains(decl.node)
+            {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// Applies planned alias replacements directly to the AST reference nodes.
+/// Must run after `Renames::apply` so mangled names are not overwritten.
+pub(in crate::compress) fn apply_aliases(ast: &mut Ast<'_>, alias_reads: &[AliasedRead]) {
+    for &aliased in alias_reads {
+        if let NodeKindData::IdentifierReference(ident) = ast.kind_data(aliased.node) {
+            ident.set_name(ast, aliased.target_name);
+        } else {
+            debug_assert!(false, "aliased read must be an IdentifierReference");
+        }
+    }
+}
+
+fn collect_shorthand_values(ast: &Ast<'_>) -> IdSet<NodeId> {
+    let mut values = IdSet::with_capacity(ast.node_count());
+    for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
+        if kind == NodeKind::ObjectProperty
+            && let NodeKindData::ObjectProperty(property) = ast.kind_data(NodeId::from_usize(index))
+            && property.shorthand(ast)
+        {
+            values.insert(property.value(ast).node_id());
+        }
+    }
+    values
+}
+
+#[inline]
+fn printed_name<'a>(
+    ast: &'a Ast<'_>,
+    semantic: &Semantic<'_>,
+    renames: &Renames,
+    symbol: SymbolId,
+) -> Option<&'a str> {
+    if let Some(slot) = renames.symbol_slot(symbol) {
+        return Some(ast.get_utf8(renames.names[slot]));
+    }
+    ast.get_wtf8(semantic.symbol(symbol).name).as_str()
+}
+
+#[inline]
+fn target_printed_utf8(
+    ast: &Ast<'_>,
+    renames: &Renames,
+    symbol: SymbolId,
+    binding: NodeId,
+) -> Option<AstUtf8> {
+    if let Some(slot) = renames.symbol_slot(symbol) {
+        return Some(renames.names[slot]);
+    }
+    match ast.kind_data(binding) {
+        NodeKindData::BindingIdentifier(ident) => Some(ident.name(ast)),
+        _ => None,
+    }
+}
+
+#[inline]
+fn is_banned_target_name(name: &str) -> bool {
+    matches!(
+        name,
+        "arguments"
+            | "__proto__"
+            | "eval"
+            | "await"
+            | "yield"
+            | "let"
+            | "static"
+            | "implements"
+            | "interface"
+            | "package"
+            | "private"
+            | "protected"
+            | "public"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use swc_next_allocator::Allocator;
+    use swc_next_ecma_ast::{Lang, SourceType};
+    use swc_next_ecma_codegen::{Options as GeneratorOptions, generate};
+    use swc_next_ecma_parser::{CommentMode, NoTokenParserConfig, Options, Parser};
+
+    use crate::{CompressOptions, MangleOptions, Minifier, MinifierOptions};
+
+    fn minify_with(source: &str, source_type: SourceType, options: &MinifierOptions) -> String {
+        let run = |input: &str, opts: &MinifierOptions| {
+            let allocator = Allocator::new();
+            let parsed = Parser::init(
+                &allocator,
+                input,
+                Options {
+                    source_type,
+                    lang: Lang::Js,
+                    preserve_parens: false,
+                    comments: CommentMode::Annotations,
+                    ..Options::default()
+                },
+                NoTokenParserConfig,
+            )
+            .parse();
+            let mut ast = parsed.ast;
+            Minifier::minify(&mut ast, opts.clone());
+            generate(
+                &ast,
+                GeneratorOptions {
+                    minify: true,
+                    comments: false,
+                    ..GeneratorOptions::default()
+                },
+            )
+            .code
+        };
+        let output = run(source, options);
+        let repeat_options = MinifierOptions {
+            mangle: None,
+            ..options.clone()
+        };
+        assert_eq!(run(&output, &repeat_options), output);
+        output
+    }
+
+    fn compress(source: &str) -> String {
+        let options = MinifierOptions {
+            compress: Some(CompressOptions::default()),
+            mangle: None,
+        };
+        minify_with(source, SourceType::Script, &options)
+    }
+
+    fn compress_mangled(source: &str) -> String {
+        let options = MinifierOptions {
+            compress: Some(CompressOptions::default()),
+            mangle: Some(MangleOptions::default()),
+        };
+        minify_with(source, SourceType::Script, &options)
+    }
+
+    fn compress_module(source: &str) -> String {
+        let options = MinifierOptions {
+            compress: Some(CompressOptions {
+                top_level: true,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        minify_with(source, SourceType::Module, &options)
+    }
+
+    #[test]
+    fn alias_elimination() {
+        let out = compress(
+            "function m(ctx){var a=ctx.i(1);function g(o){return(0,a.f)(o)}var b=a;function h(o){return(0,b.f)(o)}return[g,h]}",
+        );
+        assert_eq!(
+            out,
+            "function m(ctx){var a=ctx.i(1);return[function(o){return(0,a.f)(o)},function(o){return(0,a.f)(o)}]}"
+        );
+
+        let out = compress_mangled(
+            "function m(ctx){var a=ctx.i(1);function g(o){return(0,a.f)(o)}var b=a;function h(o){return(0,b.f)(o)}return[g,h]}",
+        );
+        assert!(!out.contains(",r=") && !out.contains(",n=") && out.matches(".f)(").count() == 2);
+
+        let out = compress(
+            "function m(ctx){function walk(x){return x?walk(x.next):x}const exported=walk;ctx.s([\"walk\",exported])}",
+        );
+        assert_eq!(
+            out,
+            "function m(ctx){function walk(x){return x&&walk(x.next)}ctx.s([\"walk\",walk])}"
+        );
+
+        let out = compress_mangled(
+            "function m(ctx){function walk(x){return x?walk(x.next):x}const exported=walk;ctx.s([\"walk\",exported])}",
+        );
+        assert!(!out.contains("let ") && !out.contains("const ") && !out.contains("var "));
+
+        let out = compress("function f(ctx){var a=ctx.i(1);var b=a;var c=b;return[b,c]}");
+        assert_eq!(out, "function f(ctx){var a=ctx.i(1);return[a,a]}");
+
+        let out = compress("function f(ctx){var a=ctx.i(1);var b=a;var c=b;return[a,c]}");
+        assert_eq!(out, "function f(ctx){var a=ctx.i(1);return[a,a]}");
+
+        let out = compress("function f(){var a=g();var b=a;return[b,b]}");
+        assert_eq!(out, "function f(){var a=g();return[a,a]}");
+
+        let out = compress("function f(x){return(function(a){var b=a;return[b,b]})(x)}");
+        assert_eq!(out, "function f(x){return[x,x]}");
+
+        let out = compress("function f(g){return(function(a){var b=a;return[b,b]})(g())}");
+        assert_eq!(out, "function f(g){return(a=>[a,a])(g())}");
+
+        let es2021 = MinifierOptions {
+            compress: Some(CompressOptions {
+                target: 2021,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        let out = minify_with(
+            "function f(o){var a=o();var b=a;a.p&&(b.p=1)}",
+            SourceType::Script,
+            &es2021,
+        );
+        assert_eq!(out, "function f(o){o().p&&=1}");
+
+        let out = compress("function f(o){var a=o();var b=a;return typeof b===\"undefined\"}");
+        assert_eq!(out, "function f(o){return\"u\"<typeof o()}");
+    }
+
+    #[test]
+    fn alias_soundness_guards() {
+        let out = compress(
+            "function m(ctx){var a=ctx.i(1);var b=a;return[function(x){a=x},function(){return b}]}",
+        );
+        assert!(out.contains("b=a") && out.contains("return b"));
+
+        let out = compress("function m(ctx){var a=ctx.i(1);var b=a;b=ctx.i(2);return[a,b]}");
+        assert!(out.contains("b=a") && out.contains("b=ctx.i(2)"));
+
+        let out = compress(
+            "function m(ctx){var a=ctx.i(1);function g(){return b}var x=g();var y=g();var b=a;return[x,y,b]}",
+        );
+        assert!(out.contains("b=a") && out.contains("return b"));
+
+        let out = compress("function m(){var b=a;var a=g();return[a,b]}");
+        assert!(out.contains("b=a") && out.contains("[a,b]"));
+
+        let out = compress("function m(f){var eval=f();var b=eval;return[eval,b(\"x\"),b(\"y\")]}");
+        assert!(out.contains("b=eval") && out.contains("b(\"x\")"));
+
+        let out = compress(
+            "function m(f){var await=f();var b=await;return[await,async function(){return b}]}",
+        );
+        assert!(out.contains("b=await") && out.contains("return b"));
+
+        let out = compress(
+            "function m(f){var yield=f();var b=yield;return[yield,function*(){return b}]}",
+        );
+        assert!(out.contains("b=yield") && out.contains("return b"));
+
+        let out = compress_module("import{a}from\"./x\";function m(){const b=a;return[b,b]}m();");
+        assert!(out.contains("b=a") && out.contains("[b,b]"));
+
+        let out = compress("function f(a){var b=a;arguments[0]=42;return[b,b]}");
+        assert!(out.contains("b=a") && out.contains("[b,b]"));
+
+        let out = compress(
+            "function f(fns){for(let i=0;i<2;i++){var a=make(i);const b=a;fns.push(a,()=>b)}}",
+        );
+        assert!(out.contains("let b=a") && out.contains("=>b"));
+    }
+
+    #[test]
+    fn alias_shadowing_and_mangling() {
+        let out = compress(
+            "function m(ctx){var a=ctx.i(1);var b=a;function h(a){return(0,b.f)(a)}return[a,h]}",
+        );
+        assert!(out.contains("b=a") && out.contains("b.f"));
+
+        // When mangling assigns `h`'s second parameter the same slot as `a`,
+        // the alias `b` must remain intact so `h` does not read its own parameter.
+        let out = compress_mangled(
+            "function m(ctx){var a=ctx.i(1);function g(o){return(0,a.f)(o)}var b=a;function h(o,p){return(0,b.f)(o,p)}return[g,h]}",
+        );
+        let decl_end = out.find(';').unwrap();
+        assert!(out[..decl_end].contains(','));
+        let h_start = out.rfind("function(").unwrap();
+        let h_body = &out[h_start..];
+        let p1 = h_body.as_bytes()[9] as char;
+        let p2 = h_body.as_bytes()[11] as char;
+        let recv_idx = h_body.find(".f)(").unwrap() - 1;
+        let recv = h_body.as_bytes()[recv_idx] as char;
+        assert_ne!(recv, p1);
+        assert_ne!(recv, p2);
+
+        let out = compress(
+            "function m(ctx){var a=ctx.i(1);var b=a;function h(){return b}use(a);{let a=ctx.i(2);use(a);return[a,h]}}",
+        );
+        assert!(out.contains("b=a") && out.contains("return b"));
+    }
+
+    #[test]
+    fn alias_shorthand_and_size() {
+        let out = compress("function f(g){var a=g();var longAlias=a;return[a,{longAlias}]}");
+        assert_eq!(out, "function f(g){var a=g();return[a,{longAlias:a}]}");
+
+        let out = compress("function f(g){var a=g();var longAlias=a;return{longAlias}}");
+        assert_eq!(out, "function f(g){return{longAlias:g()}}");
+
+        let out = compress(
+            "function f(g){var longTarget=g();var longAlias=longTarget;return[longTarget,{longAlias},{longAlias},{longAlias}]}",
+        );
+        assert!(out.contains("longAlias=longTarget") && out.contains("{longAlias}"));
+
+        let out = compress(
+            "function f(g){var veryLongTargetName=g();var b=veryLongTargetName;return[veryLongTargetName,b,b,b,b,b]}",
+        );
+        assert!(
+            out.contains("b=veryLongTargetName") && out.contains("[veryLongTargetName,b,b,b,b,b]")
+        );
+    }
+}

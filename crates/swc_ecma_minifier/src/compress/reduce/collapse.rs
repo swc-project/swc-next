@@ -45,8 +45,9 @@ impl Reduction {
         let max_uses = if context.options.conditionals { 2 } else { 1 };
         // Most symbols have no use or more than one.
         let uses = semantic.uses(symbol).len();
+        let is_alias_target = self.alias_targets.contains(symbol);
         if uses == 0
-            || uses > max_uses && self.removed_count == 0
+            || uses > max_uses && self.removed_count == 0 && !is_alias_target
             || !info.flags.intersects(
                 SymbolFlags::FUNCTION_SCOPED_VAR
                     | SymbolFlags::BLOCK_SCOPED_VAR
@@ -58,11 +59,19 @@ impl Reduction {
         {
             return;
         }
-        let mut uses = self.live_uses(semantic, symbol);
-        let (Some(read), second, None) = (uses.next(), uses.next(), uses.next()) else {
-            return;
+        let (read, second) = if is_alias_target {
+            let mut uses = self.post_alias_live_uses(semantic, symbol);
+            let (Some(read), second, None) = (uses.next(), uses.next(), uses.next()) else {
+                return;
+            };
+            (read, second)
+        } else {
+            let mut uses = self.live_uses(semantic, symbol);
+            let (Some(read), second, None) = (uses.next(), uses.next(), uses.next()) else {
+                return;
+            };
+            ((read, false), second.map(|id| (id, false)))
         };
-        drop(uses);
         if second.is_some() && max_uses < 2 {
             return;
         }
@@ -84,7 +93,7 @@ impl Reduction {
         let Some(init) = declarator.init else {
             return;
         };
-        for read in std::iter::once(read).chain(second) {
+        for (read, _) in std::iter::once(read).chain(second) {
             let reference = semantic.reference(read);
             if in_nested_code(semantic, reference.scope, declaration.scope) {
                 self.nested_collapse_reads.insert(reference.node);
@@ -107,15 +116,15 @@ impl Reduction {
         // A read in a function or a class is not a target. Such a
         // declarator stays and stops the earlier values that can call
         // the function, which would see the binding initialized.
-        let nested = |read: ReferenceId| {
+        let nested = |(read, _): (ReferenceId, bool)| {
             in_nested_code(semantic, semantic.reference(read).scope, declaration.scope)
         };
         if nested(read) || second.is_some_and(nested) {
             return;
         }
-        let movable = |read: ReferenceId| {
+        let movable = |(read, is_aliased): (ReferenceId, bool)| {
             let reference = semantic.reference(read);
-            (reference.resolution() == NameResolution::Resolved(symbol)
+            ((is_aliased || reference.resolution() == NameResolution::Resolved(symbol))
                 && reference.flags.is_read_only()
                 && context.order.start(reference.node) >= declarator.extent.end)
                 .then_some(reference.node)
@@ -131,7 +140,7 @@ impl Reduction {
         // A function stays out of a call annotated with
         // `/*@__NOINLINE__*/`, as it does for `reduce_funcs`.
         if (declarations.noinline.contains(read)
-            || second.is_some_and(|second| {
+            || second.is_some_and(|(second, _)| {
                 declarations
                     .noinline
                     .contains(semantic.reference(second).node)

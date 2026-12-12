@@ -18,6 +18,7 @@
 //! }
 //! ```
 
+mod alias;
 mod collapse;
 mod dead_code;
 mod declarations;
@@ -37,6 +38,14 @@ use swc_next_ecma_ast::{
 };
 use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKind};
 
+pub(super) use self::{
+    alias::{AliasedRead, apply_aliases},
+    declarations::{Declarations, Declarator, StatementListInfo, collect_callable},
+    eval::keeps_left,
+    inline::reads_follow,
+    unused::keeps_heritage,
+    wrappers::WrapperBody,
+};
 use self::{
     declarations::Write,
     eval::InlinableFn,
@@ -44,13 +53,6 @@ use self::{
     trim::{MovedCalls, PrelimIife, PrelimIifeData, TrimState, merge_trimmed_args},
     unused::{RemovableKind, UnusedState, dropped_parts, removable_kind},
     wrappers::WrapperCandidate,
-};
-pub(super) use self::{
-    declarations::{Declarations, Declarator, StatementListInfo, collect_callable},
-    eval::keeps_left,
-    inline::reads_follow,
-    unused::keeps_heritage,
-    wrappers::WrapperBody,
 };
 use super::{
     inline::{LiveUses, MoveDecisionState, MovedFunctions},
@@ -151,13 +153,21 @@ pub(super) struct Reduction {
     /// Reads in the unused values of removed writes, which the traversal
     /// drops as reads without side effects.
     pub(super) dropped_reads: IdSet<NodeId>,
+    /// Eliminated alias reads to rename to their target's printed name.
+    pub(super) alias_reads: Vec<alias::AliasedRead>,
+    /// Target symbols that had at least one alias redirected to them.
+    pub(super) alias_targets: IdSet<SymbolId>,
+    /// Redirected reads per alias target symbol.
+    pub(super) alias_target_reads: FxHashMap<SymbolId, Vec<ReferenceId>>,
+    /// Initializer references removed with eliminated alias declarators.
+    pub(super) alias_removed_refs: IdSet<ReferenceId>,
     /// Reads of lexical function bindings that cannot run before initialization.
     initialized_function_reads: IdSet<NodeId>,
     /// Bindings with writes that can go away with their declarations.
     write_only: IdSet<SymbolId>,
     /// Assignments by target reference, including the receiver of a dead property write.
     writes: FxHashMap<NodeId, Write>,
-    removed_symbols: IdSet<SymbolId>,
+    pub(super) removed_symbols: IdSet<SymbolId>,
     /// The names in `Declarations::block_functions`.
     block_functions: FxHashSet<Vec<u8>>,
     inlined_symbols: IdSet<SymbolId>,
@@ -588,6 +598,9 @@ impl Reduction {
                 break;
             }
             moved_calls = reduction.collect_moved_calls(ast, context, declarations);
+        }
+        if options.reduce_vars {
+            reduction.resolve_aliases(ast, context, declarations, &mut shorthand_values);
         }
         let semantic = context.semantic;
         for symbol in reduction.removed_symbols.iter() {

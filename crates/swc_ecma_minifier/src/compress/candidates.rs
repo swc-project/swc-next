@@ -81,6 +81,34 @@ impl StableBindings {
             .ok()?;
         Some(&self.entries[index].1)
     }
+
+    fn apply_aliases(
+        &mut self,
+        alias_reads: &[reduce::AliasedRead],
+        stable_symbols: &IdSet<SymbolId>,
+    ) {
+        if self.entries.is_empty() || alias_reads.is_empty() {
+            return;
+        }
+        let mut drop_nodes = IdSet::default();
+        let mut any_dropped = false;
+        for &aliased in alias_reads {
+            if let Ok(index) = self
+                .entries
+                .binary_search_by_key(&aliased.node, |&(id, _)| id)
+            {
+                if stable_symbols.contains(aliased.target) {
+                    self.entries[index].1 = aliased.target;
+                } else {
+                    drop_nodes.insert(aliased.node);
+                    any_dropped = true;
+                }
+            }
+        }
+        if any_dropped {
+            self.entries.retain(|&(node, _)| !drop_nodes.contains(node));
+        }
+    }
 }
 
 /// Compact map from reference `NodeId` to binding `NodeId` for reads of
@@ -124,14 +152,24 @@ impl TypeofBindings {
     }
 }
 
+struct TypeofAliases<'a> {
+    removed_symbols: &'a IdSet<SymbolId>,
+    alias_removed_refs: &'a IdSet<swc_next_ecma_semantic::ReferenceId>,
+    alias_target_reads: &'a FxHashMap<SymbolId, Vec<swc_next_ecma_semantic::ReferenceId>>,
+}
+
 fn collect_typeof_symbol(
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
+    aliases: &TypeofAliases<'_>,
     root_program: NodeId,
     symbol_id: SymbolId,
     expected_scope: Option<ScopeId>,
     reads: &mut Vec<(NodeId, NodeId)>,
 ) {
+    if aliases.removed_symbols.contains(symbol_id) {
+        return;
+    }
     let uses = semantic.uses(symbol_id);
     if uses.is_empty() {
         return;
@@ -169,9 +207,17 @@ fn collect_typeof_symbol(
         return;
     }
     for &id in uses {
+        if aliases.alias_removed_refs.contains(id) {
+            continue;
+        }
         let reference = semantic.reference(id);
         if reference.resolution() == NameResolution::Resolved(symbol_id) {
             reads.push((reference.node, declaration.node));
+        }
+    }
+    if let Some(extra) = aliases.alias_target_reads.get(&symbol_id) {
+        for &id in extra {
+            reads.push((semantic.reference(id).node, declaration.node));
         }
     }
 }
@@ -179,6 +225,7 @@ fn collect_typeof_symbol(
 fn collect_typeof_scope(
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
+    aliases: &TypeofAliases<'_>,
     root_program: NodeId,
     scope_id: ScopeId,
     reads: &mut Vec<(NodeId, NodeId)>,
@@ -189,6 +236,7 @@ fn collect_typeof_scope(
             collect_typeof_symbol(
                 semantic,
                 dynamic,
+                aliases,
                 root_program,
                 symbol_id,
                 Some(scope_id),
@@ -203,6 +251,7 @@ fn collect_typeof_scope(
             collect_typeof_symbol(
                 semantic,
                 dynamic,
+                aliases,
                 root_program,
                 symbol_id,
                 Some(body_scope),
@@ -957,6 +1006,11 @@ impl Candidates {
             not_read_only: &not_read_only,
         };
         let mut reduction = Reduction::build(ast, &context, &mut declarations);
+        if has_stable_symbols && !reduction.alias_reads.is_empty() {
+            candidates
+                .stable_bindings
+                .apply_aliases(&reduction.alias_reads, &stable_symbols);
+        }
         // One scan of the symbols collects the reads that `collapse_vars` can
         // target and, with `side_effects`, the reads of initialized bindings
         // that cannot throw. The latter join the dropped reads, which become
@@ -1062,6 +1116,13 @@ impl Candidates {
                         }
                     }
                 }
+                if let Some(extra) = reduction.alias_target_reads.get(&entry.id) {
+                    for &ref_id in extra {
+                        reduction
+                            .dropped_reads
+                            .insert(semantic.reference(ref_id).node);
+                    }
+                }
             }
             if options.collapse_vars && options.unused {
                 reduction.collect_single_read_writes(ast, &context, &declarations);
@@ -1069,14 +1130,28 @@ impl Candidates {
         }
         if options.conditionals && options.reduce_funcs {
             for symbol in reduction.moved.pending_symbols() {
-                let mut uses = reduction.live_uses(&semantic, symbol);
-                if let (Some(a), Some(b), None) = (uses.next(), uses.next(), uses.next()) {
-                    candidates
-                        .two_use_functions
-                        .insert(semantic.reference(a).node);
-                    candidates
-                        .two_use_functions
-                        .insert(semantic.reference(b).node);
+                if reduction.alias_targets.contains(symbol) {
+                    let mut uses = reduction.post_alias_live_uses(&semantic, symbol);
+                    if let (Some((a, _)), Some((b, _)), None) =
+                        (uses.next(), uses.next(), uses.next())
+                    {
+                        candidates
+                            .two_use_functions
+                            .insert(semantic.reference(a).node);
+                        candidates
+                            .two_use_functions
+                            .insert(semantic.reference(b).node);
+                    }
+                } else {
+                    let mut uses = reduction.live_uses(&semantic, symbol);
+                    if let (Some(a), Some(b), None) = (uses.next(), uses.next(), uses.next()) {
+                        candidates
+                            .two_use_functions
+                            .insert(semantic.reference(a).node);
+                        candidates
+                            .two_use_functions
+                            .insert(semantic.reference(b).node);
+                    }
                 }
             }
         }
@@ -1171,11 +1246,17 @@ impl Candidates {
         }
 
         if options.typeofs {
+            let typeof_aliases = TypeofAliases {
+                removed_symbols: &reduction.removed_symbols,
+                alias_removed_refs: &reduction.alias_removed_refs,
+                alias_target_reads: &reduction.alias_target_reads,
+            };
             if !positions {
                 for entry in semantic.iter_symbols() {
                     collect_typeof_symbol(
                         &semantic,
                         &dynamic,
+                        &typeof_aliases,
                         root_program,
                         entry.id,
                         None,
@@ -1195,6 +1276,7 @@ impl Candidates {
                     collect_typeof_scope(
                         &semantic,
                         &dynamic,
+                        &typeof_aliases,
                         root_program,
                         scope_id,
                         &mut candidates.typeofs.reads,
@@ -1220,6 +1302,7 @@ impl Candidates {
                                 collect_typeof_scope(
                                     &semantic,
                                     &dynamic,
+                                    &typeof_aliases,
                                     root_program,
                                     id,
                                     &mut candidates.typeofs.reads,
@@ -1242,6 +1325,7 @@ impl Candidates {
         }
 
         renames.apply(ast, &semantic);
+        reduce::apply_aliases(ast, &reduction.alias_reads);
         candidates
     }
 }
