@@ -1,9 +1,17 @@
 name: CodSpeed Benchmarks
 
+# For a pull request, the `changes` job selects only the benchmarks that the
+# change can affect: the benchmarks that use a changed crate, directly or
+# through other crates. A push to `main` and a manual run measure every
+# benchmark, so that CodSpeed has a full baseline. See
+# .github/scripts/codspeed-changes.mjs.
+
 on:
   push:
     branches: [main]
     paths:
+      - '.github/scripts/cargo-changes.mjs'
+      - '.github/scripts/codspeed-changes.mjs'
       - '.github/workflows/codspeed.yml'
       - '.cargo/**'
       - 'Cargo.toml'
@@ -23,12 +31,41 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  benchmarks:
-    name: Measure walltime (${{ matrix.arch }})
+  changes:
+    name: Select benchmarks
     if: >-
       github.event_name != 'pull_request' ||
       (contains(github.event.pull_request.labels.*.name, 'Codspeed') &&
       (github.event.action != 'labeled' || github.event.label.name == 'Codspeed'))
+    runs-on: ubuntu-latest
+    outputs:
+      bench-args: ${{ steps.select.outputs.bench-args }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.23.0
+      # The script runs `cargo metadata --no-deps`, which works with the stable
+      # toolchain of the runner. This skips the install of the toolchain in
+      # rust-toolchain.toml.
+      - id: select
+        env:
+          RUSTUP_TOOLCHAIN: stable
+          ALL: ${{ github.event_name != 'pull_request' }}
+        run: |
+          if [ "$ALL" = true ]; then
+            node .github/scripts/codspeed-changes.mjs --all
+          else
+            node .github/scripts/codspeed-changes.mjs --base HEAD^1
+          fi
+
+  benchmarks:
+    name: Measure walltime (${{ matrix.arch }})
+    needs: changes
+    if: needs.changes.outputs.bench-args != ''
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     # Keep each architecture on its own machine. Results are comparable only
@@ -50,10 +87,14 @@ jobs:
         uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2
         with:
           tool: cargo-codspeed@6.0.0
+      # codspeed-changes.mjs makes `bench-args` only from the fixed target
+      # names in its TARGETS list.
       - name: Build walltime benchmarks
-        run: cargo codspeed build -m walltime -p benchmark --bench parser --bench visit --bench semantic --bench minifier --locked
+        env:
+          BENCH_ARGS: ${{ needs.changes.outputs.bench-args }}
+        run: cargo codspeed build -m walltime -p benchmark $BENCH_ARGS --locked
       - name: Run walltime benchmarks
         uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
         with:
           mode: walltime
-          run: cargo codspeed run -m walltime -p benchmark --bench parser --bench visit --bench semantic --bench minifier
+          run: cargo codspeed run -m walltime -p benchmark ${{ needs.changes.outputs.bench-args }}
