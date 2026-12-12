@@ -653,7 +653,7 @@ pub(super) struct Declarations {
     /// `iife_calls`.
     param_symbols: Vec<u32>,
     /// The scope of each function and arrow function that has parameters,
-    /// with the end of its parameters in the tree.
+    /// with its `parameters_end` value.
     pub(super) parameter_ends: Vec<(ScopeId, u32)>,
     /// Calls of function expressions or arrow functions that initialize a
     /// variable declarator.
@@ -782,16 +782,34 @@ impl Scan<'_, '_> {
         self.flags & bit != 0
     }
 
-    /// Records where the parameters of `function` end, after the walk
-    /// numbered them. Without parameters, nothing asks for the end.
+    /// Records the value of `parameters_end` for `function`, after the walk
+    /// numbered its parameters. Without parameters, nothing asks for the end.
+    /// A separate body scope exists only when the parameters contain
+    /// expressions, so a function or block-body arrow without one records `0`.
+    /// An expression-body arrow without one is left for `parameters_end`, which
+    /// checks its parameters for expressions.
     #[inline]
-    fn record_parameters_end(&mut self, function: NodeId, params: FormalParameters) {
+    fn record_parameters_end(
+        &mut self,
+        function: NodeId,
+        params: FormalParameters,
+        expression_body: bool,
+    ) {
         let extent = self.order.extent(params.node_id());
-        if extent.end - extent.start > 1
-            && let Some(scope) = self.semantic.scope_of(function)
-        {
-            self.declarations.parameter_ends.push((scope, extent.end));
+        if extent.end - extent.start <= 1 {
+            return;
         }
+        let Some(scope) = self.semantic.scope_of(function) else {
+            return;
+        };
+        let end = if self.semantic.scope(scope).function_body.is_some() {
+            extent.end
+        } else if expression_body {
+            return;
+        } else {
+            0
+        };
+        self.declarations.parameter_ends.push((scope, end));
     }
 
     /// Pushes the target assignment of an unused expression onto
@@ -1304,7 +1322,7 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         self.top_level_state = saved;
         self.async_generator = saved_async_gen;
         self.enclosing_fn = saved_fn;
-        self.record_parameters_end(function.node_id(), params);
+        self.record_parameters_end(function.node_id(), params, false);
         if let Some((binding, params)) = declared {
             self.declarations.record_function(
                 self.semantic.symbol_of(binding),
@@ -1329,10 +1347,11 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
         self.top_level_state = saved;
         self.async_generator = saved_async_gen;
         self.enclosing_fn = saved_fn;
-        self.record_parameters_end(arrow.node_id(), params);
+        let body = self.ast.arrow_function_body_data(arrow.body(self.ast));
+        let expression_body = matches!(body, ArrowFunctionBodyData::Expr(_));
+        self.record_parameters_end(arrow.node_id(), params, expression_body);
         if self.flag(SCAN_INLINE)
-            && let ArrowFunctionBodyData::Expr(expr) =
-                self.ast.arrow_function_body_data(arrow.body(self.ast))
+            && let ArrowFunctionBodyData::Expr(expr) = body
         {
             maybe_collect_callable(self.ast, expr, &mut self.declarations.inline_candidates);
         }
