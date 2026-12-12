@@ -828,8 +828,15 @@ struct ObjectCover {
 }
 
 #[derive(Clone, Copy, Debug)]
+enum ParenthesizedCoverElements {
+    Empty,
+    SingleExpr(Expr),
+    Many(SubRange<Argument>),
+}
+
+#[derive(Clone, Copy, Debug)]
 struct ParenthesizedCover {
-    elements: SubRange<Argument>,
+    elements: ParenthesizedCoverElements,
     start: u32,
     end: u32,
     has_trailing_comma: bool,
@@ -3073,13 +3080,23 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         kind: VariableKind,
         context: DeclaratorCtx,
     ) -> Option<SubRange<VariableDeclarator>> {
+        let first = self.parse_variable_declarator(kind, context)?;
+        if self.current_token.tag() != TokenTag::Comma {
+            // SAFETY: `first` is a valid `VariableDeclarator` node id.
+            return Some(unsafe { self.ast.add_sub_range_from_raw_ids(&[first.node_id()]) });
+        }
+        self.parse_variable_declarators_rest(first, kind, context)
+    }
+
+    fn parse_variable_declarators_rest(
+        &mut self,
+        first: VariableDeclarator,
+        kind: VariableKind,
+        context: DeclaratorCtx,
+    ) -> Option<SubRange<VariableDeclarator>> {
         let checkpoint = self.scratch_a.begin();
+        self.scratch_a.append(first);
         let result = (|| {
-            let first = self.parse_variable_declarator(kind, context)?;
-            if self.current_token.tag() != TokenTag::Comma {
-                return Some(self.ast.add_sub_range([first]));
-            }
-            self.scratch_a.append(first);
             while self.eat(TokenTag::Comma)? {
                 if !can_start_binding_pattern(self.current_token.tag()) {
                     self.report_expected(
@@ -10393,22 +10410,139 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     //   `(` Expression[+In, ?Yield, ?Await] `,` `...` BindingIdentifier[?Yield, ?Await] `)`
     //   `(` Expression[+In, ?Yield, ?Await] `,` `...` BindingPattern[?Yield, ?Await] `)`
     fn parse_parenthesized_cover(&mut self) -> Option<ParenthesizedCover> {
-        self.parse_parenthesized_cover_inner::<false>(&mut Vec::new())
+        self.parse_parenthesized_cover_inner::<false>(None)
+    }
+
+    #[inline(always)]
+    fn parse_parenthesized_cover_element<const ARROW_COVER: bool>(
+        &mut self,
+        index: usize,
+        suffixes: Option<&mut Vec<CoverParameterSuffix>>,
+    ) -> Option<(Expr, Option<u32>)> {
+        if ARROW_COVER {
+            let (left, left_max_prec) = self.parse_expression_head(Precedence::Assignment, true)?;
+            let tag = self.current_token.tag();
+            if tag == TokenTag::Colon
+                || tag == TokenTag::Question
+                    && matches!(
+                        self.peek_ahead()?.tag(),
+                        TokenTag::Colon | TokenTag::Comma | TokenTag::RightParen | TokenTag::Assign
+                    )
+            {
+                let suffix = self.parse_parameter_suffix::<true>(None)?;
+                let end = self.lexer.state.prev_token_end;
+                if let Some(suffixes) = suffixes {
+                    suffixes.push(CoverParameterSuffix { index, end, suffix });
+                }
+                Some((left, Some(end)))
+            } else {
+                Some((
+                    self.parse_expr_from_left_with_prec(
+                        left,
+                        Precedence::Assignment,
+                        left_max_prec,
+                    )?,
+                    None,
+                ))
+            }
+        } else {
+            Some((
+                self.parse_expression_in_cover(Precedence::Assignment)?,
+                None,
+            ))
+        }
     }
 
     fn parse_parenthesized_cover_inner<const ARROW_COVER: bool>(
         &mut self,
-        suffixes: &mut Vec<CoverParameterSuffix>,
+        mut suffixes: Option<&mut Vec<CoverParameterSuffix>>,
     ) -> Option<ParenthesizedCover> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftParen);
         let start = self.current_token.start();
         self.advance_without_escape_check()?;
-        let checkpoint = self.cover.scratch.begin();
+        if self.current_token.tag() == TokenTag::RightParen {
+            let end = self.current_token.end();
+            self.advance_without_escape_check()?;
+            return Some(ParenthesizedCover {
+                elements: ParenthesizedCoverElements::Empty,
+                start,
+                end,
+                has_trailing_comma: false,
+            });
+        }
         let grammar_context = enter_grammar_context![&mut self.context, +In, ?Yield, ?Await];
         let ts_context = self.ts_context;
         self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
         let result = (|| {
-            let mut end = start + 1;
+            let first_tag = self.current_token.tag();
+            if first_tag != TokenTag::Spread && first_tag != TokenTag::Eof {
+                let (expression, suffix_end) = self
+                    .parse_parenthesized_cover_element::<ARROW_COVER>(0, suffixes.as_deref_mut())?;
+                match self.current_token.tag() {
+                    TokenTag::RightParen => {
+                        let end = self.current_token.end();
+                        self.advance_without_escape_check()?;
+                        return Some(ParenthesizedCover {
+                            elements: ParenthesizedCoverElements::SingleExpr(expression),
+                            start,
+                            end,
+                            has_trailing_comma: false,
+                        });
+                    }
+                    TokenTag::Comma => {
+                        self.advance_without_escape_check()?;
+                        if self.current_token.tag() == TokenTag::RightParen {
+                            let end = self.current_token.end();
+                            self.advance_without_escape_check()?;
+                            return Some(ParenthesizedCover {
+                                elements: ParenthesizedCoverElements::SingleExpr(expression),
+                                start,
+                                end,
+                                has_trailing_comma: true,
+                            });
+                        }
+                        let end = suffix_end.unwrap_or_else(|| expression.span(&self.ast).end);
+                        return self.parse_parenthesized_cover_rest::<ARROW_COVER>(
+                            start,
+                            end,
+                            Some(expression),
+                            suffixes,
+                        );
+                    }
+                    _ => {
+                        self.report_expected(
+                            self.current_token.span(),
+                            "Expected ',' or ')' in parenthesized expression",
+                            ReportOptions {
+                                help: Some(Cow::Borrowed(
+                                    "Add a comma between elements or close with ')'.",
+                                )),
+                                ..ReportOptions::default()
+                            },
+                        );
+                        return None;
+                    }
+                }
+            }
+            self.parse_parenthesized_cover_rest::<ARROW_COVER>(start, start + 1, None, suffixes)
+        })();
+        self.ts_context = ts_context;
+        self.context = grammar_context;
+        result
+    }
+
+    fn parse_parenthesized_cover_rest<const ARROW_COVER: bool>(
+        &mut self,
+        start: u32,
+        mut end: u32,
+        first_expr: Option<Expr>,
+        mut suffixes: Option<&mut Vec<CoverParameterSuffix>>,
+    ) -> Option<ParenthesizedCover> {
+        let checkpoint = self.cover.scratch.begin();
+        if let Some(expression) = first_expr {
+            self.cover.scratch.append(Argument::Expr(expression));
+        }
+        let result = (|| {
             let mut has_trailing_comma = false;
             while self.current_token.tag() != TokenTag::RightParen
                 && self.current_token.tag() != TokenTag::Eof
@@ -10416,44 +10550,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 let spread_start = self
                     .eat(TokenTag::Spread)?
                     .then(|| self.lexer.state.prev_token_end - 3);
-                let (expression, suffix_end) = if ARROW_COVER {
-                    let (left, left_max_prec) =
-                        self.parse_expression_head(Precedence::Assignment, true)?;
-                    let tag = self.current_token.tag();
-                    if tag == TokenTag::Colon
-                        || tag == TokenTag::Question
-                            && matches!(
-                                self.peek_ahead()?.tag(),
-                                TokenTag::Colon
-                                    | TokenTag::Comma
-                                    | TokenTag::RightParen
-                                    | TokenTag::Assign
-                            )
-                    {
-                        let suffix = self.parse_parameter_suffix::<true>(None)?;
-                        let end = self.lexer.state.prev_token_end;
-                        suffixes.push(CoverParameterSuffix {
-                            index: self.cover.scratch.items.len() - checkpoint,
-                            end,
-                            suffix,
-                        });
-                        (left, Some(end))
-                    } else {
-                        (
-                            self.parse_expr_from_left_with_prec(
-                                left,
-                                Precedence::Assignment,
-                                left_max_prec,
-                            )?,
-                            None,
-                        )
-                    }
-                } else {
-                    (
-                        self.parse_expression_in_cover(Precedence::Assignment)?,
-                        None,
-                    )
-                };
+                let index = self.cover.scratch.items.len() - checkpoint;
+                let (expression, suffix_end) = self
+                    .parse_parenthesized_cover_element::<ARROW_COVER>(
+                        index,
+                        suffixes.as_deref_mut(),
+                    )?;
                 end = suffix_end.unwrap_or_else(|| expression.span(&self.ast).end);
                 let element = match spread_start {
                     Some(start) => Argument::SpreadElement(
@@ -10496,37 +10598,69 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             self.advance_without_escape_check()?;
             let elements = self.add_extra_from_scratch_cover(checkpoint);
             Some(ParenthesizedCover {
-                elements,
+                elements: ParenthesizedCoverElements::Many(elements),
                 start,
                 end,
                 has_trailing_comma,
             })
         })();
-        self.ts_context = ts_context;
-        self.context = grammar_context;
         self.cover.scratch.reset(checkpoint);
         result
     }
 
+    #[inline]
     fn cover_to_parenthesized_expression(&mut self, cover: ParenthesizedCover) -> Option<Expr> {
-        if cover.elements.is_empty() {
-            self.report(
-                Span::new(cover.start, cover.end),
-                "Empty parentheses are only valid as arrow function parameters",
-                ReportOptions::default(),
-            );
-            return None;
+        match cover.elements {
+            ParenthesizedCoverElements::SingleExpr(expression) => {
+                if cover.has_trailing_comma {
+                    self.report(
+                        Span::new(cover.start, cover.end),
+                        "Trailing comma is not allowed in parenthesized expression",
+                        ReportOptions::default(),
+                    );
+                }
+                Some(
+                    self.ast.expr_parenthesized_expression(
+                        Span::new(cover.start, cover.end),
+                        expression,
+                    ),
+                )
+            }
+            ParenthesizedCoverElements::Empty => {
+                self.report(
+                    Span::new(cover.start, cover.end),
+                    "Empty parentheses are only valid as arrow function parameters",
+                    ReportOptions::default(),
+                );
+                None
+            }
+            ParenthesizedCoverElements::Many(elements) => self
+                .cover_many_to_parenthesized_expression(
+                    elements,
+                    cover.start,
+                    cover.end,
+                    cover.has_trailing_comma,
+                ),
         }
-        if cover.has_trailing_comma {
+    }
+
+    fn cover_many_to_parenthesized_expression(
+        &mut self,
+        elements: SubRange<Argument>,
+        start: u32,
+        end: u32,
+        has_trailing_comma: bool,
+    ) -> Option<Expr> {
+        if has_trailing_comma {
             self.report(
-                Span::new(cover.start, cover.end),
+                Span::new(start, end),
                 "Trailing comma is not allowed in parenthesized expression",
                 ReportOptions::default(),
             );
         }
         let checkpoint = self.cover.scratch.begin();
         let expression_result = (|| {
-            for id in cover.elements.iter() {
+            for id in elements.iter() {
                 let argument = self.ast.get_node_in_sub_range(id);
                 match self.ast.argument_data(argument) {
                     ArgumentData::Expr(expression) => {
@@ -10568,26 +10702,60 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let expression = expression_result?;
         Some(
             self.ast
-                .expr_parenthesized_expression(Span::new(cover.start, cover.end), expression),
+                .expr_parenthesized_expression(Span::new(start, end), expression),
         )
     }
 
     fn parse_parenthesized_expression(&mut self) -> Option<Expr> {
-        self.with_resolved_cover(|parser| {
-            let cover = parser.parse_parenthesized_cover()?;
-            parser.cover_to_parenthesized_expression(cover)
-        })
+        self.parse_parenthesized_or_arrow_function::<false>()
     }
 
     fn convert_to_formal_parameters(
         &mut self,
         cover: ParenthesizedCover,
+        suffixes: &[CoverParameterSuffix],
+    ) -> Option<FormalParameters> {
+        match cover.elements {
+            ParenthesizedCoverElements::Empty => Some(self.ast.formal_parameters(
+                Span::new(cover.start, cover.end),
+                SubRange::empty(),
+                None,
+                FormalParameterKind::ArrowFormalParameters,
+            )),
+            ParenthesizedCoverElements::SingleExpr(expression) => {
+                let suffix = suffixes.first().filter(|first| first.index == 0);
+                let parameter = self.expression_to_parameter(expression, suffix)?;
+                // SAFETY: `parameter` is a valid `FormalParameterItem` node id.
+                let items = unsafe { self.ast.add_sub_range_from_raw_ids(&[parameter.node_id()]) };
+                Some(self.ast.formal_parameters(
+                    Span::new(cover.start, cover.end),
+                    items,
+                    None,
+                    FormalParameterKind::ArrowFormalParameters,
+                ))
+            }
+            ParenthesizedCoverElements::Many(elements) => self.convert_many_to_formal_parameters(
+                elements,
+                cover.start,
+                cover.end,
+                cover.has_trailing_comma,
+                suffixes,
+            ),
+        }
+    }
+
+    fn convert_many_to_formal_parameters(
+        &mut self,
+        elements: SubRange<Argument>,
+        start: u32,
+        end: u32,
+        has_trailing_comma: bool,
         mut suffixes: &[CoverParameterSuffix],
     ) -> Option<FormalParameters> {
         let checkpoint = self.cover.scratch.begin();
         let result = (|| {
             let mut rest = None;
-            for (index, id) in cover.elements.iter().enumerate() {
+            for (index, id) in elements.iter().enumerate() {
                 let suffix = match suffixes.split_first() {
                     Some((first, rest)) if first.index == index => {
                         suffixes = rest;
@@ -10615,7 +10783,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                         self.cover.scratch.append(parameter);
                     }
                     ArgumentData::SpreadElement(spread) => {
-                        if index + 1 != cover.elements.len() {
+                        if index + 1 != elements.len() {
                             self.report(
                                 spread.span(&self.ast),
                                 "Rest parameter must be last formal parameter",
@@ -10628,7 +10796,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                             );
                             return None;
                         }
-                        if cover.has_trailing_comma {
+                        if has_trailing_comma {
                             self.report(
                                 spread.span(&self.ast),
                                 "A rest parameter cannot have a trailing comma",
@@ -10676,7 +10844,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             }
             let items = self.add_extra_from_scratch_cover(checkpoint);
             Some(self.ast.formal_parameters(
-                Span::new(cover.start, cover.end),
+                Span::new(start, end),
                 items,
                 rest,
                 FormalParameterKind::ArrowFormalParameters,
@@ -10768,7 +10936,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             let mut suffixes = Vec::new();
             let mut parse_cover = |parser: &mut Self| {
                 if typed {
-                    parser.parse_parenthesized_cover_inner::<true>(&mut suffixes)
+                    parser.parse_parenthesized_cover_inner::<true>(Some(&mut suffixes))
                 } else {
                     parser.parse_parenthesized_cover()
                 }
@@ -12590,11 +12758,19 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         cover: ParenthesizedCover,
         callee: Expr,
     ) -> Option<Expr> {
+        let arguments = match cover.elements {
+            ParenthesizedCoverElements::Empty => SubRange::empty(),
+            ParenthesizedCoverElements::SingleExpr(expression) => {
+                // SAFETY: `Argument::Expr(expression)` has the same `NodeId` as `expression`.
+                unsafe { self.ast.add_sub_range_from_raw_ids(&[expression.node_id()]) }
+            }
+            ParenthesizedCoverElements::Many(elements) => elements,
+        };
         Some(self.ast.expr_call_expression(
             Span::new(callee.span(&self.ast).start, cover.end),
             callee,
             None,
-            cover.elements,
+            arguments,
             false,
             false,
         ))
@@ -12876,43 +13052,98 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         if self.current_token.tag() == TokenTag::RightParen {
             return Some(SubRange::empty());
         }
-        let checkpoint = self.scratch_a.begin();
         let grammar_context = enter_grammar_context![&mut self.context, +In];
         let ts_context = self.ts_context;
         self.ts_context.insert(TsContext::ALLOW_ARROW_RETURN_TYPE);
-        let result = self.parse_argument_list(checkpoint);
+        let result = self.parse_argument_list();
         self.ts_context = ts_context;
         self.context = grammar_context;
-        self.scratch_a.reset(checkpoint);
         result
     }
 
-    // Inline the list loop into its context-restoring wrapper.
     #[inline(always)]
-    fn parse_argument_list(&mut self, checkpoint: usize) -> Option<SubRange<Argument>> {
-        while self.current_token.tag() != TokenTag::RightParen
-            && self.current_token.tag() != TokenTag::Eof
-        {
-            let argument =
-                if self.eat(TokenTag::Spread)? {
-                    let start = self.lexer.state.prev_token_end - 3;
-                    let expression =
-                        self.parse_expr(Precedence::Assignment, ParseExpressionOpts::default())?;
-                    Argument::SpreadElement(self.ast.spread_element(
-                        Span::new(start, expression.span(&self.ast).end),
-                        expression,
-                    ))
-                } else {
-                    Argument::Expr(
-                        self.parse_expr(Precedence::Assignment, ParseExpressionOpts::default())?,
-                    )
-                };
-            self.scratch_a.append(argument);
-            if !self.eat(TokenTag::Comma)? {
-                break;
-            }
+    fn parse_argument(&mut self) -> Option<Argument> {
+        if self.current_token.tag() == TokenTag::Spread {
+            self.parse_spread_argument()
+        } else {
+            Some(Argument::Expr(self.parse_expr(
+                Precedence::Assignment,
+                ParseExpressionOpts::default(),
+            )?))
         }
-        Some(self.add_extra_from_scratch_a(checkpoint))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_spread_argument(&mut self) -> Option<Argument> {
+        let start = self.current_token.start();
+        self.advance_without_escape_check()?;
+        let expression = self.parse_expr(Precedence::Assignment, ParseExpressionOpts::default())?;
+        Some(Argument::SpreadElement(self.ast.spread_element(
+            Span::new(start, expression.span(&self.ast).end),
+            expression,
+        )))
+    }
+
+    // Inline the single-argument fast path into its context-restoring wrapper.
+    #[inline(always)]
+    fn parse_argument_list(&mut self) -> Option<SubRange<Argument>> {
+        if self.current_token.tag() == TokenTag::Eof {
+            return Some(SubRange::empty());
+        }
+        let first = self.parse_argument()?;
+        if self.current_token.tag() != TokenTag::Comma {
+            // SAFETY: `first` is a valid `Argument` node id.
+            return Some(unsafe { self.ast.add_sub_range_from_raw_ids(&[first.node_id()]) });
+        }
+        self.advance_without_escape_check()?;
+        if matches!(
+            self.current_token.tag(),
+            TokenTag::RightParen | TokenTag::Eof
+        ) {
+            // SAFETY: `first` is a valid `Argument` node id.
+            return Some(unsafe { self.ast.add_sub_range_from_raw_ids(&[first.node_id()]) });
+        }
+        self.parse_argument_list_rest(first)
+    }
+
+    fn parse_argument_list_rest(&mut self, first: Argument) -> Option<SubRange<Argument>> {
+        let second = self.parse_argument()?;
+        if self.current_token.tag() != TokenTag::Comma {
+            // SAFETY: `first` and `second` are valid `Argument` node ids.
+            return Some(unsafe {
+                self.ast
+                    .add_sub_range_from_raw_ids(&[first.node_id(), second.node_id()])
+            });
+        }
+        self.advance_without_escape_check()?;
+        if matches!(
+            self.current_token.tag(),
+            TokenTag::RightParen | TokenTag::Eof
+        ) {
+            // SAFETY: `first` and `second` are valid `Argument` node ids.
+            return Some(unsafe {
+                self.ast
+                    .add_sub_range_from_raw_ids(&[first.node_id(), second.node_id()])
+            });
+        }
+        let checkpoint = self.scratch_a.begin();
+        self.scratch_a.append(first);
+        self.scratch_a.append(second);
+        let result = (|| {
+            while self.current_token.tag() != TokenTag::RightParen
+                && self.current_token.tag() != TokenTag::Eof
+            {
+                let argument = self.parse_argument()?;
+                self.scratch_a.append(argument);
+                if !self.eat(TokenTag::Comma)? {
+                    break;
+                }
+            }
+            Some(self.add_extra_from_scratch_a(checkpoint))
+        })();
+        self.scratch_a.reset(checkpoint);
+        result
     }
 
     fn parse_new_expression(&mut self) -> Option<Expr> {
