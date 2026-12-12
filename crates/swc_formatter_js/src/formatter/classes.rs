@@ -558,9 +558,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         let body = class.body(ast);
         let span = class.span(ast);
         let header = Span::new(core_start, body.span(ast).start + 1);
-        // The class body owns the line after a directive inside its header.
+        // A directive above the declaration need not freeze the class body.
+        // Keep the source frame for internal directives and covered members.
         if self.lint_lines.intersects(header) {
-            return Ok(PreparedClassHead::Verbatim);
+            let head_only = self.lint_next_line_at(core_start).is_some_and(|line| {
+                !self.has_line_directive_in(header)
+                    && self
+                        .class_body_first_member(body)
+                        .is_none_or(|member| member.span(ast).start >= line.end)
+            });
+            if !head_only {
+                return Ok(PreparedClassHead::Verbatim);
+            }
         }
         let name = class.id(ast);
         let (start, prefix) = if class.r#abstract(ast) || class.declare(ast) {

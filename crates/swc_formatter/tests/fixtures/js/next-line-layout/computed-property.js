@@ -1,0 +1,3 @@
+x = {
+  value: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA[index + 1] + BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB[index + 2], // eslint-disable-line
+};

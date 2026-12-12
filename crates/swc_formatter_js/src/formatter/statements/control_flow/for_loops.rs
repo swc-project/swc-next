@@ -615,7 +615,11 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .filter_map(|(index, node)| node.as_ref().map(|node| (index, node)))
             .peekable();
         let body_span = body.span(self.ast);
-        let lint_line_end = self.lint_header_line_end(syntax.keyword_end);
+        let lint_line_end = self.lint_control_header_line_end(
+            syntax.keyword_end,
+            syntax.closing.end,
+            body_span.start,
+        );
         let mut tokens = [None, None, None, None];
         let first_start = nodes
             .peek()
