@@ -589,6 +589,9 @@ pub(super) struct Declarations {
     /// Globals from `collapse::stable_global_index` written through a member
     /// property, as in `globalThis.Object = a` or `globalThis.Object.assign = a`.
     pub(super) patched_globals: u32,
+    /// Global numeric functions from `builtins::numeric_global_bit` written or
+    /// deleted through a member property, as in `globalThis.isNaN = f`.
+    pub(super) patched_numeric_globals: u32,
     /// `IdentifierReference` nodes in non-escaping positions for
     /// `collapse::Builder` (an unwritten member object, a call or `new`
     /// callee, a `typeof` operand, or a binary operand).
@@ -766,10 +769,10 @@ impl Scan<'_, '_> {
         }
     }
 
-    /// Treats `globalThis.Math` or `globalThis.String` as a write to that
-    /// global unless it only names the object of another member, as the
-    /// namespace is otherwise stored or passed on and can be modified through
-    /// that alias.
+    /// Treats `globalThis.Math`, `globalThis.Number`, or `globalThis.String`
+    /// as a write to that global unless it only names the object of another
+    /// member, as the namespace is otherwise stored or passed on and can be
+    /// modified through that alias.
     #[inline]
     fn track_global_namespace(&mut self, member: MemberExpression) {
         let ast = self.ast;
@@ -777,6 +780,9 @@ impl Scan<'_, '_> {
             match super::calls::property_name(ast, member) {
                 Some("Math") => {
                     self.declarations.patched_globals |= 1 << super::collapse::MATH_INDEX;
+                }
+                Some("Number") => {
+                    self.declarations.patched_globals |= 1 << super::collapse::NUMBER_INDEX;
                 }
                 Some("String") => {
                     self.declarations.patched_globals |= 1 << super::collapse::STRING_INDEX;
@@ -2096,10 +2102,13 @@ impl Declarations {
 
     #[inline]
     fn unmark_member_global(&mut self, ast: &Ast<'_>, member: MemberExpression) {
-        if let Some(name) = super::calls::property_name(ast, member)
-            && let Some(index) = super::collapse::stable_global_index(name.as_bytes())
-        {
-            self.patched_globals |= 1 << index;
+        if let Some(name) = super::calls::property_name(ast, member) {
+            let bytes = name.as_bytes();
+            if let Some(index) = super::collapse::stable_global_index(bytes) {
+                self.patched_globals |= 1 << index;
+            } else {
+                self.patched_numeric_globals |= super::builtins::numeric_global_bit(bytes);
+            }
         }
         let object = unwrap_parens(ast, member.object(ast));
         match ast.expr_data(object) {

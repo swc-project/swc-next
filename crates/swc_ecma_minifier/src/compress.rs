@@ -294,6 +294,9 @@ struct Candidates {
     /// Whether the program mentions `String.prototype`, so that the string
     /// methods may not be the built-in ones.
     string_prototype_used: bool,
+    /// Whether static methods on the global `Number` object (such as
+    /// `Number.isNaN`) are unshadowed and unpatched.
+    number_static_safe: bool,
     /// Whether static methods on the global `String` object (such as
     /// `String.fromCharCode`) are unshadowed and unpatched.
     string_static_safe: bool,
@@ -822,19 +825,32 @@ impl Candidates {
         }
         candidates.string_prototype_used =
             declarations.patched_globals & (1 << collapse::STRING_INDEX) != 0;
+        let mut number_static_safe = declarations.patched_globals & (1 << collapse::NUMBER_INDEX)
+            == 0
+            && dynamic.is_empty()
+            && written_constructors & (1u32 << builtins::NUMBER) == 0;
         let mut string_static_safe = !candidates.string_prototype_used
             && dynamic.is_empty()
             && written_constructors & (1u32 << builtins::STRING) == 0;
+        written_constructors |= if track_globals {
+            declarations.patched_numeric_globals
+        } else {
+            builtins::NUMERIC_GLOBALS_MASK
+        };
         for (node, index) in constructor_reads {
             if written_constructors & (1u32 << index) == 0 {
                 candidates.constructors.insert(node);
-                if usize::from(index) == builtins::STRING
+                let index = usize::from(index);
+                if index == builtins::NUMBER && !declarations.safe_global_reads.contains(node) {
+                    number_static_safe = false;
+                } else if index == builtins::STRING
                     && !declarations.safe_global_reads.contains(node)
                 {
                     string_static_safe = false;
                 }
             }
         }
+        candidates.number_static_safe = number_static_safe;
         candidates.string_static_safe = string_static_safe;
         for (symbol, function) in immutable_params {
             if own_arguments.contains(function) {
@@ -5773,6 +5789,16 @@ impl Compressor {
                                     )
                                 {
                                     self.compress_array_join(ast, node, call)
+                                } else {
+                                    None
+                                }
+                            })
+                            .or_else(|| {
+                                if self.options.evaluate
+                                    && self.options.target >= 2015
+                                    && self.candidates.number_static_safe
+                                {
+                                    self.compress_number_static_call(ast, node, call, member)
                                 } else {
                                     None
                                 }
