@@ -37,8 +37,16 @@ pub(super) fn format<'a>(
     } else {
         text
     };
-    // A leading layout newline would move front matter away from the start.
-    if source.starts_with('\u{feff}') || has_front_matter(source) {
+    // Check the Markdown that the guest will see. A leading layout newline
+    // displaces front matter and a second pass would strip any residual code
+    // indentation as a new margin. Only a shared margin on its own template
+    // lines can account for the original four columns of a code block.
+    let shared_margin = text.starts_with('\n') && code_indent(indent);
+    if source.starts_with('\u{feff}')
+        || has_front_matter(source)
+        || indented_code(source)
+        || (indented && !shared_margin && indented_code(text))
+    {
         return Ok(DispatchOutcome::Fallback(FallbackReason::Unsupported));
     }
     let doc = context
@@ -74,6 +82,15 @@ fn markdown_text(quasi: TemplateQuasi<'_>) -> Option<&str> {
             .or_else(|| escaped.strip_prefix("${"))?;
     }
     Some(cooked)
+}
+
+fn code_indent(line: &str) -> bool {
+    line.starts_with("    ") || line.trim_start_matches(' ').starts_with('\t')
+}
+
+fn indented_code(text: &str) -> bool {
+    text.lines()
+        .all(|line| line.trim().is_empty() || code_indent(line))
 }
 
 fn has_front_matter(text: &str) -> bool {

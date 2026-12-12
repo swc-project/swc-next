@@ -801,10 +801,16 @@ fn javascript_template_dispatch() {
     let source = "const doc = md`---\ntitle: Example\n---\n\n# Heading\n`;\n";
     assert_eq!(format_checked(source, parser, options), source);
 
+    let source = "const doc = md`\n    \tnpm install\n        npm test\n`;\n";
+    assert_eq!(format_checked(source, parser, options), source);
+
     let source = "const doc = md`  ---\n  title: A\n  ---\n  # Title\n`;\n";
     assert_eq!(format_checked(source, parser, options), source);
 
     let source = "const doc = md`\u{feff}---\ntitle: A\n---\n`;\n";
+    assert_eq!(format_checked(source, parser, options), source);
+
+    let source = "const doc = md`\n\tread();\n    write();\n`;\n";
     assert_eq!(format_checked(source, parser, options), source);
 
     let source = "md`\n    \\`\\`\\`js\n    const n=1\n    \\`\\`\\`\n`";

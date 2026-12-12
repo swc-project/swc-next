@@ -187,11 +187,19 @@ function markdown({ quasis }) {
         line.startsWith(indentation) ? line.slice(indentation.length) : line,
       )
     : lines;
-  // A leading layout newline would move front matter away from the start.
+  // Check both sides of the template margin, as in the native host. A new
+  // leading newline moves front matter, and residual code indentation could
+  // become the margin on the next pass.
   const closer = frontMatterCloser(body[0]);
+  const codeIndent = /^(?: {4}| *\t)/u;
+  const indentedCode = (rows) =>
+    rows.every((line) => !line.trim() || codeIndent.test(line));
+  const sharedMargin = cooked.startsWith("\n") && codeIndent.test(indentation);
   if (
     body[0].startsWith("\uFEFF") ||
-    (closer && body.some((line, index) => index > 0 && closer.test(line)))
+    (closer && body.some((line, index) => index > 0 && closer.test(line))) ||
+    indentedCode(body) ||
+    (indentation && !sharedMargin && indentedCode(lines))
   )
     return;
   const source = indentation ? body.join("\n") : cooked;
