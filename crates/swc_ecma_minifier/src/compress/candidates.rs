@@ -1018,9 +1018,7 @@ impl Candidates {
                 if start == 0 {
                     for &ref_id in uses {
                         let reference = semantic.reference(ref_id);
-                        if reference.symbol == Some(entry.id)
-                            && reference.flags.is_read_only()
-                        {
+                        if reference.symbol == Some(entry.id) && reference.flags.is_read_only() {
                             reduction.dropped_reads.insert(reference.node);
                         }
                     }

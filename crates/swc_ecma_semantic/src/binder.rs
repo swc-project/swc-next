@@ -2508,12 +2508,14 @@ impl<'a> SymbolTracker<'a> {
                 id
             }
         };
-        self.ts_mut().import_equals_targets.push(TsImportEqualsTarget {
-            alias,
-            declaration,
-            root_reference,
-            target_reference,
-        });
+        self.ts_mut()
+            .import_equals_targets
+            .push(TsImportEqualsTarget {
+                alias,
+                declaration,
+                root_reference,
+                target_reference,
+            });
     }
 
     #[inline]
@@ -2592,7 +2594,10 @@ impl<'a> SymbolTracker<'a> {
         if flags.is_read()
             && let Some(TsContainerContext::Member {
                 owner, body_scope, ..
-            }) = self.ts.as_deref().and_then(|ts| ts.container_stack.last().copied())
+            }) = self
+                .ts
+                .as_deref()
+                .and_then(|ts| ts.container_stack.last().copied())
             && body_scope == Some(current_scope)
             && let Some(exported) = specifier.exported(tree).as_identifier_name(tree)
         {
@@ -3311,9 +3316,8 @@ impl<'a> SymbolTracker<'a> {
                 let segment = frame.segments[frame.seg_idx];
                 frame.seg_idx += 1;
                 let owner_flags = self.symbols[current].flags;
-                frame.has_static_property = owner_flags.contains(SymbolFlags::FUNCTION)
-                    || (owner_flags.contains(SymbolFlags::CLASS)
-                        && self.class_has_static_member(tree, lexical.scopes, current, segment));
+                frame.has_static_property = owner_flags.contains(SymbolFlags::CLASS)
+                    && self.class_has_static_member(tree, lexical.scopes, current, segment);
                 frame.owner = self.ts_container_member(current, segment);
             }
         }

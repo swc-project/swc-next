@@ -158,9 +158,7 @@ impl Reduction {
         let (params, value) = if is_ident {
             let semantic = context.semantic;
             let use_id = semantic.reference_of(callee.node_id())?;
-            let Some(symbol) = semantic.reference(use_id).symbol else {
-                return None;
-            };
+            let symbol = semantic.reference(use_id).symbol?;
             if let Some(inlinable) = self.inlinable_function(ast, context, declarations, symbol) {
                 inlinable
             } else if self.moved.has_candidate_functions()

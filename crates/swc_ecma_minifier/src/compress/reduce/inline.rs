@@ -496,9 +496,7 @@ pub(in crate::compress) fn reads_follow(
     let scope_extent = order.extent(semantic.scope(declaration_scope).node);
     uses.iter().all(|id| {
         let reference = semantic.reference(*id);
-        if reference.symbol != Some(symbol)
-            || !reference.flags.is_read_only()
-        {
+        if reference.symbol != Some(symbol) || !reference.flags.is_read_only() {
             return false;
         }
         let mut position = order.start(reference.node);

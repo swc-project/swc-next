@@ -1156,7 +1156,10 @@ fn candidate(
     }
     // The function would become strict code.
     let own_scope = semantic.scope_of(function.node_id());
-    if semantic.scope(reference.scope).flags.contains(ScopeFlags::STRICT)
+    if semantic
+        .scope(reference.scope)
+        .flags
+        .contains(ScopeFlags::STRICT)
         && !own_scope.is_some_and(|scope| semantic.scope(scope).flags.contains(ScopeFlags::STRICT))
     {
         return Found::Never;

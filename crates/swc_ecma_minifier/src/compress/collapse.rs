@@ -25,9 +25,7 @@ use swc_next_ecma_ast::{
     UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
     YieldExpression,
 };
-use swc_next_ecma_semantic::{
-    Declaration, Reference, Semantic, SymbolFlags, scope::ScopeKind,
-};
+use swc_next_ecma_semantic::{Declaration, Reference, Semantic, SymbolFlags, scope::ScopeKind};
 
 use super::{
     Compressor, ParameterStarts, ScopeInfo,
@@ -479,8 +477,7 @@ impl Builder {
                 InitializedKind::Plain => {
                     for &id in semantic.uses(entry.symbol) {
                         let reference = semantic.reference(id);
-                        if reference.symbol == Some(entry.symbol)
-                            && reference.flags.is_read_only()
+                        if reference.symbol == Some(entry.symbol) && reference.flags.is_read_only()
                         {
                             collapse.stable.insert(reference.node);
                         }
@@ -514,8 +511,7 @@ impl Builder {
                 InitializedKind::Var { declared_fn } => {
                     for &id in semantic.uses(entry.symbol) {
                         let reference = semantic.reference(id);
-                        if reference.symbol == Some(entry.symbol)
-                            && reference.flags.is_read_only()
+                        if reference.symbol == Some(entry.symbol) && reference.flags.is_read_only()
                         {
                             let ref_fn = scopes.enclosing_function(reference.scope);
                             if ref_fn.is_some() && ref_fn != declared_fn {
