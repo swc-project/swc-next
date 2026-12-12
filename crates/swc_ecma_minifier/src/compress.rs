@@ -9257,7 +9257,10 @@ mod tests {
         let output = minify_stable("function f(c,a,b){return(c?a.fn:b.fn)()}", &no_mangle);
         assert_eq!(output, "function f(c,a,b){return(c?a.fn:b.fn)()}");
 
-        let output = minify_stable("function f(c,a,b){return delete(c?a.foo:b.foo)}", &no_mangle);
+        let output = minify_stable(
+            "function f(c,a,b){return delete(c?a.foo:b.foo)}",
+            &no_mangle,
+        );
         assert_eq!(output, "function f(c,a,b){return delete(c?a.foo:b.foo)}");
 
         let output = minify_stable(
@@ -9281,10 +9284,16 @@ mod tests {
         let output = minify_stable("function f(c,g,x,a,b){return c?g(x,a):g(x,b)}", &no_mangle);
         assert_eq!(output, "function f(c,g,x,a,b){return g(x,c?a:b)}");
 
-        let output = minify_stable("function f(c,g,a,b){return c?g(h(),a):g(h(),b)}", &no_mangle);
+        let output = minify_stable(
+            "function f(c,g,a,b){return c?g(h(),a):g(h(),b)}",
+            &no_mangle,
+        );
         assert_eq!(output, "function f(c,g,a,b){return c?g(h(),a):g(h(),b)}");
 
-        let output = minify_stable("function f(c,g,a,b){return c?g(a,h()):g(b,h())}", &no_mangle);
+        let output = minify_stable(
+            "function f(c,g,a,b){return c?g(a,h()):g(b,h())}",
+            &no_mangle,
+        );
         assert_eq!(output, "function f(c,g,a,b){return g(c?a:b,h())}");
 
         let output = minify_stable("function f(c,a,b){return c?u(a):u(b)}", &no_mangle);
@@ -9302,10 +9311,7 @@ mod tests {
         );
         assert_eq!(output, "function f(c,F,a,b){return new F(c?a:b)}");
 
-        let output = minify_stable(
-            "function f(r,e){r===1?e+='a':e+='b';return e}",
-            &no_mangle,
-        );
+        let output = minify_stable("function f(r,e){r===1?e+='a':e+='b';return e}", &no_mangle);
         assert_eq!(output, "function f(r,e){return e+=r===1?\"a\":\"b\"}");
 
         let output = minify_stable(

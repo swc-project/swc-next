@@ -1260,14 +1260,10 @@ fn is_effect_free_test(ast: &Ast<'_>, branches: Branches<'_>, expr: Expr, depth:
             let safe_op = match op {
                 BinaryOperator::StrictEqual | BinaryOperator::StrictNotEqual => true,
                 BinaryOperator::Equal | BinaryOperator::NotEqual => {
-                    matches!(
-                        Value::of(ast, left),
-                        Some(Value::Null | Value::Undefined)
-                    ) || matches!(
-                        Value::of(ast, right),
-                        Some(Value::Null | Value::Undefined)
-                    ) || (primitive_type(ast, left).is_some()
-                        && primitive_type(ast, right).is_some())
+                    matches!(Value::of(ast, left), Some(Value::Null | Value::Undefined))
+                        || matches!(Value::of(ast, right), Some(Value::Null | Value::Undefined))
+                        || (primitive_type(ast, left).is_some()
+                            && primitive_type(ast, right).is_some())
                 }
                 _ => false,
             };
