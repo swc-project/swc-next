@@ -6291,7 +6291,7 @@ impl Compressor {
         {
             self.inline_wrapper_call(ast, call, body)
         } else {
-            self.inline_call(ast, call)?
+            self.inline_call(ast, call, context.flags() & UNUSED != 0)?
         };
         // The value takes the place of the call, also for
         // `collapse_vars`, which finds the reads that follow a value by
@@ -7567,7 +7567,7 @@ mod tests {
         );
 
         let output = minify_with_comments("function f(){function g(){h()}/* note */g()}");
-        assert_eq!(output, "function f(){/* note */(()=>{h()})()}");
+        assert_eq!(output, "function f(){/* note */h()}");
 
         let output = minify_with_comments("function f(){return/*@__NOINLINE__*/(()=>1)()}");
         assert_eq!(output, "function f(){return/*@__NOINLINE__*/(()=>1)()}");
@@ -7846,8 +7846,17 @@ mod tests {
     }
 
     fn minify_once(source: &str, options: &MinifierOptions) -> String {
+        minify_once_with_source_type(source, swc_next_ecma_ast::SourceType::Module, options)
+    }
+
+    fn minify_once_with_source_type(
+        source: &str,
+        source_type: swc_next_ecma_ast::SourceType,
+        options: &MinifierOptions,
+    ) -> String {
         let allocator = Allocator::new();
         let parse_options = Options {
+            source_type,
             preserve_parens: false,
             comments: swc_next_ecma_parser::CommentMode::Annotations,
             ..Options::default()
@@ -7862,6 +7871,20 @@ mod tests {
             ..GeneratorOptions::default()
         };
         generate(&ast, generator_options).code
+    }
+
+    fn minify_script_stable(source: &str, options: &MinifierOptions) -> String {
+        let output =
+            minify_once_with_source_type(source, swc_next_ecma_ast::SourceType::Script, options);
+        let repeat = MinifierOptions {
+            mangle: None,
+            ..options.clone()
+        };
+        assert_eq!(
+            minify_once_with_source_type(&output, swc_next_ecma_ast::SourceType::Script, &repeat),
+            output
+        );
+        output
     }
 
     fn minify_stable(source: &str, options: &MinifierOptions) -> String {
@@ -9580,5 +9603,46 @@ mod tests {
 
         let output = minify_stable("function f(x){return`${x}`}", &no_mangle);
         assert_eq!(output, "function f(x){return`${x}`}");
+    }
+
+    #[test]
+    fn void_body_iife_inlining() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("(() => { a(); b(); })();", &no_mangle);
+        assert_eq!(output, "a(),b();");
+
+        let output = minify_stable("(function(x) { a(x); b(x); })(1);", &no_mangle);
+        assert_eq!(output, "a(1),b(1);");
+
+        let output = minify_stable("(() => {})();", &no_mangle);
+        assert_eq!(output, "");
+
+        let output = minify_stable("var x = (() => {})();", &no_mangle);
+        assert_eq!(output, "var x=void 0;");
+
+        let output = minify_stable("var x = (() => { a(); })();", &no_mangle);
+        assert_eq!(output, "var x=void a();");
+
+        let output = minify_stable("var x = (() => { 1; })();", &no_mangle);
+        assert_eq!(output, "var x=void 0;");
+
+        let output = minify_stable("function f(){return (()=>{a();b();})();}", &no_mangle);
+        assert_eq!(output, "function f(){a(),b()}");
+
+        let output = minify_script_stable("(() => { 'use strict'; a(); })();", &no_mangle);
+        assert_eq!(output, "(()=>{\"use strict\";a()})();");
+
+        let output = minify_stable("(function() { a(this); })();", &no_mangle);
+        assert_eq!(output, "!function(){a(this)}();");
+
+        let output = minify_stable(
+            "(() => { return c--, c--, void c.toString(); })();",
+            &no_mangle,
+        );
+        assert_eq!(output, "c--,c--,c.toString();");
+
+        let output = minify_stable("/* @__PURE__ */ (function() { a(); })();", &no_mangle);
+        assert_eq!(output, "");
     }
 }
