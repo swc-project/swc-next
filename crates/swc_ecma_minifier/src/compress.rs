@@ -444,7 +444,8 @@ impl Candidates {
         );
         let mut collapse = (options.collapse_vars || options.conditionals)
             .then(|| collapse::Builder::new(track_globals));
-        let mut starts = ParameterStarts::new(&order, scope_info.len());
+        let mut starts =
+            ParameterStarts::new(&order, scope_info.len(), &declarations.parameter_ends);
         let root_program = ast.root_program().node_id();
         let is_module = ast.source_type() == SourceType::Module;
         let track_stable = options.conditionals && options.target >= 2020;
@@ -1568,11 +1569,23 @@ impl<'o> ParameterStarts<'o> {
     const UNCOMPUTED: u32 = u32::MAX;
     const NONE: u32 = u32::MAX - 1;
 
-    fn new(order: &'o TreeOrder, scope_count: usize) -> Self {
+    /// `parameter_ends` holds the scopes of the functions that the tree walk
+    /// found, with the ends of their parameters.
+    fn new(order: &'o TreeOrder, scope_count: usize, parameter_ends: &[(ScopeId, u32)]) -> Self {
+        let mut starts = Vec::new();
+        if !parameter_ends.is_empty() {
+            starts.resize(scope_count, Self::UNCOMPUTED);
+            for &(scope, end) in parameter_ends {
+                debug_assert!(end < Self::NONE);
+                if let Some(start) = starts.get_mut(scope.index()) {
+                    *start = end;
+                }
+            }
+        }
         Self {
             order,
             scope_count,
-            starts: Vec::new(),
+            starts,
         }
     }
 
@@ -1596,7 +1609,12 @@ impl<'o> ParameterStarts<'o> {
         }
         let cached = self.starts[index];
         if cached != Self::UNCOMPUTED {
-            return (cached != Self::NONE).then_some(cached);
+            let start = (cached != Self::NONE).then_some(cached);
+            debug_assert_eq!(
+                start,
+                parameters_end(ast, self.order, semantic.scope(scope).node)
+            );
+            return start;
         }
         let start = parameters_end(ast, self.order, semantic.scope(scope).node);
         let encoded = match start {

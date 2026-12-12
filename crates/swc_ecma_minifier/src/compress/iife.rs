@@ -104,13 +104,12 @@ impl Inline {
                 + reduction.moved.uses.len()
                 + reduction.collapse_functions.len(),
         );
-        for &node in &declarations.iife_calls {
-            if let NodeKindData::CallExpression(call) = ast.kind_data(node) {
-                let callee = skip_parentheses(ast, call.callee(ast));
-                candidates.push(callee.node_id());
-                if !call.optional(ast) && inlinable_body(ast, callee).is_some() {
-                    transparent.insert(callee.node_id());
-                }
+        for iife in &declarations.iife_calls {
+            let call = iife.call;
+            let callee = skip_parentheses(ast, call.callee(ast));
+            candidates.push(callee.node_id());
+            if !call.optional(ast) && inlinable_body(ast, callee).is_some() {
+                transparent.insert(callee.node_id());
             }
         }
         candidates.extend_from_slice(&declarations.inline_candidates);
