@@ -9522,15 +9522,14 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     //   AssignmentExpression[?In, ?Yield, ?Await]
     //   Expression[?In, ?Yield, ?Await] `,` AssignmentExpression[?In, ?Yield, ?Await]
     //
-    // INLINE: This is a small and hot function.
-    // Propagate the caller's precedence and TypeScript binding role into expression parsing.
-    // Keep this wrapper inline when the larger Pratt loop below is forced inline.
+    // INLINE: Tiny dispatcher to the outlined expression parser so callers avoid
+    // duplicating the Pratt loop and bloating their stack frames and L1i footprint.
     #[inline(always)]
     fn parse_expr(&mut self, minimum: Precedence, opts: ParseExpressionOpts) -> Option<Expr> {
         self.parse_expr_inner(minimum, opts.allow_type_binding_identifiers)
     }
 
-    #[inline(always)]
+    #[inline(never)]
     fn parse_expr_inner(
         &mut self,
         minimum: Precedence,
@@ -9538,7 +9537,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     ) -> Option<Expr> {
         let (left, left_max_prec) =
             self.parse_expression_head(minimum, allow_type_binding_identifiers)?;
-        self.parse_expr_from_left_with_prec(left, minimum, left_max_prec)
+        self.parse_expr_from_left_with_prec_inline(left, minimum, left_max_prec)
     }
 
     #[inline(always)]
@@ -9591,26 +9590,36 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     // RelationalExpression[In, Yield, Await] :
     //   [+In] RelationalExpression[+In, ?Yield, ?Await] `in` ShiftExpression[?Yield, ?Await]
-    //
-    // Specialize the Pratt loop for the caller's minimum precedence instead of
-    // passing and preserving a runtime minimum across expression-parser calls.
-    //
-    // TODO: this bloats binary size a lot
-    #[inline(always)]
+    #[inline]
     fn parse_expr_from_left(&mut self, left: Expr, minimum: Precedence) -> Option<Expr> {
         let left_max_prec = max_left_precedence(left, &self.ast);
         self.parse_expr_from_left_with_prec(left, minimum, left_max_prec)
     }
 
-    #[inline(always)]
+    #[inline(never)]
     fn parse_expr_from_left_with_prec(
+        &mut self,
+        left: Expr,
+        minimum: Precedence,
+        left_max_prec: Precedence,
+    ) -> Option<Expr> {
+        self.parse_expr_from_left_with_prec_inline(left, minimum, left_max_prec)
+    }
+
+    #[inline(always)]
+    fn parse_expr_from_left_with_prec_inline(
         &mut self,
         mut left: Expr,
         minimum: Precedence,
         mut left_max_prec: Precedence,
     ) -> Option<Expr> {
         let tag = self.current_token.tag();
-        if (tag.precedence() >= Precedence::Call
+        let prec = tag.precedence();
+        if prec < Precedence::Compare {
+            if prec < minimum {
+                return Some(left);
+            }
+        } else if (prec >= Precedence::Call
             || (is_angle_open(tag) || tag == TokenTag::LogicalNot) && self.lang.is_typescript())
             && left_max_prec >= Precedence::Call
         {
@@ -9667,6 +9676,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )
     }
 
+    #[inline(always)]
     fn parse_assignment_expression_in_cover(&mut self) -> Option<Expr> {
         self.parse_expression_in_cover(Precedence::Assignment)
     }
@@ -9710,6 +9720,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
+    #[inline(never)]
     fn parse_infix(&mut self, precedence: Precedence, left: Expr) -> Option<Expr> {
         let token = self.current_token;
         match token.tag() {
@@ -12007,9 +12018,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let mut key = None;
         let key_token = self.current_token;
 
-        // Ordinary `name: value` keys fall through to the single colon-value site
-        // below. `parse_expr` force-inlines the Pratt loop, so a second call site
-        // would duplicate it and hurt instruction-cache locality.
+        // Ordinary `name: value` keys fall through to the single colon-value site below.
         if key_token.tag() == TokenTag::Identifier {
             let name = self.parse_identifier_name()?;
             key = Some(PropertyKey::IdentifierName(name));
@@ -14204,6 +14213,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )
     }
 
+    #[inline(always)]
     fn parse_binary_expression(&mut self, left: Expr, tag: TokenTag) -> Option<Expr> {
         if tag == TokenTag::Exponent {
             self.check_exponentiation_left_operand(left);
@@ -14228,6 +14238,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ))
     }
 
+    #[cold]
+    #[inline(never)]
     fn check_exponentiation_left_operand(&mut self, expression: Expr) {
         // Validate after postfix assertions have been parsed, without changing
         // the operand used to build the recovery AST. Parentheses stop unwrapping.
@@ -14257,6 +14269,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         );
     }
 
+    #[inline(always)]
     fn parse_logical_expression(&mut self, left: Expr, tag: TokenTag) -> Option<Expr> {
         let start = left.span(&self.ast).start;
         let (operator, next_precedence) = match tag {
