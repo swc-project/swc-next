@@ -24,7 +24,8 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Ast, AstUtf8, ExprData, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId, VariableKind,
+    Ast, AstUtf8, ClassElementData, Expr, ExprData, IdentifierReference, NodeId, NodeKind,
+    NodeKindData, ScopeId, Stmt, SymbolId, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{
     Declaration, NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -34,6 +35,7 @@ use super::{Context, Declarations, Declarator, Reduction, reads_follow};
 use crate::{
     compress::{
         annotations::{PURE_ANNOTATIONS, annotated_before, has_annotation},
+        order::TreeOrder,
         parameters_end,
         value::skip_parentheses,
     },
@@ -509,9 +511,12 @@ impl Reduction {
         } else if flags.contains(SymbolFlags::FUNCTION_EXPRESSION) {
             // Bound throughout its own function expression body.
         } else if flags.contains(SymbolFlags::CLASS_EXPRESSION) {
-            if context.order.start(semantic.reference(init_ref).node)
-                < context.order.extent(decl.node).end
-            {
+            if !class_expr_initialized_at(
+                ast,
+                context.order,
+                semantic.scope(decl.scope).node,
+                semantic.reference(init_ref).node,
+            ) {
                 return None;
             }
         } else if flags.intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR) {
@@ -738,6 +743,112 @@ pub(in crate::compress) fn apply_aliases(ast: &mut Ast<'_>, alias_reads: &[Alias
     }
 }
 
+/// Whether a named class expression's inner binding is already initialized
+/// when `init_node` executes. `extends`, decorators, and computed property
+/// keys evaluate before the class binding leaves its TDZ; method bodies,
+/// static blocks, and field initializers execute after initialization (unless
+/// decorators can observe class members early).
+fn class_expr_initialized_at(
+    ast: &Ast<'_>,
+    order: &TreeOrder,
+    class_node: NodeId,
+    init_node: NodeId,
+) -> bool {
+    let NodeKindData::Class(class) = ast.kind_data(class_node) else {
+        return false;
+    };
+    if !class.decorators(ast).is_empty() {
+        return false;
+    }
+    let init_pos = order.start(init_node);
+    if init_pos == 0
+        || !order
+            .extent(class.body(ast).node_id())
+            .contains_start(init_pos)
+    {
+        return false;
+    }
+    let mut in_body = false;
+    for id in class.body(ast).body(ast).iter() {
+        let element = ast.get_node_in_sub_range(id);
+        match ast.class_element_data(element) {
+            ClassElementData::MethodDefinition(method) => {
+                if !method.decorators(ast).is_empty() {
+                    return false;
+                }
+                if !in_body
+                    && order
+                        .extent(method.value(ast).node_id())
+                        .contains_start(init_pos)
+                {
+                    in_body = true;
+                }
+            }
+            ClassElementData::PropertyDefinition(prop) => {
+                if !prop.decorators(ast).is_empty() {
+                    return false;
+                }
+                if !in_body
+                    && let Some(value) = prop.value(ast)
+                    && expr_contains_ident(ast, value, init_node)
+                {
+                    in_body = true;
+                }
+            }
+            ClassElementData::StaticBlock(block) => {
+                if !in_body && order.extent(block.node_id()).contains_start(init_pos) {
+                    in_body = true;
+                }
+            }
+            ClassElementData::TsMethodDefinition(method) => {
+                if !method.decorators(ast).is_empty() {
+                    return false;
+                }
+            }
+            ClassElementData::TsIndexSignature(_) => {}
+        }
+    }
+    in_body
+}
+
+fn expr_contains_ident(ast: &Ast<'_>, expr: Expr, target: NodeId) -> bool {
+    struct Finder<'a, 'b> {
+        ast: &'b Ast<'a>,
+        target: NodeId,
+        found: bool,
+    }
+    impl<'a> Visit<'a> for Finder<'a, '_> {
+        fn ast(&self) -> &Ast<'a> {
+            self.ast
+        }
+
+        fn visit_expr(&mut self, node: Expr) {
+            if !self.found {
+                node.visit_children_with(self);
+            }
+        }
+
+        fn visit_stmt(&mut self, node: Stmt) {
+            if !self.found {
+                node.visit_children_with(self);
+            }
+        }
+
+        fn visit_identifier_reference(&mut self, node: IdentifierReference) {
+            if node.node_id() == self.target {
+                self.found = true;
+            }
+        }
+    }
+    let mut finder = Finder {
+        ast,
+        target,
+        found: false,
+    };
+    expr.visit_with(&mut finder);
+    finder.found
+}
+
 fn collect_shorthand_values(ast: &Ast<'_>) -> IdSet<NodeId> {
     let mut values = IdSet::with_capacity(ast.node_count());
     for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
@@ -932,6 +1043,15 @@ mod tests {
 
         let out = compress("function f(o){var a=o();var b=a;return typeof b===\"undefined\"}");
         assert_eq!(out, "function f(o){return\"u\"<typeof o()}");
+
+        let out = compress("function f(){return class C{m(){let b=C;return[b,b]}}}");
+        assert_eq!(out, "function f(){return class C{m(){return[C,C]}}}");
+
+        let out = compress("function f(){return class C{static{let b=C;use(b,b)}}}");
+        assert_eq!(out, "function f(){return class C{static{use(C,C)}}}");
+
+        let out = compress("function f(){return class C{p=(()=>{let b=C;return[b,b]})()}}");
+        assert_eq!(out, "function f(){return class C{p=[C,C]}}");
     }
 
     #[test]
@@ -975,6 +1095,21 @@ mod tests {
             "function f(fns){for(let i=0;i<2;i++){var a=make(i);const b=a;fns.push(a,()=>b)}}",
         );
         assert!(out.contains("let b=a") && out.contains("=>b"));
+
+        let out = compress(
+            "function make(){let saved;const X=class C{[(()=>{let b=C;saved=()=>b;return\"x\"})()](){}};return saved}",
+        );
+        assert!(out.contains("b=C") && out.contains("=>b"));
+
+        let out = compress(
+            "function make(){let saved;const X=class C{[(()=>{let b=C;saved=()=>b;return\"x\"})()]=1};return saved}",
+        );
+        assert!(out.contains("b=C") && out.contains("=>b"));
+
+        let out = compress(
+            "function make(){let saved;const X=class C extends(()=>{let b=C;saved=()=>b;return Object})(){};return saved}",
+        );
+        assert!(out.contains("b=C") && out.contains("=>b"));
     }
 
     #[test]
