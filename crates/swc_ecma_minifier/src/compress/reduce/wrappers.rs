@@ -20,8 +20,8 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, Expr, ExprData, FormalParameterItemData, FormalParameterPatternData,
-    FormalParameters, Function, NodeId, NodeKindData, StmtData, SymbolId, VisitWith,
+    ArgumentData, Ast, BinaryOperator, Expr, ExprData, Function, NodeId, SymbolId, UnaryOperator,
+    VisitWith,
 };
 use swc_next_ecma_semantic::{
     NameResolution, ReferenceId, Semantic, SymbolFlags, scope::ScopeKind,
@@ -37,9 +37,9 @@ use crate::{
         effects::may_have_side_effects,
         iife,
         inline::{noinline, pure_annotation},
+        parameters::ParamList,
         value::{Value, skip_parentheses},
     },
-    dynamic::DynamicScopes,
     id_set::IdSet,
 };
 
@@ -80,51 +80,39 @@ impl Reduction {
         context: &Context<'_, '_>,
         declarations: &Declarations,
     ) {
-        if declarations.callee_calls.is_empty() {
+        if declarations.callee_calls.is_empty() || declarations.wrapper_functions.is_empty() {
             return;
         }
         let semantic = context.semantic;
         let has_comments = !ast.comments().is_empty();
-        for (name, function) in declarations.iter_functions() {
-            if function.generator(ast) || function.r#async(ast) {
-                continue;
-            }
-            let body = function.body(ast);
-            if !body.directives(ast).is_empty() {
-                continue;
-            }
-            let statements = body.body(ast);
-            let returned_expr = match statements.len() {
-                0 => None,
-                1 => {
-                    let StmtData::ReturnStatement(ret) =
-                        ast.stmt_data(statements.get_node(ast, 0).unwrap())
-                    else {
-                        continue;
-                    };
-                    ret.argument(ast)
+        let has_dynamic = !context.dynamic.is_empty();
+        for &(name, function, param_list, returned_expr) in &declarations.wrapper_functions {
+            let returned_value = match returned_expr {
+                None => None,
+                Some(expr) => {
+                    let value = skip_parentheses(ast, expr);
+                    match ast.expr_data(value) {
+                        ExprData::IdentifierReference(_) => Some(value),
+                        ExprData::BigIntLiteral(_) => continue,
+                        _ if self.may_be_wrapper_expr::<false>(ast, context, value) => Some(value),
+                        _ => continue,
+                    }
                 }
-                _ => continue,
             };
-            let params = function.params(ast);
-            if params.rest(ast).is_some() {
-                continue;
-            }
             let Some(symbol) = semantic.symbol_of(name) else {
                 continue;
             };
-            if self.removed_symbols.contains(symbol) {
-                continue;
-            }
-            let uses = semantic.uses(symbol);
-            if uses.len() < 2 {
+            if self.removed_symbols.contains(symbol)
+                || context.not_read_only.contains(symbol)
+                || self.live_use_count(semantic, symbol) < 2
+            {
                 continue;
             }
             let flags = semantic.symbol(symbol).flags;
             if !flags.contains(SymbolFlags::FUNCTION)
                 || flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
                 || !context.in_function.contains(symbol)
-                || context.dynamic.contains(semantic, symbol)
+                || (has_dynamic && context.dynamic.contains(semantic, symbol))
             {
                 continue;
             }
@@ -141,7 +129,7 @@ impl Reduction {
                 continue;
             }
             // Without dynamic lookup, no scope is visible to it.
-            let check_dynamic = if context.dynamic.is_empty() {
+            let check_dynamic = if !has_dynamic {
                 None
             } else {
                 match semantic.scope_of(function.node_id()) {
@@ -157,31 +145,30 @@ impl Reduction {
             if has_comments && noinline(ast, ast.span(function.node_id())) {
                 continue;
             }
-            if context.not_read_only.contains(symbol)
-                || uses
+            if let Some(dynamic) = check_dynamic
+                && param_list
+                    .items_slice(&declarations.param_symbols)
                     .iter()
-                    .filter(|&&id| !self.is_removed(id))
-                    .nth(1)
-                    .is_none()
+                    .any(|&raw| dynamic.contains(semantic, SymbolId::from_usize(raw as usize)))
             {
                 continue;
             }
-            if !simple_params(ast, semantic, check_dynamic, params) {
-                continue;
-            }
-            let kind = match returned_expr {
+            let kind = match returned_value {
                 None => WrapperKind::Empty,
-                Some(expr) => {
-                    let value = skip_parentheses(ast, expr);
-                    let kind = classify_wrapper_value(ast, semantic, params, value);
-                    if matches!(
-                        kind,
-                        WrapperKind::Expr(expr)
-                            if matches!(
-                                self.eval::<true, false, true>(ast, context, declarations, expr),
-                                Eval::Never | Eval::Constant(Value::BigInt)
-                            )
-                    ) {
+                Some(value) => {
+                    let kind = classify_wrapper_value(
+                        ast,
+                        semantic,
+                        param_list,
+                        &declarations.param_symbols,
+                        value,
+                    );
+                    if let WrapperKind::Expr(expr) = kind
+                        && matches!(
+                            self.eval::<true, false, true>(ast, context, declarations, expr),
+                            Eval::Never | Eval::Constant(Value::BigInt)
+                        )
+                    {
                         continue;
                     }
                     if iife::uses_function_context(ast, function) {
@@ -285,18 +272,15 @@ impl Reduction {
                 let mut all_ok = true;
                 for &use_id in &uses {
                     let use_node = semantic.reference(use_id).node;
-                    let Some(&call_node) = self.wrapper_callee_calls.get(&use_node) else {
+                    let Some(&call) = self.wrapper_callee_calls.get(&use_node) else {
                         all_ok = false;
                         break;
                     };
+                    let call_node = call.node_id();
                     if context.dropped_calls.contains(call_node) {
                         all_ok = false;
                         break;
                     }
-                    let NodeKindData::CallExpression(call) = ast.kind_data(call_node) else {
-                        all_ok = false;
-                        break;
-                    };
                     if call.optional(ast)
                         || has_comments && pure_annotation(ast, ast.span(call_node))
                     {
@@ -497,64 +481,134 @@ impl Reduction {
         self.wrapper_candidates = remaining;
         any_changed
     }
-}
-
-/// Whether every parameter in `params` is a simple non-dynamic identifier
-/// without a default initializer or rest parameter.
-fn simple_params(
-    ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
-    dynamic: Option<&DynamicScopes>,
-    params: FormalParameters,
-) -> bool {
-    if params.rest(ast).is_some() {
-        return false;
-    }
-    params.items(ast).iter().all(|id| {
-        let FormalParameterItemData::FormalParameter(parameter) =
-            ast.formal_parameter_item_data(ast.get_node_in_sub_range(id))
-        else {
-            return false;
-        };
-        if parameter.initializer(ast).is_some() {
-            return false;
+    /// Cheap pre-filter for whether a non-parameter returned expression can
+    /// evaluate to a constant or pending value in `inline_wrappers`.
+    ///
+    /// Inside `CallExpression` arguments (`IN_CALL = true`), `eval` delegates
+    /// to `call_may_become_constant` / `may_become_constant_init`, where
+    /// omitted parameters of moved functions may later be inlined into
+    /// `self.inlined_set` by `parameters::trailing_parameters`.
+    fn may_be_wrapper_expr<const IN_CALL: bool>(
+        &self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        expr: Expr,
+    ) -> bool {
+        let options = context.options;
+        match ast.expr_data(expr) {
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                self.may_be_wrapper_expr::<IN_CALL>(ast, context, parenthesized.expression(ast))
+            }
+            ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_) => true,
+            ExprData::IdentifierReference(_) => {
+                let node = expr.node_id();
+                self.inlined_set.contains(node)
+                    || context.globals_set.contains(node)
+                    || self.may_inline_identifier::<false, true>(context, node)
+                    || (IN_CALL
+                        && context.semantic.reference_of(node).is_some_and(|id| {
+                            matches!(
+                                context.semantic.reference(id).resolution(),
+                                NameResolution::Resolved(symbol)
+                                    if context
+                                        .semantic
+                                        .symbol(symbol)
+                                        .flags
+                                        .contains(SymbolFlags::PARAMETER)
+                            )
+                        }))
+            }
+            ExprData::MemberExpression(_) => context.globals_set.contains(expr.node_id()),
+            ExprData::UnaryExpression(unary) => {
+                unary.operator(ast) != UnaryOperator::Delete
+                    && self.may_be_wrapper_expr::<IN_CALL>(ast, context, unary.argument(ast))
+            }
+            ExprData::BinaryExpression(binary) => {
+                !matches!(
+                    binary.operator(ast),
+                    BinaryOperator::In | BinaryOperator::Instanceof
+                ) && self.may_be_wrapper_expr::<IN_CALL>(ast, context, binary.left(ast))
+                    && self.may_be_wrapper_expr::<IN_CALL>(ast, context, binary.right(ast))
+            }
+            ExprData::LogicalExpression(logical) => {
+                options.dead_code
+                    && self.may_be_wrapper_expr::<IN_CALL>(ast, context, logical.left(ast))
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                options.dead_code
+                    && self.may_be_wrapper_expr::<IN_CALL>(ast, context, conditional.test(ast))
+            }
+            ExprData::CallExpression(call) => {
+                context.dropped_calls.contains(expr.node_id())
+                    || options.inline
+                        && !call.optional(ast)
+                        && matches!(
+                            ast.expr_data(skip_parentheses(ast, call.callee(ast))),
+                            ExprData::IdentifierReference(_)
+                                | ExprData::Function(_)
+                                | ExprData::ArrowFunctionExpression(_)
+                        )
+                        && call.arguments(ast).iter().all(|id| {
+                            let ArgumentData::Expr(arg) =
+                                ast.argument_data(ast.get_node_in_sub_range(id))
+                            else {
+                                return false;
+                            };
+                            self.may_be_wrapper_expr::<true>(ast, context, arg)
+                        })
+            }
+            ExprData::ChainExpression(_) => context.dropped_calls.contains(expr.node_id()),
+            ExprData::TemplateLiteral(template) => {
+                template.expressions(ast).is_empty()
+                    || options.evaluate
+                        && template.expressions(ast).iter().all(|id| {
+                            self.may_be_wrapper_expr::<IN_CALL>(
+                                ast,
+                                context,
+                                ast.get_node_in_sub_range(id),
+                            )
+                        })
+            }
+            ExprData::SequenceExpression(sequence) => {
+                options.side_effects
+                    && sequence
+                        .expressions(ast)
+                        .iter()
+                        .next_back()
+                        .is_some_and(|id| {
+                            self.may_be_wrapper_expr::<IN_CALL>(
+                                ast,
+                                context,
+                                ast.get_node_in_sub_range(id),
+                            )
+                        })
+            }
+            _ => false,
         }
-        let FormalParameterPatternData::BindingIdentifier(binding) =
-            ast.formal_parameter_pattern_data(parameter.pattern(ast))
-        else {
-            return false;
-        };
-        semantic.symbol_of(binding.node_id()).is_some_and(|symbol| {
-            !dynamic.is_some_and(|dynamic| dynamic.contains(semantic, symbol))
-        })
-    })
+    }
 }
 
-/// Classifies a single-return function's returned expression as a parameter
-/// forward (`WrapperKind::Param`) or an expression that may fold to a constant
-/// (`WrapperKind::Expr`).
+/// Classifies a single-return function's returned expression using its cached
+/// `ParamList` without walking parameter AST nodes.
 fn classify_wrapper_value(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
-    params: FormalParameters,
+    list: ParamList,
+    symbols: &[u32],
     value: Expr,
 ) -> WrapperKind {
     if matches!(ast.expr_data(value), ExprData::IdentifierReference(_))
         && let Some(ref_id) = semantic.reference_of(value.node_id())
         && let NameResolution::Resolved(symbol) = semantic.reference(ref_id).resolution()
+        && let Some(index) = list.position_of(symbols, symbol)
     {
         let mut decls = semantic.declarations(symbol);
-        if let (Some(decl), None) = (decls.next(), decls.next()) {
-            for (index, id) in params.items(ast).iter().enumerate() {
-                if let FormalParameterItemData::FormalParameter(parameter) =
-                    ast.formal_parameter_item_data(ast.get_node_in_sub_range(id))
-                    && let FormalParameterPatternData::BindingIdentifier(binding) =
-                        ast.formal_parameter_pattern_data(parameter.pattern(ast))
-                    && binding.node_id() == decl.node
-                {
-                    return WrapperKind::Param(index);
-                }
-            }
+        if decls.next().is_some() && decls.next().is_none() {
+            return WrapperKind::Param(index);
         }
     }
     WrapperKind::Expr(value)

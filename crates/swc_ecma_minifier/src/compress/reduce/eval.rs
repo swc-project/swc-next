@@ -364,7 +364,10 @@ impl Reduction {
     }
 
     #[inline]
-    fn may_inline_identifier<const ALLOW_IIFE_PARAMS: bool, const INCLUDE_DORMANT: bool>(
+    pub(super) fn may_inline_identifier<
+        const ALLOW_IIFE_PARAMS: bool,
+        const INCLUDE_DORMANT: bool,
+    >(
         &self,
         context: &Context<'_, '_>,
         node: NodeId,

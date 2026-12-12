@@ -32,8 +32,8 @@ use std::cell::RefCell;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use swc_next_ecma_ast::{
-    Ast, AstWtf8, BinaryOperator, ExportSpecifier, Expr, IdentifierReference, JsxIdentifier,
-    NodeId, NodeKindData, ScopeId, SymbolId, VariableKind, Visit, VisitWith,
+    Ast, AstWtf8, BinaryOperator, CallExpression, ExportSpecifier, Expr, IdentifierReference,
+    JsxIdentifier, NodeId, NodeKindData, ScopeId, SymbolId, VariableKind, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKind};
 
@@ -94,9 +94,9 @@ pub(super) struct Reduction {
     pub(super) wrapper_calls: FxHashMap<NodeId, WrapperBody>,
     /// Candidate trivial local wrapper functions collected before reduction.
     wrapper_candidates: Vec<WrapperCandidate>,
-    /// Lazily populated map from callee reference node to its `CallExpression`
-    /// node, restricted to wrapper candidates' callee uses.
-    wrapper_callee_calls: FxHashMap<NodeId, NodeId>,
+    /// Lazily populated map from callee reference node to its `CallExpression`,
+    /// restricted to wrapper candidates' callee uses.
+    wrapper_callee_calls: FxHashMap<NodeId, CallExpression>,
     /// Whether `wrapper_callee_calls` has been populated for the surviving
     /// wrapper candidates.
     wrapper_callee_calls_built: bool,
@@ -430,9 +430,11 @@ impl Reduction {
                     ast,
                     Some(parameters::Calls {
                         iife: &declarations.iife_calls,
+                        moved_declared: &[],
                         symbols: &declarations.param_symbols,
                         moved: &[],
                         moved_symbols: &[],
+                        iife_only: true,
                     }),
                     context,
                     &|symbol| reduction.is_used(context.semantic, symbol),
@@ -488,10 +490,11 @@ impl Reduction {
             let mut trimmed_args = FxHashMap::default();
             let mut dropped_args = Vec::new();
             reduction.parameters = match std::mem::replace(&mut prelim_iife, PrelimIife::None) {
-                PrelimIife::Empty if moved_calls.calls.is_empty() => FxHashMap::default(),
+                PrelimIife::Empty if moved_calls.is_empty() => FxHashMap::default(),
                 PrelimIife::Empty => reduction.apply_prelim_iife(
                     ast,
                     context,
+                    declarations,
                     None,
                     &moved_calls,
                     &mut trimmed_args,
@@ -501,6 +504,7 @@ impl Reduction {
                 PrelimIife::NonEmpty(boxed) => reduction.apply_prelim_iife(
                     ast,
                     context,
+                    declarations,
                     Some(*boxed),
                     &moved_calls,
                     &mut trimmed_args,
@@ -524,6 +528,7 @@ impl Reduction {
                     reduction.trim_moved_calls(
                         ast,
                         context,
+                        declarations,
                         &moved_calls,
                         &mut trimmed_args,
                         &mut dropped_args,
@@ -551,6 +556,7 @@ impl Reduction {
             }
             let removed = reduction.removed_count;
             reduction.reduce(ast, context, declarations);
+            let moved_before = reduction.moved.uses.len();
             let moved_applied = options.reduce_funcs
                 && (reduction.removed_count != removed || new_removed)
                 && reduction.decide_moves(ast, context, &mut move_state);
@@ -587,7 +593,9 @@ impl Reduction {
                 }
                 break;
             }
-            moved_calls = reduction.collect_moved_calls(ast, context, declarations);
+            if reduction.moved.uses.len() != moved_before {
+                moved_calls = reduction.collect_moved_calls(ast, context, declarations);
+            }
         }
         let semantic = context.semantic;
         for symbol in reduction.removed_symbols.iter() {
@@ -749,8 +757,22 @@ impl Reduction {
         }
     }
 
+    #[inline]
+    pub(super) fn has_removed(&self) -> bool {
+        self.removed_count > 0
+    }
+
     pub(super) fn is_removed(&self, id: ReferenceId) -> bool {
         self.removed_references.contains(id)
+    }
+
+    /// The number of uses of `symbol` outside removed code.
+    #[inline]
+    pub(super) fn live_use_count(&self, semantic: &Semantic<'_>, symbol: SymbolId) -> usize {
+        match self.live_uses.get(symbol.index()) {
+            Some(&live) => live as usize,
+            None => semantic.uses(symbol).len(),
+        }
     }
 
     /// Whether `symbol` has uses outside removed code.
