@@ -8,6 +8,18 @@ name                 = "swc_next_formatter_host"
 repository.workspace = true
 version              = "0.10.1"
 
+[features]
+default = ["wasm"]
+wasm    = ["dep:scoped-tls-hkt", "dep:serde_json", "dep:wasmtime"]
+
 [dependencies]
 swc_next_allocator      = { workspace = true }
 swc_next_formatter_core = { workspace = true }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+scoped-tls-hkt = { workspace = true, optional = true }
+serde_json     = { workspace = true, optional = true }
+wasmtime       = { workspace = true, optional = true }
+
+[target.'cfg(not(target_family = "wasm"))'.dev-dependencies]
+wat = { workspace = true }
