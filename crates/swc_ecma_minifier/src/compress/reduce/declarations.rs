@@ -212,6 +212,9 @@ pub(in crate::compress) struct Declarations {
     /// `enter_var_declaration_stmt`, collected during `Declarations::scan` so
     /// `typeofs` does not scan every binding of enclosing function scopes.
     pub(in crate::compress) typeof_vars: Vec<(SymbolId, NodeId)>,
+    /// `FormalParameters` nodes that have decorators, default initializers,
+    /// destructuring patterns, or TS parameter properties.
+    pub(in crate::compress) complex_params: IdSet<NodeId>,
     /// Scopes of `catch` clauses that declare a parameter binding.
     pub(in crate::compress) catch_scopes: Vec<ScopeId>,
 }

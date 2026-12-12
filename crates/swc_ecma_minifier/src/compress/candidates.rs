@@ -329,6 +329,14 @@ pub(super) struct Candidates {
     /// Reads of the global constructors in `builtins::constructor_index` that
     /// no binding, assignment, `eval`, or `with` statement can change.
     pub(super) constructors: IdSet<NodeId>,
+    /// `FormalParameters` nodes that have decorators, default initializers,
+    /// destructuring patterns, or TS parameter properties. Nodes with index
+    /// `< scanned_nodes` absent from this set consist solely of plain
+    /// `BindingIdentifier` parameters and need no parameter walk.
+    pub(super) complex_params: IdSet<NodeId>,
+    /// Number of AST nodes present when `Declarations::scan` ran, or `0` if
+    /// the scan did not run.
+    pub(super) scanned_nodes: usize,
     /// Reads of the global `Math` object that no binding, assignment, property
     /// mutation, `eval`, or `with` statement can change.
     pub(super) math_reads: IdSet<NodeId>,
@@ -492,6 +500,8 @@ impl Candidates {
         } else {
             Default::default()
         };
+        candidates.complex_params = std::mem::take(&mut declarations.complex_params);
+        candidates.scanned_nodes = if positions { ast.node_count() } else { 0 };
         let scope_info = ScopeInfo::build(
             ast,
             &semantic,

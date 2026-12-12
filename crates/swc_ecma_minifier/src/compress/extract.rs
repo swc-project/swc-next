@@ -12,8 +12,8 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, BindingPatternData, Class, Decl, DeclData, GetSpan, NodeId, NodeKind, Stmt, StmtData,
-    SubRange, VariableDeclaration, VariableDeclarator, VariableKind,
+    Ast, Class, GetSpan, NodeId, NodeKind, NodeKindData, Stmt, SubRange, VariableDeclaration,
+    VariableDeclarator, VariableKind,
 };
 
 use super::{Compressor, effects, primitive_initializer, statements, value::Value};
@@ -37,26 +37,37 @@ impl Compressor {
     }
 
     pub(super) fn removable(&self, ast: &Ast<'_>, declarator: VariableDeclarator) -> bool {
-        let BindingPatternData::BindingIdentifier(binding) =
-            ast.binding_pattern_data(declarator.id(ast))
+        let NodeKindData::BindingIdentifier(binding) = ast.kind_data(declarator.id(ast).node_id())
         else {
             return false;
         };
         let binding = binding.node_id();
-        self.candidates.constant_bindings.contains(binding)
-            || self.candidates.moved.declarators.contains(binding)
-            || self.candidates.unused.contains(binding)
-                && declarator.init(ast).is_none_or(|expr| {
-                    // The analysis treats the reads that are replaced with
-                    // constants as constants too, and drops the reads of
-                    // local bindings that cannot throw; see
-                    // `Reduction::container`.
-                    let pure = |node: NodeId| {
-                        self.candidates.replaced.contains(node)
-                            || self.candidates.pure_reads.contains(node)
-                    };
-                    !effects::may_have_side_effects_with(ast, expr, &pure)
-                })
+        if self.candidates.constant_bindings.contains(binding) {
+            return true;
+        }
+        if !self.candidates.unused.contains(binding) {
+            return false;
+        }
+        self.unused_declarator_is_removable(ast, declarator)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn unused_declarator_is_removable(
+        &self,
+        ast: &Ast<'_>,
+        declarator: VariableDeclarator,
+    ) -> bool {
+        declarator.init(ast).is_none_or(|expr| {
+            // The analysis treats the reads that are replaced with
+            // constants as constants too, and drops the reads of
+            // local bindings that cannot throw; see
+            // `Reduction::container`.
+            let pure = |node: NodeId| {
+                self.candidates.replaced.contains(node) || self.candidates.pure_reads.contains(node)
+            };
+            !effects::may_have_side_effects_with(ast, expr, &pure)
+        })
     }
 
     /// Whether `declarator` binds an unused name with an initializer that
@@ -65,9 +76,13 @@ impl Compressor {
     /// `keep_class_names` keeps the name, as the class in
     /// `let A = class { static { f(this.name) } }`.
     pub(super) fn extractable(&self, ast: &Ast<'_>, declarator: VariableDeclarator) -> bool {
-        matches!(ast.binding_pattern_data(declarator.id(ast)),
-            BindingPatternData::BindingIdentifier(binding)
-                if self.candidates.unused.contains(binding.node_id()))
+        let NodeKindData::BindingIdentifier(binding) = ast.kind_data(declarator.id(ast).node_id())
+        else {
+            return false;
+        };
+        let binding = binding.node_id();
+        self.candidates.unused.contains(binding)
+            && !self.candidates.constant_bindings.contains(binding)
             && declarator.init(ast).is_some_and(|init| {
                 !crate::mangle::takes_name(
                     ast,
@@ -76,7 +91,7 @@ impl Compressor {
                     self.options.keep_class_names,
                 )
             })
-            && !self.removable(ast, declarator)
+            && !self.unused_declarator_is_removable(ast, declarator)
     }
 
     /// Records the declarators of a declaration statement that
@@ -105,8 +120,8 @@ impl Compressor {
         if !declarators.iter().any(|id| {
             let declarator = ast.get_node_in_sub_range(id);
             matches!(
-                ast.binding_pattern_data(declarator.id(ast)),
-                BindingPatternData::BindingIdentifier(binding)
+                ast.kind_data(declarator.id(ast).node_id()),
+                NodeKindData::BindingIdentifier(binding)
                     if self.candidates.unused.contains(binding.node_id())
             ) && declarator.init(ast).is_some()
         }) {
@@ -162,13 +177,9 @@ impl Compressor {
         if self.trailing.is_empty()
             || !list.iter().any(|id| {
                 let statement = ast.get_node_in_sub_range(id);
-                if ast.node_kind(statement.node_id()) != NodeKind::VariableDeclaration {
-                    return false;
-                }
-                let StmtData::Declaration(declaration) = ast.stmt_data(statement) else {
-                    return false;
-                };
-                let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
+                let NodeKindData::VariableDeclaration(declaration) =
+                    ast.kind_data(statement.node_id())
+                else {
                     return false;
                 };
                 declaration.declarators(ast).iter().any(|declarator_id| {
@@ -186,8 +197,8 @@ impl Compressor {
         let mut result = Vec::with_capacity(statements.len());
         let mut changed = false;
         for statement in statements {
-            if let StmtData::Declaration(declaration) = ast.stmt_data(statement)
-                && let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration)
+            if let NodeKindData::VariableDeclaration(declaration) =
+                ast.kind_data(statement.node_id())
                 && let Some(split) = self.split_declaration(ast, statement, declaration)
             {
                 changed = true;
@@ -289,24 +300,21 @@ impl Compressor {
     /// effects of their initializers, after the initializers are compressed.
     /// Returns the expression statement or empty statement that replaces a
     /// declaration without kept declarators.
-    pub(super) fn extract_unused(
+    #[cold]
+    #[inline(never)]
+    pub(super) fn extract_unused_var(
         &mut self,
         ast: &mut Ast<'_>,
         node: Stmt,
-        declaration: Decl,
+        declaration: VariableDeclaration,
     ) -> Option<Stmt> {
-        let declaration = match ast.decl_data(declaration) {
-            DeclData::VariableDeclaration(declaration) => declaration,
-            DeclData::Class(class) => return self.extract_class(ast, node, class),
-            _ => return None,
-        };
         if self.extracted_len == 0 && self.trailing.is_empty() {
             return None;
         }
         let range = declaration.declarators(ast);
         if !range.iter().any(|id| {
             let id = ast.get_node_in_sub_range(id).node_id();
-            self.extracted.contains(id)
+            (self.extracted_len != 0 && self.extracted.contains(id))
                 || (!self.trailing.is_empty() && self.trailing.contains(&id))
         }) {
             return None;
@@ -319,7 +327,7 @@ impl Compressor {
         let mut effects = Vec::new();
         let mut kept = Vec::with_capacity(declarators.len());
         for declarator in declarators {
-            if self.remove_extracted(declarator.node_id()) {
+            if self.extracted_len != 0 && self.remove_extracted(declarator.node_id()) {
                 let init = declarator.init(ast).unwrap();
                 let init = if self.options.side_effects {
                     self.drop_value(ast, init)
@@ -338,11 +346,8 @@ impl Compressor {
                 } else if is_let
                     && self.options.side_effects
                     && !self.trailing.contains(&declarator.node_id())
-                    && matches!(
-                        ast.binding_pattern_data(declarator.id(ast)),
-                        BindingPatternData::BindingIdentifier(_)
-                    )
-                    && Value::of(ast, init) == Some(Value::Undefined)
+                    && ast.node_kind(declarator.id(ast).node_id()) == NodeKind::BindingIdentifier
+                    && Value::is_undefined(ast, init)
                 {
                     declarator.set_init(ast, None);
                 }
@@ -413,13 +418,93 @@ impl Compressor {
         declaration: VariableDeclaration,
     ) -> Option<Stmt> {
         let kind = declaration.kind(ast);
-        if kind == VariableKind::Var
+        let original = declaration.declarators(ast);
+        let is_var = kind == VariableKind::Var;
+        if original.len() == 1
+            && matches!(
+                kind,
+                VariableKind::Var | VariableKind::Let | VariableKind::Const
+            )
+        {
+            let declarator = ast.get_node_in_sub_range(original.first().unwrap());
+            let binding_id = match ast.kind_data(declarator.id(ast).node_id()) {
+                NodeKindData::BindingIdentifier(binding) => Some(binding.node_id()),
+                _ => None,
+            };
+            let (is_removable, is_extractable) = if let Some(binding) = binding_id {
+                if self.candidates.constant_bindings.contains(binding) {
+                    (true, false)
+                } else if self.candidates.unused.contains(binding) {
+                    if self.unused_declarator_is_removable(ast, declarator) {
+                        (true, false)
+                    } else {
+                        let extractable = declarator.init(ast).is_some_and(|init| {
+                            !crate::mangle::takes_name(
+                                ast,
+                                init,
+                                self.options.keep_fn_names,
+                                self.options.keep_class_names,
+                            )
+                        });
+                        (false, extractable)
+                    }
+                } else {
+                    (false, false)
+                }
+            } else {
+                (false, false)
+            };
+            if is_var
+                && !is_removable
+                && !is_extractable
+                && !declaration.declare(ast)
+                && let Some(Some(scope)) = self.var_scopes.last_mut()
+                && scope.target.is_none()
+                && !scope.found
+                && scope.lexical.is_none()
+            {
+                scope.target = Some(declaration);
+                scope.found = true;
+            }
+            if is_var
+                && self.options.typeofs
+                && !self.candidates.typeofs.is_empty()
+                && let Some(binding) = binding_id
+                && self.candidates.typeofs.tracks_binding(binding)
+                && primitive_initializer(ast, declarator)
+            {
+                self.primitive_bindings.insert(binding);
+            }
+            if is_removable {
+                // Keep a barrier against turning a following string into a directive.
+                let span = node.span(ast);
+                return Some(Stmt::EmptyStatement(ast.empty_statement(span)));
+            }
+            if is_extractable {
+                self.insert_extracted(declarator.node_id());
+            }
+            return None;
+        }
+        self.enter_var_declaration_stmt_multi(ast, node, declaration, kind, original)
+    }
+
+    #[inline(never)]
+    fn enter_var_declaration_stmt_multi(
+        &mut self,
+        ast: &mut Ast<'_>,
+        node: Stmt,
+        declaration: VariableDeclaration,
+        kind: VariableKind,
+        original: SubRange<VariableDeclarator>,
+    ) -> Option<Stmt> {
+        let is_var = kind == VariableKind::Var;
+        if is_var
             && !declaration.declare(ast)
             && let Some(Some(scope)) = self.var_scopes.last()
             && scope.target.is_none()
             && !scope.found
             && scope.lexical.is_none()
-            && !declaration.declarators(ast).iter().all(|id| {
+            && !original.iter().all(|id| {
                 let declarator = ast.get_node_in_sub_range(id);
                 self.removable(ast, declarator) || self.extractable(ast, declarator)
             })
@@ -437,42 +522,17 @@ impl Compressor {
         // Initializers are inspected before their children are rewritten.
         // Loop headers are not statements: their implicit writes must not be
         // treated as an undefined initializer.
-        let original = declaration.declarators(ast);
-        if kind == VariableKind::Var && self.options.typeofs && !self.candidates.typeofs.is_empty()
-        {
+        if is_var && self.options.typeofs && !self.candidates.typeofs.is_empty() {
             for id in original.iter() {
                 let declarator = ast.get_node_in_sub_range(id);
-                if let BindingPatternData::BindingIdentifier(binding) =
-                    ast.binding_pattern_data(declarator.id(ast))
+                if let NodeKindData::BindingIdentifier(binding) =
+                    ast.kind_data(declarator.id(ast).node_id())
                     && self.candidates.typeofs.tracks_binding(binding.node_id())
                     && primitive_initializer(ast, declarator)
                 {
                     self.primitive_bindings.insert(binding.node_id());
                 }
             }
-        }
-        if original.len() == 1 {
-            let declarator = ast.get_node_in_sub_range(original.first().unwrap());
-            if self.removable(ast, declarator) {
-                // Keep a barrier against turning a following string into a directive.
-                let span = node.span(ast);
-                return Some(Stmt::EmptyStatement(ast.empty_statement(span)));
-            }
-            if let BindingPatternData::BindingIdentifier(binding) =
-                ast.binding_pattern_data(declarator.id(ast))
-                && self.candidates.unused.contains(binding.node_id())
-                && declarator.init(ast).is_some_and(|init| {
-                    !crate::mangle::takes_name(
-                        ast,
-                        init,
-                        self.options.keep_fn_names,
-                        self.options.keep_class_names,
-                    )
-                })
-            {
-                self.insert_extracted(declarator.node_id());
-            }
-            return None;
         }
         self.mark_extracted(ast, kind, original);
         if !original
@@ -501,7 +561,10 @@ impl Compressor {
     #[inline]
     pub(super) fn finish_extracted_stmt(&self, ast: &mut Ast<'_>, replacement: Stmt) -> Stmt {
         if (self.options.side_effects || self.options.negate_iife)
-            && matches!(ast.stmt_data(replacement), StmtData::ExpressionStatement(_))
+            && matches!(
+                ast.kind_data(replacement.node_id()),
+                NodeKindData::ExpressionStatement(_)
+            )
             && let Some(dropped) = self.drop_statement_values(ast, replacement)
         {
             return dropped;
