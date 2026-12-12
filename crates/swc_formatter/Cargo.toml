@@ -49,6 +49,11 @@ required-features = ["bridge"]
 crate-type = ["cdylib"]
 name       = "swc_markdown_plugin"
 
+[[example]]
+name              = "wasm_format"
+required-features = ["wasm"]
+test              = true
+
 [[test]]
 name              = "fixtures"
 required-features = ["serde"]

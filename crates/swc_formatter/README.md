@@ -64,6 +64,38 @@ printf '#  Title\n' | cargo run -p swc_next_formatter --example format -- --pars
 The exit status is `0` on success, `1` when `--check` finds a change, and `2`
 for errors.
 
+## Wasm plugins
+
+The default `wasm` feature exposes the [Rust plugin host](../swc_formatter_host/src/wasm.rs)
+on native targets. The [wasm_format example](examples/wasm_format.rs) reads stdin
+and routes the virtual file name and Markdown fences to trusted local modules.
+Use `--plugin PATH` for automatic discovery or `--plugin LANG=PATH` to bind
+one extension or fence language. Later registrations replace earlier ones
+for the same key. If a child plugin fails, Markdown keeps the code block's
+contents and continues formatting. Errors from the top-level plugin still
+fail the command.
+
+Build the JS/TS and Markdown plugins with the [Rust SDK](../swc_formatter_plugin).
+Both produce layout documents for the host printer.
+
+```sh
+cargo build -p swc_next_formatter --locked --example swc_js_plugin --example swc_markdown_plugin \
+  --target wasm32-unknown-unknown --profile wasm-release --no-default-features --features bridge
+plugins=target/wasm32-unknown-unknown/wasm-release/examples
+printf 'const answer:number=42\n' | cargo run -p swc_next_formatter --locked \
+  --example wasm_format -- input.ts --plugin "$plugins/swc_js_plugin.wasm"
+```
+
+With the schema 4 `plugin.wasm` from `@dprint/json` saved as `json.wasm`,
+the Markdown plugin can delegate TS and JSON fences to different plugins.
+Omit the Markdown plugin to use the native Markdown producer.
+
+```sh
+printf '~~~ts\nconst answer:number=42\n~~~\n\n~~~json\n{"answer":42}\n~~~\n' | \
+  cargo run -p swc_next_formatter --locked --example wasm_format -- input.md --width 40 \
+  --plugin "$plugins/swc_markdown_plugin.wasm" --plugin "$plugins/swc_js_plugin.wasm" --plugin json.wasm
+```
+
 ## Checking directive targets
 
 Compare a file with a candidate output, or omit the candidate to check the
