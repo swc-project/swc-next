@@ -17,13 +17,15 @@
 //! ```
 
 use swc_next_ecma_ast::{
-    Ast, Expr, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId, VariableDeclarator,
-    VariableKind,
+    Ast, Expr, ExprData, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId,
+    VariableDeclarator, VariableKind,
 };
 use swc_next_ecma_semantic::{Declaration, NameResolution, ReferenceId, Semantic, SymbolFlags};
 
 use super::{
-    Constant, Context, Declarations, Declarator, Reduction, cost, eval::Eval, unused::Container,
+    Constant, Context, Declarations, Declarator, Reduction, cost,
+    eval::Eval,
+    unused::{Container, UnusedState},
 };
 use crate::{
     compress::{
@@ -97,7 +99,7 @@ impl Reduction {
                 declarator,
             );
         }
-        self.finish_inline_candidates(context);
+        self.finish_inline_candidates(ast, context, declarations);
     }
 
     pub(super) fn try_push_inline_candidate(
@@ -137,23 +139,38 @@ impl Reduction {
             }
             _ => (false, None),
         };
-        if dominates && self.may_become_constant_init(ast, context, declarations, init) {
-            let candidate = InlineCandidate {
-                holder: var_holder,
-                declarator: declarator.node,
-                extent: declarator.extent,
-                symbol,
-                binding: declaration.node,
-                scope: declaration.scope,
-                init,
-            };
-            if context.not_read_only.contains(symbol) {
-                let dormant = self.dormant_written.get_or_insert_default();
-                dormant.symbols.insert(symbol);
-                dormant.candidates.push(candidate);
-            } else {
-                self.inline_candidate_symbols.insert(symbol);
-                self.inline_candidates.push(candidate);
+        if dominates {
+            if self.may_become_constant_init(ast, context, declarations, init) {
+                let candidate = InlineCandidate {
+                    holder: var_holder,
+                    declarator: declarator.node,
+                    extent: declarator.extent,
+                    symbol,
+                    binding: declaration.node,
+                    scope: declaration.scope,
+                    init,
+                };
+                if context.not_read_only.contains(symbol) {
+                    let dormant = self.dormant_written.get_or_insert_default();
+                    dormant.symbols.insert(symbol);
+                    dormant.candidates.push(candidate);
+                } else {
+                    self.inline_candidate_symbols.insert(symbol);
+                    self.inline_candidates.push(candidate);
+                }
+            } else if let ExprData::ObjectExpression(object) =
+                ast.expr_data(skip_parentheses(ast, init))
+            {
+                self.try_push_record_candidate(
+                    ast,
+                    context,
+                    declarations,
+                    var_holder,
+                    symbol,
+                    declaration,
+                    declarator,
+                    object,
+                );
             }
         }
     }
@@ -250,7 +267,15 @@ impl Reduction {
         }
     }
 
-    pub(super) fn finish_inline_candidates(&mut self, context: &Context<'_, '_>) {
+    pub(super) fn finish_inline_candidates(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
+        if !self.record_candidates.is_empty() {
+            self.finish_record_candidates(ast, context, declarations);
+        }
         // An initializer can read a binding inlined before it.
         self.inline_candidates
             .sort_unstable_by_key(|candidate| candidate.extent.start);
@@ -333,8 +358,35 @@ impl Reduction {
     }
 
     /// Inlines bindings that hold a constant for every read outside removed
-    /// code. Returns whether a binding was inlined.
+    /// code, and propagates properties from non-escaping constant records.
+    /// Returns whether anything was inlined.
     pub(super) fn inline(
+        &mut self,
+        ast: &mut Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) -> bool {
+        if self.record_candidates.is_empty() {
+            return self.inline_scalars(ast, context, declarations);
+        }
+        let mut changed = false;
+        loop {
+            let mut round = false;
+            if !self.inline_candidates.is_empty() {
+                round |= self.inline_scalars(ast, context, declarations);
+            }
+            if !self.record_candidates.is_empty() {
+                round |= self.inline_records(ast, context, declarations);
+            }
+            if !round {
+                break;
+            }
+            changed = true;
+        }
+        changed
+    }
+
+    fn inline_scalars(
         &mut self,
         ast: &mut Ast<'_>,
         context: &Context<'_, '_>,
@@ -460,6 +512,9 @@ impl Reduction {
             self.removed.insert(binding);
             self.constant_bindings.insert(binding);
             self.inlined_symbols.insert(symbol);
+            if let Some(state) = self.unused_states.get_mut(symbol.index()) {
+                *state = UnusedState::None;
+            }
             changed = true;
             for &id in live {
                 let node = semantic.reference(id).node;

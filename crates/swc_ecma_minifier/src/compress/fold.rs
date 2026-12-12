@@ -622,14 +622,14 @@ fn array_index(ast: &Ast<'_>, key: PropertyKey, len: usize) -> Option<usize> {
     }
 }
 
-enum StaticKey<'a> {
+pub(super) enum StaticKey<'a> {
     Borrowed(&'a [u8]),
     Owned(Wtf8Buf),
 }
 
 impl StaticKey<'_> {
     #[inline]
-    fn as_bytes(&self) -> &[u8] {
+    pub(super) fn as_bytes(&self) -> &[u8] {
         match self {
             Self::Borrowed(bytes) => bytes,
             Self::Owned(buffer) => buffer.as_bytes(),
@@ -637,7 +637,7 @@ impl StaticKey<'_> {
     }
 }
 
-fn value_to_property_key(value: Value<'_>) -> Option<StaticKey<'_>> {
+pub(super) fn value_to_property_key(value: Value<'_>) -> Option<StaticKey<'_>> {
     Some(match value {
         Value::Undefined => StaticKey::Borrowed(b"undefined"),
         Value::Null => StaticKey::Borrowed(b"null"),
