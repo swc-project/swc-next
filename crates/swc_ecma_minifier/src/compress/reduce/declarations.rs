@@ -1,0 +1,709 @@
+//! Program declaration tables and per-symbol lookup indexes for reduction.
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use swc_next_ecma_ast::{
+    AssignmentExpression, Ast, AstWtf8, BindingPattern, BindingPatternData, CallExpression, Class,
+    Expr, ExprData, Function, MemberExpression, NodeId, NodeKind, NodeKindData, ScopeId,
+    SimpleAssignmentTargetData, Stmt, SubRange, SymbolId, VariableDeclaration, VariableDeclarator,
+    VariableKind,
+};
+use swc_next_ecma_semantic::{Declaration, Semantic, Symbol, SymbolFlags, scope::ScopeKind};
+
+use crate::{
+    compress::{effects::pure_arguments, order::Extent, parameters, value::skip_parentheses},
+    id_set::IdSet,
+};
+
+/// Metadata for a collected statement list.
+#[derive(Clone, Copy)]
+pub(in crate::compress) struct StatementListInfo {
+    pub(in crate::compress) list: SubRange<Stmt>,
+    pub(in crate::compress) function_body: bool,
+    pub(in crate::compress) async_generator: bool,
+}
+
+/// Compact tag encoding for `Declarations::symbol_decls`, indexed by `SymbolId`.
+pub(super) const DECL_EMPTY: u32 = 0;
+pub(super) const DECL_OVERFLOW: u32 = u32::MAX;
+pub(super) const DECL_TAG_MASK: u32 = 0b111 << 29;
+pub(super) const DECL_INDEX_MASK: u32 = !DECL_TAG_MASK;
+pub(super) const DECL_TAG_DECLARATOR: u32 = 1 << 29;
+pub(super) const DECL_TAG_FUNC_DECLARATOR: u32 = 2 << 29;
+pub(super) const DECL_TAG_FUNCTION: u32 = 3 << 29;
+pub(super) const DECL_TAG_CLASS: u32 = 4 << 29;
+
+/// The declarations of the AST that removal and inlining inspect, found in
+/// one walk of the tree. Nodes that a transform detached from the tree stay
+/// in the arena, but they are not found.
+#[derive(Default)]
+pub(in crate::compress) struct Declarations {
+    /// Nested statement lists in tree order, for unreachable-code and return-guard analysis.
+    pub(in crate::compress) statement_lists: Vec<StatementListInfo>,
+    /// Per-symbol tagged index into `declarator_list`, `function_list`, or
+    /// `class_list`, or `DECL_OVERFLOW` when a symbol has multiple declarations
+    /// and falls back to the `overflow_*` maps.
+    pub(super) symbol_decls: Vec<u32>,
+    /// Single-symbol declarators, referenced by `symbol_decls`.
+    pub(super) declarator_list: Vec<(NodeId, Declarator)>,
+    /// Single-symbol function declarations with their parameters, referenced
+    /// by `symbol_decls`. Entries spilled into `overflow_functions` become
+    /// `None`.
+    pub(super) function_list: Vec<(NodeId, Option<Function>, parameters::ParamList)>,
+    /// Single-symbol class declarations, referenced by `symbol_decls`.
+    pub(super) class_list: Vec<(NodeId, Class)>,
+    /// Fallback for redeclared symbols or bindings without a symbol.
+    pub(super) overflow_declarators: FxHashMap<NodeId, Option<Declarator>>,
+    pub(super) overflow_functions: FxHashMap<NodeId, Option<Function>>,
+    pub(super) overflow_classes: FxHashMap<NodeId, Option<Class>>,
+    /// Declarations in loop heads, which are not statements.
+    pub(super) loop_heads: IdSet<NodeId>,
+    /// `var` declarations directly in a function body or a program, or in
+    /// a block or a kept branch of an `if` that runs whenever such a
+    /// statement would, which run before any statement that follows them.
+    /// A repeated pass sees the same declarations here. The traversal can join these blocks and branches
+    /// into the enclosing list, but a block with lexical declarations stays,
+    /// and a function that moves out of it must not read them; see
+    /// `inline::scopes_left`.
+    pub(in crate::compress) top_level: IdSet<NodeId>,
+    /// `if` statements that run whenever a statement of a function body or a
+    /// program would. The branch that a constant test keeps does too.
+    pub(super) top_level_ifs: IdSet<NodeId>,
+    /// `var` declarations that can join `top_level`: those in the `if`
+    /// branches of a function body or a program, and in the blocks and `if`
+    /// branches in them.
+    pub(super) joinable: IdSet<NodeId>,
+    /// `if`, `while`, and `for` statements, and conditional and logical
+    /// expressions, whose tests may become constant, paired with their
+    /// pre-order start positions.
+    pub(in crate::compress) branches: Vec<(NodeId, u32)>,
+    /// Calls with `/* #__PURE__ */` annotations whose values expression
+    /// statements leave unused. The traversal keeps only their arguments.
+    pub(super) unused_calls: Vec<Expr>,
+    /// References that are the callee of a call that is not optional.
+    pub(in crate::compress) callees: IdSet<NodeId>,
+    /// The calls whose callee is a reference, optional or not.
+    pub(super) callee_calls: Vec<CalleeCall>,
+    /// Non-optional calls whose callee is a sequence ending in a reference,
+    /// with that trailing reference as the callee.
+    pub(super) sequence_callee_calls: Vec<CalleeCall>,
+    /// References that are the callee of a call, optional or not, annotated
+    /// with `/*@__NOINLINE__*/` or `/*#__NOINLINE__*/`.
+    pub(in crate::compress) noinline: IdSet<NodeId>,
+    /// Operands of `delete`.
+    pub(in crate::compress) deleted: IdSet<NodeId>,
+    /// Extents of loop statements.
+    pub(in crate::compress) loops: Vec<Extent>,
+    /// Tree positions of private names, such as `#a` in `b.#a`, sorted.
+    pub(super) private_names: Vec<u32>,
+    /// Names of function declarations in blocks. Outside strict code, such
+    /// a function also binds its name in the enclosing function unless a
+    /// `let` or `const` of the name in an enclosing block prevents it.
+    pub(super) block_functions: FxHashSet<Vec<u8>>,
+    /// Calls whose callee is a function expression.
+    pub(in crate::compress) iife_calls: Vec<parameters::Iife>,
+    /// The list that holds the parameters of `function_list` and of
+    /// `iife_calls`.
+    pub(super) param_symbols: Vec<u32>,
+    /// The scope of each function and arrow function that has parameters,
+    /// with its `parameters_end` value.
+    pub(in crate::compress) parameter_ends: Vec<(ScopeId, u32)>,
+    /// Calls of function expressions or arrow functions that initialize a
+    /// variable declarator.
+    pub(in crate::compress) iife_inits: Vec<CallExpression>,
+    /// Function expressions and arrow functions that can reach a call callee
+    /// without being moved by `reduce_funcs` or `collapse_vars` declarators:
+    /// those in compound call callees, return values, arrow expression bodies,
+    /// or plain identifier assignments.
+    pub(in crate::compress) inline_candidates: Vec<NodeId>,
+    /// Plain writes to a name, as in `a = b`, with the target reference.
+    pub(super) writes: Vec<(NodeId, Write)>,
+    /// Unused assignments to static function properties, with receiver reference.
+    pub(super) property_writes: Vec<(NodeId, AssignmentExpression)>,
+    /// Globals from `collapse::stable_global_index` written through a member
+    /// property, as in `globalThis.Object = a` or `globalThis.Object.assign = a`.
+    pub(in crate::compress) patched_globals: u32,
+    /// Global numeric functions from `builtins::numeric_global_bit` written or
+    /// deleted through a member property, as in `globalThis.isNaN = f`.
+    pub(in crate::compress) patched_numeric_globals: u32,
+    /// `IdentifierReference` nodes in non-escaping positions for
+    /// `collapse::Builder` (an unwritten member object, a call or `new`
+    /// callee, a `typeof` operand, or a binary operand).
+    pub(in crate::compress) safe_global_reads: IdSet<NodeId>,
+    /// First enclosing function node directly containing a `typeof` expression
+    /// (stored inline to avoid a `Vec` allocation on single-function files).
+    pub(in crate::compress) typeof_fn: Option<NodeId>,
+    /// Additional enclosing function nodes directly containing a `typeof`
+    /// expression.
+    pub(in crate::compress) typeof_functions: Vec<NodeId>,
+}
+
+/// A call with the reference that it calls and the number of its arguments.
+#[derive(Clone, Copy)]
+pub(super) struct CalleeCall {
+    pub(super) callee: NodeId,
+    pub(super) call: NodeId,
+    pub(super) arguments: u32,
+}
+
+/// An assignment whose right-hand side survives removal of its target.
+#[derive(Clone, Copy)]
+pub(super) struct Write {
+    pub(super) assignment: AssignmentExpression,
+    /// Whether the value of the assignment is unused: it is the expression
+    /// of an expression statement or an item of a sequence whose value is
+    /// unused, other than the last.
+    pub(super) unused: bool,
+}
+
+/// The declarator of a binding, with the parts that the analysis reads,
+/// read once when the program tree is scanned. Declarators that are not in
+/// the tree are not recorded.
+#[derive(Clone, Copy, PartialEq)]
+pub(in crate::compress) struct Declarator {
+    pub(in crate::compress) node: VariableDeclarator,
+    /// The declaration that holds the declarator.
+    pub(in crate::compress) holder: VariableDeclaration,
+    pub(in crate::compress) init: Option<Expr>,
+    /// The kind of the declaration.
+    pub(in crate::compress) kind: VariableKind,
+    pub(in crate::compress) extent: Extent,
+}
+
+/// Collects function expressions and arrow functions that `expr` can evaluate
+/// to after expression simplifications (`Parens`, `Conditional`, `Logical`,
+/// `Sequence`, dropped `Assignment`, `Chain`).
+pub(in crate::compress) fn collect_callable(ast: &Ast<'_>, mut expr: Expr, out: &mut Vec<NodeId>) {
+    loop {
+        match ast.expr_data(expr) {
+            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_) => {
+                out.push(expr.node_id());
+                return;
+            }
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                expr = parenthesized.expression(ast);
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                collect_callable(ast, conditional.consequent(ast), out);
+                expr = conditional.alternate(ast);
+            }
+            ExprData::LogicalExpression(logical) => {
+                collect_callable(ast, logical.left(ast), out);
+                expr = logical.right(ast);
+            }
+            ExprData::SequenceExpression(sequence) => {
+                let Some(id) = sequence.expressions(ast).iter().next_back() else {
+                    return;
+                };
+                expr = ast.get_node_in_sub_range(id);
+            }
+            ExprData::AssignmentExpression(assignment) => {
+                expr = assignment.right(ast);
+            }
+            ExprData::ChainExpression(chain) => {
+                expr = chain.expression(ast);
+            }
+            _ => return,
+        }
+    }
+}
+
+/// Records `value` for `key`, or `None` when another value was recorded.
+pub(super) fn record<K: std::hash::Hash + Eq, V: Copy + PartialEq>(
+    map: &mut FxHashMap<K, Option<V>>,
+    key: K,
+    value: V,
+) {
+    map.entry(key)
+        .and_modify(|entry| {
+            if *entry != Some(value) {
+                *entry = None;
+            }
+        })
+        .or_insert(Some(value));
+}
+
+impl Declarations {
+    /// Records the name of a function declaration that is in a block or is
+    /// the body of an `if` outside strict code; see `block_functions`.
+    #[inline]
+    pub(in crate::compress) fn record_block_function(
+        &mut self,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        symbol: SymbolId,
+        info: Symbol,
+    ) {
+        let flags = info.flags;
+        if !flags.contains(SymbolFlags::FUNCTION) {
+            return;
+        }
+        // Strict code has no such binding in the enclosing function.
+        let in_block = || {
+            semantic.declarations(symbol).any(|declaration| {
+                let scope = semantic.scope(declaration.scope);
+                !scope.flags.strict
+                    && !matches!(
+                        scope.kind,
+                        ScopeKind::Function
+                            | ScopeKind::FunctionBody
+                            | ScopeKind::Global
+                            | ScopeKind::Module
+                    )
+            })
+        };
+        if flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION) || in_block() {
+            let name = ast.get_wtf8(info.name).as_bytes().to_vec();
+            self.block_functions.insert(name);
+        }
+    }
+
+    #[inline]
+    pub(super) fn record_typeof_fn(&mut self, enclosing_fn: NodeId) {
+        match self.typeof_fn {
+            None => self.typeof_fn = Some(enclosing_fn),
+            Some(first) if first == enclosing_fn => {}
+            Some(_) => {
+                if self.typeof_functions.last().copied() != Some(enclosing_fn) {
+                    self.typeof_functions.push(enclosing_fn);
+                }
+            }
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub(super) fn grow_symbol_decls(&mut self, index: usize) {
+        let new_len = (index + 1).next_power_of_two().max(8);
+        self.symbol_decls.resize(new_len, DECL_EMPTY);
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub(super) fn spill_symbol(&mut self, symbol_idx: usize) {
+        let existing = self.symbol_decls[symbol_idx];
+        self.symbol_decls[symbol_idx] = DECL_OVERFLOW;
+        let idx = (existing & DECL_INDEX_MASK) as usize;
+        match existing & DECL_TAG_MASK {
+            DECL_TAG_DECLARATOR | DECL_TAG_FUNC_DECLARATOR => {
+                let (binding, decl) = self.declarator_list[idx];
+                record(&mut self.overflow_declarators, binding, decl);
+            }
+            DECL_TAG_FUNCTION => {
+                let (binding, function, _) = &mut self.function_list[idx];
+                if let Some(function) = function.take() {
+                    record(&mut self.overflow_functions, *binding, function);
+                }
+            }
+            DECL_TAG_CLASS => {
+                let (binding, class) = self.class_list[idx];
+                record(&mut self.overflow_classes, binding, class);
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    #[inline]
+    pub(super) fn record_declarator(
+        &mut self,
+        symbol: Option<SymbolId>,
+        binding: NodeId,
+        decl: Declarator,
+        is_function_init: bool,
+    ) {
+        let Some(symbol) = symbol else {
+            record(&mut self.overflow_declarators, binding, decl);
+            return;
+        };
+        let symbol_idx = symbol.index();
+        if symbol_idx >= self.symbol_decls.len() {
+            self.grow_symbol_decls(symbol_idx);
+        }
+        let slot = self.symbol_decls[symbol_idx];
+        if slot == DECL_EMPTY {
+            let idx = self.declarator_list.len() as u32;
+            debug_assert!(idx <= DECL_INDEX_MASK);
+            self.declarator_list.push((binding, decl));
+            let tag = if is_function_init {
+                DECL_TAG_FUNC_DECLARATOR
+            } else {
+                DECL_TAG_DECLARATOR
+            };
+            self.symbol_decls[symbol_idx] = tag | idx;
+        } else {
+            if slot != DECL_OVERFLOW {
+                self.spill_symbol(symbol_idx);
+            }
+            record(&mut self.overflow_declarators, binding, decl);
+        }
+    }
+
+    #[inline]
+    pub(super) fn record_function(
+        &mut self,
+        symbol: Option<SymbolId>,
+        binding: NodeId,
+        function: Function,
+        params: parameters::ParamList,
+    ) {
+        let Some(symbol) = symbol else {
+            record(&mut self.overflow_functions, binding, function);
+            return;
+        };
+        let symbol_idx = symbol.index();
+        if symbol_idx >= self.symbol_decls.len() {
+            self.grow_symbol_decls(symbol_idx);
+        }
+        let slot = self.symbol_decls[symbol_idx];
+        if slot == DECL_EMPTY {
+            let idx = self.function_list.len() as u32;
+            debug_assert!(idx <= DECL_INDEX_MASK);
+            self.function_list.push((binding, Some(function), params));
+            self.symbol_decls[symbol_idx] = DECL_TAG_FUNCTION | idx;
+        } else {
+            if slot != DECL_OVERFLOW {
+                self.spill_symbol(symbol_idx);
+            }
+            record(&mut self.overflow_functions, binding, function);
+        }
+    }
+
+    #[inline]
+    pub(super) fn record_class(&mut self, symbol: Option<SymbolId>, binding: NodeId, class: Class) {
+        let Some(symbol) = symbol else {
+            record(&mut self.overflow_classes, binding, class);
+            return;
+        };
+        let symbol_idx = symbol.index();
+        if symbol_idx >= self.symbol_decls.len() {
+            self.grow_symbol_decls(symbol_idx);
+        }
+        let slot = self.symbol_decls[symbol_idx];
+        if slot == DECL_EMPTY {
+            let idx = self.class_list.len() as u32;
+            debug_assert!(idx <= DECL_INDEX_MASK);
+            self.class_list.push((binding, class));
+            self.symbol_decls[symbol_idx] = DECL_TAG_CLASS | idx;
+        } else {
+            if slot != DECL_OVERFLOW {
+                self.spill_symbol(symbol_idx);
+            }
+            record(&mut self.overflow_classes, binding, class);
+        }
+    }
+
+    #[inline]
+    pub(super) fn is_function_var(&self, symbol: SymbolId) -> bool {
+        self.symbol_decls
+            .get(symbol.index())
+            .is_some_and(|&slot| slot & DECL_TAG_MASK == DECL_TAG_FUNC_DECLARATOR)
+    }
+
+    #[inline]
+    pub(super) fn declarator(&self, symbol: SymbolId, binding: NodeId) -> Option<Declarator> {
+        let raw = self
+            .symbol_decls
+            .get(symbol.index())
+            .copied()
+            .unwrap_or(DECL_EMPTY);
+        let tag = raw & DECL_TAG_MASK;
+        if tag == DECL_TAG_DECLARATOR || tag == DECL_TAG_FUNC_DECLARATOR {
+            let (recorded, decl) = self.declarator_list[(raw & DECL_INDEX_MASK) as usize];
+            return (recorded == binding).then_some(decl);
+        }
+        if raw == DECL_OVERFLOW {
+            return self.overflow_declarators.get(&binding).copied().flatten();
+        }
+        None
+    }
+
+    #[inline]
+    pub(in crate::compress) fn function(
+        &self,
+        symbol: SymbolId,
+        binding: NodeId,
+    ) -> Option<Function> {
+        let raw = self
+            .symbol_decls
+            .get(symbol.index())
+            .copied()
+            .unwrap_or(DECL_EMPTY);
+        if raw & DECL_TAG_MASK == DECL_TAG_FUNCTION {
+            let (recorded, function, _) = self.function_list[(raw & DECL_INDEX_MASK) as usize];
+            return (recorded == binding).then_some(function).flatten();
+        }
+        if raw == DECL_OVERFLOW {
+            return self.overflow_functions.get(&binding).copied().flatten();
+        }
+        None
+    }
+
+    /// The index in `function_list` of the only function declaration of
+    /// `symbol` that is its only recorded declaration.
+    #[inline]
+    pub(super) fn function_index(&self, symbol: SymbolId) -> Option<usize> {
+        let raw = self
+            .symbol_decls
+            .get(symbol.index())
+            .copied()
+            .unwrap_or(DECL_EMPTY);
+        (raw & DECL_TAG_MASK == DECL_TAG_FUNCTION).then_some((raw & DECL_INDEX_MASK) as usize)
+    }
+
+    pub(super) fn iter_functions(&self) -> impl Iterator<Item = (NodeId, Function)> + '_ {
+        self.function_list
+            .iter()
+            .filter_map(|&(binding, function, _)| function.map(|function| (binding, function)))
+            .chain(
+                self.overflow_functions
+                    .iter()
+                    .filter_map(|(&binding, &function)| {
+                        function.map(|function| (binding, function))
+                    }),
+            )
+    }
+
+    #[inline]
+    pub(super) fn has_function(&self, symbol: SymbolId, binding: NodeId) -> bool {
+        let raw = self
+            .symbol_decls
+            .get(symbol.index())
+            .copied()
+            .unwrap_or(DECL_EMPTY);
+        if raw & DECL_TAG_MASK == DECL_TAG_FUNCTION {
+            return self.function_list[(raw & DECL_INDEX_MASK) as usize].0 == binding;
+        }
+        raw == DECL_OVERFLOW && self.overflow_functions.contains_key(&binding)
+    }
+
+    #[inline]
+    pub(super) fn class(&self, symbol: SymbolId, binding: NodeId) -> Option<Class> {
+        let raw = self
+            .symbol_decls
+            .get(symbol.index())
+            .copied()
+            .unwrap_or(DECL_EMPTY);
+        if raw & DECL_TAG_MASK == DECL_TAG_CLASS {
+            let (recorded, class) = self.class_list[(raw & DECL_INDEX_MASK) as usize];
+            return (recorded == binding).then_some(class);
+        }
+        if raw == DECL_OVERFLOW {
+            return self.overflow_classes.get(&binding).copied().flatten();
+        }
+        None
+    }
+
+    #[inline]
+    pub(super) fn has_class(&self, symbol: SymbolId, binding: NodeId) -> bool {
+        let raw = self
+            .symbol_decls
+            .get(symbol.index())
+            .copied()
+            .unwrap_or(DECL_EMPTY);
+        if raw & DECL_TAG_MASK == DECL_TAG_CLASS {
+            return self.class_list[(raw & DECL_INDEX_MASK) as usize].0 == binding;
+        }
+        raw == DECL_OVERFLOW && self.overflow_classes.contains_key(&binding)
+    }
+
+    #[inline]
+    pub(super) fn unmark_member_global(&mut self, ast: &Ast<'_>, member: MemberExpression) {
+        if let Some(name) = crate::compress::calls::property_name(ast, member) {
+            let bytes = name.as_bytes();
+            if let Some(index) = crate::compress::collapse::stable_global_index(bytes) {
+                self.patched_globals |= 1 << index;
+            } else {
+                self.patched_numeric_globals |=
+                    crate::compress::builtins::numeric_global_bit(bytes);
+            }
+        }
+        let object = skip_parentheses(ast, member.object(ast));
+        match ast.expr_data(object) {
+            ExprData::IdentifierReference(_) => {
+                self.safe_global_reads.remove(object.node_id());
+            }
+            ExprData::MemberExpression(object) => {
+                if let Some(name) = crate::compress::calls::property_name(ast, object)
+                    && let Some(index) =
+                        crate::compress::collapse::stable_global_index(name.as_bytes())
+                {
+                    self.patched_globals |= 1 << index;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    #[inline]
+    pub(super) fn unmark_expr_member_global(&mut self, ast: &Ast<'_>, expr: Expr) {
+        let expr = skip_parentheses(ast, expr);
+        if let ExprData::MemberExpression(member) = ast.expr_data(expr) {
+            self.unmark_member_global(ast, member);
+        }
+    }
+
+    #[inline]
+    pub(super) fn unmark_binding_pattern_member_global(
+        &mut self,
+        ast: &Ast<'_>,
+        pattern: BindingPattern,
+    ) {
+        if let BindingPatternData::SimpleAssignmentTarget(target) =
+            ast.binding_pattern_data(pattern)
+            && let SimpleAssignmentTargetData::MemberExpression(member) =
+                ast.simple_assignment_target_data(target)
+        {
+            self.unmark_member_global(ast, member);
+        }
+    }
+    /// Records the annotated calls in the expression of an expression
+    /// statement; see `unused_calls`.
+    pub(super) fn unused_calls(&mut self, ast: &Ast<'_>, expr: Expr) {
+        let expr = skip_parentheses(ast, expr);
+        match ast.expr_data(expr) {
+            ExprData::SequenceExpression(sequence) => {
+                for id in sequence.expressions(ast).iter() {
+                    self.unused_calls(ast, ast.get_node_in_sub_range(id));
+                }
+            }
+            ExprData::CallExpression(_) | ExprData::NewExpression(_)
+                if pure_arguments(ast, expr).is_some() =>
+            {
+                self.unused_calls.push(expr);
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether the code at `extent` contains a private name.
+    pub(in crate::compress) fn has_private_name(&self, extent: Extent) -> bool {
+        let first = self
+            .private_names
+            .partition_point(|&start| start < extent.start);
+        self.private_names
+            .get(first)
+            .is_some_and(|&start| start < extent.end)
+    }
+
+    /// Records the `var` declarations of a statement in an `if` branch that
+    /// may join the top level, and of the blocks and `if` branches in it.
+    pub(super) fn joinable_statement(&mut self, ast: &Ast<'_>, statement: Stmt) {
+        match ast.kind_data(statement.node_id()) {
+            NodeKindData::VariableDeclaration(declaration) => {
+                if declaration.kind(ast) == VariableKind::Var {
+                    self.joinable.insert(declaration.node_id());
+                }
+            }
+            NodeKindData::BlockStatement(block) => {
+                for id in block.body(ast).iter() {
+                    self.joinable_statement(ast, ast.get_node_in_sub_range(id));
+                }
+            }
+            NodeKindData::IfStatement(statement) => {
+                self.joinable_statement(ast, statement.consequent(ast));
+                if let Some(alternate) = statement.alternate(ast) {
+                    self.joinable_statement(ast, alternate);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Records the `var` declarations and `if` statements of a statement
+    /// that runs whenever a statement of a function body or a program would.
+    /// `branches` holds the decided `if` statements, whose kept branches run
+    /// too. Returns whether it records a declaration.
+    pub(super) fn top_level_statement(
+        &mut self,
+        ast: &Ast<'_>,
+        statement: Stmt,
+        branches: &FxHashMap<NodeId, bool>,
+    ) -> bool {
+        match ast.kind_data(statement.node_id()) {
+            NodeKindData::VariableDeclaration(declaration)
+                if declaration.kind(ast) == VariableKind::Var =>
+            {
+                self.top_level.insert(declaration.node_id())
+            }
+            // A labeled block can end early.
+            NodeKindData::BlockStatement(block) => {
+                let mut changed = false;
+                for id in block.body(ast).iter() {
+                    changed |=
+                        self.top_level_statement(ast, ast.get_node_in_sub_range(id), branches);
+                }
+                changed
+            }
+            NodeKindData::IfStatement(if_statement) => {
+                self.top_level_ifs.insert(statement.node_id());
+                let kept = match branches.get(&statement.node_id()) {
+                    Some(true) => Some(if_statement.consequent(ast)),
+                    Some(false) => if_statement.alternate(ast),
+                    None => {
+                        // Either branch may be kept.
+                        self.joinable_statement(ast, if_statement.consequent(ast));
+                        if let Some(alternate) = if_statement.alternate(ast) {
+                            self.joinable_statement(ast, alternate);
+                        }
+                        None
+                    }
+                };
+                kept.is_some_and(|kept| self.top_level_statement(ast, kept, branches))
+            }
+            _ => false,
+        }
+    }
+
+    /// The first tree position after initialization of a fresh function, or zero
+    /// for a hoisted function declaration. The caller excludes nested code.
+    pub(super) fn function_init_end(
+        &self,
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        declaration: Declaration,
+    ) -> Option<u32> {
+        if self.has_function(declaration.symbol, declaration.node) {
+            return Some(0);
+        }
+        let declarator = self.statement(declaration.symbol, declaration.node)?;
+        let init = skip_parentheses(ast, declarator.init?);
+        if !matches!(
+            ast.expr_data(init),
+            ExprData::Function(_) | ExprData::ArrowFunctionExpression(_)
+        ) {
+            return None;
+        }
+        let dominates = match declarator.kind {
+            VariableKind::Var => self.top_level.contains(declarator.holder.node_id()),
+            // A switch can jump past a lexical initialization.
+            VariableKind::Let | VariableKind::Const => {
+                ast.node_kind(semantic.scope(declaration.scope).node) != NodeKind::SwitchStatement
+            }
+            _ => false,
+        };
+        dominates.then_some(declarator.extent.end)
+    }
+
+    /// Whether a `var` declaration is in `top_level` or may join it.
+    pub(in crate::compress) fn joinable(&self, declaration: NodeId) -> bool {
+        self.top_level.contains(declaration) || self.joinable.contains(declaration)
+    }
+
+    /// Whether a `let` or `const` named `name` can keep a function in a
+    /// nested block from binding its name in the enclosing function.
+    pub(in crate::compress) fn blocks_function(&self, ast: &Ast<'_>, name: AstWtf8) -> bool {
+        !self.block_functions.is_empty()
+            && self.block_functions.contains(ast.get_wtf8(name).as_bytes())
+    }
+
+    /// The declarator of a binding and the declaration statement that holds
+    /// it. Declarators in loop heads are excluded.
+    #[inline]
+    pub(in crate::compress) fn statement(
+        &self,
+        symbol: SymbolId,
+        binding: NodeId,
+    ) -> Option<Declarator> {
+        let declarator = self.declarator(symbol, binding)?;
+        (!self.loop_heads.contains(declarator.holder.node_id())).then_some(declarator)
+    }
+}
