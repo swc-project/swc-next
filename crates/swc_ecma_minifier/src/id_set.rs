@@ -30,12 +30,6 @@ impl<I: Idx> IdSet<I> {
         }
     }
 
-    /// Whether no ids are currently in the set.
-    #[inline]
-    pub(crate) fn is_empty(&self) -> bool {
-        self.words.iter().all(|&word| word == 0)
-    }
-
     /// Ensures space for ids `0..count` so subsequent insertions do not grow
     /// the buffer, preserving existing members.
     pub(crate) fn grow_to(&mut self, count: usize) {
@@ -130,6 +124,12 @@ impl<I: Idx> IdSet<I> {
         self.words.fill(0);
     }
 
+    /// Whether the set has no members.
+    #[inline]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.words.iter().all(|&word| word == 0)
+    }
+
     /// Iterates the members in ascending id order.
     #[inline]
     pub(crate) fn iter(&self) -> IdSetIter<'_, I> {
@@ -179,6 +179,7 @@ mod tests {
     #[test]
     fn membership() {
         let mut set = IdSet::default();
+        assert!(set.is_empty());
         assert!(!set.contains(NodeId::from_usize(200)));
         assert!(!set.remove(NodeId::from_usize(200)));
 
@@ -208,5 +209,7 @@ mod tests {
 
         assert!(set.remove(NodeId::from_usize(200)));
         assert!(!set.contains(NodeId::from_usize(200)));
+        set.clear();
+        assert!(set.is_empty());
     }
 }

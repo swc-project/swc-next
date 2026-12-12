@@ -767,7 +767,6 @@ impl Scan<'_, '_> {
                     let init_id = init.node_id();
                     if let NodeKindData::VariableDeclaration(decl) = ast.kind_data(init_id) {
                         self.walk_variable_declaration(decl, true);
-                        self.declarations.loop_heads.insert(init_id);
                     } else {
                         self.walk_expr_id(init_id);
                     }
@@ -806,7 +805,6 @@ impl Scan<'_, '_> {
                 match ast.kind_data(left_id) {
                     NodeKindData::VariableDeclaration(decl) => {
                         self.walk_variable_declaration(decl, true);
-                        self.declarations.loop_heads.insert(left_id);
                     }
                     NodeKindData::IdentifierReference(_) => {
                         self.order.leaf(left_id);
@@ -847,7 +845,6 @@ impl Scan<'_, '_> {
                 match ast.kind_data(left_id) {
                     NodeKindData::VariableDeclaration(decl) => {
                         self.walk_variable_declaration(decl, true);
-                        self.declarations.loop_heads.insert(left_id);
                     }
                     NodeKindData::IdentifierReference(_) => {
                         self.order.leaf(left_id);
@@ -1144,6 +1141,9 @@ impl Scan<'_, '_> {
         let saved = self.top_level_state;
         self.top_level_state = TopLevelState::None;
         if let Some(param) = catch.param(ast) {
+            if let Some(scope) = self.semantic.scope_of(catch.node_id()) {
+                self.declarations.catch_scopes.push(scope);
+            }
             let param_id = param.node_id();
             if ast.node_kind(param_id) == NodeKind::BindingIdentifier {
                 self.order.leaf(param_id);
@@ -1445,26 +1445,21 @@ impl Scan<'_, '_> {
             }
             if let Some(binding_id) = simple_binding {
                 let symbol = self.semantic.symbol_of(binding_id);
-                if !in_loop_head && let Some(symbol) = symbol {
-                    if self.flag(SCAN_TYPEOFS)
-                        && kind == VariableKind::Var
-                        && self.enclosing_fn.is_some()
-                        && may_have_primitive_init(ast, self.semantic, init, self.flag(SCAN_INLINE))
-                    {
-                        self.declarations.typeof_vars.push((symbol, binding_id));
-                    }
-                    if init.is_none()
-                        && self.flag(SCAN_WRITES)
-                        && matches!(kind, VariableKind::Var | VariableKind::Let)
-                    {
-                        self.declarations.uninit_vars.push((symbol, binding_id));
-                    }
+                if !in_loop_head
+                    && let Some(symbol) = symbol
+                    && self.flag(SCAN_TYPEOFS)
+                    && kind == VariableKind::Var
+                    && self.enclosing_fn.is_some()
+                    && may_have_primitive_init(ast, self.semantic, init, self.flag(SCAN_INLINE))
+                {
+                    self.declarations.typeof_vars.push((symbol, binding_id));
                 }
                 let entry = Declarator {
                     node: declarator,
                     holder: declaration,
                     init,
                     kind,
+                    in_loop_head,
                     extent,
                 };
                 self.declarations

@@ -29,8 +29,7 @@ use swc_next_ecma_semantic::{
 };
 
 use super::{
-    Context, Declarations, Declarator, Reduction, References, declarations::Write,
-    eval::may_become_constant, in_nested_code,
+    Context, Declarations, Declarator, Reduction, References, declarations::Write, in_nested_code,
 };
 use crate::{
     CompressOptions,
@@ -497,7 +496,7 @@ impl Reduction {
         // binding, see `Compressor::extractable`, and keeps the whole
         // initializer without `side_effects`.
         (!self.dead.contains(declarator.node.node_id())
-            && !may_become_constant(ast, context, init)
+            && !self.may_become_constant(ast, context, init)
             && !crate::mangle::takes_name(
                 ast,
                 init,
@@ -974,10 +973,7 @@ pub(super) fn removable_kind(
     if !removable {
         return None;
     }
-    if declarations
-        .loop_heads
-        .contains(declarator.holder.node_id())
-    {
+    if declarator.in_loop_head {
         Some(RemovableKind::LoopHead)
     } else {
         Some(RemovableKind::TrackableVar {
