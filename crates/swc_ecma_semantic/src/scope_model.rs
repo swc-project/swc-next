@@ -176,8 +176,7 @@ impl<'a> ScopeModel<'a> {
         self.declaration_ids(id).map(|id| self.declaration(id))
     }
 
-    /// Every definite or possible use retained from Semantic, in source order.
-    /// An uncertain reference may occur in more than one symbol's list.
+    /// Every use retained from Semantic, in source order.
     #[inline]
     pub fn uses(&self, id: SymbolId) -> &[ReferenceId] {
         &self.uses[id]
@@ -185,7 +184,7 @@ impl<'a> ScopeModel<'a> {
 
     /// A binding owned by this lexical scope. Hoisting declarations are only
     /// recorded at their hoist target; passing-through hoisting occurrences
-    /// and TypeScript source-export and member views are not retained by this model.
+    /// and TypeScript member views are not retained by this model.
     #[inline]
     pub fn binding(&self, scope: ScopeId, name: &[u8]) -> Option<SymbolId> {
         self.scope_maps[scope].get(name).copied()
@@ -196,7 +195,6 @@ impl<'a> ScopeModel<'a> {
     pub fn bindings(&self, scope: ScopeId) -> BindingIterator<'_> {
         BindingIterator {
             inner: self.scope_maps[scope].values(),
-            source: None,
         }
     }
 
@@ -380,6 +378,11 @@ impl ScopeModel<'_> {
         }
         self.grow_to(owner.index() + 1);
         let id = self.scopes.list.next_idx();
+        let mut flags = flags;
+        flags.set(
+            ScopeFlags::IN_TS_LOOKUP_VIEW,
+            kind.is_ts_lookup_view() || parent_scope.flags.contains(ScopeFlags::IN_TS_LOOKUP_VIEW),
+        );
         self.scopes.list.push(Scope {
             active: true,
             node: owner,

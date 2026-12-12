@@ -1,0 +1,7 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+function C() {
+}
+C.x = 1;
+export var A = C.x;

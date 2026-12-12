@@ -24,7 +24,7 @@ use swc_next_ecma_ast::{
     FormalParameterPatternData, FormalParameters, Function, LogicalOperator, NodeId, SymbolId,
     UnaryOperator,
 };
-use swc_next_ecma_semantic::{NameResolution, SymbolFlags, scope::ScopeKind};
+use swc_next_ecma_semantic::{SymbolFlags, scope::ScopeKind};
 
 use super::{Context, Declarations, Reduction};
 use crate::compress::{
@@ -158,9 +158,7 @@ impl Reduction {
         let (params, value) = if is_ident {
             let semantic = context.semantic;
             let use_id = semantic.reference_of(callee.node_id())?;
-            let NameResolution::Resolved(symbol) = semantic.reference(use_id).resolution() else {
-                return None;
-            };
+            let symbol = semantic.reference(use_id).symbol?;
             if let Some(inlinable) = self.inlinable_function(ast, context, declarations, symbol) {
                 inlinable
             } else if self.moved.has_candidate_functions()
@@ -241,7 +239,7 @@ impl Reduction {
             let Some(use_id) = semantic.reference_of(callee.node_id()) else {
                 return false;
             };
-            let NameResolution::Resolved(symbol) = semantic.reference(use_id).resolution() else {
+            let Some(symbol) = semantic.reference(use_id).symbol else {
                 return false;
             };
             if self.may_be_inlinable_function(ast, context, declarations, symbol) {
@@ -379,7 +377,7 @@ impl Reduction {
         let Some(id) = semantic.reference_of(node) else {
             return false;
         };
-        let NameResolution::Resolved(symbol) = semantic.reference(id).resolution() else {
+        let Some(symbol) = semantic.reference(id).symbol else {
             return false;
         };
         self.inline_candidate_symbols.contains(symbol)
@@ -705,8 +703,7 @@ impl Reduction {
                 let node = expr.node_id();
                 if let Some(params) = params
                     && let Some(id) = context.semantic.reference_of(node)
-                    && let NameResolution::Resolved(symbol) =
-                        context.semantic.reference(id).resolution()
+                    && let Some(symbol) = context.semantic.reference(id).symbol
                     && let Some(&value) = params.get(&symbol)
                 {
                     return Some(value);

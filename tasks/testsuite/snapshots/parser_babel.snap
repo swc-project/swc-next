@@ -1,7 +1,7 @@
 parser * babel
 ========================
 Positive Passed: 2370/2380 (99.58%)
-Negative Passed: 1863/1954 (95.34%)
+Negative Passed: 1859/1954 (95.14%)
 Panicked: 0/4334 (0.00%)
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/annex-b/enabled/1.1-html-comments-open-export-default-from/input.js - annex-b/enabled/1.1-html-comments-open-export-default-from: semantic: Cannot use 'export default' declaration outside a module at 0..19
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/annex-b/enabled/3.5-for-in-initializer-yield-before-in/input.js - annex-b/enabled/3.5-for-in-initializer-yield-before-in: parser: 'in' is reserved and cannot be used as an identifier at 37..39
@@ -75,10 +75,14 @@ Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/module-nam
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/module-namespace/invalid-body-export-assignment/input.ts - typescript/module-namespace/invalid-body-export-assignment: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/module-namespace/invalid-body-export-default/input.ts - typescript/module-namespace/invalid-body-export-default: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/module-namespace/invalid-body-export-from/input.ts - typescript/module-namespace/invalid-body-export-from: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/module-namespace/invalid-body-export-named/input.ts - typescript/module-namespace/invalid-body-export-named: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/module-namespace/invalid-body-import/input.ts - typescript/module-namespace/invalid-body-import: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/module-namespace/invalid-body-namespace-export/input.ts - typescript/module-namespace/invalid-body-namespace-export: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/module-namespace/invalid-declare-module-identifier/input.ts - typescript/module-namespace/invalid-declare-module-identifier: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/module-namespace/module-identifier-invalid/input.ts - typescript/module-namespace/module-identifier-invalid: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/scope/export-import-from-closed-module/input.ts - typescript/scope/export-import-from-closed-module: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/scope/export-import-in-declare-module-after/input.ts - typescript/scope/export-import-in-declare-module-after: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/scope/global-augmentation-private-import-forward-export/input.ts - typescript/scope/global-augmentation-private-import-forward-export: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/scope/redeclaration-in-nested-module/input.ts - typescript/scope/redeclaration-in-nested-module: semantic: Ambient modules cannot be nested in other modules or namespaces at 88..99
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/type-alias/invalid-within-single-statement-context/input.ts - typescript/type-alias/invalid-within-single-statement-context: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/babel/packages/babel-parser/test/fixtures/typescript/type-only-import-export-specifiers/export-invalid-type-in-type/input.ts - typescript/type-only-import-export-specifiers/export-invalid-type-in-type: expected a parse or early error, but pipeline succeeded

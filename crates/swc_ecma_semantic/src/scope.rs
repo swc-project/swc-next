@@ -114,14 +114,20 @@ impl ScopeKind {
     }
 }
 
-/// Scope-level flags.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct ScopeFlags {
-    /// Whether this scope is in strict mode.
-    pub strict: bool,
-    /// Stops lookup of an outer `arguments` binding: ordinary functions provide
-    /// their own implicit binding, while static blocks disallow it entirely.
-    pub arguments_barrier: bool,
+bitflags::bitflags! {
+    /// Scope-level flags.
+    #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+    pub struct ScopeFlags: u8 {
+        /// Whether this scope is in strict mode.
+        const STRICT = 1 << 0;
+        /// Stops lookup of an outer `arguments` binding: ordinary functions provide
+        /// their own implicit binding, while static blocks disallow it entirely.
+        const ARGUMENTS_BARRIER = 1 << 1;
+        /// Whether this scope exposes merged TypeScript container members.
+        const HAS_TS_CONTAINERS = 1 << 2;
+        /// Whether this scope or an ancestor is a TypeScript lookup view.
+        const IN_TS_LOOKUP_VIEW = 1 << 3;
+    }
 }
 
 /// All scopes of a tree, indexed by [`ScopeId`].
@@ -148,6 +154,11 @@ impl<'a> ScopeTree<'a> {
 
     fn push_root(&mut self, root_node: NodeId, source_type: SourceType, root_strict: bool) {
         debug_assert!(self.list.is_empty());
+        let mut root_flags = ScopeFlags::empty();
+        root_flags.set(
+            ScopeFlags::STRICT,
+            source_type == SourceType::Script && root_strict,
+        );
         self.list.push(Scope {
             active: true,
             node: root_node,
@@ -155,10 +166,7 @@ impl<'a> ScopeTree<'a> {
             hoist_target: ScopeId::ROOT,
             function_body: None,
             kind: ScopeKind::Global,
-            flags: ScopeFlags {
-                strict: source_type == SourceType::Script && root_strict,
-                ..ScopeFlags::default()
-            },
+            flags: root_flags,
         });
 
         match source_type {
@@ -167,22 +175,13 @@ impl<'a> ScopeTree<'a> {
                     ScopeId::ROOT,
                     ScopeKind::Module,
                     root_node,
-                    ScopeFlags {
-                        strict: true,
-                        ..ScopeFlags::default()
-                    },
+                    ScopeFlags::STRICT,
                 );
             }
             SourceType::CommonJs => {
-                self.push_scope(
-                    ScopeId::ROOT,
-                    ScopeKind::Function,
-                    root_node,
-                    ScopeFlags {
-                        strict: root_strict,
-                        arguments_barrier: true,
-                    },
-                );
+                let mut flags = ScopeFlags::ARGUMENTS_BARRIER;
+                flags.set(ScopeFlags::STRICT, root_strict);
+                self.push_scope(ScopeId::ROOT, ScopeKind::Function, root_node, flags);
             }
             SourceType::Script => {}
             SourceType::Unambiguous => {
@@ -196,12 +195,17 @@ impl<'a> ScopeTree<'a> {
         parent: ScopeId,
         kind: ScopeKind,
         node: NodeId,
-        flags: ScopeFlags,
+        mut flags: ScopeFlags,
     ) -> ScopeId {
         // The current length is the about-to-be-assigned id and must fit u32.
         debug_assert!(self.list.len() < u32::MAX as usize);
         let id = self.list.next_idx();
-        let hoist_target = self.get(parent).hoist_target;
+        let parent_scope = self.get(parent);
+        let hoist_target = parent_scope.hoist_target;
+        flags.set(
+            ScopeFlags::IN_TS_LOOKUP_VIEW,
+            kind.is_ts_lookup_view() || parent_scope.flags.contains(ScopeFlags::IN_TS_LOOKUP_VIEW),
+        );
         self.list.push(Scope {
             active: true,
             node,

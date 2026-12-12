@@ -360,9 +360,10 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
         let saved_scope = self.current_scope;
         let is_declaration = node.function_type(tree) == FunctionType::FunctionDeclaration;
         let body = node.body(tree);
-        let flags = ScopeFlags {
-            strict: self.is_strict() || self.has_retroactive_use_strict(body),
-            ..ScopeFlags::default()
+        let flags = if self.has_retroactive_use_strict(body) {
+            ScopeFlags::STRICT
+        } else {
+            self.inherit_strict_flag()
         };
         self.push_function_scope(node.node_id(), flags);
         self.reserve_function_bindings(node.params(tree), body);
@@ -433,10 +434,9 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
             NodeKindData::FunctionBody(body) => Some(body),
             _ => None,
         };
-        let flags = ScopeFlags {
-            strict: self.is_strict()
-                || function_body.is_some_and(|body| self.has_retroactive_use_strict(body)),
-            ..ScopeFlags::default()
+        let flags = match function_body {
+            Some(body) if self.has_retroactive_use_strict(body) => ScopeFlags::STRICT,
+            _ => self.inherit_strict_flag(),
         };
         self.push_scope(ScopeKind::Function, node.node_id(), flags);
         let export_state = self.symbols.enter_arrow_function_expression();
@@ -539,10 +539,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
         let tree = self.ast;
         let saved_scope = self.current_scope;
         // Classes are always strict mode (section 15.7.14).
-        let flags = ScopeFlags {
-            strict: true,
-            ..ScopeFlags::default()
-        };
+        let flags = ScopeFlags::STRICT;
         self.push_scope(ScopeKind::Class, node.node_id(), flags);
         let saved_ctx = self
             .symbols
@@ -600,10 +597,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                 }
                 ClassElementData::StaticBlock(block) => {
                     let saved_block_scope = self.current_scope;
-                    let flags = ScopeFlags {
-                        strict: true,
-                        arguments_barrier: true,
-                    };
+                    let flags = ScopeFlags::STRICT | ScopeFlags::ARGUMENTS_BARRIER;
                     self.push_scope(ScopeKind::StaticBlock, block.node_id(), flags);
                     for stmt in block.body(tree).iter() {
                         let stmt = tree.get_node_in_sub_range(stmt);
@@ -639,10 +633,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
                     self.current_scope = outer;
                 }
                 Some(_) => {
-                    let flags = ScopeFlags {
-                        strict: self.scope.get(outer).flags.strict,
-                        ..ScopeFlags::default()
-                    };
+                    let flags = self.scope.get(outer).flags & ScopeFlags::STRICT;
                     self.current_scope = class;
                     self.push_scope(ScopeKind::ClassDecorator, node.node_id(), flags);
                 }

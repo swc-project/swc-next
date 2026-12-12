@@ -273,10 +273,7 @@ fn create_trailing_arrow(
         parent,
         arrow.node_id(),
         ScopeKind::Function,
-        ScopeFlags {
-            strict: true,
-            ..Default::default()
-        },
+        ScopeFlags::STRICT,
     );
     ctx.move_subtree_to_scope(arrow.params(ctx.ast()), parent, scope);
     ctx.move_subtree_to_scope(arrow.body(ctx.ast()), parent, scope);
@@ -736,10 +733,7 @@ fn build_static_block_arrow(
         reuse,
         arrow.node_id(),
         ScopeKind::Function,
-        ScopeFlags {
-            arguments_barrier: false,
-            ..original.flags
-        },
+        original.flags - ScopeFlags::ARGUMENTS_BARRIER,
     );
     if original.parent != Some(parent) {
         ctx.reparent_scope(reuse, parent);

@@ -1,16 +1,10 @@
 //! Scope, symbol, reference, and early-error analysis for the flat ECMAScript AST.
 //!
 //! TypeScript analysis resolves declaration identities, spaces, and visibility.
-//! It does not infer expression types or evaluate conditional types. Member
-//! lookup uses declarations and direct property-name syntax. Unresolved computed
-//! names preserve possible property value contributions without opening type or
-//! namespace lookup, inferring member names, or proving declaration conflicts.
-//! References expose this uncertainty and retain every possible binding in the
-//! use index. Parentheses are transparent when collecting property-name facts,
-//! including where TypeScript's own member binding distinguishes their syntax.
-//! Merged class/interface type parameters share declaration identity while
-//! retaining occurrence-local visibility. This does not model TypeScript's
-//! shared identities between type parameters and same-named instance members.
+//! It does not infer expression types or evaluate conditional types. Merged
+//! class/interface type parameters share declaration identity while retaining
+//! occurrence-local visibility. This does not model TypeScript's shared
+//! identities between type parameters and same-named instance members.
 //!
 //! Semantic analysis based on
 //! [yuku-toolchain/yuku](https://github.com/yuku-toolchain/yuku).
@@ -21,14 +15,20 @@
 
 use swc_next_allocator::{
     Idx, IndexSlice,
-    boxed::Box as ArenaBox,
     hash_map::{HashMap as ArenaHashMap, Values},
     vec::{ArenaIndexVec, ArenaVec},
 };
-use swc_next_ecma_ast::{Ast, AstCtx, AstWtf8, Diagnostic, NodeId, ScopeId, SymbolId};
+use swc_next_ecma_ast::{
+    Ast, AstCtx, AstWtf8, Diagnostic, NodeId, ScopeId, SymbolId, TsImportEqualsDeclaration,
+};
 
 use crate::{
-    binder::{Range, SymbolLinks, TsMemberIndex},
+    binder::{
+        Range, SymbolLinks, TsContainer, TsSpaceMask,
+        lookup::{
+            LexicalLookup, NameLookupQuery, TsNameLookup, lookup_name_in_scopes, symbol_visible_in,
+        },
+    },
     builder::SemanticBuilder,
     scope::ScopeTree,
 };
@@ -40,9 +40,7 @@ pub mod scope;
 mod scope_model;
 mod syntax_checks;
 
-pub use binder::{
-    Declaration, NameResolution, Reference, ReferenceFlags, ReferenceSpace, Symbol, SymbolFlags,
-};
+pub use binder::{Declaration, Reference, ReferenceFlags, ReferenceSpace, Symbol, SymbolFlags};
 pub use scope_model::ScopeModel;
 pub use swc_next_ecma_ast::ReferenceId;
 pub use syntax_checks::SyntaxChecks;
@@ -75,10 +73,9 @@ pub struct JsxUsage {
     pub is_fragment: bool,
 }
 
-/// The semantic model of a tree, with scopes, symbols, references, and their
-/// lookup certainty cross-indexed. Opaque TypeScript facts may leave multiple
-/// possible reference targets. Backed by the
-/// tree's arena and valid for the lifetime of the tree.
+/// The semantic model of a tree, with scopes, symbols, and references
+/// cross-indexed. Backed by the tree's arena and valid for the lifetime of the
+/// tree.
 ///
 /// The query methods connect declaration nodes, reference nodes,
 /// containing scopes, uses, and name lookup without rebuilding
@@ -93,7 +90,6 @@ pub struct Semantic<'a> {
     symbol_links: SymbolLinks<'a>,
     /// Every reference, in source order, indexed by [`ReferenceId`].
     references: ArenaIndexVec<'a, ReferenceId, Reference>,
-    reference_candidates: binder::ReferenceCandidates<'a>,
     /// Every declaration in source order, indexed by [`DeclarationId`].
     declarations: ArenaIndexVec<'a, DeclarationId, Declaration>,
     /// Additional declaration ids for redeclared symbols, in source order.
@@ -111,7 +107,15 @@ pub struct Semantic<'a> {
     /// Each node records one binding, reference, or created scope identity.
     node_semantic: ArenaIndexVec<'a, NodeId, NodeSemanticId>,
 
-    ts_members: Option<ArenaBox<'a, TsMemberIndex<'a>>>,
+    /// Exported members of each merged TypeScript namespace symbol.
+    ts_namespace_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
+    /// Members of each merged TypeScript enum symbol.
+    ts_enum_members: ArenaHashMap<'a, SymbolId, ScopeMap<'a>>,
+    /// Slices into [`Self::ts_containers`] for scopes that expose merged TS containers.
+    ts_scope_containers: ArenaHashMap<'a, ScopeId, Range>,
+    ts_containers: ArenaVec<'a, TsContainer>,
+    /// Narrowed visibility spaces for `import X = A.B` aliases with known targets.
+    ts_import_alias_spaces: ArenaHashMap<'a, SymbolId, TsSpaceMask>,
 }
 
 /// Compact 4-byte node -> semantic identity mapping.
@@ -264,18 +268,6 @@ impl<'a> Semantic<'a> {
         self.node_semantic[node].scope()
     }
 
-    /// The TypeScript source module's symbol, or `None` outside a TypeScript module.
-    /// The program node records its scope rather than this export-container symbol.
-    pub fn ts_source_module_symbol(&self) -> Option<SymbolId> {
-        self.ts_members.as_deref()?.source_module_symbol()
-    }
-
-    /// The symbol shared by TypeScript default export declarations, including
-    /// anonymous classes and functions. Expression exports do not create it.
-    pub fn ts_default_export_symbol(&self) -> Option<SymbolId> {
-        self.ts_members.as_deref()?.default_export_symbol()
-    }
-
     /// The binding scope of a symbol in JavaScript semantic analysis only.
     /// Returns the scope of the symbol's first declaration.
     ///
@@ -287,32 +279,28 @@ impl<'a> Semantic<'a> {
         self.declaration(declaration).scope
     }
 
-    /// The definite terminal symbol of an internal TypeScript import alias.
-    /// Follows forwarding aliases without changing their binding identities.
-    /// Returns `None` for non-aliases, opaque or cyclic targets, property-only
-    /// targets, and merged contributions without a unique terminal symbol.
-    /// The target retains its declaration kind, including `CONST_ENUM`, regardless
-    /// of JavaScript emit options. This does not decide runtime access or emission.
-    pub fn ts_import_alias_target(&self, alias: SymbolId) -> Option<SymbolId> {
-        self.ts_members.as_deref()?.import_alias_target(alias)
-    }
-
     /// The initializer's root reference in an internal `import A = N.Member`.
-    /// Its access flags account for the whole alias target, not just `N`:
-    /// a known type-only target does not read the root, while opaque targets
-    /// conservatively retain a read. Ambient and explicit type-only aliases
-    /// also have no runtime access. External `require` targets return `None`.
-    ///
-    /// This describes initializer access, not whether the alias is used or
-    /// whether an emit option preserves its target. Use ordinary reference
-    /// queries for declaration dependencies even when this reference is unread.
+    /// External `require` targets return `None`.
     /// `ast` must be the tree analyzed to produce this model.
     pub fn import_equals_reference(
         &self,
         ast: &Ast<'_>,
-        declaration: swc_next_ecma_ast::TsImportEqualsDeclaration,
+        declaration: TsImportEqualsDeclaration,
     ) -> Option<ReferenceId> {
         let node = ecmascript::import_equals_reference_node(ast, declaration)?;
+        self.reference_of(node)
+    }
+
+    /// The terminal target reference in an internal `import A = N.Member`
+    /// (the rightmost identifier `Member`, or `N` for unqualified `import A = N`).
+    /// External `require` targets return `None`.
+    /// `ast` must be the tree analyzed to produce this model.
+    pub fn import_equals_target_reference(
+        &self,
+        ast: &Ast<'_>,
+        declaration: TsImportEqualsDeclaration,
+    ) -> Option<ReferenceId> {
+        let node = ecmascript::import_equals_target_node(ast, declaration)?;
         self.reference_of(node)
     }
 
@@ -368,10 +356,8 @@ impl<'a> Semantic<'a> {
             .map(|declaration_id| self.declaration(declaration_id))
     }
 
-    /// Every definite or possible use site of `id`, once each in source order. Declaration sites are
-    /// not uses; those are returned by [`Semantic::declarations`].
-    /// An uncertain TypeScript reference is included under every candidate,
-    /// even when [`Reference::symbol`] names a different, nearer candidate.
+    /// Every use site of `id` in source order. Declaration sites are not uses;
+    /// those are returned by [`Semantic::declarations`].
     #[inline]
     pub fn uses(&self, id: SymbolId) -> &[ReferenceId] {
         let range = self.use_ranges[id];
@@ -379,145 +365,66 @@ impl<'a> Semantic<'a> {
         &self.use_ids[start..start + range.len as usize]
     }
 
-    /// Possible bindings for this reference, with the nearest candidate first
-    /// and any additional targets in declaration order. Each symbol occurs once.
-    /// A candidate is not proof that lookup succeeds: an opaque alias may not
-    /// contribute to the reference's space. Inspect [`Reference::resolution`]
-    /// before an operation that requires a unique target.
-    pub fn reference_candidates(&self, id: ReferenceId) -> impl Iterator<Item = SymbolId> + '_ {
-        self.reference(id)
-            .symbol
-            .into_iter()
-            .chain(self.reference_candidates.additional(id).iter().copied())
-    }
-
-    /// Value bindings associated with a reference's selected bindings.
-    /// Includes the alias contributions of a selected public member and follows
-    /// local TypeScript ExportValue links without changing lexical identity.
-    /// Alias space information determines whether each target is a definite
-    /// value or only a possible one. Results are never Unresolved.
-    ///
-    /// This queries value meaning, not runtime usage: a `typeof` or explicit
-    /// type-only export can still name a value. Access flags and emit options
-    /// determine whether it is needed at runtime. Import aliases remain bindings;
-    /// this does not replace them with their final property or declaration target.
-    /// `ast` must be the tree analyzed to produce this model.
-    pub fn reference_value_targets<'s>(
-        &'s self,
-        ast: &'s Ast<'_>,
-        id: ReferenceId,
-    ) -> impl Iterator<Item = NameResolution> + 's {
+    /// Value binding targeted by a reference, if its resolved symbol is visible
+    /// in value space (or `typeof` space for `typeof` queries).
+    pub fn reference_value_target(&self, id: ReferenceId) -> Option<SymbolId> {
         let reference = self.reference(id);
-        let name = ast.get_utf8(reference.name).as_bytes();
-        let member_values = self
-            .ts_members
-            .as_deref()
-            .and_then(|ts_members| ts_members.reference_values(id));
-        let lexical_values = member_values
-            .is_none()
-            .then_some(())
-            .into_iter()
-            .flat_map(move |_| self.reference_candidates(id))
-            .filter_map(move |symbol| {
-                let resolution = if reference.flags.is_uncertain() {
-                    NameResolution::Uncertain { candidate: symbol }
-                } else {
-                    NameResolution::Resolved(symbol)
-                };
-                let space = reference.flags.space.value_target_space();
-                if let Some(ts_members) = self.ts_members.as_deref() {
-                    ts_members.value_target(
-                        &self.symbols,
-                        &self.declarations,
-                        &self.scope_maps,
-                        resolution,
-                        name,
-                        space,
-                    )
-                } else {
-                    TsMemberIndex::value_target_without_ts(&self.symbols, resolution, space)
-                }
-            });
-        member_values
-            .into_iter()
-            .flatten()
-            .copied()
-            .chain(lexical_values)
+        let symbol = reference.symbol?;
+        let space = reference.flags.space.value_target_space();
+        symbol_visible_in(&self.symbols, &self.ts_import_alias_spaces, symbol, space)
+            .then_some(symbol)
     }
 
     /// Members declared by any declaration merged into a TypeScript namespace.
     pub fn ts_namespace_members(&self, owner: SymbolId) -> impl Iterator<Item = SymbolId> + '_ {
-        self.ts_members
-            .as_deref()
+        self.ts_namespace_members
+            .get(&owner)
             .into_iter()
-            .flat_map(move |ts_members| ts_members.namespace_members(owner))
+            .flat_map(|members| members.values().copied())
     }
 
     /// Finds a member declared by any declaration merged into a TypeScript namespace.
-    /// This returns its identity; its declaration flags do not describe its
-    /// resolved visibility in every reference space or member view.
     pub fn ts_namespace_member(&self, owner: SymbolId, name: &[u8]) -> Option<SymbolId> {
-        self.ts_members.as_deref()?.namespace_member(owner, name)
+        self.ts_namespace_members
+            .get(&owner)
+            .and_then(|members| members.get(name).copied())
     }
 
-    /// Whether a namespace has export specifiers in addition to declared members.
-    /// This includes type-only and unresolved exports; query their value targets
-    /// with [`Self::ts_namespace_value_targets`] before using them at runtime.
-    pub fn ts_namespace_has_export_aliases(&self, owner: SymbolId) -> bool {
-        self.ts_members
-            .as_deref()
-            .is_some_and(|ts_members| ts_members.namespace_has_export_aliases(owner))
-    }
-
-    /// Value bindings exposed by a namespace or enum's public member name.
-    /// Includes resolved export-specifier contributions and ExportValue links,
-    /// excludes type-only exports, and preserves uncertainty for opaque aliases.
-    /// Import aliases retain their binding identities; use [`Self::ts_import_alias_target`]
-    /// when the terminal declaration is needed. Contributions may repeat a symbol.
-    /// This does not infer class properties or other expression types.
-    pub fn ts_namespace_value_targets<'s>(
-        &'s self,
-        owner: SymbolId,
-        name: &'s [u8],
-    ) -> impl Iterator<Item = NameResolution> + 's {
-        self.ts_members
-            .as_deref()
-            .into_iter()
-            .flat_map(move |ts_members| {
-                ts_members.namespace_value_targets(
-                    &self.symbols,
-                    &self.declarations,
-                    &self.scope_maps,
-                    owner,
-                    name,
-                )
-            })
+    /// Value binding exposed by a namespace or enum's public member name.
+    pub fn ts_namespace_value_target(&self, owner: SymbolId, name: &[u8]) -> Option<SymbolId> {
+        if let Some(symbol) = self.ts_namespace_member(owner, name)
+            && symbol_visible_in(
+                &self.symbols,
+                &self.ts_import_alias_spaces,
+                symbol,
+                ReferenceSpace::Value,
+            )
+        {
+            return Some(symbol);
+        }
+        self.ts_enum_member(owner, name)
     }
 
     /// Members declared by any declaration merged into a TypeScript enum.
     pub fn ts_enum_members(&self, owner: SymbolId) -> impl Iterator<Item = SymbolId> + '_ {
-        self.ts_members
-            .as_deref()
+        self.ts_enum_members
+            .get(&owner)
             .into_iter()
-            .flat_map(move |ts_members| ts_members.enum_members(owner))
+            .flat_map(|members| members.values().copied())
     }
 
     /// Finds a member declared by any declaration merged into a TypeScript enum.
-    /// This returns its identity; a merged symbol can also have declarations
-    /// whose visibility belongs to a different member view.
     pub fn ts_enum_member(&self, owner: SymbolId, name: &[u8]) -> Option<SymbolId> {
-        self.ts_members.as_deref()?.enum_member(owner, name)
+        self.ts_enum_members
+            .get(&owner)
+            .and_then(|members| members.get(name).copied())
     }
 
     /// The lexical binding of `name` at `scope` alone, including a hoisting
     /// `var` passing through on its way to its hoist target. This does not walk
     /// the scope chain; see [`Semantic::lookup`]. TypeScript container members
-    /// are owned by their merged container environment and are therefore
-    /// queried through [`Semantic::lookup`] or the container APIs instead.
-    /// Source-file named exports are returned when no separate local binding
-    /// owns the name; use [`Semantic::lookup`] to select a declaration space.
-    /// Source-file default declarations likewise expose their local names
-    /// through [`Semantic::lookup`], with separate visibility in each space.
+    /// are owned by their merged container and are therefore queried through
+    /// [`Semantic::lookup`] or the container APIs instead.
     ///
     /// ## Example
     /// ```ts
@@ -526,41 +433,24 @@ impl<'a> Semantic<'a> {
     /// //               the function scope
     /// ```
     pub fn binding(&self, scope_id: ScopeId, name: &[u8]) -> Option<SymbolId> {
-        self.scope_maps[scope_id]
-            .get(name)
-            .copied()
-            .or_else(|| {
-                if self.hoisting_variables.is_empty() {
-                    return None;
-                }
-                self.hoisting_variables
-                    .get(&scope_id)
-                    .and_then(|bindings| bindings.get(name).copied())
-                    .map(|declaration| self.declarations[declaration].symbol)
-            })
-            .or_else(|| {
-                (scope_id == ScopeId::MODULE)
-                    .then(|| self.ts_members.as_deref()?.source_binding(name))
-                    .flatten()
-            })
+        self.scope_maps[scope_id].get(name).copied().or_else(|| {
+            if self.hoisting_variables.is_empty() {
+                return None;
+            }
+            self.hoisting_variables
+                .get(&scope_id)
+                .and_then(|bindings| bindings.get(name).copied())
+                .map(|declaration| self.declarations[declaration].symbol)
+        })
     }
 
     /// Every lexical symbol owned directly by `scope`. A hoisting `var`
     /// appears in its hoist target, not in blocks it passes through. Merged
     /// TypeScript container members are returned by the container APIs rather
-    /// than projected into every declaration body. Source-file default
-    /// declarations are also owned by their shared export identity. Named
-    /// source-file exports are included when no separate local owns their name.
+    /// than projected into every declaration body.
     pub fn bindings(&self, scope_id: ScopeId) -> BindingIterator<'_> {
         BindingIterator {
             inner: self.scope_maps[scope_id].values(),
-            source: if scope_id == ScopeId::MODULE {
-                self.ts_members
-                    .as_deref()
-                    .and_then(|ts_members| ts_members.source_bindings(&self.scope_maps[scope_id]))
-            } else {
-                None
-            },
         }
     }
 
@@ -610,22 +500,25 @@ impl<'a> Semantic<'a> {
         name: &[u8],
         space: ReferenceSpace,
     ) -> Option<SymbolId> {
-        self.resolve_name(scope_id, name, space).candidate()
-    }
-
-    /// Looks up a name and reports whether its target is known or only possible.
-    /// Unknown contributions do not prove that an outer binding is shadowed.
-    fn resolve_name(
-        &self,
-        scope_id: ScopeId,
-        name: &[u8],
-        space: ReferenceSpace,
-    ) -> NameResolution {
-        if let Some(ts_members) = self.ts_members.as_deref() {
-            ts_members.resolve_name(self, scope_id, name, space)
-        } else {
-            TsMemberIndex::resolve_name_without_ts(self, scope_id, name, space)
-        }
+        let query = NameLookupQuery {
+            scope: scope_id,
+            name,
+            space,
+        };
+        let lexical = LexicalLookup {
+            scopes: &self.scopes.list,
+            symbols: &self.symbols,
+            internal_names: &self.internal_names,
+            scope_maps: &self.scope_maps,
+        };
+        let ts = TsNameLookup {
+            namespace_members: &self.ts_namespace_members,
+            enum_members: &self.ts_enum_members,
+            scope_containers: &self.ts_scope_containers,
+            containers: &self.ts_containers,
+            import_alias_spaces: &self.ts_import_alias_spaces,
+        };
+        lookup_name_in_scopes(lexical, &ts, query)
     }
 
     /// Iterates every `(id, scope)` pair in creation order.
@@ -762,7 +655,6 @@ impl std::iter::FusedIterator for ScopeIterator<'_> {}
 
 pub struct BindingIterator<'a> {
     inner: Values<'a, &'a [u8], SymbolId>,
-    source: Option<binder::TsSourceBindingIterator<'a>>,
 }
 
 impl Iterator for BindingIterator<'_> {
@@ -770,10 +662,7 @@ impl Iterator for BindingIterator<'_> {
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner
-            .next()
-            .copied()
-            .or_else(|| self.source.as_mut()?.next())
+        self.inner.next().copied()
     }
 }
 

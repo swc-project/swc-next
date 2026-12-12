@@ -25,9 +25,7 @@ use swc_next_ecma_ast::{
     UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
     YieldExpression,
 };
-use swc_next_ecma_semantic::{
-    Declaration, NameResolution, Reference, Semantic, SymbolFlags, scope::ScopeKind,
-};
+use swc_next_ecma_semantic::{Declaration, Reference, Semantic, SymbolFlags, scope::ScopeKind};
 
 use super::{
     Compressor, ParameterStarts, ScopeInfo,
@@ -404,8 +402,8 @@ impl Builder {
         if !dynamic.is_empty() && reference.flags.is_read() && dynamic.shadows(reference.scope) {
             collapse.dynamic.insert(reference.node);
         }
-        match reference.resolution() {
-            NameResolution::Unresolved => {
+        match reference.symbol {
+            None => {
                 if self.pristine_globals
                     && let Some(index) = stable_global_index(
                         name.unwrap_or_else(|| ast.get_utf8(reference.name))
@@ -421,7 +419,7 @@ impl Builder {
                     }
                 }
             }
-            NameResolution::Resolved(symbol) => {
+            Some(symbol) => {
                 if reference.flags.is_write() {
                     self.written.insert(symbol);
                     if self.assignable.contains(symbol) {
@@ -429,7 +427,6 @@ impl Builder {
                     }
                 }
             }
-            NameResolution::Uncertain { .. } => {}
         }
     }
 
@@ -480,8 +477,7 @@ impl Builder {
                 InitializedKind::Plain => {
                     for &id in semantic.uses(entry.symbol) {
                         let reference = semantic.reference(id);
-                        if reference.resolution() == NameResolution::Resolved(entry.symbol)
-                            && reference.flags.is_read_only()
+                        if reference.symbol == Some(entry.symbol) && reference.flags.is_read_only()
                         {
                             collapse.stable.insert(reference.node);
                         }
@@ -494,7 +490,7 @@ impl Builder {
                     if start == 0 {
                         for &id in semantic.uses(entry.symbol) {
                             let reference = semantic.reference(id);
-                            if reference.resolution() == NameResolution::Resolved(entry.symbol)
+                            if reference.symbol == Some(entry.symbol)
                                 && reference.flags.is_read_only()
                             {
                                 collapse.stable.insert(reference.node);
@@ -503,7 +499,7 @@ impl Builder {
                     } else {
                         for &id in semantic.uses(entry.symbol) {
                             let reference = semantic.reference(id);
-                            if reference.resolution() == NameResolution::Resolved(entry.symbol)
+                            if reference.symbol == Some(entry.symbol)
                                 && reference.flags.is_read_only()
                                 && order.start(reference.node) >= start
                             {
@@ -515,8 +511,7 @@ impl Builder {
                 InitializedKind::Var { declared_fn } => {
                     for &id in semantic.uses(entry.symbol) {
                         let reference = semantic.reference(id);
-                        if reference.resolution() == NameResolution::Resolved(entry.symbol)
-                            && reference.flags.is_read_only()
+                        if reference.symbol == Some(entry.symbol) && reference.flags.is_read_only()
                         {
                             let ref_fn = scopes.enclosing_function(reference.scope);
                             if ref_fn.is_some() && ref_fn != declared_fn {

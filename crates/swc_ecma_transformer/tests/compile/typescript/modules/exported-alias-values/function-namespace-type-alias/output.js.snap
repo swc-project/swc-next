@@ -1,0 +1,8 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+const A = 1;
+export var N;
+(function(N) {
+  N.v = A;
+})(N || (N = {}));

@@ -26,7 +26,7 @@ use swc_next_ecma_ast::{
     ArgumentData, Ast, CallExpression, Expr, ExprData, NodeId, NodeKind, NodeKindData, SymbolId,
     VisitWith,
 };
-use swc_next_ecma_semantic::{NameResolution, ReferenceId, SymbolFlags};
+use swc_next_ecma_semantic::{ReferenceId, SymbolFlags};
 
 use super::{Context, Declarations, Reduction, References};
 use crate::{
@@ -164,7 +164,7 @@ impl TrimState {
             if reduction.is_removed(ref_id) {
                 continue;
             }
-            let NameResolution::Resolved(symbol) = semantic.reference(ref_id).resolution() else {
+            let Some(symbol) = semantic.reference(ref_id).symbol else {
                 continue;
             };
             let Some(function) = declarations.function_index(symbol) else {
@@ -707,7 +707,7 @@ impl Reduction {
             return false;
         };
         let reference = semantic.reference(id);
-        let NameResolution::Resolved(symbol) = reference.resolution() else {
+        let Some(symbol) = reference.symbol else {
             return false;
         };
         if !reference.flags.is_read_only() || context.dynamic.contains(semantic, symbol) {

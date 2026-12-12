@@ -148,19 +148,9 @@ impl<'a> SymbolTracker<'a> {
         {
             return;
         }
-        // ExportValue links identify the body's value binding even when its
-        // ordinary scope map holds a same-named type-only declaration.
         let existing = self
-            .ts
-            .as_deref()
-            .and_then(|ts| ts.local_exports.get(&(target, text)))
-            .and_then(|local| local.exported_value())
-            .or_else(|| self.own_binding(target, text))
-            .filter(|&symbol| {
-                !self.symbols[symbol]
-                    .flags
-                    .intersects(SymbolFlags::INTERNAL_NAME)
-            });
+            .exported_namespace_value_in_scope(target, text)
+            .or_else(|| self.non_internal_own_binding(target, text));
         // FunctionDeclarationInstantiation does not create a new arguments
         // binding. Its implicit arguments object remains outside our explicit
         // declaration model; an existing body var can still receive the value.
@@ -186,6 +176,36 @@ impl<'a> SymbolTracker<'a> {
         if existing.is_none() {
             self.insert_scope_binding(tree, target, declaration.name, symbol);
         }
+    }
+
+    fn exported_namespace_value_in_scope(&self, target: ScopeId, name: &[u8]) -> Option<SymbolId> {
+        let ts = self.ts.as_deref()?;
+        let range = ts.scope_containers.get(&target)?;
+        let container = ts.containers.get(range.start as usize).copied()?;
+        if container.is_enum {
+            return None;
+        }
+        let members = ts.namespace_members.get(&container.owner)?;
+        let &symbol = members.get(name)?;
+        if !self.symbol_declared_in_scope(symbol, target)
+            || !self.symbols[symbol]
+                .flags
+                .intersects(SymbolFlags::VALUE_SPACE)
+        {
+            return None;
+        }
+        Some(symbol)
+    }
+
+    fn non_internal_own_binding(&self, scope: ScopeId, name: &[u8]) -> Option<SymbolId> {
+        let symbol = self.own_binding(scope, name)?;
+        if self.symbols[symbol]
+            .flags
+            .intersects(SymbolFlags::INTERNAL_NAME)
+        {
+            return None;
+        }
+        Some(symbol)
     }
 
     fn order_annex_b_declarations(&mut self, explicit: DeclarationId) {

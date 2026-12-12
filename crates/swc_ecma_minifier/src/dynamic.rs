@@ -13,7 +13,10 @@ use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{
     Ast, CallExpression, Expr, ExprData, IdentifierReference, ScopeId, SymbolId, Visit, VisitWith,
 };
-use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
+use swc_next_ecma_semantic::{
+    Semantic,
+    scope::{ScopeFlags, ScopeKind},
+};
 
 /// An identifier named `eval`, including when wrapped in parentheses.
 pub(crate) fn eval_reference(ast: &Ast<'_>, expr: Expr) -> Option<IdentifierReference> {
@@ -58,7 +61,7 @@ impl<'a> Visit<'a> for EvalCalls<'a, '_> {
             self.scopes.mark(
                 self.semantic,
                 scope_id,
-                (!scope.flags.strict).then_some(scope.hoist_target),
+                (!scope.flags.contains(ScopeFlags::STRICT)).then_some(scope.hoist_target),
             );
         }
         call.visit_children_with(self);
@@ -92,7 +95,7 @@ impl DynamicScopes {
                 && ast.get_wtf8(entry.symbol.name).as_bytes() == b"eval"
                 && !semantic.uses(entry.id).is_empty()
         }) || semantic.iter_references().any(|entry| {
-            !matches!(entry.reference.resolution(), NameResolution::Resolved(_))
+            entry.reference.symbol.is_none()
                 && entry.reference.name.len() == 4
                 && entry.reference.flags.is_read()
                 && ast.get_utf8(entry.reference.name) == "eval"

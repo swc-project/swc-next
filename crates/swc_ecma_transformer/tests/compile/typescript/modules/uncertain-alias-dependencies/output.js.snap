@@ -1,11 +1,11 @@
 ---
 source: crates/swc_ecma_transformer/tests/compile.rs
+assertion_line: 61
 ---
 var Original;
 (function(Original) {
   Original.value = 1;
 })(Original || (Original = {}));
-var Alias = Original;
 var Use;
 (function(Use) {
   var Alias = Unknown.Member;

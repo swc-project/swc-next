@@ -1,7 +1,9 @@
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use swc_next_ecma_ast::{Ast, ImportOrExportKind, NodeId, SymbolId, TsImportEqualsDeclaration};
-use swc_next_ecma_semantic::{Semantic, SymbolFlags, scope::ScopeKind};
+use swc_next_ecma_ast::{
+    Ast, ImportOrExportKind, NodeId, ScopeId, SymbolId, TsImportEqualsDeclaration,
+};
+use swc_next_ecma_semantic::{ReferenceSpace, Semantic, SymbolFlags, scope::ScopeKind};
 
 use super::super::TypeScriptOptions;
 
@@ -10,11 +12,13 @@ pub(super) struct ModuleCollector {
     erased_aliases: FxHashSet<NodeId>,
     collect_runtime_usage: bool,
     alias_dependencies: FxHashMap<SymbolId, AliasDependency>,
+    alias_targets: FxHashMap<SymbolId, Option<SymbolId>>,
 }
 
 struct AliasDependency {
     declaration: NodeId,
     targets: Vec<SymbolId>,
+    scope: ScopeId,
     global: bool,
 }
 
@@ -25,22 +29,37 @@ impl ModuleCollector {
             erased_aliases: FxHashSet::default(),
             collect_runtime_usage: !options.verbatim_module_syntax,
             alias_dependencies: FxHashMap::default(),
+            alias_targets: FxHashMap::default(),
         }
+    }
+
+    pub(super) fn alias_targets(&self) -> &FxHashMap<SymbolId, Option<SymbolId>> {
+        &self.alias_targets
     }
 
     pub(super) fn apply_enum_policy(
         &mut self,
+        ast: &Ast<'_>,
         semantic: &Semantic<'_>,
         enums: &super::enums::EnumAnalysis<'_>,
     ) {
+        let alias_targets = &self.alias_targets;
         self.alias_dependencies.retain(|&alias, dependency| {
-            let erased = semantic
-                .ts_import_alias_target(alias)
-                .is_some_and(|target| enums.is_removable(target));
+            let terminal = resolve_import_alias_target(alias_targets, alias);
+            let name = ast.get_wtf8(semantic.symbol(alias).name).as_bytes();
+            let has_value =
+                semantic.lookup(dependency.scope, name, ReferenceSpace::Value) == Some(alias);
+            let erased = !has_value || terminal.is_some_and(|target| enums.is_removable(target));
             if erased {
                 self.erased_aliases.insert(dependency.declaration);
+                return false;
             }
-            !erased
+            if let Some(target) = terminal
+                && !dependency.targets.contains(&target)
+            {
+                dependency.targets.push(target);
+            }
+            true
         });
     }
 
@@ -52,6 +71,14 @@ impl ModuleCollector {
     ) {
         let alias = semantic.symbol_of(declaration.id(ast).node_id());
         let reference = semantic.import_equals_reference(ast, declaration);
+        let target_reference = semantic.import_equals_target_reference(ast, declaration);
+        if let Some(alias) = alias {
+            // Only standalone import-equals declarations forward uniquely.
+            if semantic.declarations(alias).len() == 1 {
+                let direct_target = target_reference.and_then(|id| semantic.reference(id).symbol);
+                self.alias_targets.insert(alias, direct_target);
+            }
+        }
         if self.collect_runtime_usage
             && let Some(reference) = reference
         {
@@ -59,9 +86,9 @@ impl ModuleCollector {
                 .insert(semantic.reference(reference).node);
         }
         let explicit_type = declaration.import_kind(ast) == ImportOrExportKind::Type;
-        let erased_target = self.collect_runtime_usage
+        let ambient_or_erased = self.collect_runtime_usage
             && reference.is_some_and(|id| !semantic.reference(id).flags.is_read());
-        if explicit_type || erased_target {
+        if explicit_type || ambient_or_erased {
             self.erased_aliases.insert(declaration.node_id());
             return;
         }
@@ -76,26 +103,44 @@ impl ModuleCollector {
         // target resolves to a symbol in another scope.
         let scope = semantic.reference(reference).scope;
         let global = semantic.scope(scope).kind == ScopeKind::Global;
-        let mut targets: Vec<_> = semantic
-            .reference_value_targets(ast, reference)
-            .filter_map(|target| target.candidate())
+        let targets: Vec<_> = semantic
+            .reference_value_target(reference)
+            .into_iter()
             .collect();
-        // The root preserves initialization dependencies; the terminal target
-        // also keeps an otherwise erased namespace object available.
-        if let Some(target) = semantic.ts_import_alias_target(alias)
-            && !targets.contains(&target)
-        {
-            targets.push(target);
-        }
         self.alias_dependencies.insert(
             alias,
             AliasDependency {
                 declaration: declaration.node_id(),
                 targets,
+                scope,
                 global,
             },
         );
     }
+}
+
+pub(super) fn resolve_import_alias_target(
+    alias_targets: &FxHashMap<SymbolId, Option<SymbolId>>,
+    symbol: SymbolId,
+) -> Option<SymbolId> {
+    let mut current = (*alias_targets.get(&symbol)?)?;
+    let mut visited = [symbol; 8];
+    let mut visited_len = 1usize;
+    let mut overflow = Vec::new();
+    while let Some(&next) = alias_targets.get(&current) {
+        let next = next?;
+        if visited[..visited_len].contains(&current) || overflow.contains(&current) {
+            return None;
+        }
+        if visited_len < visited.len() {
+            visited[visited_len] = current;
+            visited_len += 1;
+        } else {
+            overflow.push(current);
+        }
+        current = next;
+    }
+    Some(current)
 }
 
 #[derive(Default)]
@@ -103,6 +148,7 @@ pub(super) struct ModuleAnalysis {
     ignored_references: FxHashSet<NodeId>,
     erased_aliases: FxHashSet<NodeId>,
     propagated_runtime_usage: FxHashSet<SymbolId>,
+    alias_targets: FxHashMap<SymbolId, Option<SymbolId>>,
 }
 
 impl ModuleAnalysis {
@@ -123,6 +169,7 @@ impl ModuleAnalysis {
         let mut analysis = Self {
             erased_aliases: collector.erased_aliases,
             ignored_references,
+            alias_targets: collector.alias_targets,
             ..Self::with_implicit_usage(implicit_usage)
         };
         if !collector.collect_runtime_usage {
@@ -150,6 +197,10 @@ impl ModuleAnalysis {
             }
         }
         analysis
+    }
+
+    pub(super) fn import_alias_target(&self, symbol: SymbolId) -> Option<SymbolId> {
+        resolve_import_alias_target(&self.alias_targets, symbol)
     }
 
     pub(super) fn import_equals_is_erased(&self, node: NodeId) -> bool {

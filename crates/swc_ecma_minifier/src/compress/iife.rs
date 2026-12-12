@@ -28,7 +28,7 @@ use swc_next_ecma_ast::{
     SimpleAssignmentTarget, SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, SymbolId,
     UnaryOperator, VariableDeclaration, Visit, VisitWith,
 };
-use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
+use swc_next_ecma_semantic::{Semantic, scope::ScopeKind};
 
 use super::{
     Compressor,
@@ -365,7 +365,7 @@ fn parameter_read(
     let read = |id| {
         let reference = semantic.reference(id);
         if !reference.flags.is_read_only()
-            || reference.resolution() != NameResolution::Resolved(symbol)
+            || reference.symbol != Some(symbol)
             || deleted.contains(reference.node)
         {
             return None;

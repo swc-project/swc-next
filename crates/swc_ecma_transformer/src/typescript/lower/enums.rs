@@ -257,7 +257,7 @@ impl EnumInitializerRewriter<'_, '_> {
         let symbol = self
             .semantic
             .reference_of(identifier.node_id())
-            .and_then(|reference| self.semantic.reference(reference).resolution().symbol());
+            .and_then(|reference| self.semantic.reference(reference).symbol);
         if !symbol.is_some_and(|symbol| self.members.contains(&symbol)) {
             return None;
         }

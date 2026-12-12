@@ -1,21 +1,21 @@
-//! Lexical and shared TypeScript member lookup, including uncertain candidates.
+//! Lexical and shared TypeScript member lookup.
 
 use std::hash::BuildHasher;
 
+use swc_next_allocator::hash_map::HashMap as ArenaHashMap;
 use swc_next_ecma_ast::{ScopeId, SymbolId};
 
-use super::{
-    BindingVisibility, NameResolution, ReferenceSpace, SymbolFlags, TsImportAliasSpaces,
-    TsLocalExportMap, TsMemberEnvironments, TsMemberView, TsResolvedAliasSpaces, TsScopeViewIndex,
-    TsSourceExports,
+use super::{Range, ReferenceSpace, SymbolFlags, TsContainer, TsSpaceMask};
+use crate::{
+    ScopeMap, ScopeMaps, Scopes, Symbols,
+    scope::{ScopeFlags, ScopeKind},
 };
-use crate::{ScopeMaps, Scopes, Symbols, scope::ScopeKind};
 
 #[derive(Clone, Copy)]
-pub(super) struct NameLookupQuery<'a> {
-    pub(super) scope: ScopeId,
-    pub(super) name: &'a [u8],
-    pub(super) space: ReferenceSpace,
+pub(crate) struct NameLookupQuery<'a> {
+    pub(crate) scope: ScopeId,
+    pub(crate) name: &'a [u8],
+    pub(crate) space: ReferenceSpace,
 }
 
 impl NameLookupQuery<'_> {
@@ -26,381 +26,141 @@ impl NameLookupQuery<'_> {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct LexicalLookup<'lookup, 'arena> {
-    pub(super) scopes: &'lookup Scopes,
-    pub(super) symbols: &'lookup Symbols,
-    pub(super) internal_names: &'lookup crate::InternalNames<'arena>,
-    pub(super) scope_maps: &'lookup ScopeMaps<'arena>,
+pub(crate) struct LexicalLookup<'lookup, 'arena> {
+    pub(crate) scopes: &'lookup Scopes,
+    pub(crate) symbols: &'lookup Symbols,
+    pub(crate) internal_names: &'lookup crate::InternalNames<'arena>,
+    pub(crate) scope_maps: &'lookup ScopeMaps<'arena>,
 }
 
-pub(super) struct TsNameLookup<'lookup, 'arena> {
-    pub(super) source_exports: Option<&'lookup TsSourceExports<'arena>>,
-    pub(super) local_exports: &'lookup TsLocalExportMap<'arena>,
-    pub(super) environments: &'lookup TsMemberEnvironments<'arena>,
-    pub(super) views: &'lookup [TsMemberView],
-    // Missing entries have no refinement; declaration flags remain the fallback.
-    pub(super) import_alias_spaces: &'lookup TsImportAliasSpaces,
-}
-
-/// A canonical declaration together with the member view that supplied it.
-/// Only alias-backed views need context beyond the declaration's own symbol.
-#[derive(Clone, Copy)]
-pub(super) struct NameBinding {
-    pub(super) symbol: SymbolId,
-    pub(super) member: Option<TsMemberView>,
-}
-
-impl NameBinding {
-    pub(super) fn symbol(symbol: SymbolId) -> Self {
-        Self {
-            symbol,
-            member: None,
-        }
-    }
-}
-
-#[derive(Default)]
-pub(super) struct NameLookupResult {
-    pub(super) binding: Option<NameBinding>,
-    uncertain: bool,
-}
-
-impl NameLookupResult {
-    pub(super) fn resolution(&self) -> NameResolution {
-        match self.binding {
-            Some(binding) if self.uncertain => NameResolution::Uncertain {
-                candidate: binding.symbol,
-            },
-            Some(binding) => NameResolution::Resolved(binding.symbol),
-            None => NameResolution::Unresolved,
-        }
-    }
-
-    fn lexical(resolution: NameResolution) -> Self {
-        Self {
-            binding: resolution.candidate().map(NameBinding::symbol),
-            uncertain: matches!(resolution, NameResolution::Uncertain { .. }),
-        }
-    }
-
-    // A possible contribution does not stop the search: every outer fallback
-    // must reach the reference's candidate set and reverse use index as well.
-    fn accept(
-        &mut self,
-        binding: NameBinding,
-        visibility: BindingVisibility,
-        emit: &mut impl FnMut(NameBinding),
-    ) -> bool {
-        if visibility == BindingVisibility::Absent {
-            return false;
-        }
-        if let Some(first) = self.binding {
-            if binding.symbol != first.symbol || binding.member != first.member {
-                emit(binding);
-            }
-        } else {
-            self.binding = Some(binding);
-        }
-        self.uncertain |= visibility == BindingVisibility::Unknown;
-        visibility == BindingVisibility::Present
-    }
+pub(crate) struct TsNameLookup<'lookup, 'arena> {
+    pub(crate) namespace_members: &'lookup ArenaHashMap<'arena, SymbolId, ScopeMap<'arena>>,
+    pub(crate) enum_members: &'lookup ArenaHashMap<'arena, SymbolId, ScopeMap<'arena>>,
+    pub(crate) scope_containers: &'lookup ArenaHashMap<'arena, ScopeId, Range>,
+    pub(crate) containers: &'lookup [TsContainer],
+    pub(crate) import_alias_spaces: &'lookup ArenaHashMap<'arena, SymbolId, TsSpaceMask>,
 }
 
 #[inline(always)]
-pub(super) fn lookup_name_in_scopes<
-    const INCLUDE_GLOBAL: bool,
-    const PRECISE_IMPORT_ALIASES: bool,
->(
+pub(crate) fn lookup_name_in_scopes(
     lexical: LexicalLookup<'_, '_>,
     ts: &TsNameLookup<'_, '_>,
-    scope_views: Option<&TsScopeViewIndex<'_>>,
     query: NameLookupQuery<'_>,
-    mut emit: impl FnMut(NameBinding),
-) -> NameLookupResult {
-    let Some(scope_views) = scope_views else {
-        return NameLookupResult::lexical(if PRECISE_IMPORT_ALIASES {
-            lookup_lexical_name_with_import_aliases::<INCLUDE_GLOBAL>(
-                lexical,
-                ts.import_alias_spaces,
-                query,
-                |symbol| emit(NameBinding::symbol(symbol)),
-            )
-        } else {
-            lookup_lexical_name::<INCLUDE_GLOBAL, true, true>(lexical, query)
-        });
-    };
-    lookup_name_with_ts_views::<INCLUDE_GLOBAL, PRECISE_IMPORT_ALIASES, false>(
-        lexical,
-        ts,
-        scope_views,
-        query,
-        emit,
-    )
+) -> Option<SymbolId> {
+    if ts.scope_containers.is_empty() {
+        return lookup_lexical_name::<true, true>(lexical, Some(ts.import_alias_spaces), query);
+    }
+    lookup_name_with_ts_containers(lexical, ts, query)
 }
 
 #[inline(always)]
-pub(super) fn lookup_name_with_ts_views<
-    const INCLUDE_GLOBAL: bool,
-    const PRECISE_IMPORT_ALIASES: bool,
-    const MEMBER_VALUES: bool,
->(
+pub(super) fn lookup_name_with_ts_containers(
     lexical: LexicalLookup<'_, '_>,
     ts: &TsNameLookup<'_, '_>,
-    scope_views: &TsScopeViewIndex<'_>,
     query: NameLookupQuery<'_>,
-    emit: impl FnMut(NameBinding),
-) -> NameLookupResult {
-    if scope_views.lookup[query.scope].restricted_lexical {
-        lookup_name_with_ts_views_policy::<
-            INCLUDE_GLOBAL,
-            PRECISE_IMPORT_ALIASES,
-            MEMBER_VALUES,
-            true,
-        >(lexical, ts, scope_views, query, emit)
+) -> Option<SymbolId> {
+    if lexical.scopes[query.scope]
+        .flags
+        .contains(ScopeFlags::IN_TS_LOOKUP_VIEW)
+    {
+        lookup_name_with_ts_containers_policy::<true>(lexical, ts, query)
     } else {
-        lookup_name_with_ts_views_policy::<
-            INCLUDE_GLOBAL,
-            PRECISE_IMPORT_ALIASES,
-            MEMBER_VALUES,
-            false,
-        >(lexical, ts, scope_views, query, emit)
+        lookup_name_with_ts_containers_policy::<false>(lexical, ts, query)
     }
 }
 
 #[inline(always)]
-fn lookup_name_with_ts_views_policy<
-    const INCLUDE_GLOBAL: bool,
-    const PRECISE_IMPORT_ALIASES: bool,
-    const MEMBER_VALUES: bool,
-    const TS_LOOKUP: bool,
->(
+fn lookup_name_with_ts_containers_policy<const TS_LOOKUP: bool>(
     lexical: LexicalLookup<'_, '_>,
     ts: &TsNameLookup<'_, '_>,
-    scope_views: &TsScopeViewIndex<'_>,
     query: NameLookupQuery<'_>,
-    mut emit: impl FnMut(NameBinding),
-) -> NameLookupResult {
+) -> Option<SymbolId> {
     let LexicalLookup {
         scopes, symbols, ..
     } = lexical;
     let arguments_barrier = query.arguments_barrier();
-    let symbol_mask = if TS_LOOKUP {
-        query.space.symbol_mask()
-    } else {
-        None
-    };
     let NameLookupQuery { scope, name, space } = query;
-    let Some(member_scope) = scope_views.lookup[scope].members else {
-        return NameLookupResult::lexical(if PRECISE_IMPORT_ALIASES {
-            lookup_lexical_name_with_import_aliases::<INCLUDE_GLOBAL>(
-                lexical,
-                ts.import_alias_spaces,
-                query,
-                |symbol| emit(NameBinding::symbol(symbol)),
-            )
-        } else {
-            lookup_lexical_name::<INCLUDE_GLOBAL, TS_LOOKUP, true>(lexical, query)
-        });
-    };
     let hash = rustc_hash::FxBuildHasher.hash_one(name);
-    let mut state = NameLookupResult::default();
     let mut ancestor = Some(scope);
     let mut child_kind = ScopeKind::Block;
-    // Ordinary lexical bindings can finish before an export/member overlay
-    // introduces additional candidates or uncertainty.
-    if !PRECISE_IMPORT_ALIASES {
-        while let Some(current) = ancestor {
-            if !INCLUDE_GLOBAL && current == ScopeId::ROOT {
-                return NameLookupResult::default();
-            }
-            let binding = lookup_scope_binding::<TS_LOOKUP>(
-                lexical,
-                current,
-                child_kind,
-                query,
-                hash,
-                |symbol| {
-                    let flags = symbols[symbol].flags;
-                    if TS_LOOKUP {
-                        binding_visible_from(child_kind, flags, space)
-                            && symbol_mask.is_none_or(|mask| flags.intersects(mask))
-                    } else {
-                        flags.visible_in(space)
-                    }
-                },
-            );
-            if let Some(symbol) = binding {
-                return NameLookupResult::lexical(NameResolution::Resolved(symbol));
-            }
-            if current == member_scope {
-                break;
-            }
-            if arguments_barrier && scopes[current].flags.arguments_barrier {
-                return NameLookupResult::default();
-            }
-            child_kind = scopes[current].kind;
-            ancestor = scopes[current].parent;
-        }
-    }
     while let Some(current) = ancestor {
-        if !INCLUDE_GLOBAL && current == ScopeId::ROOT {
-            break;
+        if let Some(symbol) = lookup_scope_binding::<TS_LOOKUP, true>(
+            lexical,
+            Some(ts.import_alias_spaces),
+            current,
+            child_kind,
+            query,
+            hash,
+        ) {
+            return Some(symbol);
         }
-        // The lexical prefix already rejected this scope with the same rules.
-        let binding = if PRECISE_IMPORT_ALIASES || current != member_scope {
-            lookup_scope_binding::<TS_LOOKUP>(lexical, current, child_kind, query, hash, |symbol| {
-                if TS_LOOKUP && !binding_visible_from(child_kind, symbols[symbol].flags, space) {
-                    return false;
-                }
-                let visibility = symbol_visibility::<PRECISE_IMPORT_ALIASES>(
-                    symbols,
-                    ts.import_alias_spaces,
-                    symbol,
-                    space,
-                );
-                state.accept(NameBinding::symbol(symbol), visibility, &mut emit)
-            })
-        } else {
-            None
-        };
-        if binding.is_some() {
-            return state;
-        }
-        if current == ScopeId::MODULE
-            && let Some(symbol) = ts
-                .source_exports
-                .and_then(|export| export.lookup(name, space, symbols, ts.local_exports))
-            && state.accept(
-                NameBinding::symbol(symbol),
-                BindingVisibility::Present,
-                &mut emit,
-            )
+        if scopes[current]
+            .flags
+            .contains(ScopeFlags::HAS_TS_CONTAINERS)
+            && let Some(symbol) =
+                lookup_ts_container_member(ts, symbols, current, name, hash, space)
         {
-            return state;
+            return Some(symbol);
         }
-        let range = scope_views.ranges[current];
-        let start = range.start as usize;
-        for view in &ts.views[start..start + range.len as usize] {
-            let Some(member) = view.lookup(ts.environments, hash, name) else {
-                continue;
-            };
-            if member.visit_candidates::<PRECISE_IMPORT_ALIASES>(
-                symbols,
-                ts.import_alias_spaces,
-                space,
-                |symbol, visibility| {
-                    let binding = NameBinding {
-                        symbol,
-                        member: (MEMBER_VALUES && member.target.needs_value_projection())
-                            .then_some(*view),
-                    };
-                    state.accept(binding, visibility, &mut emit)
-                },
-            ) {
-                return state;
-            }
-        }
-        if arguments_barrier && scopes[current].flags.arguments_barrier {
+        if arguments_barrier
+            && scopes[current]
+                .flags
+                .contains(ScopeFlags::ARGUMENTS_BARRIER)
+        {
             break;
         }
         child_kind = scopes[current].kind;
         ancestor = scopes[current].parent;
     }
-    state
+    None
 }
 
 #[inline(always)]
-pub(super) fn lookup_lexical_name<
-    const INCLUDE_GLOBAL: bool,
-    const TS_LOOKUP: bool,
-    const FILTER_BY_SPACE: bool,
->(
+pub(super) fn lookup_lexical_name<const TS_LOOKUP: bool, const FILTER_BY_SPACE: bool>(
     lexical: LexicalLookup<'_, '_>,
+    import_alias_spaces: Option<&ArenaHashMap<'_, SymbolId, TsSpaceMask>>,
     query: NameLookupQuery<'_>,
-) -> NameResolution {
-    let LexicalLookup {
-        scopes, symbols, ..
-    } = lexical;
+) -> Option<SymbolId> {
+    let LexicalLookup { scopes, .. } = lexical;
     let arguments_barrier = query.arguments_barrier();
-    let NameLookupQuery { scope, name, space } = query;
+    let NameLookupQuery { scope, name, .. } = query;
     let hash = rustc_hash::FxBuildHasher.hash_one(name);
     let mut ancestor = Some(scope);
     let mut child_kind = ScopeKind::Block;
     while let Some(current) = ancestor {
-        if !INCLUDE_GLOBAL && current == ScopeId::ROOT {
-            break;
+        if let Some(symbol) = lookup_scope_binding::<TS_LOOKUP, FILTER_BY_SPACE>(
+            lexical,
+            import_alias_spaces,
+            current,
+            child_kind,
+            query,
+            hash,
+        ) {
+            return Some(symbol);
         }
-        if let Some(symbol) =
-            lookup_scope_binding::<TS_LOOKUP>(lexical, current, child_kind, query, hash, |symbol| {
-                let flags = symbols[symbol].flags;
-                (!TS_LOOKUP || binding_visible_from(child_kind, flags, space))
-                    && (!FILTER_BY_SPACE || flags.visible_in(space))
-            })
+        if arguments_barrier
+            && scopes[current]
+                .flags
+                .contains(ScopeFlags::ARGUMENTS_BARRIER)
         {
-            return NameResolution::Resolved(symbol);
-        }
-        if arguments_barrier && scopes[current].flags.arguments_barrier {
             break;
         }
         child_kind = scopes[current].kind;
         ancestor = scopes[current].parent;
     }
-    NameResolution::Unresolved
-}
-
-#[inline(always)]
-pub(super) fn lookup_lexical_name_with_import_aliases<const INCLUDE_GLOBAL: bool>(
-    lexical: LexicalLookup<'_, '_>,
-    import_alias_spaces: &TsImportAliasSpaces,
-    query: NameLookupQuery<'_>,
-    mut emit: impl FnMut(SymbolId),
-) -> NameResolution {
-    let LexicalLookup {
-        scopes, symbols, ..
-    } = lexical;
-    let arguments_barrier = query.arguments_barrier();
-    let NameLookupQuery { scope, name, space } = query;
-    let hash = rustc_hash::FxBuildHasher.hash_one(name);
-    let mut state = NameLookupResult::default();
-    let mut ancestor = Some(scope);
-    let mut child_kind = ScopeKind::Block;
-    while let Some(current) = ancestor {
-        if !INCLUDE_GLOBAL && current == ScopeId::ROOT {
-            break;
-        }
-        let binding =
-            lookup_scope_binding::<true>(lexical, current, child_kind, query, hash, |symbol| {
-                if !binding_visible_from(child_kind, symbols[symbol].flags, space) {
-                    return false;
-                }
-                let visibility =
-                    symbol_visibility::<true>(symbols, import_alias_spaces, symbol, space);
-                state.accept(NameBinding::symbol(symbol), visibility, &mut |binding| {
-                    emit(binding.symbol)
-                })
-            });
-        if binding.is_some() {
-            return state.resolution();
-        }
-        if arguments_barrier && scopes[current].flags.arguments_barrier {
-            break;
-        }
-        child_kind = scopes[current].kind;
-        ancestor = scopes[current].parent;
-    }
-    state.resolution()
+    None
 }
 
 // Signature queries inspect permitted declarations in a split body before
 // walking outward. Runtime parameter initializers never take this edge.
 #[inline(always)]
-fn lookup_scope_binding<const TS_LOOKUP: bool>(
+fn lookup_scope_binding<const TS_LOOKUP: bool, const FILTER_BY_SPACE: bool>(
     lexical: LexicalLookup<'_, '_>,
+    import_alias_spaces: Option<&ArenaHashMap<'_, SymbolId, TsSpaceMask>>,
     current: ScopeId,
     child: ScopeKind,
     query: NameLookupQuery<'_>,
     hash: u64,
-    mut accept: impl FnMut(SymbolId) -> bool,
 ) -> Option<SymbolId> {
     let LexicalLookup {
         scopes,
@@ -410,24 +170,34 @@ fn lookup_scope_binding<const TS_LOOKUP: bool>(
     } = lexical;
     // The implicit arguments object shadows an expression or if-branch name,
     // even though both are represented by the same function scope.
-    let arguments_barrier = query.arguments_barrier() && scopes[current].flags.arguments_barrier;
-    let mut accept_visible = |symbol: SymbolId| {
-        (!arguments_barrier
-            || !symbols[symbol]
-                .flags
-                .intersects(SymbolFlags::FUNCTION_EXPRESSION | SymbolFlags::ANNEX_B_IF_FUNCTION))
-            && accept(symbol)
-    };
+    let arguments_barrier = query.arguments_barrier()
+        && scopes[current]
+            .flags
+            .contains(ScopeFlags::ARGUMENTS_BARRIER);
     if TS_LOOKUP
         && is_signature_query(child, query.space)
         && let Some(body) = scopes[current].function_body
         && let Some(symbol) = lookup_scope_name(scope_maps, body, query.name, hash)
-        && accept_visible(symbol)
+        && is_scope_binding_visible::<TS_LOOKUP, FILTER_BY_SPACE>(
+            symbols,
+            import_alias_spaces,
+            symbol,
+            child,
+            query.space,
+            arguments_barrier,
+        )
     {
         return Some(symbol);
     }
     let symbol = lookup_scope_name(scope_maps, current, query.name, hash)?;
-    if accept_visible(symbol) {
+    if is_scope_binding_visible::<TS_LOOKUP, FILTER_BY_SPACE>(
+        symbols,
+        import_alias_spaces,
+        symbol,
+        child,
+        query.space,
+        arguments_barrier,
+    ) {
         return Some(symbol);
     }
     // Flattened internal names remain an outer fallback when a same-named
@@ -438,7 +208,42 @@ fn lookup_scope_binding<const TS_LOOKUP: bool>(
     if internal_name == symbol {
         return None;
     }
-    accept_visible(internal_name).then_some(internal_name)
+    is_scope_binding_visible::<TS_LOOKUP, FILTER_BY_SPACE>(
+        symbols,
+        import_alias_spaces,
+        internal_name,
+        child,
+        query.space,
+        arguments_barrier,
+    )
+    .then_some(internal_name)
+}
+
+#[inline(always)]
+fn is_scope_binding_visible<const TS_LOOKUP: bool, const FILTER_BY_SPACE: bool>(
+    symbols: &Symbols,
+    import_alias_spaces: Option<&ArenaHashMap<'_, SymbolId, TsSpaceMask>>,
+    symbol: SymbolId,
+    child: ScopeKind,
+    space: ReferenceSpace,
+    arguments_barrier: bool,
+) -> bool {
+    let flags = symbols[symbol].flags;
+    if arguments_barrier
+        && flags.intersects(SymbolFlags::FUNCTION_EXPRESSION | SymbolFlags::ANNEX_B_IF_FUNCTION)
+    {
+        return false;
+    }
+    if TS_LOOKUP && !binding_visible_from(child, flags, space) {
+        return false;
+    }
+    if !FILTER_BY_SPACE {
+        return true;
+    }
+    match import_alias_spaces {
+        Some(spaces) => symbol_visible_in_flags(spaces, symbol, flags, space),
+        None => flags.visible_in(space),
+    }
 }
 
 #[inline(always)]
@@ -506,35 +311,94 @@ fn binding_visible_from(child: ScopeKind, flags: SymbolFlags, space: ReferenceSp
     true
 }
 
-#[inline]
-pub(super) fn symbol_visibility<const PRECISE_IMPORT_ALIASES: bool>(
+#[inline(always)]
+fn lookup_ts_container_member(
+    ts: &TsNameLookup<'_, '_>,
     symbols: &Symbols,
-    import_alias_spaces: &TsImportAliasSpaces,
-    symbol: SymbolId,
+    scope: ScopeId,
+    name: &[u8],
+    hash: u64,
     space: ReferenceSpace,
-) -> BindingVisibility {
-    let flags = symbols[symbol].flags;
-    if PRECISE_IMPORT_ALIASES
-        && let Some(spaces) = precise_import_alias_spaces(symbols, import_alias_spaces, symbol)
-    {
-        return spaces.visibility(space, flags);
+) -> Option<SymbolId> {
+    let &range = ts.scope_containers.get(&scope)?;
+    let start = range.start as usize;
+    for container in &ts.containers[start..start + range.len as usize] {
+        let map = if container.is_enum {
+            ts.enum_members
+        } else {
+            ts.namespace_members
+        };
+        let Some(members) = map.get(&container.owner) else {
+            continue;
+        };
+        let Some((_, &symbol)) = members
+            .raw_entry()
+            .from_hash(hash, |candidate| *candidate == name)
+        else {
+            continue;
+        };
+        let visible = if container.is_enum {
+            SymbolFlags::ENUM_MEMBER.visible_in(space)
+        } else {
+            symbol_visible_in_namespace(symbols, ts.import_alias_spaces, symbol, space)
+        };
+        if visible {
+            return Some(symbol);
+        }
     }
-    if flags.visible_in(space) {
-        BindingVisibility::Present
-    } else {
-        BindingVisibility::Absent
-    }
+    None
 }
 
-#[inline]
-pub(super) fn precise_import_alias_spaces(
-    symbols: &Symbols,
-    import_alias_spaces: &TsImportAliasSpaces,
+#[cold]
+#[inline(never)]
+fn lookup_import_alias_spaces(
+    import_alias_spaces: &ArenaHashMap<'_, SymbolId, TsSpaceMask>,
     symbol: SymbolId,
-) -> Option<TsResolvedAliasSpaces> {
+) -> Option<TsSpaceMask> {
+    import_alias_spaces.get(&symbol).copied()
+}
+
+#[inline(always)]
+fn symbol_visible_in_namespace(
+    symbols: &Symbols,
+    import_alias_spaces: &ArenaHashMap<'_, SymbolId, TsSpaceMask>,
+    symbol: SymbolId,
+    space: ReferenceSpace,
+) -> bool {
     let flags = symbols[symbol].flags;
-    if !flags.intersects(SymbolFlags::ANY_IMPORT) {
-        return None;
+    if !import_alias_spaces.is_empty()
+        && flags.contains(SymbolFlags::IMPORT_EQUALS)
+        && let Some(spaces) = lookup_import_alias_spaces(import_alias_spaces, symbol)
+    {
+        return spaces.visible_in(space);
     }
-    import_alias_spaces.get(symbol).copied().flatten()
+    (flags - SymbolFlags::ENUM_MEMBER).visible_in(space)
+}
+
+#[inline(always)]
+fn symbol_visible_in_flags(
+    import_alias_spaces: &ArenaHashMap<'_, SymbolId, TsSpaceMask>,
+    symbol: SymbolId,
+    flags: SymbolFlags,
+    space: ReferenceSpace,
+) -> bool {
+    if !import_alias_spaces.is_empty()
+        && flags.contains(SymbolFlags::IMPORT_EQUALS)
+        && let Some(spaces) = lookup_import_alias_spaces(import_alias_spaces, symbol)
+    {
+        return spaces.visible_in(space)
+            || (flags.contains(SymbolFlags::ENUM_MEMBER)
+                && SymbolFlags::ENUM_MEMBER.visible_in(space));
+    }
+    flags.visible_in(space)
+}
+
+#[inline(always)]
+pub(crate) fn symbol_visible_in(
+    symbols: &Symbols,
+    import_alias_spaces: &ArenaHashMap<'_, SymbolId, TsSpaceMask>,
+    symbol: SymbolId,
+    space: ReferenceSpace,
+) -> bool {
+    symbol_visible_in_flags(import_alias_spaces, symbol, symbols[symbol].flags, space)
 }

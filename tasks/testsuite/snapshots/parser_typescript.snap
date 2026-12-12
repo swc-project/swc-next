@@ -1,7 +1,7 @@
 parser * typescript
 ========================
 Positive Passed: 14001/14115 (99.19%)
-Negative Passed: 1770/3281 (53.95%)
+Negative Passed: 1754/3281 (53.46%)
 Panicked: 0/17396 (0.00%)
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/ClassDeclaration10.ts - ClassDeclaration10.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/ClassDeclaration11.ts - ClassDeclaration11.ts: expected a parse or early error, but pipeline succeeded
@@ -245,6 +245,7 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/duplicateStringNam
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/duplicateTypeParameters1.ts - duplicateTypeParameters1.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/duplicateTypeParameters2.ts - duplicateTypeParameters2.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/duplicateTypeParameters3.ts - duplicateTypeParameters3.ts: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/duplicateVarAndImport2.ts - duplicateVarAndImport2.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/dynamicImportTrailingComma.ts - dynamicImportTrailingComma.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/dynamicNamesErrors.ts - dynamicNamesErrors.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/enumAssignmentCompat7.ts - enumAssignmentCompat7.ts: expected a parse or early error, but pipeline succeeded
@@ -311,7 +312,10 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/exportEqualErrorTy
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/exportEqualMemberMissing.ts - exportEqualMemberMissing_1.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/exportEqualsClassRedeclarationError.ts - exportEqualsClassRedeclarationError.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/exportEqualsDefaultProperty.ts - imp.ts: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/exportInterfaceClassAndValueWithDuplicatesInImportList.ts - exportInterfaceClassAndValueWithDuplicatesInImportList.ts: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/exportSpecifierForAGlobal.ts - b.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/exportSpecifierReferencingOuterDeclaration1.ts - exportSpecifierReferencingOuterDeclaration1.ts: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/exportSpecifierReferencingOuterDeclaration2.ts - exportSpecifierReferencingOuterDeclaration2_B.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/exportStarFromEmptyModule.ts - exportStarFromEmptyModule_module4.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/expressionWithJSDocTypeArguments.ts - expressionWithJSDocTypeArguments.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/extBaseClass2.ts - extBaseClass2.ts: expected a parse or early error, but pipeline succeeded
@@ -377,6 +381,8 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/impliedNodeFormatE
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/impliedNodeFormatEmit4.ts - /i.cts: semantic: Cannot use import statement outside a module at 0..21
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/importAliasInModuleAugmentation.ts - importAliasInModuleAugmentation.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/importAliasTypeOnlyExport.ts - t.ts: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/importAndVariableDeclarationConflict1.ts - importAndVariableDeclarationConflict1.ts: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/importAndVariableDeclarationConflict4.ts - importAndVariableDeclarationConflict4.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/importAssertionsDeprecated.ts - /a.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/importAssertionsDeprecated.ts - /b.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/importAssertionsDeprecated.ts - /c.ts: expected a parse or early error, but pipeline succeeded
@@ -433,6 +439,7 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/isArray.ts - isArr
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/isLiteral1.ts - isLiteral1.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/isolatedDeclarationsAddUndefined.ts - file2.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/isolatedModulesExportDeclarationType.ts - /test2.ts: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/isolatedModulesMergedImportAlias.ts - a.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/isolatedModulesShadowGlobalTypeNotValue.ts - bad.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/iteratorZip.ts - a.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/jsCheckObjectDefineThisNoCrash.ts - jsCheckObjectDefineThisNoCrash.js: expected a parse or early error, but pipeline succeeded
@@ -547,6 +554,7 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/moduleVisibilityTe
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/multiLinePropertyAccessAndArrowFunctionIndent1.ts - multiLinePropertyAccessAndArrowFunctionIndent1.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/multipleExportAssignments.ts - multipleExportAssignments.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/multipleExportAssignmentsInAmbientDeclaration.ts - multipleExportAssignmentsInAmbientDeclaration.ts: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/multipleExports.ts - multipleExports.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/multipleModuleExportsAssignments.ts - x.js: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/namespaceFunctionReservedDefaultParameter.ts - namespaceFunctionReservedDefaultParameter.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/namespaceMembersResolutionOrderExportStar.ts - /main.ts: expected a parse or early error, but pipeline succeeded
@@ -634,6 +642,11 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/pushTypeGetTypeOfA
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/qualifiedModuleLocals.ts - qualifiedModuleLocals.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/quickinfoTypeAtReturnPositionsInaccurate.ts - quickinfoTypeAtReturnPositionsInaccurate.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/quotedModuleNameMustBeAmbient.ts - quotedModuleNameMustBeAmbient.ts: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/reExportGlobalDeclaration1.ts - file2.ts: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/reExportGlobalDeclaration2.ts - file2.ts: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/reExportGlobalDeclaration3.ts - file2.ts: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/reExportGlobalDeclaration4.ts - file2.ts: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/reExportUndefined1.ts - a.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/reassignStaticProp.ts - reassignStaticProp.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/reboundIdentifierOnImportAlias.ts - reboundIdentifierOnImportAlias.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/recursiveBaseCheck3.ts - recursiveBaseCheck3.ts: expected a parse or early error, but pipeline succeeded
@@ -732,6 +745,7 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/unknownSymbols1.ts
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/unusedTypeParameters_templateTag2.ts - /a.js: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/useBeforeDeclaration_classDecorators.2.ts - useBeforeDeclaration_classDecorators.2.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/usingDeclarationsNestedRest.ts - usingDeclarationsNestedRest.ts: semantic: 'using' is not allowed at the top level of a script at 0..36
+Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/varNameConflictsWithImportInDifferentPartOfModule.ts - varNameConflictsWithImportInDifferentPartOfModule.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/variableDeclaratorResolvedDuringContextualTyping.ts - variableDeclaratorResolvedDuringContextualTyping.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/varianceReferences.ts - varianceReferences.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/compiler/voidAsNonAmbiguousReturnType.ts - voidAsNonAmbiguousReturnType_0.ts: expected a parse or early error, but pipeline succeeded
@@ -1064,6 +1078,7 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/externalModules
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/externalModules/exportAssignmentAndDeclaration.ts - foo_0.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/externalModules/exportNonInitializedVariablesSystem.ts - exportNonInitializedVariablesSystem.ts: parser: Unexpected token ';' in binding pattern at 3..4
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/externalModules/exportNonInitializedVariablesUMD.ts - exportNonInitializedVariablesUMD.ts: parser: Unexpected token ';' in binding pattern at 3..4
+Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/externalModules/exportNonLocalDeclarations.ts - exportNonLocalDeclarations.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/externalModules/importTsBeforeDTs.ts - foo_1.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/externalModules/importsImplicitlyReadonly.ts - b.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/externalModules/initializersInDeclarations.ts - file1.d.ts: expected a parse or early error, but pipeline succeeded
@@ -1138,6 +1153,7 @@ Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/internalModules
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/internalModules/exportDeclarations/ModuleWithExportedAndNonExportedFunctions.ts - ModuleWithExportedAndNonExportedFunctions.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/internalModules/exportDeclarations/ModuleWithExportedAndNonExportedImportAlias.ts - ModuleWithExportedAndNonExportedImportAlias.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/internalModules/exportDeclarations/ModuleWithExportedAndNonExportedVariables.ts - ModuleWithExportedAndNonExportedVariables.ts: expected a parse or early error, but pipeline succeeded
+Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/internalModules/importDeclarations/shadowedInternalModule.ts - shadowedInternalModule.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/jsdoc/callbackTag2.ts - cb.js: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/jsdoc/checkExportsObjectAssignPrototypeProperty.ts - validator.ts: expected a parse or early error, but pipeline succeeded
 Failed: fixtures/typescript/tsc/testdata/tests/cases/conformance/jsdoc/checkJsdocOptionalParamOrder.ts - 0.js: expected a parse or early error, but pipeline succeeded

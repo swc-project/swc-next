@@ -1,0 +1,13 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+var E;
+(function(E) {
+  E[E["A"] = 1] = "A";
+})(E || (E = {}));
+var F;
+(function(F) {
+  F[F["X"] = 1] = "X";
+  F[F["Y"] = 1] = "Y";
+})(F || (F = {}));
+export {};

@@ -1,0 +1,9 @@
+---
+source: crates/swc_ecma_transformer/tests/compile.rs
+---
+var A;
+(function(A) {
+  const x = 1;
+  console.log(x);
+})(A || (A = {}));
+export {};
