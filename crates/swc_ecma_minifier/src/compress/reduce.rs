@@ -599,6 +599,8 @@ pub(super) struct Declarations {
     /// Additional enclosing function nodes directly containing a `typeof`
     /// expression.
     pub(super) typeof_functions: Vec<NodeId>,
+    /// Equality comparisons, with their operands outside parentheses.
+    comparisons: Vec<(BinaryOperator, Expr, Expr)>,
 }
 
 /// An assignment whose right-hand side survives removal of its target.
@@ -638,6 +640,7 @@ const SCAN_TRACK_GLOBALS: u16 = 1 << 10;
 const SCAN_LOOPS: u16 = 1 << 11;
 const SCAN_RETURN_GUARDS: u16 = 1 << 12;
 const SCAN_TYPEOFS: u16 = 1 << 13;
+const SCAN_COMPARISONS: u16 = 1 << 14;
 
 /// Walks the tree for `Declarations::scan`.
 struct Scan<'a, 'b> {
@@ -1571,8 +1574,26 @@ impl<'a> Visit<'a> for Scan<'a, '_> {
 
     fn visit_binary_expression(&mut self, binary: BinaryExpression) {
         let ast = self.ast;
-        self.visit_safe_global_expr(binary.left(ast));
-        self.visit_safe_global_expr(binary.right(ast));
+        let left = binary.left(ast);
+        let right = binary.right(ast);
+        self.visit_safe_global_expr(left);
+        self.visit_safe_global_expr(right);
+        if self.flag(SCAN_COMPARISONS) {
+            let operator = binary.operator(ast);
+            if matches!(
+                operator,
+                BinaryOperator::Equal
+                    | BinaryOperator::NotEqual
+                    | BinaryOperator::StrictEqual
+                    | BinaryOperator::StrictNotEqual
+            ) {
+                self.declarations.comparisons.push((
+                    operator,
+                    unwrap_parens(ast, left),
+                    unwrap_parens(ast, right),
+                ));
+            }
+        }
     }
 
     fn visit_return_statement(&mut self, statement: ReturnStatement) {
@@ -1822,6 +1843,10 @@ impl Declarations {
         }
         if options.typeofs {
             flags |= SCAN_TYPEOFS;
+        }
+        // Only `Reduction::collect_compared_reads` reads the comparisons.
+        if options.reduce_vars && options.evaluate {
+            flags |= SCAN_COMPARISONS;
         }
         let mut scan = Scan {
             ast,
@@ -4647,39 +4672,7 @@ impl Reduction {
         if !any_reads {
             return;
         }
-        for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
-            if kind != NodeKind::BinaryExpression {
-                continue;
-            }
-            let NodeKindData::BinaryExpression(binary) = ast.kind_data(NodeId::from_usize(index))
-            else {
-                unreachable!();
-            };
-            let operator = binary.operator(ast);
-            if !matches!(
-                operator,
-                BinaryOperator::Equal
-                    | BinaryOperator::NotEqual
-                    | BinaryOperator::StrictEqual
-                    | BinaryOperator::StrictNotEqual
-            ) {
-                continue;
-            }
-            let left_raw = binary.left(ast);
-            let right_raw = binary.right(ast);
-            let left_id = left_raw.node_id();
-            let right_id = right_raw.node_id();
-            let left_may = candidate_reads.contains(left_id)
-                || ast.node_kind(left_id) == NodeKind::ParenthesizedExpression;
-            let right_may = candidate_reads.contains(right_id)
-                || ast.node_kind(right_id) == NodeKind::ParenthesizedExpression;
-            if !left_may && !right_may {
-                continue;
-            }
-            let (left, right) = (
-                skip_parentheses(ast, left_raw),
-                skip_parentheses(ast, right_raw),
-            );
+        for &(operator, left, right) in &declarations.comparisons {
             for (read, other) in [(left, right), (right, left)] {
                 let read_id = read.node_id();
                 if candidate_reads.contains(read_id)
