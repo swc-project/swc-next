@@ -6568,7 +6568,7 @@ impl Compressor {
         self.logical_assignment(ast, logical)
             .or_else(|| {
                 (self.options.booleans || self.options.conditionals)
-                    .then(|| self.compress_duplicate_logical(ast, logical))
+                    .then(|| self.compress_duplicate_logical(ast, node, logical, reference_position))
                     .flatten()
             })
             .or_else(|| {
@@ -6633,7 +6633,9 @@ impl Compressor {
     fn compress_duplicate_logical(
         &self,
         ast: &mut Ast<'_>,
+        node: Expr,
         logical: LogicalExpression,
+        reference_position: bool,
     ) -> Option<Expr> {
         let left = logical.left(ast);
         let right = skip_parentheses(ast, logical.right(ast));
@@ -6648,7 +6650,7 @@ impl Compressor {
                 .contains(left_inner.node_id())
         {
             self.removed_reads.borrow_mut().push(right.node_id());
-            return Some(left);
+            return Some(Self::kept_branch(ast, node, left, reference_position));
         }
         if let ExprData::LogicalExpression(prev) = ast.expr_data(left_inner)
             && prev.operator(ast) == logical.operator(ast)
@@ -9562,6 +9564,9 @@ mod tests {
 
         let output = minify_stable("function f(){return g&&g}", &no_mangle);
         assert_eq!(output, "function f(){return g&&g}");
+
+        let output = minify_stable("function f(x){return delete(x&&x)}", &no_mangle);
+        assert_eq!(output, "function f(x){return delete(0,x)}");
 
         let output = minify_stable("function f(x){return`${typeof x}`}", &no_mangle);
         assert_eq!(output, "function f(x){return typeof x}");
