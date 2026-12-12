@@ -4114,8 +4114,7 @@ impl Compressor {
                 } else {
                     (second_range, first_range)
                 };
-                let cmp_bin =
-                    ast.binary_expression(span, disc, test, BinaryOperator::StrictEqual);
+                let cmp_bin = ast.binary_expression(span, disc, test, BinaryOperator::StrictEqual);
                 self.compress_binary(ast, cmp_bin);
                 let mut cmp_expr = Expr::BinaryExpression(cmp_bin);
                 if self.options.evaluate
@@ -4165,17 +4164,21 @@ impl Compressor {
                     }
                     ExprData::IdentifierReference(ident)
                         if (self.candidates.stable_bases.contains(disc_inner.node_id())
-                            || (self.candidates.local_references.contains(disc_inner.node_id())
+                            || (self
+                                .candidates
+                                .local_references
+                                .contains(disc_inner.node_id())
                                 && !may_have_side_effects(ast, t0)))
                             && ident.name(ast).len() <= 10 =>
                     {
-                        self.candidates.collapse.invalidate_read(disc_inner.node_id());
+                        self.candidates
+                            .collapse
+                            .invalidate_read(disc_inner.node_id());
                         ast.expr_identifier_reference(disc_inner.span(ast), ident.name(ast))
                     }
                     _ => return None,
                 };
-                let cmp0_bin =
-                    ast.binary_expression(span, disc, t0, BinaryOperator::StrictEqual);
+                let cmp0_bin = ast.binary_expression(span, disc, t0, BinaryOperator::StrictEqual);
                 self.compress_binary(ast, cmp0_bin);
                 let mut cmp0 = Expr::BinaryExpression(cmp0_bin);
                 if self.options.evaluate
@@ -9883,11 +9886,17 @@ mod tests {
 
         let input = "function f(){switch(1){case 0:var v=1;case 1:use(v)}}";
         let output = minify_stable(input, &no_mangle);
-        assert_eq!(output, "function f(){switch(1){case 0:var v=1;case 1:use(v)}}");
+        assert_eq!(
+            output,
+            "function f(){switch(1){case 0:var v=1;case 1:use(v)}}"
+        );
 
         let input = "function f(){switch(0){case 0:return()=>v;case 1:let v=1}}";
         let output = minify_stable(input, &no_mangle);
-        assert_eq!(output, "function f(){switch(0){case 0:return()=>v;case 1:let v=1}}");
+        assert_eq!(
+            output,
+            "function f(){switch(0){case 0:return()=>v;case 1:let v=1}}"
+        );
 
         let input = "function f(){switch(NaN){case NaN:a();break;default:b()}}";
         let output = minify_stable(input, &no_mangle);
