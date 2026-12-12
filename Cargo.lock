@@ -3869,6 +3869,7 @@ version = "0.0.0"
 dependencies = [
  "bitflags",
  "memchr",
+ "mimalloc",
  "swc_next_allocator",
  "swc_next_ecma_ast",
  "swc_next_ecma_codegen",

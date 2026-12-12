@@ -18,5 +18,6 @@ swc_next_simd      = { workspace = true, features = ["memchr"] }
 unicode-id-start   = { workspace = true }
 
 [dev-dependencies]
+mimalloc              = { workspace = true }
 swc_next_ecma_codegen = { workspace = true }
 swc_next_ecma_parser  = { workspace = true }
