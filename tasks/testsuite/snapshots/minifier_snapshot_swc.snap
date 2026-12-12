@@ -1,6 +1,6 @@
 minifier_snapshot * swc
 ========================
-Positive Passed: 168/864 (19.44%)
+Positive Passed: 170/864 (19.68%)
 Negative Passed: 97/104 (93.27%)
 Panicked: 0/968 (0.00%)
 Skipped: 57/968 (5.89%)
@@ -500,8 +500,6 @@ Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/11814/class_effec
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/11814/class_effect_order/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/12723/return-assign-void/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/12723/return-cond-undefined/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/12723/return-seq-void-nested/input.js - output differs from reference output
-Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/12723/return-seq-void/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/12733/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/12816/pure/input.js - output differs from reference output
 Failed: fixtures/swc/crates/swc_ecma_minifier/tests/fixture/pr/6169/1/input.js - output differs from reference output

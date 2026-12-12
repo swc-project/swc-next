@@ -9645,4 +9645,18 @@ mod tests {
         let output = minify_stable("/* @__PURE__ */ (function() { a(); })();", &no_mangle);
         assert_eq!(output, "");
     }
+
+    #[test]
+    fn return_void_tail_guards() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(a){if(a)return void g();h()}", &no_mangle);
+        assert_eq!(output, "function f(a){a?g():h()}");
+
+        let output = minify_stable("function f(a){if(a){x();return void g()}h()}", &no_mangle);
+        assert_eq!(output, "function f(a){a?(x(),g()):h()}");
+
+        let output = minify_stable("async function*f(a){if(a)return void g();h()}", &no_mangle);
+        assert_eq!(output, "async function*f(a){if(a)return void g();h()}");
+    }
 }
