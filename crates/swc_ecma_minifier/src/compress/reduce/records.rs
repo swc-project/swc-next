@@ -295,20 +295,32 @@ impl Reduction {
                 self.drop_record_candidate(semantic, symbol);
                 continue;
             }
-            let uses_ok =
-                live.iter().all(|&id| {
-                    let reference = semantic.reference(id);
-                    reference.resolution() == NameResolution::Resolved(symbol)
-                        && reference.flags.is_read_only()
-                        && !declarations.deleted.contains(reference.node)
-                        && ast.node_kind(reference.node) == NodeKind::IdentifierReference
-                }) && reads_follow(ast, context, &self.moved, &live, symbol, scope, extent);
-            if !uses_ok {
+            let refs_ok = live.iter().all(|&id| {
+                let reference = semantic.reference(id);
+                reference.resolution() == NameResolution::Resolved(symbol)
+                    && reference.flags.is_read_only()
+                    && !declarations.deleted.contains(reference.node)
+                    && ast.node_kind(reference.node) == NodeKind::IdentifierReference
+            });
+            if !refs_ok {
                 if can_remove_more {
                     next_candidates.push(candidate);
                 } else {
                     self.drop_record_candidate(semantic, symbol);
                 }
+                continue;
+            }
+            if !reads_follow(
+                ast,
+                context,
+                &self.moved,
+                &self.removed_references,
+                &live,
+                symbol,
+                scope,
+                extent,
+            ) {
+                next_candidates.push(candidate);
                 continue;
             }
 
@@ -862,6 +874,18 @@ mod tests {
             &no_mangle,
         );
         assert_eq!(output, "function f(sideEffect){return sideEffect(),()=>3}");
+
+        let output = minify_stable(
+            "function f(){const o={ x: 1 };function g(){return o.x}return [g,g]}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(){function g(){return 1}return[g,g]}");
+
+        let output = minify_stable(
+            "function f(){function drop(x){}drop(g);const o={ x: 1 };function g(){return o.x}return [g,g]}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(){function g(){return 1}return[g,g]}");
 
         let output = minify_stable(
             "function f(){const o={ s: \"hi\", n: null };return [o.s[0], o.n?.y]}",
