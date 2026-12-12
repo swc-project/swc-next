@@ -372,7 +372,7 @@ fn test_expression_token_boundary_mappings() {
 
     expect_token_boundary_mapping("await new this", b"AAAA,MAAM,IAAI");
 
-    expect_token_boundary_mapping("await import('x')", b"AAAA,MAAM,OAAO");
+    expect_token_boundary_mapping("await import('x')", b"AAAA,MAAM,OAAO,GAAG");
 }
 
 #[track_caller]
@@ -1206,6 +1206,12 @@ fn test_jsx_container_comments() {
 
 #[test]
 fn test_container_comments() {
+    let without_comments = GeneratorOptions {
+        comments: false,
+        ..GeneratorOptions::default()
+    };
+    expect_generated_with_options("f(a, /* c */ b);", "f(a, b);\n", without_comments);
+
     expect_stable("let x /*! license */;", "let x /*! license */ ;\n");
 
     expect_stable("const x = [1 /* keep */];", "const x = [1 /* keep */ ];\n");

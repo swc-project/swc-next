@@ -159,6 +159,9 @@ fn test_mappings() {
 fn test_imports() {
     let js = Lang::Js;
     for config in configurations() {
+        let output = generate_output("const mod = await import(\n  './mod.js'\n);", js, &config);
+        output.expect_mapping(")", ")");
+
         // testCaseES6.
         let output = generate_output("import { b0 } from './b-dir/b'", js, &config);
         output.expect_string("./b-dir/b");

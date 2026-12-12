@@ -674,13 +674,17 @@ impl<'a> Printer<'a> {
         }
     }
 
-    fn has_direct_argument_comments(&self, args: SubRange<Argument>, close_offset: u32) -> bool {
+    fn has_direct_argument_comments(
+        &self,
+        args: impl Iterator<Item = Argument> + Clone,
+        close_offset: u32,
+    ) -> bool {
         self.comments[self.next_comment..]
             .iter()
             .take_while(|comment| comment.span.end <= close_offset)
             .any(|comment| {
-                !args.iter().any(|id| {
-                    let span = self.ast.get_node_in_sub_range(id).span(self.ast);
+                !args.clone().any(|arg| {
+                    let span = arg.span(self.ast);
                     span.start <= comment.span.start && comment.span.end <= span.end
                 })
             })
@@ -2389,68 +2393,28 @@ impl<'a> Printer<'a> {
             ExprData::Function(e) => self.print_function(e),
             ExprData::Class(e) => self.print_class(e, false),
             ExprData::ImportExpression(e) => {
-                if context.contains(ExprContext::IN_NEW_CALLEE) {
-                    self.print("(");
-                }
-                let old_forbid_in = self.forbid_in;
-                self.forbid_in = false;
-                self.print_space_before_identifier();
-                self.add_source_mapping(expr.span(self.ast).start);
-                if e.sync(self.ast) {
-                    self.print("import.sync(");
-                } else {
-                    match e.phase(self.ast) {
-                        Some(ImportPhase::Source) => self.print("import.source("),
-                        Some(ImportPhase::Defer) => self.print("import.defer("),
-                        None => self.print("import("),
+                self.print_grouped(context.contains(ExprContext::IN_NEW_CALLEE), |p| {
+                    p.print_space_before_identifier();
+                    p.add_source_mapping(e.span(p.ast).start);
+                    p.print(if e.sync(p.ast) {
+                        "import.sync"
+                    } else {
+                        match e.phase(p.ast) {
+                            Some(ImportPhase::Source) => "import.source",
+                            Some(ImportPhase::Defer) => "import.defer",
+                            None => "import",
+                        }
+                    });
+                    let mut args = ArrayVec::<_, 2>::new();
+                    args.push(Argument::Expr(e.source(p.ast)));
+                    if let Some(options) = e.options(p.ast) {
+                        args.push(Argument::Expr(options));
                     }
-                }
-                let close_offset = e.span(self.ast).end.saturating_sub(1);
-                let source_span = e.source(self.ast).span(self.ast);
-                let options_span = e.options(self.ast).map(|options| options.span(self.ast));
-                let multiline = !self.options.minify
-                    && self.comments[self.next_comment..]
-                        .iter()
-                        .take_while(|comment| comment.span.end <= close_offset)
-                        .any(|comment| {
-                            !(source_span.start <= comment.span.start
-                                && comment.span.end <= source_span.end
-                                || options_span.is_some_and(|span| {
-                                    span.start <= comment.span.start && comment.span.end <= span.end
-                                }))
-                        });
-                if multiline {
-                    self.indent += 1;
-                    self.print_newline();
-                    let source = e.source(self.ast);
-                    self.print_comments_before(source.span(self.ast).start, true, true);
-                    self.print_indent();
-                    self.print_expr(source, Precedence::Assignment);
-                    if let Some(options) = e.options(self.ast) {
-                        self.print(",");
-                        self.print_newline();
-                        self.print_comments_before(options.span(self.ast).start, true, true);
-                        self.print_indent();
-                        self.print_expr(options, Precedence::Assignment);
-                    }
-                    self.print_newline();
-                    self.discard_comments_before_trailing_comma(close_offset);
-                    self.print_comments_before(close_offset, true, true);
-                    self.indent -= 1;
-                    self.print_indent();
-                } else {
-                    self.print_expr(e.source(self.ast), Precedence::Assignment);
-                    if let Some(options) = e.options(self.ast) {
-                        self.print(",");
-                        self.print_space();
-                        self.print_expr(options, Precedence::Assignment);
-                    }
-                }
-                self.print(")");
-                self.forbid_in = old_forbid_in;
-                if context.contains(ExprContext::IN_NEW_CALLEE) {
-                    self.print(")");
-                }
+                    p.print_argument_list(
+                        args.iter().copied(),
+                        e.span(p.ast).end.saturating_sub(1),
+                    );
+                });
             }
             ExprData::AwaitExpression(e) => self.print_await(e, level, context),
             ExprData::YieldExpression(e) => {
@@ -2863,17 +2827,31 @@ impl<'a> Printer<'a> {
     }
 
     fn print_arguments(&mut self, args: SubRange<Argument>, close_offset: u32) {
+        let ast = self.ast;
+        self.print_argument_list(
+            args.iter().map(|id| ast.get_node_in_sub_range(id)),
+            close_offset,
+        );
+    }
+
+    // Calls, constructors and dynamic imports have the same comma and comment boundaries.
+    fn print_argument_list(
+        &mut self,
+        args: impl DoubleEndedIterator<Item = Argument> + ExactSizeIterator + Clone,
+        close_offset: u32,
+    ) {
+        let empty = args.len() == 0;
         let old_forbid_in = self.forbid_in;
         self.forbid_in = false;
         self.print("(");
         let multiline = !self.options.minify
-            && !args.is_empty()
-            && self.has_direct_argument_comments(args, close_offset);
+            && !empty
+            && self.has_direct_argument_comments(args.clone(), close_offset);
         if multiline {
             self.indent += 1;
             self.print_newline();
         }
-        for (i, id) in args.iter().enumerate() {
+        for (i, argument) in args.enumerate() {
             if i != 0 {
                 self.print(",");
                 if multiline {
@@ -2882,7 +2860,6 @@ impl<'a> Printer<'a> {
                     self.print_space();
                 }
             }
-            let argument = self.ast.get_node_in_sub_range(id);
             if multiline {
                 self.print_comments_before(argument.span(self.ast).start, true, true);
                 self.print_indent();
@@ -2901,7 +2878,7 @@ impl<'a> Printer<'a> {
             self.print_comments_before(close_offset, true, true);
             self.indent -= 1;
             self.print_indent();
-        } else if args.is_empty() || self.options.minify {
+        } else if empty || self.options.minify {
             self.print_comments_before(close_offset, false, true);
         }
         self.add_source_mapping(close_offset);
