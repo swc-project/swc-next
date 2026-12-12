@@ -1559,6 +1559,29 @@ fn block_quotes() {
         format_extended(source, layout, syntax),
         "> $$\n> x^2\n\nOutside.\n\n> $$\n"
     );
+
+    let source = "- > a\n  $$\n  b\n";
+    assert_eq!(format_extended(source, layout, syntax), source);
+
+    for prose_wrap in [ProseWrap::Always, ProseWrap::Never] {
+        let reflow = SyntaxOptions {
+            prose_wrap,
+            ..syntax
+        };
+        assert_eq!(
+            format_extended(source, layout, reflow),
+            "- > a\n  >\n  $$ b\n"
+        );
+
+        let nested = "- - > [r]: /u\n  $$\n  b\n";
+        assert_eq!(
+            format_extended(nested, layout, reflow),
+            "- - > [r]: /u\n    >\n  $$ b\n"
+        );
+
+        let math = "- > a\n  $$\n  b\n  $$\n";
+        assert_eq!(format_extended(math, layout, reflow), math);
+    }
 }
 
 #[test]

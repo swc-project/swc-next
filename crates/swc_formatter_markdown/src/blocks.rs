@@ -19,7 +19,7 @@ pub(super) enum Container<'a> {
     },
     Quote {
         per_block_indent: bool,
-        keep_quote_end: bool,
+        quote_end: QuoteEnd,
     },
     Footnote(&'a [SourceLine]),
     Item(ItemLayout),
@@ -65,31 +65,47 @@ impl<'a> InlinePlacement<'a> {
 #[derive(Clone, Copy, Default)]
 struct BlockLayout {
     list: ListLayout,
-    keep_quote_end: bool,
+    quote_end: QuoteEnd,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) enum QuoteEnd {
+    #[default]
+    None,
+    Preserve,
+    BeforeReflow,
 }
 
 fn needs_block_layout(block: &Block) -> bool {
     matches!(block.kind, BlockKind::List(_) | BlockKind::BlockQuote(_))
 }
 
-// Only an open paragraph can take a line without its quote prefix. Look
-// through the final container chain, ignoring the blank we might remove.
-fn may_end_in_paragraph(mut blocks: &[Block]) -> bool {
+// Only an open paragraph can take a line without its quote prefix. Keep an
+// existing separator, or supply one if reflow can remove the interrupting
+// first line of the next paragraph.
+fn needs_quote_marker(mut blocks: &[Block], end: QuoteEnd) -> bool {
+    if matches!(end, QuoteEnd::None) {
+        return false;
+    }
+    let has_marker = blocks
+        .last()
+        .is_some_and(|b| matches!(b.kind, BlockKind::Blank));
+    if !has_marker && matches!(end, QuoteEnd::Preserve) {
+        return false;
+    }
     while let Some(last) = blocks.iter().rfind(|b| !matches!(b.kind, BlockKind::Blank)) {
         match &last.kind {
-            BlockKind::BlockQuote(children) => blocks = children,
+            // Leave a new marker to the innermost open quote.
+            BlockKind::BlockQuote(children) if has_marker => blocks = children,
             BlockKind::List(list) => {
                 let Some(item) = list.items.last() else {
                     return false;
                 };
                 blocks = &item.blocks;
             }
+            BlockKind::Paragraph(_) | BlockKind::Definition(_) => return true,
             // Extensions such as Liquid can be plain text to another renderer.
-            BlockKind::Paragraph(_)
-            | BlockKind::Definition(_)
-            | BlockKind::Raw
-            | BlockKind::Recovery(_)
-            | BlockKind::Extension(_) => return true,
+            BlockKind::Raw | BlockKind::Recovery(_) | BlockKind::Extension(_) => return has_marker,
             _ => return false,
         }
     }
@@ -97,19 +113,32 @@ fn may_end_in_paragraph(mut blocks: &[Block]) -> bool {
 }
 
 impl<'a> Formatter<'a, '_, '_> {
-    fn can_continue_quote(&self, next: &Block) -> bool {
+    fn quote_end_before(&self, next: &Block, selected: bool) -> QuoteEnd {
         match &next.kind {
+            BlockKind::Paragraph(_)
+                if selected
+                    && next.lines.len() > 1
+                    && self.options.prose_wrap != ProseWrap::Preserve =>
+            {
+                QuoteEnd::BeforeReflow
+            }
             // Setext headings and tables start with ordinary paragraph text.
-            BlockKind::Heading(heading) => heading.opening.is_none(),
-            BlockKind::Html => next.lines.first().is_none_or(|line| {
-                !html_interrupts_paragraph(self.text(line.content).trim_start_matches([' ', '\t']))
-            }),
+            BlockKind::Heading(heading) if heading.opening.is_some() => QuoteEnd::None,
+            BlockKind::Html
+                if next.lines.first().is_some_and(|line| {
+                    html_interrupts_paragraph(
+                        self.text(line.content).trim_start_matches([' ', '\t']),
+                    )
+                }) =>
+            {
+                QuoteEnd::None
+            }
             BlockKind::List(_)
             | BlockKind::BlockQuote(_)
             | BlockKind::Fence(_)
             | BlockKind::ThematicBreak
-            | BlockKind::Ignore(_) => false,
-            _ => true,
+            | BlockKind::Ignore(_) => QuoteEnd::None,
+            _ => QuoteEnd::Preserve,
         }
     }
 
@@ -127,25 +156,27 @@ impl<'a> Formatter<'a, '_, '_> {
         // With no intervening blank, a marker-only line can be the sole
         // barrier to lazy continuation. Pass the boundary down the final
         // container chain so the quote prints it at its actual indentation.
-        let keep_quote_end = match blocks.get(index + 1) {
-            Some(next) if matches!(next.kind, BlockKind::Blank) => false,
-            // A range edit doesn't own the following separator.
+        let quote_end = match blocks.get(index + 1) {
+            Some(next) if matches!(next.kind, BlockKind::Blank) => QuoteEnd::None,
             Some(next) => {
-                (index + 1 == window.end
-                    || !self.needs_blank_line(&blocks[..=index], block, next, container, false))
-                    && self.can_continue_quote(next)
+                // A range edit doesn't own the following separator or paragraph.
+                let selected = index + 1 < window.end;
+                if selected
+                    && self.needs_blank_line(&blocks[..=index], block, next, container, false)
+                {
+                    QuoteEnd::None
+                } else {
+                    self.quote_end_before(next, selected)
+                }
             }
             None => match container {
-                Container::Quote { keep_quote_end, .. } => keep_quote_end,
-                Container::Item(item) => item.keep_quote_end,
-                _ => false,
+                Container::Quote { quote_end, .. } => quote_end,
+                Container::Item(item) => item.quote_end,
+                _ => QuoteEnd::None,
             },
         };
         let list = self.list_layout(blocks, window, previous, container, alternate, ignored);
-        BlockLayout {
-            list,
-            keep_quote_end,
-        }
+        BlockLayout { list, quote_end }
     }
 
     pub(super) fn blocks(
@@ -456,18 +487,13 @@ impl<'a> Formatter<'a, '_, '_> {
                     let prefix = if per_block_indent { "" } else { "> " };
                     let quote = Container::Quote {
                         per_block_indent,
-                        keep_quote_end: layout.keep_quote_end,
+                        quote_end: layout.quote_end,
                     };
                     writer.text(prefix);
                     self.aligned(Prefix::Quote(prefix), writer, |formatter, writer| {
                         formatter.blocks(children, quote, writer)
                     })?;
-                    if layout.keep_quote_end
-                        && children
-                            .last()
-                            .is_some_and(|last| matches!(last.kind, BlockKind::Blank))
-                        && may_end_in_paragraph(children)
-                    {
+                    if needs_quote_marker(children, layout.quote_end) {
                         writer.hard_line();
                         writer.text(">");
                     }

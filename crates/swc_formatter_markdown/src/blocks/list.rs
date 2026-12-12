@@ -7,7 +7,7 @@ use swc_next_markdown_parser::{
 };
 
 use super::{
-    BlockLayout, Container, has_blank_line, indentation_before_code, inline_math_width,
+    BlockLayout, Container, QuoteEnd, has_blank_line, indentation_before_code, inline_math_width,
     lazy_html_opening,
 };
 use crate::{Formatter, Prefix};
@@ -24,7 +24,7 @@ pub(super) struct ListLayout {
 pub(crate) struct ItemLayout {
     pub(super) loose: bool,
     pub(super) needs_loose_separator: bool,
-    pub(super) keep_quote_end: bool,
+    pub(super) quote_end: QuoteEnd,
     pub(super) alternate_marker: bool,
     pub(super) continuation_indent: &'static str,
     opening_bullets: BulletRun,
@@ -354,7 +354,11 @@ impl<'a> Formatter<'a, '_, '_> {
                 let mut item_layout = ItemLayout {
                     loose,
                     needs_loose_separator: false,
-                    keep_quote_end: next.is_none() && block.keep_quote_end,
+                    quote_end: if next.is_none() {
+                        block.quote_end
+                    } else {
+                        QuoteEnd::None
+                    },
                     alternate_marker: layout.alternate_marker,
                     opening_bullets,
                     continuation_indent: &"   "[..continuation],
