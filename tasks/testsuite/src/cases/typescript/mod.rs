@@ -16,6 +16,9 @@ mod constants;
 pub mod parser;
 pub mod transform;
 
+pub use parser::TypeScriptParserCase;
+pub use transform::{TypeScriptTransformCase, TypeScriptTransformMode};
+
 /// Regex for parsing options in the format `// @Alpha: Value of any sort`.
 static OPTION_REGEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^//\s*@([[:word:]]+)\s*:\s*([^\r\n]*)").unwrap());

@@ -4,12 +4,11 @@ use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use testsuite::{
     cases::{
         Case,
-        babel::BabelTransformCase,
-        babel_parser::BabelParserCase,
-        minifier::{SwcMinifierCase, TerserMinifierCase},
-        swc_transform::SwcTransformCase,
+        babel::{BabelParserCase, BabelTransformCase},
+        swc::{SwcMinifierCase, SwcTransformCase},
+        terser::TerserMinifierCase,
         test262::Test262Case,
-        typescript::{parser::TypeScriptParserCase, transform::TypeScriptTransformCase},
+        typescript::{TypeScriptParserCase, TypeScriptTransformCase},
     },
     runner::{
         Runner,
