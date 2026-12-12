@@ -10305,6 +10305,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         result
     }
 
+    #[inline(never)]
     fn parse_tagged_template_expression(
         &mut self,
         tag: Expr,
@@ -12457,6 +12458,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     // OptionalChain[Yield, Await] :
     //   `?.` `[` Expression[+In, ?Yield, ?Await] `]`
     //   OptionalChain[?Yield, ?Await] `[` Expression[+In, ?Yield, ?Await] `]`
+    #[inline(never)]
     fn parse_computed_member_expression(
         &mut self,
         object: Expr,
@@ -12476,15 +12478,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let property = PropertyKey::Expr(expression);
         let end = self.current_token.end();
         if self.current_token.tag() != TokenTag::RightBracket {
-            self.report_expected(
-                self.current_token.span(),
-                "Expected ']' after computed property",
-                ReportOptions {
-                    help: Some(Cow::Borrowed("Computed member access must end with ']'.")),
-                    labels: vec![self.label(open_bracket_span, "Opened here")],
-                    ..ReportOptions::default()
-                },
-            );
+            self.report_unclosed_computed_member(open_bracket_span);
             return None;
         }
         self.advance_without_escape_check()?;
@@ -12495,6 +12489,20 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             true,
             optional,
         ))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_unclosed_computed_member(&mut self, open_bracket_span: Span) {
+        self.report_expected(
+            self.current_token.span(),
+            "Expected ']' after computed property",
+            ReportOptions {
+                help: Some(Cow::Borrowed("Computed member access must end with ']'.")),
+                labels: vec![self.label(open_bracket_span, "Opened here")],
+                ..ReportOptions::default()
+            },
+        );
     }
 
     // Expose member parsing to the caller so the hot dot path does not save
@@ -12516,17 +12524,47 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     #[inline(always)]
     fn parse_member_property(&mut self, object: Expr, start: u32, optional: bool) -> Option<Expr> {
         let token = self.current_token;
-        let property = if token.tag().is_identifier_like() {
+        if token.tag().is_identifier_like() {
             // The tag check above already validated the name, so consume it
             // directly instead of repeating the identifier-name checks.
             self.advance_without_escape_check()?;
             let name = self.identifier_name(token);
-            PropertyKey::IdentifierName(self.ast.identifier_name(token.span(), name))
-        } else if token.tag() == TokenTag::PrivateIdentifier {
-            PropertyKey::Expr(Expr::PrivateIdentifier(self.parse_private_identifier()?))
+            let property =
+                PropertyKey::IdentifierName(self.ast.identifier_name(token.span(), name));
+            Some(self.ast.expr_member_expression(
+                Span::new(start, token.end()),
+                object,
+                property,
+                false,
+                optional,
+            ))
+        } else {
+            self.parse_member_property_slow(object, start, optional)
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_member_property_slow(
+        &mut self,
+        object: Expr,
+        start: u32,
+        optional: bool,
+    ) -> Option<Expr> {
+        let token = self.current_token;
+        if token.tag() == TokenTag::PrivateIdentifier {
+            let property =
+                PropertyKey::Expr(Expr::PrivateIdentifier(self.parse_private_identifier()?));
+            Some(self.ast.expr_member_expression(
+                Span::new(start, token.end()),
+                object,
+                property,
+                false,
+                optional,
+            ))
         } else {
             self.report_expected(
-                self.current_token.span(),
+                token.span(),
                 "Expected property name after '.'",
                 ReportOptions {
                     help: Some(Cow::Borrowed(
@@ -12535,20 +12573,28 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     ..ReportOptions::default()
                 },
             );
-            return None;
-        };
-        Some(self.ast.expr_member_expression(
-            Span::new(start, token.end()),
-            object,
-            property,
-            false,
-            optional,
-        ))
+            None
+        }
     }
 
-    // Specialize ordinary calls for absent type arguments and a false optional flag.
-    #[inline(always)]
+    #[inline(never)]
     fn parse_call_expression(
+        &mut self,
+        callee: Expr,
+        start: u32,
+        optional: bool,
+        type_arguments: Option<TsTypeParameterInstantiation>,
+    ) -> Option<Expr> {
+        self.parse_call_expression_inner(callee, start, optional, type_arguments)
+    }
+
+    #[inline(never)]
+    fn parse_simple_call_expression(&mut self, callee: Expr, start: u32) -> Option<Expr> {
+        self.parse_call_expression_inner(callee, start, false, None)
+    }
+
+    #[inline(always)]
+    fn parse_call_expression_inner(
         &mut self,
         callee: Expr,
         start: u32,
@@ -12558,22 +12604,17 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftParen);
         let open_paren_span = self.current_token.span();
         self.advance_without_escape_check()?;
-        let arguments = self.parse_arguments()?;
+        let arguments = if self.current_token.tag() == TokenTag::RightParen {
+            SubRange::empty()
+        } else {
+            let arguments = self.parse_arguments_non_empty()?;
+            if self.current_token.tag() != TokenTag::RightParen {
+                self.report_unclosed_call_arguments(open_paren_span);
+                return None;
+            }
+            arguments
+        };
         let end = self.current_token.end();
-        if self.current_token.tag() != TokenTag::RightParen {
-            self.report_expected(
-                self.current_token.span(),
-                "Expected ')' after function arguments",
-                ReportOptions {
-                    help: Some(Cow::Borrowed(
-                        "Function calls must end with ')'. Check for missing commas or unclosed parentheses.",
-                    )),
-                    labels: vec![self.label(open_paren_span, "Opened here")],
-                    ..ReportOptions::default()
-                },
-            );
-            return None;
-        }
         self.advance_without_escape_check()?;
         Some(self.ast.expr_call_expression(
             Span::new(start, end),
@@ -12583,6 +12624,22 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             optional,
             false,
         ))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_unclosed_call_arguments(&mut self, open_paren_span: Span) {
+        self.report_expected(
+            self.current_token.span(),
+            "Expected ')' after function arguments",
+            ReportOptions {
+                help: Some(Cow::Borrowed(
+                    "Function calls must end with ')'. Check for missing commas or unclosed parentheses.",
+                )),
+                labels: vec![self.label(open_paren_span, "Opened here")],
+                ..ReportOptions::default()
+            },
+        );
     }
 
     fn cover_to_call_expression(
@@ -12604,34 +12661,95 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     // contexts return the bare expression in registers.
     fn parse_postfix_expression<const DECORATOR: bool>(
         &mut self,
-        expression: Expr,
-    ) -> Option<Expr> {
-        Some(
-            self.parse_postfix_chain::<false, DECORATOR>(expression)?
-                .expression,
-        )
-    }
-
-    fn parse_new_callee_postfix(&mut self, callee: Expr) -> Option<PostfixExpression> {
-        self.parse_postfix_chain::<true, false>(callee)
-    }
-
-    // Ordinary suffixes only carry the expression and optional-chain state.
-    // Type arguments are resolved separately when their opening token is found.
-    // Fix the grammar context at each call site to remove per-suffix context checks.
-    #[inline(always)]
-    fn parse_postfix_chain<const NEW_CALLEE: bool, const DECORATOR: bool>(
-        &mut self,
         mut expression: Expr,
-    ) -> Option<PostfixExpression> {
-        let context = if NEW_CALLEE {
-            LhsContext::NewCallee
-        } else if DECORATOR {
+    ) -> Option<Expr> {
+        let start = expression.span(&self.ast).start;
+        loop {
+            let tag = self.current_token.tag();
+            if tag == TokenTag::Dot {
+                expression = self.parse_static_member_expression(expression, start, false)?;
+            } else if tag == TokenTag::LeftParen {
+                expression = self.parse_simple_call_expression(expression, start)?;
+            } else if tag == TokenTag::LeftBracket && !DECORATOR {
+                expression = self.parse_computed_member_expression(expression, start, false)?;
+            } else {
+                let is_rare_postfix = if !DECORATOR {
+                    tag.precedence() >= Precedence::Call
+                } else {
+                    matches!(
+                        tag,
+                        TokenTag::OptionalChaining
+                            | TokenTag::NoSubstitutionTemplate
+                            | TokenTag::TemplateHead
+                    )
+                };
+                if is_rare_postfix
+                    || (self.lang.is_typescript()
+                        && (is_angle_open(tag)
+                            || (tag == TokenTag::LogicalNot
+                                && !self.current_token.has_line_terminator_before())))
+                {
+                    return self.parse_postfix_expression_slow(expression, start, DECORATOR);
+                }
+                return Some(expression);
+            }
+        }
+    }
+
+    #[inline(never)]
+    fn parse_postfix_expression_slow(
+        &mut self,
+        expression: Expr,
+        start: u32,
+        decorator: bool,
+    ) -> Option<Expr> {
+        let context = if decorator {
             LhsContext::Decorator
         } else {
             LhsContext::Expression
         };
-        let start = expression.span(&self.ast).start;
+        Some(
+            self.parse_postfix_chain_slow(expression, start, context)?
+                .expression,
+        )
+    }
+
+    fn parse_new_callee_postfix(&mut self, mut callee: Expr) -> Option<PostfixExpression> {
+        let start = callee.span(&self.ast).start;
+        loop {
+            let tag = self.current_token.tag();
+            if tag == TokenTag::Dot {
+                callee = self.parse_static_member_expression(callee, start, false)?;
+            } else if tag == TokenTag::LeftBracket {
+                callee = self.parse_computed_member_expression(callee, start, false)?;
+            } else {
+                if matches!(
+                    tag,
+                    TokenTag::OptionalChaining
+                        | TokenTag::NoSubstitutionTemplate
+                        | TokenTag::TemplateHead
+                ) || (self.lang.is_typescript()
+                    && (is_angle_open(tag)
+                        || (tag == TokenTag::LogicalNot
+                            && !self.current_token.has_line_terminator_before())))
+                {
+                    return self.parse_postfix_chain_slow(callee, start, LhsContext::NewCallee);
+                }
+                return Some(PostfixExpression {
+                    expression: callee,
+                    type_arguments: None,
+                });
+            }
+        }
+    }
+
+    #[inline(never)]
+    fn parse_postfix_chain_slow(
+        &mut self,
+        mut expression: Expr,
+        start: u32,
+        context: LhsContext,
+    ) -> Option<PostfixExpression> {
         let mut in_optional_chain = false;
         let type_arguments = loop {
             expression = match self.current_token.tag() {
@@ -12640,7 +12758,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     self.parse_computed_member_expression(expression, start, false)?
                 }
                 TokenTag::LeftParen if context != LhsContext::NewCallee => {
-                    self.parse_call_expression(expression, start, false, None)?
+                    self.parse_simple_call_expression(expression, start)?
                 }
                 TokenTag::NoSubstitutionTemplate | TokenTag::TemplateHead => self
                     .parse_tagged_template_expression(expression, start, None, in_optional_chain)?,
@@ -12703,6 +12821,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     // A call or template owns the arguments immediately. A terminating suffix
     // returns them to the enclosing context; other suffixes need a bare
     // instantiation node before ordinary postfix parsing can continue.
+    #[inline(never)]
     fn parse_type_argumented_postfix(
         &mut self,
         mut expression: Expr,
@@ -12805,6 +12924,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )
     }
 
+    #[inline(never)]
     fn parse_optional_chain_element(
         &mut self,
         object: Expr,
@@ -12876,6 +12996,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         if self.current_token.tag() == TokenTag::RightParen {
             return Some(SubRange::empty());
         }
+        self.parse_arguments_non_empty()
+    }
+
+    #[inline(never)]
+    fn parse_arguments_non_empty(&mut self) -> Option<SubRange<Argument>> {
         let checkpoint = self.scratch_a.begin();
         let grammar_context = enter_grammar_context![&mut self.context, +In];
         let ts_context = self.ts_context;
@@ -12893,26 +13018,32 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         while self.current_token.tag() != TokenTag::RightParen
             && self.current_token.tag() != TokenTag::Eof
         {
-            let argument =
-                if self.eat(TokenTag::Spread)? {
-                    let start = self.lexer.state.prev_token_end - 3;
-                    let expression =
-                        self.parse_expr(Precedence::Assignment, ParseExpressionOpts::default())?;
-                    Argument::SpreadElement(self.ast.spread_element(
-                        Span::new(start, expression.span(&self.ast).end),
-                        expression,
-                    ))
-                } else {
-                    Argument::Expr(
-                        self.parse_expr(Precedence::Assignment, ParseExpressionOpts::default())?,
-                    )
-                };
+            let argument = if self.current_token.tag() == TokenTag::Spread {
+                self.parse_spread_argument()?
+            } else {
+                Argument::Expr(
+                    self.parse_expr(Precedence::Assignment, ParseExpressionOpts::default())?,
+                )
+            };
             self.scratch_a.append(argument);
             if !self.eat(TokenTag::Comma)? {
                 break;
             }
         }
         Some(self.add_extra_from_scratch_a(checkpoint))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_spread_argument(&mut self) -> Option<Argument> {
+        debug_assert_eq!(self.current_token.tag(), TokenTag::Spread);
+        let start = self.current_token.start();
+        self.advance_without_escape_check()?;
+        let expression = self.parse_expr(Precedence::Assignment, ParseExpressionOpts::default())?;
+        Some(Argument::SpreadElement(self.ast.spread_element(
+            Span::new(start, expression.span(&self.ast).end),
+            expression,
+        )))
     }
 
     fn parse_new_expression(&mut self) -> Option<Expr> {
@@ -13926,6 +14057,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
+    #[inline(never)]
     fn try_parse_type_arguments_in_expression(
         &mut self,
     ) -> Option<Option<TsTypeParameterInstantiation>> {
@@ -14079,6 +14211,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         })
     }
 
+    #[inline(never)]
     fn parse_non_null_expression(&mut self, left: Expr, start: u32) -> Option<Expr> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LogicalNot);
         let end = self.current_token.end();
