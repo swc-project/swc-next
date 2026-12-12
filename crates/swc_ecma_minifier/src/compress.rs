@@ -2580,7 +2580,24 @@ impl Compressor {
         ast: &mut Ast<'_>,
         list: SubRange<Stmt>,
     ) -> Option<SubRange<Stmt>> {
-        if self.trailing.is_empty() {
+        if self.trailing.is_empty()
+            || !list.iter().any(|id| {
+                let statement = ast.get_node_in_sub_range(id);
+                if ast.node_kind(statement.node_id()) != NodeKind::VariableDeclaration {
+                    return false;
+                }
+                let StmtData::Declaration(declaration) = ast.stmt_data(statement) else {
+                    return false;
+                };
+                let DeclData::VariableDeclaration(declaration) = ast.decl_data(declaration) else {
+                    return false;
+                };
+                declaration.declarators(ast).iter().any(|declarator_id| {
+                    self.trailing
+                        .contains(&ast.get_node_in_sub_range(declarator_id).node_id())
+                })
+            })
+        {
             return None;
         }
         let statements: Vec<Stmt> = list
@@ -3201,6 +3218,9 @@ impl Compressor {
         list: SubRange<Stmt>,
         scope_list: bool,
     ) -> Option<SubRange<Stmt>> {
+        if is_inert_statement_list(ast, list) {
+            return None;
+        }
         let hoist_functions = scope_list && self.options.hoist_funs;
         let mut collapsed = self.collapse(ast, list, scope_list);
         let mut result = None;
@@ -3258,6 +3278,9 @@ impl Compressor {
         list: SubRange<Stmt>,
         hoist_functions: bool,
     ) -> Option<SubRange<Stmt>> {
+        if is_inert_statement_list(ast, list) {
+            return None;
+        }
         let split = self.split_trailing(ast, list);
         let list = split.unwrap_or(list);
         let async_generator = self.async_generator();
@@ -6230,25 +6253,43 @@ impl Compressor {
         node: BinaryExpression,
         operator: BinaryOperator,
     ) {
+        let is_possible_typeof = |expr: Expr| {
+            matches!(
+                ast.node_kind(expr.node_id()),
+                NodeKind::UnaryExpression | NodeKind::ParenthesizedExpression
+            )
+        };
         match operator {
             BinaryOperator::StrictEqual | BinaryOperator::StrictNotEqual => {
-                if self.options.typeofs {
+                let left_possible_typeof = is_possible_typeof(node.left(ast));
+                if self.options.typeofs
+                    && (left_possible_typeof || is_possible_typeof(node.right(ast)))
+                {
                     self.compress_typeof_undefined(ast, node);
                 }
                 if self.options.comparisons {
                     self.loosen_equality(ast, node);
-                    comparisons::order_operands(ast, node);
+                    if left_possible_typeof {
+                        comparisons::order_operands(ast, node);
+                    }
                 }
             }
             BinaryOperator::Equal | BinaryOperator::NotEqual => {
-                if self.options.typeofs {
+                let left_possible_typeof = is_possible_typeof(node.left(ast));
+                if self.options.typeofs
+                    && (left_possible_typeof || is_possible_typeof(node.right(ast)))
+                {
                     self.compress_typeof_undefined(ast, node);
                 }
-                if self.options.comparisons {
+                if self.options.comparisons && left_possible_typeof {
                     comparisons::order_operands(ast, node);
                 }
             }
-            BinaryOperator::LessThan | BinaryOperator::GreaterThan if self.options.typeofs => {
+            BinaryOperator::LessThan | BinaryOperator::GreaterThan
+                if self.options.typeofs
+                    && (is_possible_typeof(node.left(ast))
+                        || is_possible_typeof(node.right(ast))) =>
+            {
                 self.compress_typeof_undefined(ast, node);
             }
             _ => {}
@@ -6564,31 +6605,49 @@ impl Compressor {
         if let Some(removed) = removed {
             return Some(removed);
         }
-        if self.options.booleans || self.options.conditionals {
+        let mut right = skip_parentheses(ast, logical.right(ast));
+        let mut right_data = ast.expr_data(right);
+        if let ExprData::LogicalExpression(right_logical) = right_data
+            && (self.options.booleans || self.options.conditionals)
+            && right_logical.operator(ast) == logical.operator(ast)
+        {
             flatten_logical_right(ast, logical);
+            right = skip_parentheses(ast, logical.right(ast));
+            right_data = ast.expr_data(right);
         }
-        self.logical_assignment(ast, logical)
-            .or_else(|| {
-                (self.options.booleans || self.options.conditionals)
-                    .then(|| {
-                        self.compress_duplicate_logical(ast, node, logical, reference_position)
-                    })
-                    .flatten()
-            })
-            .or_else(|| {
-                self.options
-                    .comparisons
-                    .then(|| self.compress_nullish_check(ast, logical))
-                    .flatten()
-            })
-            .or_else(|| {
-                if self.options.comparisons {
-                    self.compress_typeof_null(ast, logical, context);
+        match right_data {
+            ExprData::AssignmentExpression(_)
+                if self.options.conditionals
+                    && self.options.target >= 2021
+                    && let Some(replacement) = self.logical_assignment(ast, logical) =>
+            {
+                return Some(replacement);
+            }
+            ExprData::IdentifierReference(_)
+                if (self.options.booleans || self.options.conditionals)
+                    && let Some(replacement) = self.compress_duplicate_logical(
+                        ast,
+                        node,
+                        logical,
+                        right,
+                        reference_position,
+                    ) =>
+            {
+                return Some(replacement);
+            }
+            ExprData::BinaryExpression(right_binary) if self.options.comparisons => {
+                if let Some(replacement) = self.compress_nullish_check(ast, logical, right_binary) {
+                    return Some(replacement);
                 }
-                (self.options.booleans && context.unused)
-                    .then(|| booleans::flip_unused_logical(ast, node, logical))
-                    .flatten()
-            })
+                self.compress_typeof_null(ast, logical, right_binary, context);
+            }
+            _ => {}
+        }
+        if self.options.booleans && context.unused {
+            booleans::flip_unused_logical(ast, node, logical)
+        } else {
+            None
+        }
     }
 
     fn compress_template(
@@ -6639,10 +6698,10 @@ impl Compressor {
         ast: &mut Ast<'_>,
         node: Expr,
         logical: LogicalExpression,
+        right: Expr,
         reference_position: bool,
     ) -> Option<Expr> {
         let left = logical.left(ast);
-        let right = skip_parentheses(ast, logical.right(ast));
         if !self.candidates.local_references.contains(right.node_id()) {
             return None;
         }
@@ -7061,6 +7120,24 @@ fn unary_adds_parens_over_binary(
                 | BinaryOperator::Exponent
         ),
         BinaryOperator::Multiply if !is_left => inner_op == BinaryOperator::Exponent,
+        _ => false,
+    }
+}
+
+/// Whether a statement list cannot be changed by `collapse_list`,
+/// `split_trailing`, or `StatementList::compress`.
+#[inline]
+fn is_inert_statement_list(ast: &Ast<'_>, list: SubRange<Stmt>) -> bool {
+    match list.len() {
+        0 => true,
+        1 => !matches!(
+            ast.node_kind(ast.get_node_in_sub_range(list.first().unwrap()).node_id()),
+            NodeKind::BlockStatement
+                | NodeKind::EmptyStatement
+                | NodeKind::VariableDeclaration
+                | NodeKind::IfStatement
+                | NodeKind::ForStatement
+        ),
         _ => false,
     }
 }

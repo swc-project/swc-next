@@ -59,6 +59,7 @@ impl Compressor {
         &self,
         ast: &mut Ast<'_>,
         logical: LogicalExpression,
+        right_binary: BinaryExpression,
     ) -> Option<Expr> {
         let operator = logical.operator(ast);
         let (loose, strict) = match operator {
@@ -66,7 +67,7 @@ impl Compressor {
             LogicalOperator::And => (BinaryOperator::NotEqual, BinaryOperator::StrictNotEqual),
             LogicalOperator::NullishCoalescing => return None,
         };
-        let right = nullish_comparison(ast, logical.right(ast), loose, strict)?;
+        let right = nullish_comparison_binary(ast, right_binary, loose, strict)?;
         let left_expr = skip_parentheses(ast, logical.left(ast));
         if let Some(left) = nullish_comparison(ast, left_expr, loose, strict) {
             return self.merge_nullish_pair(ast, logical.span(ast), left, right, loose);
@@ -130,6 +131,7 @@ impl Compressor {
         &self,
         ast: &mut Ast<'_>,
         logical: LogicalExpression,
+        right_binary: BinaryExpression,
         context: Context,
     ) {
         let operator = logical.operator(ast);
@@ -138,7 +140,7 @@ impl Compressor {
             LogicalOperator::Or => false,
             LogicalOperator::NullishCoalescing => return,
         };
-        let Some((rhs_operand, not_null)) = null_comparison(ast, logical.right(ast)) else {
+        let Some((rhs_operand, not_null)) = null_comparison(ast, right_binary) else {
             return;
         };
         let Some(typeof_arg) =
@@ -413,6 +415,15 @@ fn nullish_comparison(
     let ExprData::BinaryExpression(binary) = ast.expr_data(skip_parentheses(ast, expr)) else {
         return None;
     };
+    nullish_comparison_binary(ast, binary, loose, strict)
+}
+
+fn nullish_comparison_binary(
+    ast: &Ast<'_>,
+    binary: BinaryExpression,
+    loose: BinaryOperator,
+    strict: BinaryOperator,
+) -> Option<NullishComparison> {
     let operator = binary.operator(ast);
     let expect_undefined = loose == BinaryOperator::Equal;
     if let Some(operand) = typeof_undefined_operand(ast, binary, expect_undefined) {
@@ -503,10 +514,7 @@ fn typeof_undefined_operand(
 
 /// Reads `x !== null`, `x != null`, `x === null`, or `x == null` (in either
 /// operand order) and returns `(x, is_not_null)`. Does not match `undefined`.
-fn null_comparison(ast: &Ast<'_>, expr: Expr) -> Option<(Expr, bool)> {
-    let ExprData::BinaryExpression(binary) = ast.expr_data(skip_parentheses(ast, expr)) else {
-        return None;
-    };
+fn null_comparison(ast: &Ast<'_>, binary: BinaryExpression) -> Option<(Expr, bool)> {
     let not_null = match binary.operator(ast) {
         BinaryOperator::StrictNotEqual | BinaryOperator::NotEqual => true,
         BinaryOperator::StrictEqual | BinaryOperator::Equal => false,
