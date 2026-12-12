@@ -1,8 +1,8 @@
 //! Side-effect analysis of expressions.
 
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, BinaryOperator, Class, ClassElementData, Expr, ExprData, NodeId,
-    ObjectPropertyKindData, PropertyKey, PropertyKeyData, UnaryOperator,
+    Argument, ArgumentData, Ast, BinaryOperator, Class, ClassElementData, Expr, ExprData, NodeId,
+    ObjectPropertyKindData, PropertyKey, PropertyKeyData, SubRange, UnaryOperator,
 };
 
 use super::{
@@ -53,9 +53,16 @@ pub(super) fn may_have_side_effects_with(
         ExprData::Class(class) => {
             class.super_class(ast).is_some_and(effects) || class_members(ast, class, &effects)
         }
-        ExprData::CallExpression(_) | ExprData::NewExpression(_) => {
-            pure_arguments(ast, expr).is_none_or(|arguments| arguments.iter().any(|&e| effects(e)))
-        }
+        ExprData::CallExpression(_) | ExprData::NewExpression(_) => pure_arguments(ast, expr)
+            .is_none_or(|arguments| {
+                arguments.iter().any(|id| {
+                    let ArgumentData::Expr(e) = ast.argument_data(ast.get_node_in_sub_range(id))
+                    else {
+                        unreachable!();
+                    };
+                    effects(e)
+                })
+            }),
         ExprData::ParenthesizedExpression(parenthesized) => effects(parenthesized.expression(ast)),
         ExprData::SequenceExpression(sequence) => sequence
             .expressions(ast)
@@ -122,7 +129,7 @@ pub(super) fn may_have_side_effects_with(
 /// evaluated when its value is unused. `None` for other expressions, and
 /// for an annotated expression with a spread argument, which runs the
 /// iterator protocol.
-pub(super) fn pure_arguments(ast: &Ast<'_>, expr: Expr) -> Option<Vec<Expr>> {
+pub(super) fn pure_arguments(ast: &Ast<'_>, expr: Expr) -> Option<SubRange<Argument>> {
     let arguments = match ast.expr_data(expr) {
         ExprData::CallExpression(call) if !call.optional(ast) => call.arguments(ast),
         ExprData::NewExpression(new) => new.arguments(ast),
@@ -133,13 +140,13 @@ pub(super) fn pure_arguments(ast: &Ast<'_>, expr: Expr) -> Option<Vec<Expr>> {
     }
     arguments
         .iter()
-        .map(
-            |id| match ast.argument_data(ast.get_node_in_sub_range(id)) {
-                ArgumentData::Expr(argument) => Some(argument),
-                ArgumentData::SpreadElement(_) => None,
-            },
-        )
-        .collect()
+        .all(|id| {
+            matches!(
+                ast.argument_data(ast.get_node_in_sub_range(id)),
+                ArgumentData::Expr(_)
+            )
+        })
+        .then_some(arguments)
 }
 
 /// Returns whether creating `class` runs code other than its heritage:

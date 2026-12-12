@@ -6229,7 +6229,11 @@ fn dropped_parts<'a>(
                 _ => unreachable!(),
             };
             callee.visit_with(finder);
-            for argument in arguments {
+            for id in arguments.iter() {
+                let ArgumentData::Expr(argument) = ast.argument_data(ast.get_node_in_sub_range(id))
+                else {
+                    unreachable!();
+                };
                 dropped_parts(ast, argument, finder, pure, reads);
             }
         }

@@ -113,17 +113,41 @@ impl StatementList {
         hoist_functions: bool,
         hoist_vars: bool,
     ) -> Option<SubRange<Stmt>> {
-        self.hoist_functions = hoist_functions;
-        self.joined = None;
-        self.hoist_vars = hoist_vars && options.join_vars;
-        if !options.blocks
-            && !options.sequences
-            && !options.join_vars
-            && !options.if_return
-            && !options.conditionals
+        if list.is_empty()
+            || (!options.blocks
+                && !options.sequences
+                && !options.join_vars
+                && !options.if_return
+                && !options.conditionals)
         {
             return None;
         }
+        let hoist_vars = hoist_vars && options.join_vars;
+        if list.len() == 1 {
+            let statement = ast.get_node_in_sub_range(list.first().unwrap());
+            let may_change = match ast.stmt_data(statement) {
+                StmtData::EmptyStatement(_) | StmtData::BlockStatement(_) => options.blocks,
+                StmtData::IfStatement(branch) => {
+                    options.conditionals && branch.alternate(ast).is_some()
+                }
+                StmtData::Declaration(decl) => {
+                    hoist_vars
+                        && matches!(
+                            ast.decl_data(decl),
+                            DeclData::VariableDeclaration(vd)
+                                if vd.kind(ast) == VariableKind::Var
+                        )
+                }
+                StmtData::ForStatement(_) => hoist_vars,
+                _ => false,
+            };
+            if !may_change {
+                return None;
+            }
+        }
+        self.hoist_functions = hoist_functions;
+        self.joined = None;
+        self.hoist_vars = hoist_vars;
         debug_assert!(self.statements.is_empty() && !self.changed);
         self.async_generator = async_generator;
         for id in list.iter() {
@@ -263,29 +287,40 @@ impl StatementList {
                 self.absorb_expressions(ast, options, statement);
                 self.absorb_declarations(ast, statement);
                 let mut statement = statement;
-                // Adjacent `if (a) return X; if (b) return X;` with the same
-                // constant return value combine before joining a trailing
-                // return.
-                while options.if_return
-                    && options.conditionals
-                    && let Some(&previous) = self.statements.last()
-                    && let Some(merged) = merge_if_returns(ast, previous, statement)
-                {
-                    self.changed = true;
-                    self.statements.pop();
-                    self.joined = None;
-                    statement = merged;
-                }
-                // Each join makes a return that can join the `if` before it.
-                while options.if_return
-                    && let Some(&previous) = self.statements.last()
-                    && let Some(joined) =
-                        join_returns(ast, branches, self.async_generator, previous, statement)
-                {
-                    self.changed = true;
-                    self.statements.pop();
-                    self.joined = None;
-                    statement = joined;
+                if options.if_return {
+                    match ast.stmt_data(statement) {
+                        // Adjacent `if (a) return X; if (b) return X;` with the
+                        // same constant return value combine before joining a
+                        // trailing return.
+                        StmtData::IfStatement(_) if options.conditionals => {
+                            while let Some(&previous) = self.statements.last()
+                                && let Some(merged) = merge_if_returns(ast, previous, statement)
+                            {
+                                self.changed = true;
+                                self.statements.pop();
+                                self.joined = None;
+                                statement = merged;
+                            }
+                        }
+                        // Each join makes a return that can join the `if` before it.
+                        StmtData::ReturnStatement(_) | StmtData::ThrowStatement(_) => {
+                            while let Some(&previous) = self.statements.last()
+                                && let Some(joined) = join_returns(
+                                    ast,
+                                    branches,
+                                    self.async_generator,
+                                    previous,
+                                    statement,
+                                )
+                            {
+                                self.changed = true;
+                                self.statements.pop();
+                                self.joined = None;
+                                statement = joined;
+                            }
+                        }
+                        _ => {}
+                    }
                 }
                 self.statements.push(statement);
             }
