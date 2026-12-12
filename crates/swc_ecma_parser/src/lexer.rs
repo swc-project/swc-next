@@ -275,8 +275,10 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         self.try_next_token_at::<false>(target, start, byte)
     }
 
-    /// Reads a fast-path token at `start`. `LINE_BREAK` is a constant so each
-    /// copy builds its token flags without keeping them in a register.
+    /// Reads a fast-path token at `start`. `LINE_BREAK` stays constant here so
+    /// the inline simple-punctuation path avoids runtime flag shifting and keeps
+    /// straight-line fallthrough on same-line tokens, while the outlined helpers
+    /// take `flags: u8` so only one copy lives in the instruction cache.
     #[inline]
     fn try_next_token_at<const LINE_BREAK: bool>(
         &mut self,
@@ -293,120 +295,185 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             self.handle_fast_token(*target);
             return true;
         } else if class == FastClass::Identifier {
-            return self.try_identifier_token::<LINE_BREAK>(target, start);
-        }
-
-        /// Scans a token of one of the classes the two tests above do not cover, and returns
-        /// `false` when the token needs the full scanner. `#[cold]` names it the rare path, which
-        /// is what keeps the jump table out of the hot code above.
-        #[cold]
-        fn cold_class_token<C: ParserConfig, const LINE_BREAK: bool>(
-            lexer: &mut Lexer<'_, C>,
-            target: &mut Token,
-            start: u32,
-            byte: u8,
-            class: FastClass,
-            flags: u8,
-        ) -> bool {
-            match class {
-                FastClass::Digit => {
-                    if !lexer.scan_decimal_integer(start, byte, flags, target) {
-                        return false;
-                    }
-                }
-                FastClass::Dot => {
-                    if lexer
-                        .source
-                        .get(start as usize + 1)
-                        .is_some_and(|byte| *byte == b'.' || byte.is_ascii_digit())
-                    {
-                        return false;
-                    }
-                    lexer.cursor = start + 1;
-                    *target = Token::new(start, start + 1, TokenTag::Dot, flags);
-                }
-                FastClass::Operator => {
-                    let end = start + 1;
-                    // A second byte outside this set ends the operator, so the token is
-                    // one byte long and does not need the full punctuation scan.
-                    let Some(&next) = lexer.source.get(end as usize) else {
-                        return lexer.try_operator_token::<LINE_BREAK>(target, start, byte, 0);
-                    };
-                    if OPERATOR_EXTENDS[next as usize] {
-                        return lexer.try_operator_token::<LINE_BREAK>(target, start, byte, next);
-                    }
-                    lexer.cursor = end;
-                    *target = Token::new(start, end, OPERATOR_TAG[byte as usize], flags);
-                }
-                FastClass::Quote => return lexer.try_string_token::<LINE_BREAK>(target, start),
-                FastClass::Slash => {
-                    let next = lexer.source.get(start as usize + 1).copied();
-                    if matches!(next, Some(b'*' | b'/')) {
-                        return lexer.try_token_after_comments(target, start, LINE_BREAK);
-                    }
-                    let (tag, end) = if next == Some(b'=') {
-                        (TokenTag::SlashAssign, start + 2)
-                    } else {
-                        (TokenTag::Slash, start + 1)
-                    };
-                    lexer.cursor = end;
-                    *target = Token::new(start, end, tag, flags);
-                }
-                FastClass::Slow | FastClass::Identifier | FastClass::Punctuation => return false,
+            if LINE_BREAK {
+                return self.try_identifier_token_after_line_break(target, start);
             }
-            lexer.handle_fast_token(*target);
-            true
+            return self.try_identifier_token(target, start);
         }
 
-        cold_class_token::<C, LINE_BREAK>(self, target, start, byte, class, flags)
+        self.try_other_token(target, start, byte, class, flags)
     }
 
-    /// Reads an ASCII identifier or keyword at `start`. Identifier, string, and
-    /// extended operator scans need more registers than the other fast paths, so
-    /// they are tail-called to keep callee-saved register saves out of
-    /// [`Self::try_next_token`].
+    /// Scans a token of one of the classes that [`Self::try_next_token_at`] does
+    /// not handle inline, returning `false` when the token needs the full
+    /// scanner. Outlining keeps the dispatch jump table out of the hot
+    /// punctuation/identifier checks without relegating common tokens (`.`,
+    /// operators, digits, strings, slashes) to a cold section.
     #[inline(never)]
-    fn try_identifier_token<const LINE_BREAK: bool>(
+    fn try_other_token(
         &mut self,
         target: &mut Token,
         start: u32,
+        byte: u8,
+        class: FastClass,
+        flags: u8,
     ) -> bool {
-        let flags = fast_token_flags(LINE_BREAK);
-        if !self.scan_ascii_identifier(start, flags, target) {
+        match class {
+            FastClass::Dot => {
+                if self
+                    .source
+                    .get(start as usize + 1)
+                    .is_some_and(|byte| *byte == b'.' || byte.is_ascii_digit())
+                {
+                    return false;
+                }
+                self.cursor = start + 1;
+                *target = Token::new(start, start + 1, TokenTag::Dot, flags);
+            }
+            FastClass::Operator => {
+                let end = start + 1;
+                // A second byte outside this set ends the operator, so the token is
+                // one byte long and does not need the full punctuation scan.
+                if let Some(&next) = self.source.get(end as usize)
+                    && OPERATOR_EXTENDS[next as usize]
+                {
+                    return self.try_operator_token(target, start, byte, next, flags);
+                }
+                self.cursor = end;
+                *target = Token::new(start, end, OPERATOR_TAG[byte as usize], flags);
+            }
+            FastClass::Digit => {
+                if !self.scan_decimal_integer(start, byte, flags, target) {
+                    return false;
+                }
+            }
+            FastClass::Quote => {
+                if flags != 0 {
+                    return self.try_string_token_after_line_break(target, start);
+                }
+                return self.try_string_token(target, start);
+            }
+            FastClass::Slash => {
+                let next = self.source.get(start as usize + 1).copied();
+                if matches!(next, Some(b'*' | b'/')) {
+                    return self.try_token_after_comments(target, start, flags != 0);
+                }
+                let (tag, end) = if next == Some(b'=') {
+                    (TokenTag::SlashAssign, start + 2)
+                } else {
+                    (TokenTag::Slash, start + 1)
+                };
+                self.cursor = end;
+                *target = Token::new(start, end, tag, flags);
+            }
+            FastClass::Slow => {
+                if matches!(byte, b' ' | b'\t' | b'\n') {
+                    return self.try_token_after_whitespace(target, start, byte, flags);
+                }
+                return false;
+            }
+            FastClass::Identifier | FastClass::Punctuation => return false,
+        }
+        self.handle_fast_token(*target);
+        true
+    }
+
+    /// Skips remaining same-line spaces and tabs plus an optional line feed
+    /// with indentation at `start`, then dispatches the following token on the
+    /// fast path. Leaves `self.cursor` unchanged on failure.
+    #[inline(never)]
+    fn try_token_after_whitespace(
+        &mut self,
+        target: &mut Token,
+        mut start: u32,
+        mut byte: u8,
+        mut flags: u8,
+    ) -> bool {
+        let src = self.source;
+        while matches!(byte, b' ' | b'\t') {
+            start += 1;
+            let Some(&next) = src.get(start as usize) else {
+                return false;
+            };
+            byte = next;
+        }
+        if byte == b'\n' {
+            let Some((next_start, next)) = self.skip_line_feed_indentation(start) else {
+                return false;
+            };
+            start = next_start;
+            byte = next;
+            flags = flag_mask(TokenFlag::LineTerminatorBefore);
+        }
+        debug_assert!(!matches!(byte, b' ' | b'\t' | b'\n'));
+        if flags != 0 {
+            self.try_next_token_at::<true>(target, start, byte)
+        } else {
+            self.try_next_token_at::<false>(target, start, byte)
+        }
+    }
+
+    /// Reads an ASCII identifier or keyword at `start` with zero token flags.
+    /// Keeping `flags` out of this function avoids spilling extra callee-saved
+    /// registers while letting the line-break wrapper reuse the same hot code.
+    #[inline(never)]
+    fn scan_identifier_fast(&mut self, target: &mut Token, start: u32) -> bool {
+        self.scan_ascii_identifier(start, 0, target)
+    }
+
+    #[inline]
+    fn try_identifier_token(&mut self, target: &mut Token, start: u32) -> bool {
+        if !self.scan_identifier_fast(target, start) {
             return false;
         }
         self.handle_fast_token(*target);
         true
     }
 
-    /// Reads an operator at `start` whose second byte, `c1`, can extend it. See
-    /// [`Self::try_identifier_token`].
     #[inline(never)]
-    fn try_operator_token<const LINE_BREAK: bool>(
+    fn try_identifier_token_after_line_break(&mut self, target: &mut Token, start: u32) -> bool {
+        if !self.scan_identifier_fast(target, start) {
+            return false;
+        }
+        target.set_flags(flag_mask(TokenFlag::LineTerminatorBefore));
+        self.handle_fast_token(*target);
+        true
+    }
+
+    /// Reads an operator at `start` whose second byte, `c1`, can extend it.
+    /// Outlined so extended operator decoding stays out of [`Self::try_other_token`].
+    #[inline(never)]
+    fn try_operator_token(
         &mut self,
         target: &mut Token,
         start: u32,
         c0: u8,
         c1: u8,
+        flags: u8,
     ) -> bool {
         // HTML comments still need the trivia scanner; `<` can start `<!--` and
         // `-` can start `-->`.
-        if c0 == b'<' && self.source[start as usize..].starts_with(b"<!--") {
+        if c0 == b'<'
+            && c1 == b'!'
+            && self.source.get(start as usize + 2..start as usize + 4) == Some(b"--")
+        {
             return false;
         }
-        if c0 == b'-' && self.source[start as usize..].starts_with(b"-->") {
+        if c0 == b'-' && c1 == b'-' && self.source.get(start as usize + 2) == Some(&b'>') {
             return false;
         }
-        self.cursor = start;
-        self.state.token_flags = fast_token_flags(LINE_BREAK);
-        *target = self.scan_punctuation_from(c0, c1);
+        let (len, tag) = self.scan_punctuation_from(start, c0, c1);
+        let end = start + len;
+        self.cursor = end;
+        *target = Token::new(start, end, tag, flags);
         self.handle_fast_token(*target);
         true
     }
 
-    /// Reads a string literal without escapes at `start`. See [`Self::try_identifier_token`].
+    /// Reads a string literal without escapes at `start` with zero token flags.
+    /// See [`Self::scan_identifier_fast`].
     #[inline(never)]
-    fn try_string_token<const LINE_BREAK: bool>(&mut self, target: &mut Token, start: u32) -> bool {
+    fn scan_string_fast(&mut self, target: &mut Token, start: u32) -> bool {
         let quote = self.source[start as usize];
         let body = start as usize + 1;
         // Escapes and unterminated strings still need the full string scanner.
@@ -419,12 +486,25 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
         }
         let end = end as u32 + 1;
         self.cursor = end;
-        *target = Token::new(
-            start,
-            end,
-            TokenTag::StringLiteral,
-            fast_token_flags(LINE_BREAK),
-        );
+        *target = Token::new(start, end, TokenTag::StringLiteral, 0);
+        true
+    }
+
+    #[inline]
+    fn try_string_token(&mut self, target: &mut Token, start: u32) -> bool {
+        if !self.scan_string_fast(target, start) {
+            return false;
+        }
+        self.handle_fast_token(*target);
+        true
+    }
+
+    #[inline(never)]
+    fn try_string_token_after_line_break(&mut self, target: &mut Token, start: u32) -> bool {
+        if !self.scan_string_fast(target, start) {
+            return false;
+        }
+        target.set_flags(flag_mask(TokenFlag::LineTerminatorBefore));
         self.handle_fast_token(*target);
         true
     }
@@ -1410,108 +1490,92 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     #[inline(always)]
     fn scan_punctuation(&mut self) -> Token {
         debug_assert!((self.cursor as usize) < self.source.len());
-        let c0 = self.source[self.cursor as usize];
+        let start = self.cursor;
+        let c0 = self.source[start as usize];
         let c1 = self.peek(1);
-        self.scan_punctuation_from(c0, c1)
+        let (len, tag) = self.scan_punctuation_from(start, c0, c1);
+        self.punc_token(len, tag, start)
     }
 
-    /// Scans an operator from its first two bytes, with [`Self::cursor`] at the first.
+    /// Classifies an operator from its first two bytes at `start`, returning
+    /// its byte length and [`TokenTag`].
     #[inline(always)]
-    fn scan_punctuation_from(&mut self, c0: u8, c1: u8) -> Token {
-        let start = self.cursor;
+    fn scan_punctuation_from(&self, start: u32, c0: u8, c1: u8) -> (u32, TokenTag) {
+        let peek2 = || self.source.get(start as usize + 2).copied().unwrap_or(0);
+        let peek3 = || self.source.get(start as usize + 3).copied().unwrap_or(0);
 
         match c0 {
             b'+' => match c1 {
-                b'+' => self.punc_token(2, TokenTag::Increment, start),
-                b'=' => self.punc_token(2, TokenTag::PlusAssign, start),
-                _ => self.punc_token(1, TokenTag::Plus, start),
+                b'+' => (2, TokenTag::Increment),
+                b'=' => (2, TokenTag::PlusAssign),
+                _ => (1, TokenTag::Plus),
             },
             b'-' => match c1 {
-                b'-' => self.punc_token(2, TokenTag::Decrement, start),
-                b'=' => self.punc_token(2, TokenTag::MinusAssign, start),
-                _ => self.punc_token(1, TokenTag::Minus, start),
+                b'-' => (2, TokenTag::Decrement),
+                b'=' => (2, TokenTag::MinusAssign),
+                _ => (1, TokenTag::Minus),
             },
-            b'*' if c1 == b'*' && self.peek(2) == b'=' => {
-                self.punc_token(3, TokenTag::ExponentAssign, start)
-            }
+            b'*' if c1 == b'*' && peek2() == b'=' => (3, TokenTag::ExponentAssign),
             b'*' => match c1 {
-                b'*' => self.punc_token(2, TokenTag::Exponent, start),
-                b'=' => self.punc_token(2, TokenTag::StarAssign, start),
-                _ => self.punc_token(1, TokenTag::Star, start),
+                b'*' => (2, TokenTag::Exponent),
+                b'=' => (2, TokenTag::StarAssign),
+                _ => (1, TokenTag::Star),
             },
-            b'/' if c1 == b'=' => self.punc_token(2, TokenTag::SlashAssign, start),
-            b'/' => self.punc_token(1, TokenTag::Slash, start),
+            b'/' if c1 == b'=' => (2, TokenTag::SlashAssign),
+            b'/' => (1, TokenTag::Slash),
             b'%' => match c1 {
-                b'=' => self.punc_token(2, TokenTag::PercentAssign, start),
-                _ => self.punc_token(1, TokenTag::Percent, start),
+                b'=' => (2, TokenTag::PercentAssign),
+                _ => (1, TokenTag::Percent),
             },
-            b'<' if c1 == b'<' && self.peek(2) == b'=' => {
-                self.punc_token(3, TokenTag::LeftShiftAssign, start)
-            }
+            b'<' if c1 == b'<' && peek2() == b'=' => (3, TokenTag::LeftShiftAssign),
             b'<' => match c1 {
-                b'<' => self.punc_token(2, TokenTag::LeftShift, start),
-                b'=' => self.punc_token(2, TokenTag::LessThanEqual, start),
-                _ => self.punc_token(1, TokenTag::LessThan, start),
+                b'<' => (2, TokenTag::LeftShift),
+                b'=' => (2, TokenTag::LessThanEqual),
+                _ => (1, TokenTag::LessThan),
             },
-            b'>' if c1 == b'>' && self.peek(2) == b'=' => {
-                self.punc_token(3, TokenTag::RightShiftAssign, start)
+            b'>' if c1 == b'>' && peek2() == b'=' => (3, TokenTag::RightShiftAssign),
+            b'>' if c1 == b'>' && peek2() == b'>' && peek3() == b'=' => {
+                (4, TokenTag::UnsignedRightShiftAssign)
             }
-            b'>' if c1 == b'>' && self.peek(2) == b'>' && self.peek(3) == b'=' => {
-                self.punc_token(4, TokenTag::UnsignedRightShiftAssign, start)
-            }
-            b'>' if c1 == b'>' && self.peek(2) == b'>' => {
-                self.punc_token(3, TokenTag::UnsignedRightShift, start)
-            }
+            b'>' if c1 == b'>' && peek2() == b'>' => (3, TokenTag::UnsignedRightShift),
             b'>' => match c1 {
-                b'>' => self.punc_token(2, TokenTag::RightShift, start),
-                b'=' => self.punc_token(2, TokenTag::GreaterThanEqual, start),
-                _ => self.punc_token(1, TokenTag::GreaterThan, start),
+                b'>' => (2, TokenTag::RightShift),
+                b'=' => (2, TokenTag::GreaterThanEqual),
+                _ => (1, TokenTag::GreaterThan),
             },
-            b'=' if c1 == b'=' && self.peek(2) == b'=' => {
-                self.punc_token(3, TokenTag::StrictEqual, start)
-            }
+            b'=' if c1 == b'=' && peek2() == b'=' => (3, TokenTag::StrictEqual),
             b'=' => match c1 {
-                b'=' => self.punc_token(2, TokenTag::Equal, start),
-                b'>' => self.punc_token(2, TokenTag::Arrow, start),
-                _ => self.punc_token(1, TokenTag::Assign, start),
+                b'=' => (2, TokenTag::Equal),
+                b'>' => (2, TokenTag::Arrow),
+                _ => (1, TokenTag::Assign),
             },
-            b'!' if c1 == b'=' && self.peek(2) == b'=' => {
-                self.punc_token(3, TokenTag::StrictNotEqual, start)
-            }
+            b'!' if c1 == b'=' && peek2() == b'=' => (3, TokenTag::StrictNotEqual),
             b'!' => match c1 {
-                b'=' => self.punc_token(2, TokenTag::NotEqual, start),
-                _ => self.punc_token(1, TokenTag::LogicalNot, start),
+                b'=' => (2, TokenTag::NotEqual),
+                _ => (1, TokenTag::LogicalNot),
             },
-            b'&' if c1 == b'&' && self.peek(2) == b'=' => {
-                self.punc_token(3, TokenTag::LogicalAndAssign, start)
-            }
+            b'&' if c1 == b'&' && peek2() == b'=' => (3, TokenTag::LogicalAndAssign),
             b'&' => match c1 {
-                b'&' => self.punc_token(2, TokenTag::LogicalAnd, start),
-                b'=' => self.punc_token(2, TokenTag::BitwiseAndAssign, start),
-                _ => self.punc_token(1, TokenTag::BitwiseAnd, start),
+                b'&' => (2, TokenTag::LogicalAnd),
+                b'=' => (2, TokenTag::BitwiseAndAssign),
+                _ => (1, TokenTag::BitwiseAnd),
             },
-            b'|' if c1 == b'|' && self.peek(2) == b'=' => {
-                self.punc_token(3, TokenTag::LogicalOrAssign, start)
-            }
+            b'|' if c1 == b'|' && peek2() == b'=' => (3, TokenTag::LogicalOrAssign),
             b'|' => match c1 {
-                b'|' => self.punc_token(2, TokenTag::LogicalOr, start),
-                b'=' => self.punc_token(2, TokenTag::BitwiseOrAssign, start),
-                _ => self.punc_token(1, TokenTag::BitwiseOr, start),
+                b'|' => (2, TokenTag::LogicalOr),
+                b'=' => (2, TokenTag::BitwiseOrAssign),
+                _ => (1, TokenTag::BitwiseOr),
             },
             b'^' => match c1 {
-                b'=' => self.punc_token(2, TokenTag::BitwiseXorAssign, start),
-                _ => self.punc_token(1, TokenTag::BitwiseXor, start),
+                b'=' => (2, TokenTag::BitwiseXorAssign),
+                _ => (1, TokenTag::BitwiseXor),
             },
-            b'?' if c1 == b'?' && self.peek(2) == b'=' => {
-                self.punc_token(3, TokenTag::NullishAssign, start)
-            }
+            b'?' if c1 == b'?' && peek2() == b'=' => (3, TokenTag::NullishAssign),
             b'?' => match c1 {
-                b'?' => self.punc_token(2, TokenTag::NullishCoalescing, start),
-                b'.' if self.peek(2).is_ascii_digit() => {
-                    self.punc_token(1, TokenTag::Question, start)
-                }
-                b'.' => self.punc_token(2, TokenTag::OptionalChaining, start),
-                _ => self.punc_token(1, TokenTag::Question, start),
+                b'?' => (2, TokenTag::NullishCoalescing),
+                b'.' if peek2().is_ascii_digit() => (1, TokenTag::Question),
+                b'.' => (2, TokenTag::OptionalChaining),
+                _ => (1, TokenTag::Question),
             },
             _ => unreachable!(),
         }
@@ -2034,14 +2098,14 @@ const OPERATOR_EXTENDS: [bool; 256] = {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum FastClass {
-    Slow,
-    Identifier,
     Punctuation,
-    Digit,
+    Identifier,
     Dot,
     Operator,
+    Digit,
     Quote,
     Slash,
+    Slow,
 }
 
 const FAST_CLASS: [FastClass; 256] = {
@@ -2528,6 +2592,25 @@ mod tests {
         token
     }
 
+    fn try_fast_token(source: &str) -> Option<Token> {
+        let allocator = Allocator::new();
+        let mut lexer = Lexer::init(
+            &allocator,
+            source,
+            false,
+            CommentMode::None,
+            super::super::config::TokenParserConfig,
+        );
+        let mut token = Token::eof(0);
+        if !lexer.try_next_token(&mut token) {
+            assert_eq!(lexer.cursor, 0);
+            assert!(lexer.tokens.is_empty());
+            return None;
+        }
+        assert_eq!(lexer.tokens.as_slice(), &[token]);
+        Some(token)
+    }
+
     #[test]
     fn initialization() {
         let allocator = Allocator::new();
@@ -2686,6 +2769,35 @@ mod tests {
         let token = next_after_trivia(" \t--> comment\nname", true);
         assert_eq!(token.span(), Span::new(14, 18));
         assert!(token.has_line_terminator_before());
+
+        let token = try_fast_token("  name").unwrap();
+        assert_eq!(token.tag(), TokenTag::Identifier);
+        assert_eq!(token.span(), Span::new(2, 6));
+        assert!(!token.has_line_terminator_before());
+
+        let token = try_fast_token("\t\tname").unwrap();
+        assert_eq!(token.tag(), TokenTag::Identifier);
+        assert_eq!(token.span(), Span::new(2, 6));
+        assert!(!token.has_line_terminator_before());
+
+        let token = try_fast_token("  \n  name").unwrap();
+        assert_eq!(token.tag(), TokenTag::Identifier);
+        assert_eq!(token.span(), Span::new(5, 9));
+        assert!(token.has_line_terminator_before());
+
+        let token = try_fast_token("\t\n\"s\"").unwrap();
+        assert_eq!(token.tag(), TokenTag::StringLiteral);
+        assert_eq!(token.span(), Span::new(2, 5));
+        assert!(token.has_line_terminator_before());
+
+        let token = try_fast_token("  \n===").unwrap();
+        assert_eq!(token.tag(), TokenTag::StrictEqual);
+        assert_eq!(token.span(), Span::new(3, 6));
+        assert!(token.has_line_terminator_before());
+
+        assert_eq!(try_fast_token("  \r\nname"), None);
+
+        assert_eq!(try_fast_token("  "), None);
     }
 
     #[test]
