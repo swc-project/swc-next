@@ -158,7 +158,7 @@ impl StatementList {
         self.flush_expressions(ast, options);
         self.flush_declarations(ast);
         let changed = std::mem::take(&mut self.changed);
-        let list = changed.then(|| ast.add_sub_range(self.statements.iter().copied()));
+        let list = changed.then(|| replace_list(ast, list, &self.statements));
         self.statements.clear();
         list
     }
@@ -659,6 +659,24 @@ fn set_declarators(
     let declarators = ast.add_sub_range(declarators.iter().copied());
     declaration.set_declarators(ast, declarators);
     declaration.set_span(ast, Span::new(start, end.max(declaration.span(ast).end)));
+}
+
+/// Stores `statements` as the list that replaces `list`. A list that is not
+/// longer than `list` takes its slots, so the AST does not grow.
+pub(super) fn replace_list(
+    ast: &mut Ast<'_>,
+    list: SubRange<Stmt>,
+    statements: &[Stmt],
+) -> SubRange<Stmt> {
+    if statements.len() > list.len() {
+        return ast.add_sub_range(statements.iter().copied());
+    }
+    let mut kept = list;
+    kept.split_off(statements.len());
+    for (slot, statement) in kept.iter().zip(statements) {
+        kept.replace_slot(ast, slot, *statement);
+    }
+    kept
 }
 
 /// Appends `expression` to `expressions`, splicing in the items of a

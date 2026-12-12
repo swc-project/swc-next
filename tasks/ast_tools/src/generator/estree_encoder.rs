@@ -192,6 +192,10 @@ fn encoder_source(schema: &Schema, is_ts: bool, name: &str, jsx_entities: &str) 
     let mut output = PREAMBLE
         .replace("__ENUMS__", &enums)
         .replace("__JSX_ENTITIES__", jsx_entities);
+    output.push_str("const CTX_ASSIGNMENT = 1 << 0;\n");
+    if is_ts {
+        output.push_str("const CTX_NAMESPACE = 1 << 1;\nconst CTX_IMPORT_TYPE = 1 << 2;\n");
+    }
     let mut helpers = String::from(HELPERS);
     let dispatch = EncoderDispatch::new(schema, is_ts);
     for (kind, ast) in schema
@@ -285,9 +289,8 @@ fn write_struct_encoder(
         "FormalParameters" => "n, from = 0, kind = \"formal\"",
         "Function" | "TsFunction" => "n, parameterKind = \"formal\"",
         "TemplateElement" => "n, delimited",
-        "TsQualifiedName" => "n, namespace = false",
-        "ArrayPattern" | "ObjectPattern" | "AssignmentPattern" | "BindingRestElement"
-        | "BindingProperty" => "n, assignment = false",
+        "TsQualifiedName" | "ArrayPattern" | "ObjectPattern" | "AssignmentPattern"
+        | "BindingRestElement" | "BindingProperty" => "n, context = 0",
         _ => "n",
     };
     writeln!(output, "  function enc{name}({parameters}) {{").unwrap();
@@ -701,13 +704,11 @@ fn child_expression(node: &str, field: &str, encoder: &str, source: &str) -> Str
         ("MemberExpression", "property") => {
             format!("n.computed ? encExpr({source}) : {encoder}({source})")
         }
-        ("TsQualifiedName", "left") => format!(
-            "namespace ? ({source}.type === \"Identifier\" ? encBindingIdentifier({source}) : encTsQualifiedName({source}, true)) : {encoder}({source})"
-        ),
-        ("ArrayPattern" | "ObjectPattern", "rest")
+        ("TsQualifiedName", "left")
+        | ("ArrayPattern" | "ObjectPattern", "rest")
         | ("AssignmentPattern", "left")
         | ("BindingRestElement", "argument")
-        | ("BindingProperty", "value") => format!("{encoder}({source}, assignment)"),
+        | ("BindingProperty", "value") => format!("{encoder}({source}, context)"),
         (
             "MethodDefinition"
             | "TsMethodDefinition"
@@ -931,7 +932,7 @@ fn write_array_pattern_prelude(output: &mut String) {
     const _itemsStart = _itemCount ? allocExtra(_itemCount) : 0;
     for (let index = 0; index < _itemCount; index++) {
       const value = _values[index];
-      const id = value == null ? NULL : encBindingPattern(value, assignment);
+      const id = value == null ? NULL : encBindingPattern(value, context);
       setExtraU32(_itemsStart + index, 0, id);
     }
 "#,
@@ -944,7 +945,7 @@ fn write_rest_array_prelude(
     from: &str,
     encoder: &str,
     spans: bool,
-    pass_assignment: bool,
+    pass_context: bool,
 ) {
     writeln!(output, "    const _values = {values};").unwrap();
     output.push_str("    const _length = _values?.length ?? 0;\n");
@@ -977,8 +978,8 @@ fn write_rest_array_prelude(
     output.push_str(
         "      const value = _values[i];\n      if (value?.type !== \"RestElement\") {\n",
     );
-    if pass_assignment {
-        writeln!(output, "        const id = {encoder}(value, assignment);").unwrap();
+    if pass_context {
+        writeln!(output, "        const id = {encoder}(value, context);").unwrap();
     } else {
         writeln!(output, "        const id = {encoder}(value);").unwrap();
     }
@@ -1096,8 +1097,8 @@ impl EncoderDispatch {
 fn write_enum_encoders(output: &mut String, dispatch: &EncoderDispatch) {
     for current in &dispatch.enums {
         let name = &current.name;
-        let params = if name == "BindingPattern" {
-            "n, assignment = false"
+        let params = if matches!(name.as_str(), "BindingPattern" | "TsQualifiedNameLeft") {
+            "n, context = 0"
         } else {
             "n"
         };
@@ -1149,27 +1150,41 @@ fn write_dispatch(output: &mut String, enum_name: &str, estree: &str, candidates
     if enum_name == "BindingPattern" {
         match estree {
             "Identifier" => {
-                output.push_str("        return assignment ? encIdentifierReference(n) : encBindingIdentifier(n);\n");
+                output.push_str("        return (context & CTX_ASSIGNMENT) ? encIdentifierReference(n) : encBindingIdentifier(n);\n");
                 return;
             }
             "ArrayPattern" | "ObjectPattern" | "AssignmentPattern" => {
-                writeln!(output, "        return enc{estree}(n, assignment);").unwrap();
+                writeln!(output, "        return enc{estree}(n, context);").unwrap();
                 return;
             }
             "RestElement" => {
-                output.push_str("        return encBindingRestElement(n, assignment);\n");
+                output.push_str("        return encBindingRestElement(n, context);\n");
                 return;
             }
             _ => {}
         }
     }
     if enum_name == "AssignmentTarget" && matches!(estree, "ArrayPattern" | "ObjectPattern") {
-        writeln!(output, "        return enc{estree}(n, true);").unwrap();
+        writeln!(output, "        return enc{estree}(n, CTX_ASSIGNMENT);").unwrap();
         return;
     }
-    if enum_name == "TsModuleName" && estree == "TSQualifiedName" {
-        output.push_str("        return encTsQualifiedName(n, true);\n");
+    if enum_name == "TsQualifiedNameLeft" && estree == "Identifier" {
+        output.push_str("        if (context & CTX_NAMESPACE) return encBindingIdentifier(n);\n");
+        output.push_str("        if (context & CTX_IMPORT_TYPE) return encIdentifierName(n);\n");
+        output.push_str("        return encIdentifierReference(n);\n");
         return;
+    }
+    if estree == "TSQualifiedName" {
+        let context = match enum_name {
+            "TsModuleName" => Some("CTX_NAMESPACE"),
+            "TsImportTypeQualifier" => Some("CTX_IMPORT_TYPE"),
+            "TsQualifiedNameLeft" => Some("context"),
+            _ => None,
+        };
+        if let Some(context) = context {
+            writeln!(output, "        return encTsQualifiedName(n, {context});").unwrap();
+            return;
+        }
     }
     if let [candidate] = candidates {
         writeln!(output, "        return enc{candidate}(n);").unwrap();

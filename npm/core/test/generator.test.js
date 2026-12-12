@@ -509,9 +509,10 @@ test("encoder string fallbacks match Node", () => {
   assert.deepEqual(ts, utf8);
 });
 
-test("encoders preserve identifier kinds in assignment patterns and namespaces", () => {
+test("encoders preserve identifier kinds in assignment patterns and qualified names", () => {
   const IDENTIFIER_REFERENCE = 11;
   const BINDING_IDENTIFIER = 13;
+  const IDENTIFIER_NAME = 14;
   const nodeKinds = (parts) => Array.from(parts[2]);
   const countKind = (parts, kind) => nodeKinds(parts).filter((k) => k === kind).length;
 
@@ -543,4 +544,9 @@ test("encoders preserve identifier kinds in assignment patterns and namespaces",
   const typeRef = parseSync("type T = A.B.C;", { lang: "ts" }).program;
   const typeParts = encodeTs(typeRef);
   assert.equal(countKind(typeParts, IDENTIFIER_REFERENCE), 1);
+
+  const importType = parseSync('type T = import("m").A.B.C;', { lang: "ts" }).program;
+  const importParts = encodeTs(importType);
+  assert.equal(countKind(importParts, IDENTIFIER_NAME), 3);
+  assert.equal(countKind(importParts, IDENTIFIER_REFERENCE), 0);
 });

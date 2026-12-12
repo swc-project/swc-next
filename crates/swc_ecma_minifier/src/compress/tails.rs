@@ -117,7 +117,7 @@ impl Compressor {
         statements.clear();
         let mut changed = self.flatten_held_blocks(ast, list, &mut statements);
         changed |= self.compress_tail_statements(ast, &mut statements, jump);
-        let body = changed.then(|| ast.add_sub_range(statements.iter().copied()));
+        let body = changed.then(|| statements::replace_list(ast, list, &statements));
         self.function_tail = statements;
         body
     }
@@ -369,7 +369,7 @@ impl Compressor {
             value = conditional(ast, branches, span, test, consequent, value, false);
         }
         statements.push(ast.stmt_return_statement(span, Some(value)));
-        Some(ast.add_sub_range(statements))
+        Some(statements::replace_list(ast, list, &statements))
     }
 
     /// Compresses the list of a block that no exit hook compresses.

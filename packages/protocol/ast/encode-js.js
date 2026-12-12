@@ -119,6 +119,7 @@ function createBuffers(sizeHint) {
   };
 }
 
+const CTX_ASSIGNMENT = 1 << 0;
 function clearState() {
   // Uncached buffers must not remain reachable through the module state.
   spans = kinds = nodeFlags = payloadBuffer = payload = extraBuffer = extra = pool = undefined;
@@ -674,8 +675,8 @@ function encLabelIdentifier(n) {
   return index;
 }
 
-function encAssignmentPattern(n, assignment = false) {
-  const v_0 = encBindingPattern(n.left, assignment);
+function encAssignmentPattern(n, context = 0) {
+  const v_0 = encBindingPattern(n.left, context);
   const v_1 = encExpr(n.right);
   const index = allocNode(16, n.start, n.end);
   setPayloadU32(index, 0, v_0);
@@ -683,14 +684,14 @@ function encAssignmentPattern(n, assignment = false) {
   return index;
 }
 
-function encBindingRestElement(n, assignment = false) {
-  const v_0 = encBindingPattern(n.argument, assignment);
+function encBindingRestElement(n, context = 0) {
+  const v_0 = encBindingPattern(n.argument, context);
   const index = allocNode(17, n.start, n.end);
   setPayloadU32(index, 0, v_0);
   return index;
 }
 
-function encArrayPattern(n, assignment = false) {
+function encArrayPattern(n, context = 0) {
   const _values = n.elements;
   const _length = _values?.length ?? 0;
   const _last = _values?.[_length - 1];
@@ -699,11 +700,11 @@ function encArrayPattern(n, assignment = false) {
   const _itemsStart = _itemCount ? allocExtra(_itemCount) : 0;
   for (let index = 0; index < _itemCount; index++) {
     const value = _values[index];
-    const id = value == null ? NULL : encBindingPattern(value, assignment);
+    const id = value == null ? NULL : encBindingPattern(value, context);
     setExtraU32(_itemsStart + index, 0, id);
   }
   const v_0 = _itemsStart;
-  const v_1 = _rest == null ? NULL : encBindingRestElement(_rest, assignment);
+  const v_1 = _rest == null ? NULL : encBindingRestElement(_rest, context);
   const extraId = allocExtra(2);
   const index = allocNode(18, n.start, n.end);
   setPayloadU32(index, 4, extraId);
@@ -712,7 +713,7 @@ function encArrayPattern(n, assignment = false) {
   return index;
 }
 
-function encObjectPattern(n, assignment = false) {
+function encObjectPattern(n, context = 0) {
   const _values = n.properties;
   const _length = _values?.length ?? 0;
   let _itemCount = _length - 0;
@@ -729,12 +730,12 @@ function encObjectPattern(n, assignment = false) {
   for (let i = 0; i < _length; i++) {
     const value = _values[i];
     if (value?.type !== "RestElement") {
-      const id = encBindingProperty(value, assignment);
+      const id = encBindingProperty(value, context);
       setExtraU32(slot++, 0, id);
     }
   }
   const v_0 = _itemsStart;
-  const v_1 = _rest == null ? NULL : encBindingRestElement(_rest, assignment);
+  const v_1 = _rest == null ? NULL : encBindingRestElement(_rest, context);
   const extraId = allocExtra(2);
   const index = allocNode(19, n.start, n.end);
   setPayloadU32(index, 4, extraId);
@@ -743,9 +744,9 @@ function encObjectPattern(n, assignment = false) {
   return index;
 }
 
-function encBindingProperty(n, assignment = false) {
+function encBindingProperty(n, context = 0) {
   const v_0 = n.computed ? encExpr(n.key) : encPropertyKey(propertyKeyNode(n.key));
-  const v_1 = encBindingPattern(n.value, assignment);
+  const v_1 = encBindingPattern(n.value, context);
   const v_2 = n.shorthand ? 1 : 0;
   const v_3 = n.computed ? 1 : 0;
   const index = allocNode(20, n.start, n.end);
@@ -1829,18 +1830,18 @@ function encExpr(n) {
   }
 }
 
-function encBindingPattern(n, assignment = false) {
+function encBindingPattern(n, context = 0) {
   switch (n.type) {
     case "Identifier":
-      return assignment ? encIdentifierReference(n) : encBindingIdentifier(n);
+      return (context & CTX_ASSIGNMENT) ? encIdentifierReference(n) : encBindingIdentifier(n);
     case "ObjectPattern":
-      return encObjectPattern(n, assignment);
+      return encObjectPattern(n, context);
     case "ArrayPattern":
-      return encArrayPattern(n, assignment);
+      return encArrayPattern(n, context);
     case "AssignmentPattern":
-      return encAssignmentPattern(n, assignment);
+      return encAssignmentPattern(n, context);
     case "RestElement":
-      return encBindingRestElement(n, assignment);
+      return encBindingRestElement(n, context);
     default: return encSimpleAssignmentTarget(n);
   }
 }
@@ -1848,9 +1849,9 @@ function encBindingPattern(n, assignment = false) {
 function encAssignmentTarget(n) {
   switch (n.type) {
     case "ObjectPattern":
-      return encObjectPattern(n, true);
+      return encObjectPattern(n, CTX_ASSIGNMENT);
     case "ArrayPattern":
-      return encArrayPattern(n, true);
+      return encArrayPattern(n, CTX_ASSIGNMENT);
     default: return encSimpleAssignmentTarget(n);
   }
 }
