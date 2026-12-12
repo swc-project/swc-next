@@ -535,6 +535,9 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
             }
             b'>' => (TokenTag::GreaterThan, start + 1),
             b'{' => (TokenTag::LeftBrace, start + 1),
+            b'.' if !matches!(src.get(start + 1), Some(b'.' | b'0'..=b'9')) => {
+                (TokenTag::Dot, start + 1)
+            }
             b'=' if !matches!(src.get(start + 1), Some(b'=' | b'>')) => {
                 (TokenTag::Assign, start + 1)
             }
@@ -1590,50 +1593,69 @@ impl<'a, C: ParserConfig> Lexer<'a, C> {
     }
 
     pub fn scan_jsx_text(&mut self) -> Token {
+        debug_assert_eq!(self.state.token_flags, 0);
         let start = self.cursor;
-        let token = match self.source.get(self.cursor as usize).copied() {
+        let token = match self.source.get(start as usize).copied() {
             Some(b'<') => {
-                self.cursor += 1;
-                self.create_token(TokenTag::LessThan, start, self.cursor)
+                self.cursor = start + 1;
+                Token::new(start, start + 1, TokenTag::LessThan, 0)
             }
             Some(b'{') => {
-                self.cursor += 1;
-                self.create_token(TokenTag::LeftBrace, start, self.cursor)
+                self.cursor = start + 1;
+                Token::new(start, start + 1, TokenTag::LeftBrace, 0)
             }
             Some(first) => {
-                self.cursor += 1;
-                let mut escaped = first == b'&';
-                let rest = &self.source[self.cursor as usize..];
-                if self.decode_jsx_html_entities && !escaped {
-                    if let Some(offset) = memchr3(b'<', b'{', b'&', rest) {
-                        self.cursor += offset as u32;
-                        if rest[offset] == b'&' {
-                            escaped = true;
-                            let tail = &self.source[self.cursor as usize + 1..];
-                            if let Some(end_offset) = memchr2(b'<', b'{', tail) {
-                                self.cursor += 1 + end_offset as u32;
-                            } else {
-                                self.cursor = self.source.len() as u32;
-                            }
-                        }
+                if self.decode_jsx_html_entities {
+                    self.scan_jsx_text_with_entities(start, first)
+                } else {
+                    let rest = &self.source[start as usize + 1..];
+                    let end = match memchr2(b'<', b'{', rest) {
+                        Some(offset) => start + 1 + offset as u32,
+                        None => self.source.len() as u32,
+                    };
+                    self.cursor = end;
+                    Token::new(start, end, TokenTag::JsxText, 0)
+                }
+            }
+            None => Token::new(start, start, TokenTag::Eof, 0),
+        };
+        debug_assert!(self.cursor >= start);
+        self.handle_fast_token(token);
+        token
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn scan_jsx_text_with_entities(&mut self, start: u32, first: u8) -> Token {
+        self.cursor = start + 1;
+        let mut escaped = first == b'&';
+        let rest = &self.source[self.cursor as usize..];
+        if !escaped {
+            if let Some(offset) = memchr3(b'<', b'{', b'&', rest) {
+                self.cursor += offset as u32;
+                if rest[offset] == b'&' {
+                    escaped = true;
+                    let tail = &self.source[self.cursor as usize + 1..];
+                    if let Some(end_offset) = memchr2(b'<', b'{', tail) {
+                        self.cursor += 1 + end_offset as u32;
                     } else {
                         self.cursor = self.source.len() as u32;
                     }
-                } else if let Some(offset) = memchr2(b'<', b'{', rest) {
-                    self.cursor += offset as u32;
-                } else {
-                    self.cursor = self.source.len() as u32;
                 }
-                if self.decode_jsx_html_entities && escaped {
-                    self.set_token_flag(TokenFlag::Escaped);
-                }
-                self.create_token(TokenTag::JsxText, start, self.cursor)
+            } else {
+                self.cursor = self.source.len() as u32;
             }
-            _ => self.create_token(TokenTag::Eof, start, start),
+        } else if let Some(offset) = memchr2(b'<', b'{', rest) {
+            self.cursor += offset as u32;
+        } else {
+            self.cursor = self.source.len() as u32;
+        }
+        let flags = if escaped {
+            flag_mask(TokenFlag::Escaped)
+        } else {
+            0
         };
-        debug_assert!(self.cursor >= start);
-        self.handle_token(token, HandleTokenMode::Append);
-        token
+        Token::new(start, self.cursor, TokenTag::JsxText, flags)
     }
 
     pub fn re_scan_as_regex(

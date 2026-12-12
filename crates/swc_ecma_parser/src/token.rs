@@ -18,6 +18,9 @@ bitflags! {
         const CAN_HAVE_TRAILING_COMMENT = 1 << 22;
         const IS_IDENTIFIER_CANDIDATE = 1 << 23;
         const CONTEXTUAL_INFIX_PREC = 1 << 24;
+        const IS_TS_TYPE_KEYWORD = 1 << 25;
+        const IS_TYPE_CONTINUATION = 1 << 26;
+        const IS_ANGLE_CLOSE = 1 << 27;
 
         const IS_BIN_OP = Self::IS_BINARY_OP.bits() | Self::IS_LOGICAL_OP.bits();
     }
@@ -64,7 +67,10 @@ pub enum TokenTag {
 
     True = 12 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
     False = 13 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    NullLiteral = 14 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    NullLiteral = 14
+        | flags!(
+            IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE | IS_TS_TYPE_KEYWORD
+        ),
 
     Plus = 15 | ((Precedence::Add as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_UNARY_OP),
     Minus = 16 | ((Precedence::Add as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_UNARY_OP),
@@ -90,23 +96,31 @@ pub enum TokenTag {
     StrictEqual = 32 | ((Precedence::Equality as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
     StrictNotEqual = 33 | ((Precedence::Equality as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
     LessThan = 34 | ((Precedence::Compare as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    GreaterThan = 35 | ((Precedence::Compare as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
+    GreaterThan =
+        35 | ((Precedence::Compare as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_ANGLE_CLOSE),
     LessThanEqual = 36 | ((Precedence::Compare as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    GreaterThanEqual = 37 | ((Precedence::Compare as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
+    GreaterThanEqual =
+        37 | ((Precedence::Compare as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_ANGLE_CLOSE),
 
     LogicalAnd = 38 | ((Precedence::LogicalAnd as u32) << PREC_SHIFT) | flags!(IS_LOGICAL_OP),
     LogicalOr = 39 | ((Precedence::LogicalOr as u32) << PREC_SHIFT) | flags!(IS_LOGICAL_OP),
     LogicalNot = 40
         | ((Precedence::Prefix as u32) << PREC_SHIFT)
-        | flags!(IS_UNARY_OP | CONTEXTUAL_INFIX_PREC),
+        | flags!(IS_UNARY_OP | CONTEXTUAL_INFIX_PREC | IS_TYPE_CONTINUATION),
 
-    BitwiseAnd = 41 | ((Precedence::BitwiseAnd as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    BitwiseOr = 42 | ((Precedence::BitwiseOr as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
+    BitwiseAnd = 41
+        | ((Precedence::BitwiseAnd as u32) << PREC_SHIFT)
+        | flags!(IS_BINARY_OP | IS_TYPE_CONTINUATION),
+    BitwiseOr = 42
+        | ((Precedence::BitwiseOr as u32) << PREC_SHIFT)
+        | flags!(IS_BINARY_OP | IS_TYPE_CONTINUATION),
     BitwiseXor = 43 | ((Precedence::BitwiseXor as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
     BitwiseNot = 44 | flags!(IS_UNARY_OP),
     LeftShift = 45 | ((Precedence::Shift as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    RightShift = 46 | ((Precedence::Shift as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
-    UnsignedRightShift = 47 | ((Precedence::Shift as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP),
+    RightShift =
+        46 | ((Precedence::Shift as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_ANGLE_CLOSE),
+    UnsignedRightShift =
+        47 | ((Precedence::Shift as u32) << PREC_SHIFT) | flags!(IS_BINARY_OP | IS_ANGLE_CLOSE),
 
     BitwiseAndAssign =
         48 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
@@ -116,10 +130,12 @@ pub enum TokenTag {
         50 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
     LeftShiftAssign =
         51 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
-    RightShiftAssign =
-        52 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
-    UnsignedRightShiftAssign =
-        53 | ((Precedence::Assignment as u32) << PREC_SHIFT) | flags!(IS_ASSIGNMENT_OP),
+    RightShiftAssign = 52
+        | ((Precedence::Assignment as u32) << PREC_SHIFT)
+        | flags!(IS_ASSIGNMENT_OP | IS_ANGLE_CLOSE),
+    UnsignedRightShiftAssign = 53
+        | ((Precedence::Assignment as u32) << PREC_SHIFT)
+        | flags!(IS_ASSIGNMENT_OP | IS_ANGLE_CLOSE),
 
     // Use `||`'s precedence for left-associative recovery of mixed `??`/`||` chains.
     // The parser still diagnoses mixing `??` with `||` or `&&`.
@@ -135,14 +151,14 @@ pub enum TokenTag {
     RightParen = 60,
     LeftBrace = 61 | flags!(CAN_HAVE_TRAILING_COMMENT),
     RightBrace = 62 | flags!(CAN_HAVE_TRAILING_COMMENT),
-    LeftBracket = 63 | ((Precedence::Member as u32) << PREC_SHIFT),
+    LeftBracket = 63 | ((Precedence::Member as u32) << PREC_SHIFT) | flags!(IS_TYPE_CONTINUATION),
     RightBracket = 64,
     Semicolon = 65 | flags!(CAN_HAVE_TRAILING_COMMENT),
     Comma = 66 | ((Precedence::Comma as u32) << PREC_SHIFT),
     Dot = 67 | ((Precedence::Member as u32) << PREC_SHIFT),
     Spread = 68,
     Arrow = 69 | ((Precedence::Assignment as u32) << PREC_SHIFT),
-    Question = 70 | ((Precedence::Conditional as u32) << PREC_SHIFT),
+    Question = 70 | ((Precedence::Conditional as u32) << PREC_SHIFT) | flags!(IS_TYPE_CONTINUATION),
     Colon = 71,
     At = 72,
 
@@ -169,7 +185,10 @@ pub enum TokenTag {
     Using = 91 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
 
     Class = 92 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
-    Extends = 93 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
+    Extends = 93
+        | flags!(
+            IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE | IS_TYPE_CONTINUATION
+        ),
     Super = 94 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
     Static = 95 | flags!(IS_KEYWORD | IS_STRICT_MODE_RESERVED | IS_IDENTIFIER_LIKE),
     Enum = 96 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
@@ -214,7 +233,7 @@ pub enum TokenTag {
         | flags!(IS_UNARY_OP | IS_KEYWORD)
         | flags!(IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
     Void = 122
-        | flags!(IS_UNARY_OP | IS_KEYWORD)
+        | flags!(IS_UNARY_OP | IS_KEYWORD | IS_TS_TYPE_KEYWORD)
         | flags!(IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
     With = 123 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
     Debugger = 124 | flags!(IS_KEYWORD | IS_UNCONDITIONALLY_RESERVED | IS_IDENTIFIER_LIKE),
@@ -246,16 +265,16 @@ pub enum TokenTag {
     Module = 145 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
     Require = 146 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
 
-    Any = 147 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    Bigint = 148 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    Boolean = 149 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    Never = 150 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    Number = 151 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    Object = 152 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    String = 153 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    Symbol = 154 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    Undefined = 155 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
-    Unknown = 156 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE),
+    Any = 147 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | IS_TS_TYPE_KEYWORD),
+    Bigint = 148 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | IS_TS_TYPE_KEYWORD),
+    Boolean = 149 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | IS_TS_TYPE_KEYWORD),
+    Never = 150 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | IS_TS_TYPE_KEYWORD),
+    Number = 151 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | IS_TS_TYPE_KEYWORD),
+    Object = 152 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | IS_TS_TYPE_KEYWORD),
+    String = 153 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | IS_TS_TYPE_KEYWORD),
+    Symbol = 154 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | IS_TS_TYPE_KEYWORD),
+    Undefined = 155 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | IS_TS_TYPE_KEYWORD),
+    Unknown = 156 | flags!(IS_KEYWORD | IS_IDENTIFIER_LIKE | IS_TS_TYPE_KEYWORD),
 
     JsxIdentifier = 157 | flags!(CAN_HAVE_TRAILING_COMMENT),
     JsxText = 158 | flags!(CAN_HAVE_TRAILING_COMMENT),
@@ -340,6 +359,21 @@ impl TokenTag {
     #[inline]
     pub fn is_keyword(self) -> bool {
         self.has_flag(TokenFlags::IS_KEYWORD)
+    }
+
+    #[inline]
+    pub(crate) fn is_ts_type_keyword(self) -> bool {
+        self.has_flag(TokenFlags::IS_TS_TYPE_KEYWORD)
+    }
+
+    #[inline]
+    pub(crate) fn is_type_continuation(self) -> bool {
+        self.has_flag(TokenFlags::IS_TYPE_CONTINUATION)
+    }
+
+    #[inline]
+    pub(crate) fn is_angle_close(self) -> bool {
+        self.has_flag(TokenFlags::IS_ANGLE_CLOSE)
     }
 
     #[inline]

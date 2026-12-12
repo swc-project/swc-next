@@ -1042,7 +1042,7 @@ enum TypeParameterContext {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum AngleListKind {
     Arguments,
-    Parameters(TypeParameterContext),
+    Parameters,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1094,12 +1094,6 @@ struct TypeReferenceFrame {
 enum PrimaryTypeHead {
     Parsed(TsType),
     Reference { start: u32, name: TsTypeName },
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum AngleList {
-    Arguments(TsTypeParameterInstantiation),
-    Parameters(TsTypeParameterDeclaration),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1393,6 +1387,8 @@ struct TypeArgumentLookahead {
     scanned_angles: FxHashSet<u32>,
     /// Normal-goal delimiter proofs are independent of parser context.
     unclosed_angles: FxHashSet<u32>,
+    open_angles: Vec<u32>,
+    groups: Vec<(Token, usize)>,
 }
 
 impl TypeArgumentLookahead {
@@ -1404,18 +1400,13 @@ impl TypeArgumentLookahead {
         peek: &mut Peek<'_, '_, C>,
         jsx: bool,
     ) -> bool {
-        if self.cannot_close(start.start()) {
-            return false;
-        }
-        if self.scanned_angles.contains(&start.start()) {
-            return true;
-        }
-        let mut open_angles = vec![start.start()];
+        self.open_angles.clear();
+        self.groups.clear();
+        self.open_angles.push(start.start());
         if start.tag() == TokenTag::LeftShift {
-            open_angles.push(start.start() + 1);
+            self.open_angles.push(start.start() + 1);
         }
         // Each group fences its inner angles off from enclosing closers.
-        let mut groups: Vec<(Token, usize)> = Vec::new();
         for token in peek.by_ref() {
             let tag = token.tag();
             // These need expression grammar to select the lexical goal.
@@ -1423,15 +1414,15 @@ impl TypeArgumentLookahead {
                 tag,
                 TokenTag::Slash | TokenTag::SlashAssign | TokenTag::TemplateHead
             ) {
-                return self.inconclusive(&open_angles);
+                return self.inconclusive();
             }
             if is_angle_open(tag) {
-                open_angles.push(token.start());
+                self.open_angles.push(token.start());
                 if tag == TokenTag::LeftShift {
-                    open_angles.push(token.start() + 1);
+                    self.open_angles.push(token.start() + 1);
                 }
-                if jsx && !groups.is_empty() {
-                    return self.inconclusive(&open_angles);
+                if jsx && !self.groups.is_empty() {
+                    return self.inconclusive();
                 }
                 continue;
             }
@@ -1439,15 +1430,15 @@ impl TypeArgumentLookahead {
                 tag,
                 TokenTag::LeftParen | TokenTag::LeftBracket | TokenTag::LeftBrace
             ) {
-                groups.push((token, open_angles.len()));
+                self.groups.push((token, self.open_angles.len()));
                 continue;
             }
             if matches!(
                 tag,
                 TokenTag::RightParen | TokenTag::RightBracket | TokenTag::RightBrace
             ) {
-                let Some((open, angle_start)) = groups.pop() else {
-                    return self.reject_unclosed(&open_angles);
+                let Some((open, angle_start)) = self.groups.pop() else {
+                    return self.reject_unclosed(0);
                 };
                 let matches = matches!(
                     (open.tag(), tag),
@@ -1456,21 +1447,19 @@ impl TypeArgumentLookahead {
                         | (TokenTag::LeftBrace, TokenTag::RightBrace)
                 );
                 if !matches {
-                    return self.inconclusive(&open_angles);
+                    return self.inconclusive();
                 }
-                self.reject_unclosed(&open_angles[angle_start..]);
-                open_angles.truncate(angle_start);
+                self.reject_unclosed(angle_start);
                 continue;
             }
             if tag == TokenTag::Eof {
-                return self.reject_unclosed(&open_angles);
+                return self.reject_unclosed(0);
             }
-            let angle_start = groups.last().map_or(0, |(_, start)| *start);
+            let angle_start = self.groups.last().map_or(0, |(_, start)| *start);
             match tag {
                 TokenTag::Semicolon => {
-                    self.reject_unclosed(&open_angles[angle_start..]);
-                    open_angles.truncate(angle_start);
-                    if groups.is_empty() {
+                    self.reject_unclosed(angle_start);
+                    if self.groups.is_empty() {
                         return false;
                     }
                 }
@@ -1480,10 +1469,8 @@ impl TypeArgumentLookahead {
                         TokenTag::UnsignedRightShift | TokenTag::UnsignedRightShiftAssign => 3,
                         _ => 1,
                     };
-                    let remaining = angle_start.max(open_angles.len().saturating_sub(closed));
-                    for position in open_angles.drain(remaining..) {
-                        self.scanned_angles.insert(position);
-                    }
+                    let remaining = angle_start.max(self.open_angles.len().saturating_sub(closed));
+                    self.record_scanned(remaining);
                     if remaining == 0 {
                         return true;
                     }
@@ -1492,22 +1479,29 @@ impl TypeArgumentLookahead {
             }
         }
         // Lexical errors belong to the actual parser.
-        self.inconclusive(&open_angles)
+        self.inconclusive()
     }
 
     fn cannot_close(&self, position: u32) -> bool {
         self.unclosed_angles.contains(&position)
     }
 
-    fn reject_unclosed(&mut self, open_angles: &[u32]) -> bool {
-        self.unclosed_angles.extend(open_angles.iter().copied());
+    #[inline(never)]
+    fn record_scanned(&mut self, from: usize) {
+        self.scanned_angles.extend(self.open_angles.drain(from..));
+    }
+
+    #[inline(never)]
+    fn reject_unclosed(&mut self, from: usize) -> bool {
+        self.unclosed_angles.extend(self.open_angles.drain(from..));
         false
     }
 
-    fn inconclusive(&mut self, open_angles: &[u32]) -> bool {
+    #[inline(never)]
+    fn inconclusive(&mut self) -> bool {
         // Scanned positions avoid repeated lookahead; an unclosed proof always
         // takes precedence if a later scan can resolve an ambiguous region.
-        self.scanned_angles.extend(open_angles.iter().copied());
+        self.scanned_angles.extend(self.open_angles.drain(..));
         true
     }
 }
@@ -6683,7 +6677,12 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     /// Lists and conditional branches require a type start, unlike a bare
     /// TypeReference. Keep recoverable reserved-word references in the AST.
+    #[inline]
     fn parse_type_with_start_check(&mut self) -> Option<TsType> {
+        let tag = self.current_token.tag();
+        if tag != TokenTag::LeftParen && !tag.is_unconditionally_reserved() {
+            return self.parse_type();
+        }
         self.with_type_start_check(Self::parse_type)
     }
 
@@ -6704,17 +6703,25 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         parse(self)
     }
 
+    #[inline]
     fn check_type_start(&mut self) -> Option<()> {
-        let token = self.current_token;
+        let tag = self.current_token.tag();
         // Non-reserved IdentifierNames already satisfy the type-start predicate.
-        if token.tag().is_unconditionally_reserved() && !is_start_of_type(token.tag()) {
-            // `a < super.b > (0)` and `a < delete[0] > (0)` are comparisons: a word
-            // that can start an expression keeps the comparison reading available.
-            if self.type_argument_speculation_depth != 0 && is_start_of_expression(token.tag()) {
-                return None;
-            }
-            self.report_expected(token.span(), "Expected a type", ReportOptions::default());
+        if tag.is_unconditionally_reserved() && !is_start_of_type(tag) {
+            return self.check_type_start_slow(self.current_token);
         }
+        Some(())
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn check_type_start_slow(&mut self, token: Token) -> Option<()> {
+        // `a < super.b > (0)` and `a < delete[0] > (0)` are comparisons: a word
+        // that can start an expression keeps the comparison reading available.
+        if self.type_argument_speculation_depth != 0 && is_start_of_expression(token.tag()) {
+            return None;
+        }
+        self.report_expected(token.span(), "Expected a type", ReportOptions::default());
         Some(())
     }
 
@@ -6731,14 +6738,18 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         result
     }
 
-    /// A plain identifier is the most common type start. It never starts a
-    /// function, constructor, keyword, or operator type, so parse the reference
-    /// before entering the general dispatch.
+    /// Plain identifiers and primitive type keywords are the most common type
+    /// starts. Neither starts a function, constructor, or operator type, so
+    /// parse them directly before entering the general dispatch.
     #[inline]
     fn parse_type_inner(&mut self) -> Option<TsType> {
         let token = self.current_token;
-        if token.tag() == TokenTag::Identifier {
+        let tag = token.tag();
+        if tag == TokenTag::Identifier {
             return self.parse_identifier_type(token);
+        }
+        if tag.is_ts_type_keyword() && !token.is_escaped() {
+            return self.parse_keyword_type(token);
         }
         self.parse_non_identifier_type()
     }
@@ -6753,28 +6764,75 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let span = token.span();
         let name = self.identifier_name(token);
         let identifier = self.ast.identifier_reference(span, name);
-        let name = TsTypeName::IdentifierReference(identifier);
-        match tag {
-            TokenTag::Dot => self.parse_qualified_identifier_type(token.start(), identifier),
-            TokenTag::LessThan | TokenTag::LeftShift
-                if !self.current_token.has_line_terminator_before() =>
-            {
-                self.parse_type_reference_with_arguments(span.start, name)
-                    .and_then(|primary| self.parse_type_from_primary(primary))
-                    .or_else(|| self.report_expected_type())
-            }
-            TokenTag::LeftBracket
-            | TokenTag::Question
-            | TokenTag::LogicalNot
-            | TokenTag::BitwiseAnd
-            | TokenTag::BitwiseOr
-            | TokenTag::Extends => {
-                let primary = self.ast.ts_type_ts_type_reference(span, name, None);
-                self.parse_type_continuation(primary)
-                    .or_else(|| self.report_expected_type())
-            }
-            _ => Some(self.ast.ts_type_ts_type_reference(span, name, None)),
+        if is_angle_open(tag) && !self.current_token.has_line_terminator_before() {
+            let name = TsTypeName::IdentifierReference(identifier);
+            return self
+                .parse_type_reference_with_arguments(span.start, name)
+                .and_then(|primary| self.parse_type_from_primary(primary))
+                .or_else(|| self.report_expected_type());
         }
+        if tag == TokenTag::Dot {
+            return self.parse_qualified_identifier_type(token.start(), identifier);
+        }
+        let name = TsTypeName::IdentifierReference(identifier);
+        let primary = self.ast.ts_type_ts_type_reference(span, name, None);
+        if tag.is_type_continuation() {
+            return self
+                .parse_type_continuation(primary)
+                .or_else(|| self.report_expected_type());
+        }
+        Some(primary)
+    }
+
+    fn parse_keyword_type(&mut self, token: Token) -> Option<TsType> {
+        debug_assert!(token.tag().is_ts_type_keyword() && !token.is_escaped());
+        let previous_end = mem::replace(&mut self.lexer.state.prev_token_end, token.end());
+        if !self.lexer.try_next_token(&mut self.current_token) {
+            self.lexer.state.prev_token_end = previous_end;
+            return self.parse_keyword_type_slow(token);
+        }
+        if self.current_token.tag() == TokenTag::Dot
+            && !matches!(token.tag(), TokenTag::NullLiteral | TokenTag::Void)
+        {
+            return self.parse_qualified_keyword_type(token);
+        }
+        let primary = self.type_keyword_from_token(token);
+        if self.current_token.tag().is_type_continuation() {
+            return self
+                .parse_type_continuation(primary)
+                .or_else(|| self.report_expected_type());
+        }
+        Some(primary)
+    }
+
+    #[inline(never)]
+    fn parse_qualified_keyword_type(&mut self, token: Token) -> Option<TsType> {
+        self.parse_entity_name_from_token(token)
+            .and_then(|name| self.parse_type_reference(token.start(), name))
+            .and_then(|primary| self.parse_type_from_primary(primary))
+            .or_else(|| self.report_expected_type())
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_keyword_type_slow(&mut self, token: Token) -> Option<TsType> {
+        if matches!(token.tag(), TokenTag::NullLiteral | TokenTag::Void)
+            || !self.next_token_may_start_with(|byte| byte == b'.')
+        {
+            return self
+                .parse_type_keyword()
+                .and_then(|primary| self.parse_type_from_primary(primary))
+                .or_else(|| self.report_expected_type());
+        }
+        if !self.try_advance() {
+            return self.report_expected_type();
+        }
+        if self.current_token.tag() == TokenTag::Dot {
+            return self.parse_qualified_keyword_type(token);
+        }
+        let primary = self.type_keyword_from_token(token);
+        self.parse_type_from_primary(primary)
+            .or_else(|| self.report_expected_type())
     }
 
     #[inline(never)]
@@ -6815,14 +6873,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 self.parse_primary_type()
                     .and_then(|primary| self.parse_type_from_primary(primary))
             };
-            result.or_else(|| {
-                self.report_expected(
-                    self.current_token.span(),
-                    "Expected a type",
-                    ReportOptions::default(),
-                );
-                None
-            })
+            result.or_else(|| self.report_expected_type())
         }
     }
 
@@ -7046,6 +7097,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     ) -> Option<T> {
         let token = self.current_token;
         match token.tag() {
+            TokenTag::Identifier => {
+                self.advance_without_escape_check()?;
+                let name = self.parse_entity_name_from_token(token)?;
+                return from_reference(self, token.start(), name);
+            }
             TokenTag::True | TokenTag::False => return self.parse_literal_type().map(from_type),
             TokenTag::NullLiteral | TokenTag::Void if !token.is_escaped() => {
                 return self.parse_type_keyword().map(from_type);
@@ -7195,6 +7251,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(Some(self.jsdoc_node_data(inner, kind, true, span)))
     }
 
+    #[inline(never)]
     fn parse_parenthesized_type(&mut self) -> Option<TsType> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftParen);
         let start = self.current_token.start();
@@ -7224,6 +7281,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )))
     }
 
+    #[inline(never)]
     fn parse_tuple_type(&mut self) -> Option<TsType> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBracket);
         let start = self.current_token.start();
@@ -7285,14 +7343,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     .parse_entity_name_from_token(token)
                     .and_then(|name| p.parse_type_reference(token.start(), name))
                     .and_then(|primary| p.parse_type_from_primary(primary));
-                result.or_else(|| {
-                    p.report_expected(
-                        p.current_token.span(),
-                        "Expected a type",
-                        ReportOptions::default(),
-                    );
-                    None
-                })
+                result.or_else(|| p.report_expected_type())
             })?;
             return Some(TsTupleElement::TsType(
                 self.tuple_element_type(type_annotation),
@@ -7830,6 +7881,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ))
     }
 
+    #[cold]
+    #[inline(never)]
     fn parse_jsdoc_nullable_or_unknown_type(&mut self) -> Option<TsType> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::Question);
         let token = self.current_token;
@@ -7844,6 +7897,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(self.jsdoc_node_data(type_annotation, JsDocKind::Nullable, false, span))
     }
 
+    #[cold]
+    #[inline(never)]
     fn parse_jsdoc_non_nullable_type(&mut self) -> Option<TsType> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LogicalNot);
         let start = self.current_token.start();
@@ -7915,6 +7970,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )))
     }
 
+    #[inline(never)]
     fn parse_template_literal_type(&mut self) -> Option<TsType> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::TemplateHead);
         let start = self.current_token.start();
@@ -7980,11 +8036,20 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         result
     }
 
+    #[inline(never)]
     fn parse_object_type(&mut self) -> Option<TsType> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBrace);
         let start = self.current_token.start();
         self.advance_without_escape_check()?;
         let readonly = match self.current_token.tag() {
+            TokenTag::RightBrace => {
+                let end = self.current_token.end();
+                self.advance_without_escape_check()?;
+                return Some(TsType::TsTypeLiteral(
+                    self.ast
+                        .ts_type_literal(Span::new(start, end), SubRange::empty()),
+                ));
+            }
             TokenTag::LeftBracket => TsMappedTypeModifier::None,
             TokenTag::Readonly => TsMappedTypeModifier::True,
             TokenTag::Plus => TsMappedTypeModifier::Plus,
@@ -7994,6 +8059,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.parse_mapped_or_literal_type(start, readonly)
     }
 
+    #[inline(never)]
     fn parse_mapped_or_literal_type(
         &mut self,
         start: u32,
@@ -8117,6 +8183,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         &mut self,
         context: TypeParameterContext,
     ) -> Option<(SubRange<TsTypeElement>, u32)> {
+        if self.current_token.tag() == TokenTag::RightBrace {
+            let end = self.current_token.end();
+            self.advance_without_escape_check()?;
+            return Some((SubRange::empty(), end));
+        }
         let checkpoint = self.scratch_a.begin();
         let result = (|| {
             while self.current_token.tag() != TokenTag::RightBrace
@@ -8147,25 +8218,31 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             TokenTag::Semicolon | TokenTag::Comma => {
                 let end = self.current_token.end();
                 self.extend_span_to(member, end);
-                self.advance()?;
+                self.advance_without_escape_check()?;
             }
             TokenTag::RightBrace => {}
             _ if self.current_token.has_line_terminator_before() => {}
             _ => {
-                self.report_expected(
-                    self.current_token.span(),
-                    "Expected ';', ',', or newline between type members",
-                    ReportOptions {
-                        help: Some(Cow::Borrowed(
-                            "Separate type members with ';', ',', or a newline, or close the block with '}'",
-                        )),
-                        ..ReportOptions::default()
-                    },
-                );
+                self.report_expected_type_member_separator();
                 return Some(false);
             }
         }
         Some(true)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_expected_type_member_separator(&mut self) {
+        self.report_expected(
+            self.current_token.span(),
+            "Expected ';', ',', or newline between type members",
+            ReportOptions {
+                help: Some(Cow::Borrowed(
+                    "Separate type members with ';', ',', or a newline, or close the block with '}'",
+                )),
+                ..ReportOptions::default()
+            },
+        );
     }
 
     fn extend_span_to<N: GetSpan + SetSpan>(&mut self, node: N, end: u32) {
@@ -8176,6 +8253,57 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     }
 
     fn parse_type_member(&mut self, context: TypeParameterContext) -> Option<TsTypeElement> {
+        let token = self.current_token;
+        if token.tag() == TokenTag::Identifier {
+            let start = token.start();
+            let mut end = token.end();
+            let name = self.identifier_name(token);
+            let key = PropertyKey::IdentifierName(self.ast.identifier_name(token.span(), name));
+            self.advance_without_escape_check()?;
+            let optional = if self.current_token.tag() == TokenTag::Question {
+                end = self.current_token.end();
+                self.advance_without_escape_check()?;
+                true
+            } else {
+                false
+            };
+            if matches!(
+                self.current_token.tag(),
+                TokenTag::LeftParen | TokenTag::LessThan
+            ) {
+                return self.parse_method_signature_body(
+                    context,
+                    start,
+                    key,
+                    TsMethodSignatureKind::Method,
+                    false,
+                    optional,
+                );
+            }
+            let type_annotation = if self.current_token.tag() == TokenTag::Colon {
+                let annotation = self.parse_type_annotation()?;
+                end = annotation.span(&self.ast).end;
+                Some(annotation)
+            } else {
+                None
+            };
+            return Some(self.ast.ts_type_element_ts_property_signature(
+                Span::new(start, end),
+                key,
+                type_annotation,
+                false,
+                optional,
+                false,
+            ));
+        }
+        self.parse_non_identifier_type_member(context)
+    }
+
+    #[inline(never)]
+    fn parse_non_identifier_type_member(
+        &mut self,
+        context: TypeParameterContext,
+    ) -> Option<TsTypeElement> {
         let tag = self.current_token.tag();
         let start = self.current_token.start();
         if matches!(tag, TokenTag::LeftParen | TokenTag::LessThan) {
@@ -8201,6 +8329,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.parse_property_or_method_signature(context, start, readonly)
     }
 
+    #[inline(never)]
     fn parse_call_or_construct_signature(
         &mut self,
         context: TypeParameterContext,
@@ -8246,6 +8375,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         })
     }
 
+    #[inline(never)]
     fn take_index_signature_head(&mut self) -> Option<IndexSignatureHead> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBracket);
         let mut peek = self.begin_peek();
@@ -8267,6 +8397,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(head)
     }
 
+    #[inline(never)]
     fn parse_index_signature(
         &mut self,
         start: u32,
@@ -8393,7 +8524,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let mut end = self.lexer.state.prev_token_end;
         let optional = if self.current_token.tag() == TokenTag::Question {
             end = self.current_token.end();
-            self.advance()?;
+            self.advance_without_escape_check()?;
             true
         } else {
             false
@@ -8423,6 +8554,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ))
     }
 
+    #[inline(never)]
     fn parse_method_signature_body(
         &mut self,
         context: TypeParameterContext,
@@ -8630,15 +8762,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     /// conditional continuation before entering the continuation parser.
     #[inline]
     fn parse_type_from_primary(&mut self, primary: TsType) -> Option<TsType> {
-        if matches!(
-            self.current_token.tag(),
-            TokenTag::LeftBracket
-                | TokenTag::Question
-                | TokenTag::LogicalNot
-                | TokenTag::BitwiseAnd
-                | TokenTag::BitwiseOr
-                | TokenTag::Extends
-        ) {
+        if self.current_token.tag().is_type_continuation() {
             self.parse_type_continuation(primary)
         } else {
             Some(primary)
@@ -8677,14 +8801,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 .parse_entity_name_from_token(token)
                 .and_then(|name| parser.parse_type_reference(token.start(), name));
             let result = primary.and_then(|primary| parser.parse_type_from_primary(primary));
-            result.or_else(|| {
-                parser.report_expected(
-                    parser.current_token.span(),
-                    "Expected a type",
-                    ReportOptions::default(),
-                );
-                None
-            })
+            result.or_else(|| parser.report_expected_type())
         })
     }
 
@@ -8706,15 +8823,75 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
+    #[inline(never)]
     fn parse_type_parameters(
         &mut self,
         context: TypeParameterContext,
         close: AngleClose,
     ) -> Option<TsTypeParameterDeclaration> {
-        match self.parse_angle_list(AngleListKind::Parameters(context), close)? {
-            AngleList::Parameters(parameters) => Some(parameters),
-            AngleList::Arguments(_) => unreachable!(),
+        let start = self.consume_angle_open()?;
+        if is_angle_close(self.current_token.tag()) || self.current_token.tag() == TokenTag::Eof {
+            return self.parse_empty_type_parameters(start, close);
         }
+        let first = self.parse_type_parameter(context)?;
+        if !self.eat(TokenTag::Comma)?
+            || is_angle_close(self.current_token.tag())
+            || self.current_token.tag() == TokenTag::Eof
+        {
+            let end = self.consume_angle_close(AngleListKind::Parameters, close)?;
+            let parameters = self.ast.add_sub_range([first]);
+            return Some(
+                self.ast
+                    .ts_type_parameter_declaration(Span::new(start, end), parameters),
+            );
+        }
+        self.parse_type_parameters_rest(start, first, context, close)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_empty_type_parameters(
+        &mut self,
+        start: u32,
+        close: AngleClose,
+    ) -> Option<TsTypeParameterDeclaration> {
+        self.report_empty_angle_list(AngleListKind::Parameters);
+        let end = self.consume_angle_close(AngleListKind::Parameters, close)?;
+        Some(
+            self.ast
+                .ts_type_parameter_declaration(Span::new(start, end), SubRange::empty()),
+        )
+    }
+
+    #[inline(never)]
+    fn parse_type_parameters_rest(
+        &mut self,
+        start: u32,
+        first: TsTypeParameter,
+        context: TypeParameterContext,
+        close: AngleClose,
+    ) -> Option<TsTypeParameterDeclaration> {
+        let checkpoint = self.scratch_a.begin();
+        self.scratch_a.append(first);
+        let result = (|| {
+            while !is_angle_close(self.current_token.tag())
+                && self.current_token.tag() != TokenTag::Eof
+            {
+                let parameter = self.parse_type_parameter(context)?;
+                self.scratch_a.append(parameter);
+                if !self.eat(TokenTag::Comma)? {
+                    break;
+                }
+            }
+            let end = self.consume_angle_close(AngleListKind::Parameters, close)?;
+            let parameters = self.add_extra_from_scratch_a(checkpoint);
+            Some(
+                self.ast
+                    .ts_type_parameter_declaration(Span::new(start, end), parameters),
+            )
+        })();
+        self.scratch_a.reset(checkpoint);
+        result
     }
 
     fn parse_type_arguments(&mut self) -> Option<TsTypeParameterInstantiation> {
@@ -8729,14 +8906,100 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.parse_type_argument_list(AngleClose::Exact)
     }
 
+    #[inline(never)]
     fn parse_type_argument_list(
         &mut self,
         close: AngleClose,
     ) -> Option<TsTypeParameterInstantiation> {
-        match self.parse_angle_list(AngleListKind::Arguments, close)? {
-            AngleList::Arguments(arguments) => Some(arguments),
-            AngleList::Parameters(_) => unreachable!(),
+        let start = self.consume_angle_open()?;
+        if is_angle_close(self.current_token.tag()) || self.current_token.tag() == TokenTag::Eof {
+            return self.parse_empty_type_argument_list(start, close);
         }
+        let first = self.parse_type_with_start_check()?;
+        if !self.eat(TokenTag::Comma)?
+            || is_angle_close(self.current_token.tag())
+            || self.current_token.tag() == TokenTag::Eof
+        {
+            let end = self.consume_angle_close(AngleListKind::Arguments, close)?;
+            let parameters = self.ast.add_sub_range([first]);
+            return Some(
+                self.ast
+                    .ts_type_parameter_instantiation(Span::new(start, end), parameters),
+            );
+        }
+        let second = self.parse_type_with_start_check()?;
+        if !self.eat(TokenTag::Comma)?
+            || is_angle_close(self.current_token.tag())
+            || self.current_token.tag() == TokenTag::Eof
+        {
+            let end = self.consume_angle_close(AngleListKind::Arguments, close)?;
+            let parameters = self.ast.add_sub_range([first, second]);
+            return Some(
+                self.ast
+                    .ts_type_parameter_instantiation(Span::new(start, end), parameters),
+            );
+        }
+        self.parse_type_argument_list_rest(start, first, second, close)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_empty_type_argument_list(
+        &mut self,
+        start: u32,
+        close: AngleClose,
+    ) -> Option<TsTypeParameterInstantiation> {
+        self.report_empty_angle_list(AngleListKind::Arguments);
+        let end = self.consume_angle_close(AngleListKind::Arguments, close)?;
+        Some(
+            self.ast
+                .ts_type_parameter_instantiation(Span::new(start, end), SubRange::empty()),
+        )
+    }
+
+    #[inline(never)]
+    fn parse_type_argument_list_rest(
+        &mut self,
+        start: u32,
+        first: TsType,
+        second: TsType,
+        close: AngleClose,
+    ) -> Option<TsTypeParameterInstantiation> {
+        let checkpoint = self.scratch_a.begin();
+        self.scratch_a.append(first);
+        self.scratch_a.append(second);
+        let result = (|| {
+            while !is_angle_close(self.current_token.tag())
+                && self.current_token.tag() != TokenTag::Eof
+            {
+                let arg = self.parse_type_with_start_check()?;
+                self.scratch_a.append(arg);
+                if !self.eat(TokenTag::Comma)? {
+                    break;
+                }
+            }
+            let end = self.consume_angle_close(AngleListKind::Arguments, close)?;
+            let parameters = self.add_extra_from_scratch_a(checkpoint);
+            Some(
+                self.ast
+                    .ts_type_parameter_instantiation(Span::new(start, end), parameters),
+            )
+        })();
+        self.scratch_a.reset(checkpoint);
+        result
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_empty_angle_list(&mut self, kind: AngleListKind) {
+        self.report(
+            self.current_token.span(),
+            match kind {
+                AngleListKind::Arguments => "A type argument list cannot be empty",
+                AngleListKind::Parameters => "A type parameter list cannot be empty",
+            },
+            ReportOptions::default(),
+        );
     }
 
     fn parse_speculative_type_arguments(&mut self) -> Option<TsTypeParameterInstantiation> {
@@ -8758,72 +9021,49 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         result
     }
 
-    fn parse_angle_list(&mut self, kind: AngleListKind, close: AngleClose) -> Option<AngleList> {
-        match kind {
-            AngleListKind::Arguments => self.parse_angle_list_with(kind, close, |parser| {
-                Some(parser.parse_type_with_start_check()?.node_id())
-            }),
-            AngleListKind::Parameters(context) => {
-                self.parse_angle_list_with(kind, close, move |parser| {
-                    Some(parser.parse_type_parameter(context)?.node_id())
-                })
-            }
-        }
-    }
-
-    fn parse_angle_list_with(
-        &mut self,
-        kind: AngleListKind,
-        close: AngleClose,
-        mut parse: impl FnMut(&mut Self) -> Option<NodeId>,
-    ) -> Option<AngleList> {
-        let start = self.consume_angle_open()?;
-        let checkpoint = self.scratch_a.begin();
-        let result = (|| {
-            let mut parsed_any = false;
-            while !is_angle_close(self.current_token.tag())
-                && self.current_token.tag() != TokenTag::Eof
-            {
-                let node = parse(self)?;
-                self.scratch_a.items.push(node);
-                parsed_any = true;
-                if !self.eat(TokenTag::Comma)? {
-                    break;
-                }
-            }
-            if !parsed_any {
-                self.report(
-                    self.current_token.span(),
-                    match kind {
-                        AngleListKind::Arguments => "A type argument list cannot be empty",
-                        AngleListKind::Parameters(_) => "A type parameter list cannot be empty",
-                    },
-                    ReportOptions::default(),
-                );
-            }
-            let end = self.consume_angle_close(kind, close)?;
-            Some(match kind {
-                AngleListKind::Arguments => {
-                    let parameters = self.add_extra_from_scratch_a(checkpoint);
-                    AngleList::Arguments(
-                        self.ast
-                            .ts_type_parameter_instantiation(Span::new(start, end), parameters),
-                    )
-                }
-                AngleListKind::Parameters(_) => {
-                    let parameters = self.add_extra_from_scratch_a(checkpoint);
-                    AngleList::Parameters(
-                        self.ast
-                            .ts_type_parameter_declaration(Span::new(start, end), parameters),
-                    )
-                }
-            })
-        })();
-        self.scratch_a.reset(checkpoint);
-        result
-    }
-
+    #[inline(never)]
     fn parse_type_parameter(&mut self, context: TypeParameterContext) -> Option<TsTypeParameter> {
+        let (start, is_in, is_out, is_const) = if matches!(
+            self.current_token.tag(),
+            TokenTag::Const | TokenTag::In | TokenTag::Out
+        ) {
+            self.parse_type_parameter_modifiers()
+        } else {
+            (self.current_token.start(), false, false, false)
+        };
+
+        let name = match context {
+            TypeParameterContext::Declaration => self.parse_binding_identifier(),
+            TypeParameterContext::Signature => self.parse_type_binding_identifier(),
+        }?;
+        let constraint = if self.eat(TokenTag::Extends)? {
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
+        let default = if self.eat(TokenTag::Assign)? {
+            Some(self.parse_type()?)
+        } else {
+            None
+        };
+        let end = default.map_or_else(
+            || constraint.map_or(name.span(&self.ast).end, |ty| ty.span(&self.ast).end),
+            |ty| ty.span(&self.ast).end,
+        );
+        Some(self.ast.ts_type_parameter(
+            Span::new(start, end),
+            name,
+            constraint,
+            default,
+            is_in,
+            is_out,
+            is_const,
+        ))
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_type_parameter_modifiers(&mut self) -> (u32, bool, bool, bool) {
         let mut is_const = false;
         let mut is_in = false;
         let mut is_out = false;
@@ -8867,34 +9107,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             }
             self.report_if_escaped_keyword(token);
         }
-
-        let name = match context {
-            TypeParameterContext::Declaration => self.parse_binding_identifier(),
-            TypeParameterContext::Signature => self.parse_type_binding_identifier(),
-        }?;
-        let constraint = if self.eat(TokenTag::Extends)? {
-            Some(self.parse_type()?)
-        } else {
-            None
-        };
-        let default = if self.eat(TokenTag::Assign)? {
-            Some(self.parse_type()?)
-        } else {
-            None
-        };
-        let end = default.map_or_else(
-            || constraint.map_or(name.span(&self.ast).end, |ty| ty.span(&self.ast).end),
-            |ty| ty.span(&self.ast).end,
-        );
-        Some(self.ast.ts_type_parameter(
-            Span::new(start, end),
-            name,
-            constraint,
-            default,
-            is_in,
-            is_out,
-            is_const,
-        ))
+        (start, is_in, is_out, is_const)
     }
 
     // Expose the token dispatch to callers that already checked for an opening angle.
@@ -8912,14 +9125,20 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(start)
     }
 
+    #[inline]
     fn consume_angle_close(&mut self, kind: AngleListKind, close: AngleClose) -> Option<u32> {
         debug_assert!(close != AngleClose::Exact || kind == AngleListKind::Arguments);
+        if self.current_token.tag() == TokenTag::GreaterThan {
+            let end = self.current_token.end();
+            self.advance_without_escape_check()?;
+            return Some(end);
+        }
+        self.consume_angle_close_slow(kind, close)
+    }
+
+    #[inline(never)]
+    fn consume_angle_close_slow(&mut self, kind: AngleListKind, close: AngleClose) -> Option<u32> {
         match self.current_token.tag() {
-            TokenTag::GreaterThan => {
-                let end = self.current_token.end();
-                self.advance_without_escape_check()?;
-                Some(end)
-            }
             TokenTag::RightShift
             | TokenTag::UnsignedRightShift
             | TokenTag::GreaterThanEqual
@@ -8941,9 +9160,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     self.current_token.span(),
                     match kind {
                         AngleListKind::Arguments => "Expected '>' to close a type argument list",
-                        AngleListKind::Parameters(_) => {
-                            "Expected '>' to close a type parameter list"
-                        }
+                        AngleListKind::Parameters => "Expected '>' to close a type parameter list",
                     },
                     ReportOptions {
                         help: Some(Cow::Borrowed("Each '<' in a type must be matched by a '>'")),
@@ -13147,8 +13364,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         result
     }
 
+    #[inline]
     fn advance_jsx_tag(&mut self) -> Option<()> {
-        self.check_escaped_keyword(self.current_token);
+        debug_assert!(!self.current_token.tag().is_keyword());
         self.lexer.state.prev_token_end = self.current_token.end();
         match self.lexer.next_jsx_tag_token(&mut self.current_token) {
             Ok(()) => Some(()),
@@ -13173,6 +13391,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         Some(matched)
     }
 
+    #[inline]
     fn expect_jsx_tag(
         &mut self,
         tag: TokenTag,
@@ -13182,6 +13401,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         if self.current_token.tag() == tag {
             return self.advance_jsx_tag().is_some();
         }
+        self.report_expected_jsx_tag(message, help);
+        false
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_expected_jsx_tag(&mut self, message: &'static str, help: Option<&'static str>) {
         self.report_expected(
             self.current_token.span(),
             message,
@@ -13190,7 +13416,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 ..ReportOptions::default()
             },
         );
-        false
     }
 
     fn re_scan_current_jsx_tag(&mut self) -> Option<()> {
@@ -13260,36 +13485,47 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
         let type_arguments = if self.lang.is_typescript() && is_angle_open(self.current_token.tag())
         {
-            let arguments = self.parse_type_arguments()?;
-            self.re_scan_current_jsx_tag()?;
-            Some(arguments)
+            Some(self.parse_jsx_opening_type_arguments()?)
         } else {
             None
         };
 
-        let attributes = self.parse_jsx_attributes()?;
-        let self_closing = self.eat_jsx_tag(TokenTag::Slash)?;
-        if self.current_token.tag() != TokenTag::GreaterThan {
-            self.report_expected(
-                self.current_token.span(),
-                "Expected '>' to close JSX opening element",
-                ReportOptions {
-                    help: Some(Cow::Borrowed("Add '>' to close the JSX tag")),
-                    ..ReportOptions::default()
-                },
-            );
-            return None;
-        }
-        let end = self.current_token.end();
-        if self_closing {
-            if context == JsxElementContext::Attribute {
+        let attributes = if matches!(
+            self.current_token.tag(),
+            TokenTag::JsxIdentifier | TokenTag::LeftBrace
+        ) {
+            self.parse_jsx_attributes()?
+        } else {
+            SubRange::empty()
+        };
+
+        let (self_closing, end) = match self.current_token.tag() {
+            TokenTag::GreaterThan => (false, self.current_token.end()),
+            TokenTag::Slash => {
                 self.advance_jsx_tag()?;
-            } else {
-                if context == JsxElementContext::TopLevel {
-                    self.advance()?;
+                if self.current_token.tag() != TokenTag::GreaterThan {
+                    self.report_expected_jsx_tag(
+                        "Expected '>' to close JSX opening element",
+                        Some("Add '>' to close the JSX tag"),
+                    );
+                    return None;
                 }
+                let end = self.current_token.end();
+                match context {
+                    JsxElementContext::TopLevel => self.advance()?,
+                    JsxElementContext::Attribute => self.advance_jsx_tag()?,
+                    JsxElementContext::Child => {}
+                }
+                (true, end)
             }
-        }
+            _ => {
+                self.report_expected_jsx_tag(
+                    "Expected '>' to close JSX opening element",
+                    Some("Add '>' to close the JSX tag"),
+                );
+                return None;
+            }
+        };
         Some(self.ast.jsx_opening_element(
             Span::new(start, end),
             name,
@@ -13299,6 +13535,13 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ))
     }
 
+    #[inline(never)]
+    fn parse_jsx_opening_type_arguments(&mut self) -> Option<TsTypeParameterInstantiation> {
+        let arguments = self.parse_type_arguments()?;
+        self.re_scan_current_jsx_tag()?;
+        Some(arguments)
+    }
+
     fn parse_jsx_closing_element(
         &mut self,
         opening_name: JsxElementName,
@@ -13306,34 +13549,18 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         context: JsxElementContext,
     ) -> Option<JsxClosingElement> {
         if self.current_token.tag() != TokenTag::Slash {
-            self.report_expected(
-                self.current_token.span(),
+            self.report_expected_jsx_tag(
                 "Expected '</' to close the JSX element",
-                ReportOptions {
-                    help: Some(Cow::Borrowed(
-                        "Add a closing tag to match the opening element",
-                    )),
-                    ..ReportOptions::default()
-                },
+                Some("Add a closing tag to match the opening element"),
             );
             return None;
         }
-        if !self.expect_jsx_tag(
-            TokenTag::Slash,
-            "Expected '/' in JSX closing element",
-            Some("Add '/' after '<' to close the element"),
-        ) {
-            return None;
-        }
+        self.advance_jsx_tag()?;
         let closing_name = self.parse_jsx_element_name()?;
         if self.current_token.tag() != TokenTag::GreaterThan {
-            self.report_expected(
-                self.current_token.span(),
+            self.report_expected_jsx_tag(
                 "Expected '>' to close JSX closing element",
-                ReportOptions {
-                    help: Some(Cow::Borrowed("Add '>' to complete the closing tag")),
-                    ..ReportOptions::default()
-                },
+                Some("Add '>' to complete the closing tag"),
             );
             return None;
         }
@@ -13347,27 +13574,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 self.advance_jsx_tag()?;
             }
         }
-        let closing_span = closing_name.span(&self.ast);
         if !self.jsx_names_match(opening_name, closing_name) {
-            let opening_span = opening_name.span(&self.ast);
-            self.report(
-                closing_span,
-                Cow::Owned(format!(
-                    "Expected closing tag for '<{}>' but found '</{}>'",
-                    self.span_text(opening_span),
-                    self.span_text(closing_span)
-                )),
-                ReportOptions {
-                    help: Some(Cow::Borrowed(
-                        "JSX opening and closing tags must have matching names",
-                    )),
-                    labels: vec![Label {
-                        span: opening_span,
-                        message: Cow::Borrowed("opening tag"),
-                    }],
-                    ..ReportOptions::default()
-                },
-            );
+            self.report_jsx_closing_tag_mismatch(opening_name, closing_name);
         }
         Some(
             self.ast
@@ -13375,7 +13583,50 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )
     }
 
+    #[cold]
+    #[inline(never)]
+    fn report_jsx_closing_tag_mismatch(
+        &mut self,
+        opening_name: JsxElementName,
+        closing_name: JsxElementName,
+    ) {
+        let opening_span = opening_name.span(&self.ast);
+        let closing_span = closing_name.span(&self.ast);
+        self.report(
+            closing_span,
+            Cow::Owned(format!(
+                "Expected closing tag for '<{}>' but found '</{}>'",
+                self.span_text(opening_span),
+                self.span_text(closing_span)
+            )),
+            ReportOptions {
+                help: Some(Cow::Borrowed(
+                    "JSX opening and closing tags must have matching names",
+                )),
+                labels: vec![Label {
+                    span: opening_span,
+                    message: Cow::Borrowed("opening tag"),
+                }],
+                ..ReportOptions::default()
+            },
+        );
+    }
+
+    #[inline]
     fn jsx_names_match(&self, a: JsxElementName, b: JsxElementName) -> bool {
+        let a_span = a.span(&self.ast);
+        let b_span = b.span(&self.ast);
+        if a_span.end - a_span.start == b_span.end - b_span.start
+            && self.span_text(a_span) == self.span_text(b_span)
+        {
+            return true;
+        }
+        self.jsx_names_match_slow(a, b)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn jsx_names_match_slow(&self, a: JsxElementName, b: JsxElementName) -> bool {
         use JsxElementNameData as Name;
         use JsxMemberExpressionObjectData as Object;
 
@@ -13383,14 +13634,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let same_name = |a: JsxIdentifier, b: JsxIdentifier| {
             ast.get_utf8(a.name(ast)) == ast.get_utf8(b.name(ast))
         };
-
-        let a_span = a.span(ast);
-        let b_span = b.span(ast);
-        if a_span.end - a_span.start == b_span.end - b_span.start
-            && self.span_text(a_span) == self.span_text(b_span)
-        {
-            return true;
-        }
 
         let (mut a, mut b) = match (ast.jsx_element_name_data(a), ast.jsx_element_name_data(b)) {
             (Name::JsxIdentifier(a), Name::JsxIdentifier(b)) => return same_name(a, b),
@@ -13422,6 +13665,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     /// Parses a fragment whose `<` at `start` is already consumed; the current
     /// token is the `>` that follows it.
+    #[inline(never)]
     fn parse_jsx_fragment(
         &mut self,
         start: u32,
@@ -13439,15 +13683,9 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             return None;
         }
         if self.current_token.tag() != TokenTag::GreaterThan {
-            self.report_expected(
-                self.current_token.span(),
+            self.report_expected_jsx_tag(
                 "Expected '>' to close JSX closing element",
-                ReportOptions {
-                    help: Some(Cow::Borrowed(
-                        "Add '>' to complete the fragment closing tag",
-                    )),
-                    ..ReportOptions::default()
-                },
+                Some("Add '>' to complete the fragment closing tag"),
             );
             return None;
         }
@@ -13529,7 +13767,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_jsx_child_from_left_brace(&mut self) -> Option<JsxChild> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBrace);
         let start = self.current_token.start();
-        self.advance()?;
+        self.advance_without_escape_check()?;
         if self.current_token.tag() == TokenTag::RightBrace {
             let empty_span = Span::new(start + 1, self.current_token.start());
             let empty = self.ast.jsx_empty_expression(empty_span);
@@ -13540,18 +13778,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     .jsx_child_jsx_expression_container(Span::new(start, end), expression),
             );
         }
-        if self.eat(TokenTag::Spread)? {
-            // JSX omits grammar parameters; this parser allows in inside {...}
-            // independently of an enclosing for initializer.
-            let grammar_context = enter_grammar_context![&mut self.context, +In];
-            let expression = self.parse_expr(Precedence::Comma, ParseExpressionOpts::default());
-            self.context = grammar_context;
-            let expression = expression?;
-            let end = self.expect_jsx_child_right_brace("JSX spread")?;
-            return Some(
-                self.ast
-                    .jsx_child_jsx_spread_child(Span::new(start, end), expression),
-            );
+        if self.current_token.tag() == TokenTag::Spread {
+            return self.parse_jsx_spread_child(start);
         }
         // JSX omits grammar parameters; this parser allows in inside {...}
         // independently of an enclosing for initializer.
@@ -13566,20 +13794,31 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         ))
     }
 
+    #[cold]
+    #[inline(never)]
+    fn parse_jsx_spread_child(&mut self, start: u32) -> Option<JsxChild> {
+        debug_assert_eq!(self.current_token.tag(), TokenTag::Spread);
+        self.advance_without_escape_check()?;
+        // JSX omits grammar parameters; this parser allows in inside {...}
+        // independently of an enclosing for initializer.
+        let grammar_context = enter_grammar_context![&mut self.context, +In];
+        let expression = self.parse_expr(Precedence::Comma, ParseExpressionOpts::default());
+        self.context = grammar_context;
+        let expression = expression?;
+        let end = self.expect_jsx_child_right_brace("JSX spread")?;
+        Some(
+            self.ast
+                .jsx_child_jsx_spread_child(Span::new(start, end), expression),
+        )
+    }
+
     fn expect_jsx_child_right_brace(&mut self, what: &'static str) -> Option<u32> {
         if self.current_token.tag() != TokenTag::RightBrace {
             let message = match what {
                 "JSX spread" => "Expected '}' to close JSX spread",
                 _ => "Expected '}' to close JSX expression",
             };
-            self.report_expected(
-                self.current_token.span(),
-                message,
-                ReportOptions {
-                    help: Some(Cow::Borrowed("Add '}' to close the expression")),
-                    ..ReportOptions::default()
-                },
-            );
+            self.report_expected_jsx_tag(message, Some("Add '}' to close the expression"));
             return None;
         }
         Some(self.current_token.end())
@@ -13590,41 +13829,58 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_jsx_element_name(&mut self) -> Option<JsxElementName> {
         let token = self.current_token;
         if token.tag() != TokenTag::JsxIdentifier {
-            self.report_expected(
-                self.current_token.span(),
+            self.report_expected_jsx_tag(
                 "Expected JSX element name",
-                ReportOptions {
-                    help: Some(Cow::Borrowed(
-                        "JSX element names must start with a valid identifier",
-                    )),
-                    ..ReportOptions::default()
-                },
+                Some("JSX element names must start with a valid identifier"),
             );
             return None;
         }
         let name = self.identifier_name(token);
         self.advance_jsx_tag()?;
         let identifier = self.ast.jsx_identifier(token.span(), name);
-        let start = token.start();
-        let mut element_name = JsxElementName::JsxIdentifier(identifier);
-        let mut member_object = JsxMemberExpressionObject::JsxIdentifier(identifier);
-        let mut is_member = false;
+        if matches!(self.current_token.tag(), TokenTag::Dot | TokenTag::Colon) {
+            return self.parse_jsx_element_name_tail(token.start(), identifier);
+        }
+        Some(JsxElementName::JsxIdentifier(identifier))
+    }
 
-        while self.eat_jsx_tag(TokenTag::Dot)? {
+    #[inline(never)]
+    fn parse_jsx_element_name_tail(
+        &mut self,
+        start: u32,
+        identifier: JsxIdentifier,
+    ) -> Option<JsxElementName> {
+        if self.eat_jsx_tag(TokenTag::Colon)? {
             if self.current_token.tag() != TokenTag::JsxIdentifier {
-                self.report_expected(
-                    self.current_token.span(),
-                    "Expected identifier after '.' in JSX member expression",
-                    ReportOptions {
-                        help: Some(Cow::Borrowed(
-                            "Member expressions in JSX must have the form 'object.property'",
-                        )),
-                        ..ReportOptions::default()
-                    },
+                self.report_expected_jsx_tag(
+                    "Expected identifier after ':' in namespaced element name",
+                    Some("Namespaced element names must have the form 'namespace:name'"),
                 );
                 return None;
             }
-            is_member = true;
+            let local_token = self.current_token;
+            let local_name = self.identifier_name(local_token);
+            self.advance_jsx_tag()?;
+            let local = self.ast.jsx_identifier(local_token.span(), local_name);
+            return Some(JsxElementName::JsxNamespacedName(
+                self.ast.jsx_namespaced_name(
+                    Span::new(start, local_token.end()),
+                    identifier,
+                    local,
+                ),
+            ));
+        }
+
+        let mut member_object = JsxMemberExpressionObject::JsxIdentifier(identifier);
+        let mut element_name = JsxElementName::JsxIdentifier(identifier);
+        while self.eat_jsx_tag(TokenTag::Dot)? {
+            if self.current_token.tag() != TokenTag::JsxIdentifier {
+                self.report_expected_jsx_tag(
+                    "Expected identifier after '.' in JSX member expression",
+                    Some("Member expressions in JSX must have the form 'object.property'"),
+                );
+                return None;
+            }
             let property_token = self.current_token;
             let property_name = self.identifier_name(property_token);
             self.advance_jsx_tag()?;
@@ -13639,42 +13895,27 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
             member_object = JsxMemberExpressionObject::JsxMemberExpression(member);
             element_name = JsxElementName::JsxMemberExpression(member);
         }
-
-        if !is_member && self.eat_jsx_tag(TokenTag::Colon)? {
-            if self.current_token.tag() != TokenTag::JsxIdentifier {
-                self.report_expected(
-                    self.current_token.span(),
-                    "Expected identifier after ':' in namespaced element name",
-                    ReportOptions {
-                        help: Some(Cow::Borrowed(
-                            "Namespaced element names must have the form 'namespace:name'",
-                        )),
-                        ..ReportOptions::default()
-                    },
-                );
-                return None;
-            }
-            let local_token = self.current_token;
-            let local_name = self.identifier_name(local_token);
-            self.advance_jsx_tag()?;
-            let local = self.ast.jsx_identifier(local_token.span(), local_name);
-            element_name = JsxElementName::JsxNamespacedName(self.ast.jsx_namespaced_name(
-                Span::new(start, local_token.end()),
-                identifier,
-                local,
-            ));
-        }
         Some(element_name)
     }
 
     fn parse_jsx_attributes(&mut self) -> Option<SubRange<JsxAttributeItem>> {
+        let first = self.parse_jsx_attribute()?;
         if !matches!(
             self.current_token.tag(),
             TokenTag::JsxIdentifier | TokenTag::LeftBrace
         ) {
-            return Some(SubRange::empty());
+            return Some(self.ast.add_sub_range([first]));
         }
+        self.parse_jsx_attributes_rest(first)
+    }
+
+    #[inline(never)]
+    fn parse_jsx_attributes_rest(
+        &mut self,
+        first: JsxAttributeItem,
+    ) -> Option<SubRange<JsxAttributeItem>> {
         let checkpoint = self.scratch_a.begin();
+        self.scratch_a.append(first);
         let result = (|| {
             loop {
                 let attribute = self.parse_jsx_attribute()?;
@@ -13717,19 +13958,25 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         let name = self.identifier_name(token);
         self.advance_jsx_tag()?;
         let namespace = self.ast.jsx_identifier(token.span(), name);
-        if !self.eat_jsx_tag(TokenTag::Colon)? {
+        if self.current_token.tag() != TokenTag::Colon {
             return Some(JsxAttributeName::JsxIdentifier(namespace));
         }
+        self.parse_jsx_namespaced_attribute_name(token.start(), namespace)
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn parse_jsx_namespaced_attribute_name(
+        &mut self,
+        start: u32,
+        namespace: JsxIdentifier,
+    ) -> Option<JsxAttributeName> {
+        debug_assert_eq!(self.current_token.tag(), TokenTag::Colon);
+        self.advance_jsx_tag()?;
         if self.current_token.tag() != TokenTag::JsxIdentifier {
-            self.report_expected(
-                self.current_token.span(),
+            self.report_expected_jsx_tag(
                 "Expected identifier after ':' in namespaced attribute",
-                ReportOptions {
-                    help: Some(Cow::Borrowed(
-                        "Namespaced attributes must have the form 'namespace:name'",
-                    )),
-                    ..ReportOptions::default()
-                },
+                Some("Namespaced attributes must have the form 'namespace:name'"),
             );
             return None;
         }
@@ -13738,11 +13985,8 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         self.advance_jsx_tag()?;
         let local = self.ast.jsx_identifier(local_token.span(), local_name);
         Some(JsxAttributeName::JsxNamespacedName(
-            self.ast.jsx_namespaced_name(
-                Span::new(token.start(), local_token.end()),
-                namespace,
-                local,
-            ),
+            self.ast
+                .jsx_namespaced_name(Span::new(start, local_token.end()), namespace, local),
         ))
     }
 
@@ -13757,16 +14001,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     .expression(&self.ast)
                     .is_jsx_empty_expression(&self.ast)
                 {
-                    self.report(
-                        container.span(&self.ast),
-                        "JSX attribute value cannot be an empty expression",
-                        ReportOptions {
-                            help: Some(Cow::Borrowed(
-                                "Replace {} with a valid expression or remove the braces to use a string literal",
-                            )),
-                            ..ReportOptions::default()
-                        },
-                    );
+                    self.report_empty_jsx_attribute_expression(container.span(&self.ast));
                 }
                 Some(JsxAttributeValue::JsxExpressionContainer(container))
             }
@@ -13779,19 +14014,30 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 })
             }
             _ => {
-                self.report_expected(
-                    self.current_token.span(),
+                self.report_expected_jsx_tag(
                     "Expected string literal or JSX expression for attribute value",
-                    ReportOptions {
-                        help: Some(Cow::Borrowed(
-                            "JSX attribute values must be either a string literal (e.g. \"value\") or an expression in braces (e.g. {expression})",
-                        )),
-                        ..ReportOptions::default()
-                    },
+                    Some(
+                        "JSX attribute values must be either a string literal (e.g. \"value\") or an expression in braces (e.g. {expression})",
+                    ),
                 );
                 None
             }
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn report_empty_jsx_attribute_expression(&mut self, span: Span) {
+        self.report(
+            span,
+            "JSX attribute value cannot be an empty expression",
+            ReportOptions {
+                help: Some(Cow::Borrowed(
+                    "Replace {} with a valid expression or remove the braces to use a string literal",
+                )),
+                ..ReportOptions::default()
+            },
+        );
     }
 
     // JSXAttributeValue :
@@ -13806,7 +14052,7 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
     fn parse_jsx_expression_container(&mut self) -> Option<JsxExpressionContainer> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBrace);
         let start = self.current_token.start();
-        self.advance()?;
+        self.advance_without_escape_check()?;
         if self.current_token.tag() == TokenTag::RightBrace {
             let end = self.current_token.end();
             self.advance_jsx_tag()?;
@@ -13838,10 +14084,11 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
 
     // JSXSpreadAttribute :
     //   `{` `...` AssignmentExpression `}`
+    #[inline(never)]
     fn parse_jsx_spread_attribute(&mut self) -> Option<JsxAttributeItem> {
         debug_assert_eq!(self.current_token.tag(), TokenTag::LeftBrace);
         let start = self.current_token.start();
-        self.advance()?;
+        self.advance_without_escape_check()?;
         if !self.expect(
             TokenTag::Spread,
             "Expected '...' after '{' in JSX spread",
@@ -14003,9 +14250,17 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         }
     }
 
+    #[inline(never)]
     fn type_arguments_can_close(&mut self) -> bool {
-        let mut lookahead = mem::take(&mut self.type_argument_lookahead);
         let token = self.current_token;
+        let start = token.start();
+        if self.type_argument_lookahead.cannot_close(start) {
+            return false;
+        }
+        if self.type_argument_lookahead.scanned_angles.contains(&start) {
+            return true;
+        }
+        let mut lookahead = mem::take(&mut self.type_argument_lookahead);
         let jsx = self.lang.is_jsx();
         let mut peek = self.begin_peek();
         let can_close = lookahead.can_close(token, &mut peek, jsx);
@@ -15090,15 +15345,7 @@ fn is_angle_open(tag: TokenTag) -> bool {
 
 #[inline(always)]
 fn is_angle_close(tag: TokenTag) -> bool {
-    matches!(
-        tag,
-        TokenTag::GreaterThan
-            | TokenTag::RightShift
-            | TokenTag::UnsignedRightShift
-            | TokenTag::GreaterThanEqual
-            | TokenTag::RightShiftAssign
-            | TokenTag::UnsignedRightShiftAssign
-    )
+    tag.is_angle_close()
 }
 
 #[inline]
