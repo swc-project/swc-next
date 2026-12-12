@@ -2294,3 +2294,213 @@ impl Substitute<'_> {
         changed
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{
+        minify_script_stable, minify_stable, minify_with_comments, no_mangle,
+    };
+    use crate::{CompressOptions, MinifierOptions};
+
+    #[test]
+    fn iife_multi_read_inline() {
+        let opts = no_mangle();
+        let default = MinifierOptions::default();
+
+        let out = minify_stable(
+            "function f(a){return function(a){work(a);return read(a)}(a)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(a){return work(a),read(a)}");
+
+        let out = minify_stable(
+            "function f(a){return function(a){work(a);return read(a)}(a)}",
+            &default,
+        );
+        assert_eq!(out, "function f(n){return work(n),read(n)}");
+
+        let out = minify_stable(
+            "function f(a){a=1;return function(b){work(b);return read(b)}(a)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(a){return(b=>(work(b),read(b)))(a=1)}");
+
+        let out = minify_stable(
+            "function f(){return function(a){work(a);return read(a)}(get())}",
+            &opts,
+        );
+        assert_eq!(out, "function f(){return(a=>(work(a),read(a)))(get())}");
+
+        let out = minify_stable(
+            "function f(){return function(a){work(a);return read(a)}(1)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(){return work(1),read(1)}");
+
+        let out = minify_stable(
+            "function f(){return function(a){work(a);return read(a)}(\"a very long string literal here\")}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(){return(a=>(work(a),read(a)))(\"a very long string literal here\")}"
+        );
+
+        let out = minify_stable(
+            "function f(){return function(p){return delete p}(1)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(){return(p=>delete p)(1)}");
+
+        let out = minify_with_comments(
+            "function f(a){return/*#__NOINLINE__*/function(a){work(a);return read(a)}(a)}",
+        );
+        assert!(out.contains("/*#__NOINLINE__*/"));
+        assert!(out.contains("=>"));
+
+        let out = minify_stable(
+            "function f(a){void function(x){work(x);return x}(a)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(a){work(a)}");
+    }
+
+    #[test]
+    fn wrapper_call_inlining() {
+        let opts = no_mangle();
+
+        let out = minify_stable(
+            "function f(x,y){function id(a,b){return b}return use(id(x,y),id(y,x))}",
+            &opts,
+        );
+        assert_eq!(out, "function f(x,y){return use(y,x)}");
+
+        let out = minify_stable(
+            "function f(x,y){function id(a,b){return b}return use(id(eff(),y),id(x,y))}",
+            &opts,
+        );
+        assert_eq!(out, "function f(x,y){return use((eff(),y),y)}");
+
+        let out = minify_stable(
+            "function f(x,o){function id(a,b){return b}return use(id(x,o.m)(),id(x,o.n)())}",
+            &opts,
+        );
+        assert_eq!(out, "function f(x,o){return use((0,o.m)(),(0,o.n)())}");
+
+        let out = minify_stable(
+            "function f(x,y){function id(a,b){return b}return[id,id(x,y)]}",
+            &opts,
+        );
+        assert!(out.contains("function id(a,b)"));
+
+        let out = minify_stable(
+            "function f(y){function first(a,b){return a}return use(first(y,eff()),first(y,1))}",
+            &opts,
+        );
+        assert!(out.contains("function first(a,b)"));
+
+        let out = minify_stable(
+            "function f(){function first(a,b){return a}return use(first(1,eff()),first(2,0))}",
+            &opts,
+        );
+        assert_eq!(out, "function f(){return use((eff(),1),2)}");
+
+        let out = minify_stable(
+            "function f(){function twice(a){return a+a}function id(a){return a}return[id(twice(1),eff()),id(twice(2))]}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(){function twice(a){return a+a}return[(eff(),twice(1)),twice(2)]}"
+        );
+
+        let out = minify_stable(
+            "function f(){function id(a){return a}return[id(NaN,eff()),id(Infinity,eff())]}",
+            &opts,
+        );
+        assert_eq!(out, "function f(){return[(eff(),0/0),(eff(),1/0)]}");
+
+        let out = minify_stable(
+            "function f(x){function id(a,b){return b}return use(id(x),id(x,1))}",
+            &opts,
+        );
+        assert_eq!(out, "function f(x){return use(void 0,1)}");
+
+        let out = minify_stable("function f(){function c(){return 1}return c()+c()}", &opts);
+        assert_eq!(out, "function f(){return 2}");
+
+        let out = minify_stable(
+            "function f(){function a(){return(b()|0)+64|0}function b(){return c()|0}function c(){return 2084}return[a(),a()]}",
+            &opts,
+        );
+        assert_eq!(out, "function f(){return[2148,2148]}");
+
+        let out = minify_stable(
+            "function f(){function loop(){return loop()}return[loop(),loop()]}",
+            &opts,
+        );
+        assert!(out.contains("function loop()"));
+
+        let keep_names = MinifierOptions {
+            compress: Some(CompressOptions {
+                keep_fn_names: true,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        let out = minify_stable(
+            "function f(x){function id(a,b){return b}const g=id(x,()=>1),h=id(x,()=>2);return[g,g,h,h]}",
+            &keep_names,
+        );
+        assert_eq!(
+            out,
+            "function f(x){let g=(0,()=>1),h=(0,()=>2);return[g,g,h,h]}"
+        );
+
+        let out = minify_with_comments(
+            "function f(x,y){function id(a,b){return b}return use(/*#__NOINLINE__*/id(x,y),id(y,x))}",
+        );
+        assert!(out.contains("/*#__NOINLINE__*/"));
+    }
+
+    #[test]
+    fn void_body_iife_inlining() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("(() => { a(); b(); })();", &no_mangle);
+        assert_eq!(output, "a(),b();");
+
+        let output = minify_stable("(function(x) { a(x); b(x); })(1);", &no_mangle);
+        assert_eq!(output, "a(1),b(1);");
+
+        let output = minify_stable("(() => {})();", &no_mangle);
+        assert_eq!(output, "");
+
+        let output = minify_stable("var x = (() => {})();", &no_mangle);
+        assert_eq!(output, "var x=void 0;");
+
+        let output = minify_stable("var x = (() => { a(); })();", &no_mangle);
+        assert_eq!(output, "var x=void a();");
+
+        let output = minify_stable("var x = (() => { 1; })();", &no_mangle);
+        assert_eq!(output, "var x=void 0;");
+
+        let output = minify_stable("function f(){return (()=>{a();b();})();}", &no_mangle);
+        assert_eq!(output, "function f(){a(),b()}");
+
+        let output = minify_script_stable("(() => { 'use strict'; a(); })();", &no_mangle);
+        assert_eq!(output, "(()=>{\"use strict\";a()})();");
+
+        let output = minify_stable("(function() { a(this); })();", &no_mangle);
+        assert_eq!(output, "!function(){a(this)}();");
+
+        let output = minify_stable(
+            "(() => { return c--, c--, void c.toString(); })();",
+            &no_mangle,
+        );
+        assert_eq!(output, "c--,c--,c.toString();");
+
+        let output = minify_stable("/* @__PURE__ */ (function() { a(); })();", &no_mangle);
+        assert_eq!(output, "");
+    }
+}

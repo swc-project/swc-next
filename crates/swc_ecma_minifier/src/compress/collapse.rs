@@ -2446,3 +2446,138 @@ fn rebuild(ast: &mut Ast<'_>, buffers: &mut Buffers) -> SubRange<Stmt> {
     }
     ast.add_sub_range(buffers.statements.iter().flatten().copied())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::minify_stable;
+    use crate::{CompressOptions, MinifierOptions};
+
+    #[test]
+    fn collapse_detached_callees() {
+        let no_mangle = MinifierOptions {
+            mangle: None,
+            ..MinifierOptions::default()
+        };
+
+        let output = minify_stable("function f(x){const a=x.execute;return a()}", &no_mangle);
+        assert_eq!(output, "function f(x){return(0,x.execute)()}");
+
+        let output = minify_stable("function f(x){const a=x.execute;return a?.()}", &no_mangle);
+        assert_eq!(output, "function f(x){return(0,x.execute)?.()}");
+
+        let output = minify_stable("function f(x){const a=x.execute;return a`hi`}", &no_mangle);
+        assert_eq!(output, "function f(x){return(0,x.execute)`hi`}");
+
+        let output = minify_stable("function f(){const e=eval;return e(\"1\")}", &no_mangle);
+        assert_eq!(output, "function f(){return(0,eval)(\"1\")}");
+
+        let output = minify_stable("function f(x){const a=x?.execute;return a?.()}", &no_mangle);
+        assert_eq!(output, "function f(x){return(0,x?.execute)?.()}");
+
+        let output = minify_stable("function f(x){const a=x?.execute;return a()}", &no_mangle);
+        assert_eq!(output, "function f(x){return(0,x?.execute)()}");
+
+        let output = minify_stable("function f(fn){const a=fn;return a()}", &no_mangle);
+        assert_eq!(output, "function f(fn){return fn()}");
+
+        let output = minify_stable(
+            "function f(x){const a=x.execute;g();return a()}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x){let a=x.execute;return g(),a()}");
+    }
+
+    #[test]
+    fn collapse_factored_assignments() {
+        let no_mangle = MinifierOptions {
+            mangle: None,
+            ..MinifierOptions::default()
+        };
+        let keep_unused = MinifierOptions {
+            compress: Some(CompressOptions {
+                unused: false,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        let keep_fn_names = MinifierOptions {
+            compress: Some(CompressOptions {
+                keep_fn_names: true,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+
+        let output = minify_stable(
+            "function f(x,a,b){var y;if(x)y=a();else y=b();return y}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x,a,b){return x?a():b()}");
+
+        let output = minify_stable(
+            "function f(x,a,b){let y;if(x)y=a();else y=b();return y}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x,a,b){return x?a():b()}");
+
+        let output = minify_stable(
+            "function f(x,z,a,b,c){var y;if(x)y=a();else if(z)y=b();else y=c();return y}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x,z,a,b,c){return x?a():z?b():c()}");
+
+        let output = minify_stable(
+            "function f(x,a,b,c){var z=c(),y;if(x)y=a();else y=b();return y+z}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x,a,b,c){var z=c();return(x?a():b())+z}");
+
+        let output = minify_stable("function f(x,a){var y;if(x)y=a();return y}", &no_mangle);
+        assert_eq!(output, "function f(x,a){var y;return x&&(y=a()),y}");
+
+        let output = minify_stable(
+            "function f(x,a,b){var y;if(x)y=a();else y=b();use(y);return y}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "function f(x,a,b){var y;return y=x?a():b(),use(y),y}"
+        );
+
+        let output = minify_stable(
+            "function f(x,a,b){var y;if(x)y=a();else y=b();return()=>y}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x,a,b){var y;return y=x?a():b(),()=>y}");
+
+        let output = minify_stable(
+            "function f(x,a,b){var y;if(x)y+=a();else y+=b();return y}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x,a,b){var y;return y+=x?a():b()}");
+
+        let output = minify_stable(
+            "function f(x,o,p){var y;if(x)y=o.m;else y=p.m;return y()}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(x,o,p){return(x?o.m:p.m)()}");
+
+        let output = minify_stable("function f(o){var y;y=o.m;return y()}", &no_mangle);
+        assert_eq!(output, "function f(o){return(0,o.m)()}");
+
+        let output = minify_stable(
+            "function f(){var y;y=undeclared;return typeof y}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(){var y;return typeof(y=undeclared)}");
+
+        let output = minify_stable(
+            "function f(x,a,b){var y;if(x)y=a();else y=b();return y}",
+            &keep_unused,
+        );
+        assert_eq!(output, "function f(x,a,b){var y;return y=x?a():b()}");
+
+        let output = minify_stable("function f(){var y;y=()=>{};return y}", &keep_fn_names);
+        assert_eq!(output, "function f(){var y;return y=()=>{}}");
+    }
+}

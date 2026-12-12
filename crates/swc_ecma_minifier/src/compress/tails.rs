@@ -904,3 +904,102 @@ pub(super) fn is_unlabeled_break(ast: &Ast<'_>, statement: Stmt) -> bool {
         StmtData::BreakStatement(statement) if statement.label(ast).is_none()
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{minify_no_mangle, minify_stable, no_mangle};
+
+    #[test]
+    fn switch_case_sharing() {
+        let output = minify_no_mangle(
+            "function f(x){switch(x){case 1:return call();case 2:return call();case 3:return 0}}",
+        );
+        assert_eq!(
+            output,
+            "function f(x){switch(x){case 1:case 2:return call();case 3:return 0}}"
+        );
+
+        let output = minify_no_mangle(
+            "function f(x){switch(x){case 1:return call();case 2:return call();case 3:return call();case 4:return 0}}",
+        );
+        assert_eq!(
+            output,
+            "function f(x){switch(x){case 1:case 2:case 3:return call();case 4:return 0}}"
+        );
+
+        let output = minify_no_mangle("function f(x){switch(x){case 1:a();case 2:a();return 1}}");
+        assert_eq!(
+            output,
+            "function f(x){switch(x){case 1:a();case 2:return a(),1}}"
+        );
+
+        let output = minify_no_mangle(
+            "function f(x){switch(x){case 1:return call();case side():return call();case 3:return 0}}",
+        );
+        assert_eq!(
+            output,
+            "function f(x){switch(x){case 1:case side():return call();case 3:return 0}}"
+        );
+
+        let output = minify_no_mangle(
+            "function f(x){switch(x){case 1:var a=1;return a;case 2:var a=1;return a}}",
+        );
+        assert_eq!(
+            output,
+            "function f(x){switch(x){case 1:var a=1;return a;case 2:var a=1;return a}}"
+        );
+
+        let output =
+            minify_no_mangle("function f(x){switch(x){case 1:a();break;case 2:a();break}}");
+        assert_eq!(output, "function f(x){x!==1&&x!==2||a()}");
+
+        let output = minify_no_mangle(
+            "function f(x){L:for(;;)switch(x){case 1:a();break L;case 2:a();break}}",
+        );
+        assert_eq!(
+            output,
+            "function f(x){L:for(;;)switch(x){case 1:a();break L;case 2:a()}}"
+        );
+
+        let output = minify_no_mangle(
+            "function f(x){let a=[];switch(x){case 1:return a;case 2:return a;case 3:return 0}}",
+        );
+        assert_eq!(
+            output,
+            "function f(x){let a=[];switch(x){case 1:case 2:return a;case 3:return 0}}"
+        );
+
+        let output = minify_no_mangle(
+            "function f(x,__proto__){switch(x){case 1:return{__proto__};case 2:return{__proto__:__proto__}}}",
+        );
+        assert_eq!(
+            output,
+            "function f(x,__proto__){switch(x){case 1:return{__proto__};case 2:return{__proto__:__proto__}}}"
+        );
+    }
+
+    #[test]
+    fn tail_return_void() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(){return void side()}", &no_mangle);
+        assert_eq!(output, "function f(){side()}");
+
+        let output = minify_stable("async function* f(){return void side()}", &no_mangle);
+        assert_eq!(output, "async function*f(){return void side()}");
+    }
+
+    #[test]
+    fn return_void_tail_guards() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(a){if(a)return void g();h()}", &no_mangle);
+        assert_eq!(output, "function f(a){a?g():h()}");
+
+        let output = minify_stable("function f(a){if(a){x();return void g()}h()}", &no_mangle);
+        assert_eq!(output, "function f(a){a?(x(),g()):h()}");
+
+        let output = minify_stable("async function*f(a){if(a)return void g();h()}", &no_mangle);
+        assert_eq!(output, "async function*f(a){if(a)return void g();h()}");
+    }
+}

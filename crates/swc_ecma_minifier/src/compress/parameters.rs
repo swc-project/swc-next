@@ -783,3 +783,140 @@ fn binding(ast: &Ast<'_>, function: NodeId, index: usize) -> Option<(FormalParam
     };
     Some((params, binding.node_id()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{minify_stable, no_mangle};
+    use crate::{CompressOptions, MinifierOptions};
+
+    #[test]
+    fn unused_call_arguments() {
+        let opts = no_mangle();
+
+        let out = minify_stable(
+            "function f(x){function twice(a,b){return a+a}return twice(x,1)+twice(x,2)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(x){function twice(a,b){return a+a}return twice(x)+twice(x)}"
+        );
+
+        let out = minify_stable(
+            "function f(x){function twice(a,b){return a+a}return twice(x,eff())+twice(x,2)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(x){function twice(a,b){return a+a}return twice(x,eff())+twice(x)}"
+        );
+
+        let out = minify_stable(
+            "function f(x){function g(a,b=1){return a+a}return g(x,2)+g(x,3)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(x){function g(a,b=1){return a+a}return g(x,2)+g(x,3)}"
+        );
+
+        let out = minify_stable(
+            "function f(x){function g(a,{b}){return a+a}return g(x,1)+g(x,2)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(x){function g(a,{b}){return a+a}return g(x,1)+g(x,2)}"
+        );
+
+        let out = minify_stable(
+            "function f(x){function g(a,b){return a+arguments.length}return g(x,1)+g(x,2)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(x){function g(a,b){return a+arguments.length}return g(x,1)+g(x,2)}"
+        );
+
+        let out = minify_stable(
+            "function f(arr){function twice(a,b){return a+a}return twice(...arr,1)+twice(arr,...arr)}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(arr){function twice(a,b){return a+a}return twice(...arr,1)+twice(arr,...arr)}"
+        );
+
+        let out = minify_stable(
+            "function f(){function g(){return something()}function h(){return 1}return(0,g)(h)}",
+            &opts,
+        );
+        assert_eq!(out, "function f(){return something()}");
+    }
+
+    #[test]
+    fn iife_middle_parameters() {
+        let no_arrows = MinifierOptions {
+            compress: Some(CompressOptions {
+                arrows: false,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        let opts = no_mangle();
+
+        let out = minify_stable(
+            "function f(){return function(a,b,c){return bind(a,c)}(first(),0,third())}",
+            &no_arrows,
+        );
+        assert_eq!(
+            out,
+            "function f(){return function(a,c){return bind(a,c)}(first(),third())}"
+        );
+
+        let out = minify_stable(
+            "function f(){return function(a,b,c){return bind(a,c)}(first(),0,third())}",
+            &opts,
+        );
+        assert_eq!(
+            out,
+            "function f(){return((a,c)=>bind(a,c))(first(),third())}"
+        );
+
+        let out = minify_stable(
+            "function f(){return function(a,b,c){return bind(a,c)}(first(),eff(),third())}",
+            &no_arrows,
+        );
+        assert_eq!(
+            out,
+            "function f(){return function(a,b,c){return bind(a,c)}(first(),eff(),third())}"
+        );
+
+        let out = minify_stable(
+            "function f(){return function(a,b,c){return bind(a,c,arguments.length)}(first(),0,third())}",
+            &no_arrows,
+        );
+        assert_eq!(
+            out,
+            "function f(){return function(a,b,c){return bind(a,c,arguments.length)}(first(),0,third())}"
+        );
+
+        let out = minify_stable(
+            "function f(list){return function(a,b,c){return bind(a,c)}(...list)}",
+            &no_arrows,
+        );
+        assert_eq!(
+            out,
+            "function f(list){return function(a,b,c){return bind(a,c)}(...list)}"
+        );
+
+        let out = minify_stable(
+            "function f(){return function(a,b=1,c){return bind(a,c)}(first(),0,third())}",
+            &no_arrows,
+        );
+        assert_eq!(
+            out,
+            "function f(){return function(a,b=1,c){return bind(a,c)}(first(),0,third())}"
+        );
+    }
+}

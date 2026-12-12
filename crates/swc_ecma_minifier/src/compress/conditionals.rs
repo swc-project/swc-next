@@ -1400,3 +1400,271 @@ fn is_empty(ast: &Ast<'_>, statement: Stmt) -> bool {
         _ => false,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{minify_no_mangle, minify_stable, minify_with_compress, no_mangle};
+    use crate::CompressOptions;
+
+    #[test]
+    fn conditional_guards() {
+        let output = minify_no_mangle(
+            "function choose(state,gesture){if(state)return\"waiting\";if(!gesture.swipeLength)return\"waiting\";return\"ready\"}",
+        );
+        assert_eq!(
+            output,
+            "function choose(state,gesture){return state||!gesture.swipeLength?\"waiting\":\"ready\"}"
+        );
+
+        let output = minify_no_mangle(
+            "function f(a,b){if(a)return\"waiting\";if(b)return\"waiting\";work()}",
+        );
+        assert_eq!(output, "function f(a,b){if(a||b)return\"waiting\";work()}");
+
+        let output =
+            minify_no_mangle("function f(a,b){return a?\"waiting\":b?\"waiting\":\"ready\"}");
+        assert_eq!(output, "function f(a,b){return a||b?\"waiting\":\"ready\"}");
+
+        let output =
+            minify_no_mangle("function f(a,b){return a?\"waiting\":b?\"ready\":\"waiting\"}");
+        assert_eq!(
+            output,
+            "function f(a,b){return a||!b?\"waiting\":\"ready\"}"
+        );
+
+        let output =
+            minify_no_mangle("function f(a,b){return a?b?\"ready\":\"waiting\":\"waiting\"}");
+        assert_eq!(output, "function f(a,b){return a&&b?\"ready\":\"waiting\"}");
+
+        let output =
+            minify_no_mangle("function f(a,b){return a?b?\"waiting\":\"ready\":\"waiting\"}");
+        assert_eq!(
+            output,
+            "function f(a,b){return a&&!b?\"ready\":\"waiting\"}"
+        );
+
+        let output = minify_no_mangle("function f(a,b){return a?0:b?-0:1}");
+        assert_eq!(output, "function f(a,b){return a?0:b?-0:1}");
+
+        let output = minify_no_mangle("function f(a,b){return a?1n:b?2n:3n}");
+        assert_eq!(output, "function f(a,b){return a?1n:b?2n:3n}");
+
+        let output = minify_no_mangle("function f(a,x,y){return a?0:x+y?1:0}");
+        assert_eq!(output, "function f(a,x,y){return a?0:x+y?1:0}");
+
+        let output =
+            minify_no_mangle("function f(a,b){return a()?\"waiting\":b()?\"ready\":\"waiting\"}");
+        assert_eq!(
+            output,
+            "function f(a,b){return a()||!b()?\"waiting\":\"ready\"}"
+        );
+    }
+
+    #[test]
+    fn conditional_property_assignments() {
+        let output = minify_no_mangle(
+            "function f(x,obj){x===1?obj.result=1:x===2?obj.result=2:obj.result=0}",
+        );
+        assert_eq!(output, "function f(x,obj){obj.result=x===1?1:x===2?2:0}");
+
+        let output = minify_no_mangle("function f(x){x===1?this.result=1:this.result=0}");
+        assert_eq!(output, "function f(x){this.result=x===1?1:0}");
+
+        let output = minify_no_mangle(
+            "class B extends A{constructor(x){super()?this.result=1:this.result=0}}",
+        );
+        assert_eq!(
+            output,
+            "class B extends A{constructor(x){super()?this.result=1:this.result=0}}"
+        );
+
+        let output = minify_no_mangle("function f(x,obj){x?obj[\"a-b\"]=1:obj[\"a-b\"]=2}");
+        assert_eq!(output, "function f(x,obj){obj[\"a-b\"]=x?1:2}");
+
+        let output = minify_no_mangle("function f(x,obj){x?obj[0]=1:obj[0]=2}");
+        assert_eq!(output, "function f(x,obj){obj[0]=x?1:2}");
+
+        let output =
+            minify_no_mangle("function f(x){const obj={};x?obj.result=1:obj.result=2;return obj}");
+        assert_eq!(
+            output,
+            "function f(x){let obj={};return obj.result=x?1:2,obj}"
+        );
+
+        let output = minify_no_mangle("function f(x,obj){x?obj.result+=1:obj.result+=2}");
+        assert_eq!(output, "function f(x,obj){x?obj.result+=1:obj.result+=2}");
+
+        let output = minify_no_mangle("function f(x,obj){(obj=other)?obj.result=1:obj.result=2}");
+        assert_eq!(
+            output,
+            "function f(x,obj){(obj=other)?obj.result=1:obj.result=2}"
+        );
+
+        let output = minify_no_mangle("function f(x,obj,k){x?obj[k()]=1:obj[k()]=2}");
+        assert_eq!(output, "function f(x,obj,k){x?obj[k()]=1:obj[k()]=2}");
+
+        let output = minify_no_mangle("function f(x){x?g.result=1:g.result=2}");
+        assert_eq!(output, "function f(x){x?g.result=1:g.result=2}");
+
+        let no_collapse = CompressOptions {
+            collapse_vars: false,
+            ..CompressOptions::default()
+        };
+        let output = minify_with_compress(
+            "function f(x,obj){x?obj.result=1:obj.result=2}",
+            no_collapse,
+        );
+        assert_eq!(output, "function f(x,obj){obj.result=x?1:2}");
+    }
+
+    #[test]
+    fn conditional_trailing_effects() {
+        let output = minify_no_mangle("function f(x){if(x){a();done()}else{b();done()}}");
+        assert_eq!(output, "function f(x){x?a():b(),done()}");
+
+        let output = minify_no_mangle("function f(x){return x?(a(),done()):(b(),done())}");
+        assert_eq!(output, "function f(x){return x?a():b(),done()}");
+
+        let output = minify_no_mangle("function f(x){if(x){a();c();done()}else{b();c();done()}}");
+        assert_eq!(output, "function f(x){x?a():b(),c(),done()}");
+
+        let output = minify_no_mangle("function f(x){if(x){a();done()}else{done()}}");
+        assert_eq!(output, "function f(x){x&&a(),done()}");
+
+        let output = minify_no_mangle("function f(x){if(x){done()}else{b();done()}}");
+        assert_eq!(output, "function f(x){x||b(),done()}");
+
+        let output = minify_no_mangle("function f(x){return x?(a(),()=>1):(b(),()=>1)}");
+        assert_eq!(output, "function f(x){return x?(a(),()=>1):(b(),()=>1)}");
+
+        let output = minify_no_mangle("function f(x){return x?(a(),class{}):(b(),class{})}");
+        assert_eq!(
+            output,
+            "function f(x){return x?(a(),class{}):(b(),class{})}"
+        );
+
+        let output = minify_no_mangle("function f(x){let t=[];if(x){a();g(t)}else{b();g(t)}}");
+        assert_eq!(output, "function f(x){x?a():b(),g([])}");
+
+        let output = minify_no_mangle("function f(x,y){let t=[y];if(x){a();g(t)}else{b();g(t)}}");
+        assert_eq!(output, "function f(x,y){let t=[y];x?a():b(),g(t)}");
+    }
+
+    #[test]
+    fn throw_conditionals() {
+        let no_mangle = no_mangle();
+
+        let input = "function f(a){if(a)throw Error('a');else throw Error('b')}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(a){throw a?Error(\"a\"):Error(\"b\")}");
+
+        let output = minify_stable("function f(a){if(a)throw x;throw y}", &no_mangle);
+        assert_eq!(output, "function f(a){throw a?x:y}");
+    }
+
+    #[test]
+    fn computed_member_ternary() {
+        let no_mangle = no_mangle();
+
+        let input = "function f(c,i,j){const x=get();return c?x[i]:x[j]}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(c,i,j){return get()[c?i:j]}");
+
+        let output = minify_stable("function f(c,i,j){return c?this[i]:this[j]}", &no_mangle);
+        assert_eq!(output, "function f(c,i,j){return this[c?i:j]}");
+
+        let input = "function f(c,i,j){const x=get();return (c?x[i]:x[j])()}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "function f(c,i,j){let x=get();return(c?x[i]:x[j])()}"
+        );
+
+        let input = "function f(c,i,j){const x=get();return delete (c?x[i]:x[j])}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "function f(c,i,j){let x=get();return delete(c?x[i]:x[j])}"
+        );
+    }
+
+    #[test]
+    fn conditional_wrapper_factoring() {
+        let no_mangle = no_mangle();
+
+        let output = minify_stable("function f(c,a,b){return c?a.length:b.length}", &no_mangle);
+        assert_eq!(output, "function f(c,a,b){return(c?a:b).length}");
+
+        let output = minify_stable("function f(c,a,b){return c?a.x:b.x}", &no_mangle);
+        assert_eq!(output, "function f(c,a,b){return c?a.x:b.x}");
+
+        let output = minify_stable("function f(c,a,b){return c?a[0]:b[0]}", &no_mangle);
+        assert_eq!(output, "function f(c,a,b){return(c?a:b)[0]}");
+
+        let output = minify_stable("function f(c,a,b){return(c?a.fn:b.fn)()}", &no_mangle);
+        assert_eq!(output, "function f(c,a,b){return(c?a.fn:b.fn)()}");
+
+        let output = minify_stable(
+            "function f(c,a,b){return delete(c?a.foo:b.foo)}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c,a,b){return delete(c?a.foo:b.foo)}");
+
+        let output = minify_stable(
+            "class B extends A{m(c,b){return c?super.foo:b.foo}}",
+            &no_mangle,
+        );
+        assert_eq!(
+            output,
+            "class B extends A{m(c,b){return c?super.foo:b.foo}}"
+        );
+
+        let output = minify_stable(
+            "function f(c,a,b){function g(x){return x}return c?g(a):g(b)}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c,a,b){return c?a:b}");
+
+        let output = minify_stable("function f(c,g,a,b){return c?g(a):g(b)}", &no_mangle);
+        assert_eq!(output, "function f(c,g,a,b){return g(c?a:b)}");
+
+        let output = minify_stable("function f(c,g,x,a,b){return c?g(x,a):g(x,b)}", &no_mangle);
+        assert_eq!(output, "function f(c,g,x,a,b){return g(x,c?a:b)}");
+
+        let output = minify_stable(
+            "function f(c,g,a,b){return c?g(h(),a):g(h(),b)}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c,g,a,b){return c?g(h(),a):g(h(),b)}");
+
+        let output = minify_stable(
+            "function f(c,g,a,b){return c?g(a,h()):g(b,h())}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c,g,a,b){return g(c?a:b,h())}");
+
+        let output = minify_stable("function f(c,a,b){return c?u(a):u(b)}", &no_mangle);
+        assert_eq!(output, "function f(c,a,b){return c?u(a):u(b)}");
+
+        let output = minify_stable(
+            "function f(c,a,b,x,y){return c?a.run(x,y):b.run(x,y)}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c,a,b,x,y){return(c?a:b).run(x,y)}");
+
+        let output = minify_stable(
+            "function f(c,F,a,b){return c?new F(a):new F(b)}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(c,F,a,b){return new F(c?a:b)}");
+
+        let output = minify_stable("function f(r,e){r===1?e+='a':e+='b';return e}", &no_mangle);
+        assert_eq!(output, "function f(r,e){return e+=r===1?\"a\":\"b\"}");
+
+        let output = minify_stable(
+            "function f(r,e){r!=null?e+='a':e+='b';return e}",
+            &no_mangle,
+        );
+        assert_eq!(output, "function f(r,e){return e+=r!=null?\"a\":\"b\"}");
+    }
+}
