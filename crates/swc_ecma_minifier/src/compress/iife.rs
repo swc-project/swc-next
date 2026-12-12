@@ -1,8 +1,9 @@
-//! Inlines calls to functions that only return a value (`inline`).
+//! Inlines single-return functions, void-body IIFEs, and trivial wrapper
+//! functions (`inline`).
 //!
-//! Replaces a direct call to a function expression (or a single-use function
-//! moved by `reduce_funcs`) with its returned expression when each parameter
-//! can be safely substituted.
+//! Replaces a direct call to an eligible function expression, single-use
+//! function moved by `reduce_funcs`, or trivial multi-call wrapper with its
+//! body expression when each parameter can be safely substituted.
 //!
 //! ```js
 //! // Before

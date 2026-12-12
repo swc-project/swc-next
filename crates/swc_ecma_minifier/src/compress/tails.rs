@@ -1,7 +1,8 @@
-//! Simplifies tail jumps at the end of functions and loops (`if_return`).
+//! Simplifies tail jumps and trailing `switch` cases (`if_return`).
 //!
-//! Removes redundant trailing `return;` / `continue;` statements and folds
-//! early returns or continues into shorter `if` or `return` expressions.
+//! Removes redundant trailing `return;`, `continue;`, and last-case `break;`
+//! statements, folds early returns or continues into shorter `if` or `return`
+//! expressions, and merges adjacent identical `switch` cases.
 //!
 //! ```js
 //! // Before

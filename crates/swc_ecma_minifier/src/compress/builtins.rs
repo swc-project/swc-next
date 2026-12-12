@@ -1,12 +1,13 @@
 //! Simplifies calls and `new` expressions on standard global constructors
-//! (`pristine_globals`).
+//! (`pristine_globals`) and folds constant builtin calls (`evaluate`).
 //!
 //! Drops redundant `new` on `Object`, `Array`, `Function`, `Error` subclasses,
-//! and `RegExp` (with string arguments); replaces empty or safe `Array(...)`
-//! calls with array literals and empty `Object()` calls with `{}`; shortens
-//! `Boolean(...)`, `Number(...)`, and `String(...)` conversions when safe;
-//! omits zero-length arguments on standard typed array constructors; and
-//! unwraps `Object(expr)(...)` indirect calls.
+//! and `RegExp`; replaces empty or safe `Array(...)` calls with array literals
+//! and empty `Object()` calls with `{}`; shortens `Boolean(...)`, `Number(...)`,
+//! and `String(...)` conversions; omits zero-length arguments on typed array
+//! constructors; unwraps `Object(expr)(...)` indirect calls; and folds constant
+//! `RegExp` calls, global numeric functions (`isNaN`, `isFinite`, `parseInt`,
+//! `parseFloat`), and ES2015+ `Number.*` static methods.
 //!
 //! ```js
 //! // Before
