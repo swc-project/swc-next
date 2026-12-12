@@ -140,10 +140,13 @@ impl Compressor {
             *statements.last_mut().unwrap() = replacement;
             changed = true;
         }
+        let allow_return_void = jump == Jump::Return && !self.async_generator();
         let mut index = statements.len();
         while index > 0 {
             index -= 1;
-            let Some((test, mut body)) = jump_guard(ast, statements[index], jump) else {
+            let Some((test, mut body)) =
+                jump_guard(ast, statements[index], jump, allow_return_void)
+            else {
                 continue;
             };
             let tail = &statements[index + 1..];
@@ -157,7 +160,8 @@ impl Compressor {
                 // rebuilt once for all of them.
                 let mut tests = vec![test];
                 while index > 0
-                    && let Some((test, body)) = jump_guard(ast, statements[index - 1], jump)
+                    && let Some((test, body)) =
+                        jump_guard(ast, statements[index - 1], jump, allow_return_void)
                     && body.is_empty()
                 {
                     tests.push(test);
@@ -208,15 +212,11 @@ impl Compressor {
         let span = statement.span(ast);
         match ast.stmt_data(statement) {
             _ if jump.is(ast, statement) => Some(ast.stmt_empty_statement(span)),
-            StmtData::ReturnStatement(ret)
+            StmtData::ReturnStatement(_)
                 if jump == Jump::Return
                     && !self.async_generator()
-                    && let Some(arg) = ret.argument(ast)
-                    && let ExprData::UnaryExpression(unary) =
-                        ast.expr_data(skip_parentheses(ast, arg))
-                    && unary.operator(ast) == UnaryOperator::Void =>
+                    && let Some(expr) = return_void_expr(ast, statement) =>
             {
-                let expr = unary.argument(ast);
                 let stmt = ast.stmt_expression_statement(span, expr);
                 Some(if self.options.side_effects || self.options.negate_iife {
                     self.drop_statement_values(ast, stmt).unwrap_or(stmt)
@@ -439,9 +439,49 @@ fn return_chain(ast: &Ast<'_>, statements: &[Stmt]) -> Option<(usize, usize)> {
     (returns >= 2).then_some((effects, end - returns))
 }
 
-/// The test of `if (test) jump;`, or of `if (test) { a(); jump; }` with the
-/// statements before the jump.
-fn jump_guard(ast: &Ast<'_>, statement: Stmt, jump: Jump) -> Option<(Expr, Vec<Stmt>)> {
+/// Extracts `expr` from `return void expr;`, or `a, expr` from
+/// `return a, void expr;` (including nested parenthesized sequences).
+fn return_void_expr(ast: &mut Ast<'_>, statement: Stmt) -> Option<Expr> {
+    let StmtData::ReturnStatement(ret) = ast.stmt_data(statement) else {
+        return None;
+    };
+    strip_trailing_void(ast, ret.argument(ast)?)
+}
+
+fn strip_trailing_void(ast: &mut Ast<'_>, expr: Expr) -> Option<Expr> {
+    let inner = skip_parentheses(ast, expr);
+    if let ExprData::UnaryExpression(unary) = ast.expr_data(inner)
+        && unary.operator(ast) == UnaryOperator::Void
+    {
+        return Some(unary.argument(ast));
+    }
+    if let ExprData::SequenceExpression(seq) = ast.expr_data(inner) {
+        let exprs = seq.expressions(ast);
+        let last = ast.get_node_in_sub_range(exprs.iter().next_back()?);
+        let stripped_last = strip_trailing_void(ast, last)?;
+        let mut items = Vec::with_capacity(exprs.len());
+        let last_idx = exprs.len() - 1;
+        for (i, id) in exprs.iter().enumerate() {
+            let item = if i == last_idx {
+                stripped_last
+            } else {
+                ast.get_node_in_sub_range(id)
+            };
+            statements::push_expressions(ast, item, &mut items);
+        }
+        return Some(statements::sequence(ast, &items));
+    }
+    None
+}
+
+/// The test of `if (test) jump;`, `if (test) return void expr;`, or
+/// `if (test) { a(); jump; }` with the statements before the jump.
+fn jump_guard(
+    ast: &mut Ast<'_>,
+    statement: Stmt,
+    jump: Jump,
+    allow_return_void: bool,
+) -> Option<(Expr, Vec<Stmt>)> {
     let StmtData::IfStatement(branch) = ast.stmt_data(statement) else {
         return None;
     };
@@ -452,20 +492,33 @@ fn jump_guard(ast: &Ast<'_>, statement: Stmt, jump: Jump) -> Option<(Expr, Vec<S
     if jump.is(ast, consequent) {
         return Some((branch.test(ast), Vec::new()));
     }
+    if allow_return_void && let Some(expr) = return_void_expr(ast, consequent) {
+        let stmt = ast.stmt_expression_statement(consequent.span(ast), expr);
+        return Some((branch.test(ast), vec![stmt]));
+    }
     let StmtData::BlockStatement(block) = ast.stmt_data(consequent) else {
         return None;
     };
     let list = block.body(ast);
+    let last = ast.get_node_in_sub_range(list.iter().next_back()?);
     // Most blocks do not end with the jump.
-    if !jump.is(ast, ast.get_node_in_sub_range(list.iter().next_back()?)) {
-        return None;
+    if jump.is(ast, last) {
+        let mut body: Vec<_> = list
+            .iter()
+            .map(|id| ast.get_node_in_sub_range(id))
+            .collect();
+        body.pop();
+        return Some((branch.test(ast), body));
     }
-    let mut body: Vec<_> = list
-        .iter()
-        .map(|id| ast.get_node_in_sub_range(id))
-        .collect();
-    body.pop();
-    Some((branch.test(ast), body))
+    if allow_return_void && let Some(expr) = return_void_expr(ast, last) {
+        let mut body: Vec<_> = list
+            .iter()
+            .map(|id| ast.get_node_in_sub_range(id))
+            .collect();
+        *body.last_mut().unwrap() = ast.stmt_expression_statement(last.span(ast), expr);
+        return Some((branch.test(ast), body));
+    }
+    None
 }
 
 /// Removes trailing empty `default:` clauses, trailing empty pure `case expr:`

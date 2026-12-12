@@ -157,6 +157,11 @@ impl MovedFunctions {
         self.may_move.contains(symbol)
     }
 
+    /// Symbols that may still move if their live use count drops to one.
+    pub(super) fn pending_symbols(&self) -> impl Iterator<Item = SymbolId> + '_ {
+        self.pending.iter().map(|&(symbol, _)| symbol)
+    }
+
     /// Adds the functions whose bindings have one use left outside removed
     /// code as candidates. Uses are only ever removed, so such a binding
     /// keeps that use or loses it.
