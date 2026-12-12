@@ -974,10 +974,7 @@ pub(super) fn removable_kind(
     if !removable {
         return None;
     }
-    if declarations
-        .loop_heads
-        .contains(declarator.holder.node_id())
-    {
+    if declarator.in_loop_head {
         Some(RemovableKind::LoopHead)
     } else {
         Some(RemovableKind::TrackableVar {

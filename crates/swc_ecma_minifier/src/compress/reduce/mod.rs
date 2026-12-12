@@ -53,6 +53,7 @@ pub(super) use self::{
     wrappers::WrapperBody,
 };
 use super::{
+    ScopeInfo,
     inline::{LiveUses, MoveDecisionState, MovedFunctions},
     order::{Extent, TreeOrder},
     parameters,
@@ -262,6 +263,8 @@ pub(super) struct Context<'s, 'a> {
     pub(super) order: &'s TreeOrder,
     /// Symbols with a use that does not only read them, such as a write.
     pub(super) not_read_only: &'s IdSet<SymbolId>,
+    /// Precomputed per-scope metadata for O(1) boundary and function queries.
+    pub(super) scopes: &'s ScopeInfo,
 }
 
 impl Reduction {

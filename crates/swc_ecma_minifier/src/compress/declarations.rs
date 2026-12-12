@@ -14,9 +14,9 @@
 use swc_next_ecma_ast::{
     Ast, BindingIdentifier, NodeId, SymbolId, VariableDeclaration, VariableKind,
 };
-use swc_next_ecma_semantic::{Declaration, Semantic, SymbolFlags, scope::ScopeKind};
+use swc_next_ecma_semantic::{Declaration, Semantic, SymbolFlags};
 
-use super::dead_code::collect_bindings;
+use super::{ScopeInfo, dead_code::collect_bindings};
 use crate::id_set::IdSet;
 
 /// Records a `const` symbol as kept when its flags, dynamic visibility, or
@@ -30,31 +30,37 @@ use crate::id_set::IdSet;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn classify_const(
     semantic: &Semantic<'_>,
+    scopes: &ScopeInfo,
     symbol: SymbolId,
     flags: SymbolFlags,
     is_dynamic: bool,
+    is_module: bool,
     first_decl: Option<Declaration>,
     has_multiple_decls: bool,
+    has_uses: bool,
     kept: &mut IdSet<NodeId>,
     check_refs: &mut IdSet<SymbolId>,
-) {
+) -> bool {
     let keep = flags.contains(SymbolFlags::EXPORTED)
         || is_dynamic
-        || if has_multiple_decls {
-            semantic
-                .declarations(symbol)
-                .any(|declaration| semantic.scope(declaration.scope).kind == ScopeKind::Global)
-        } else {
-            first_decl.is_some_and(|declaration| {
-                semantic.scope(declaration.scope).kind == ScopeKind::Global
-            })
-        };
+        || (!is_module
+            && if has_multiple_decls {
+                semantic
+                    .declarations(symbol)
+                    .any(|declaration| scopes.is_global(declaration.scope))
+            } else {
+                first_decl.is_some_and(|declaration| scopes.is_global(declaration.scope))
+            });
     if keep {
         for declaration in semantic.declarations(symbol) {
             kept.insert(declaration.node);
         }
-    } else if !semantic.uses(symbol).is_empty() {
+        false
+    } else if has_uses {
         check_refs.insert(symbol);
+        true
+    } else {
+        false
     }
 }
 

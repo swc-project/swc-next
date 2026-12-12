@@ -16,6 +16,7 @@
 use std::cell::RefCell;
 
 use rustc_hash::FxHashMap;
+use swc_next_allocator::Idx;
 use swc_next_ecma_ast::{
     Argument, ArgumentData, ArrowFunctionExpression, AssignmentOperator, AssignmentTargetData, Ast,
     AstUtf8, AstWtf8, AwaitExpression, BinaryOperator, BindingPatternData, Class, DeclData, Expr,
@@ -25,9 +26,7 @@ use swc_next_ecma_ast::{
     UnaryOperator, VariableDeclaration, VariableDeclarator, VariableKind, Visit, VisitWith,
     YieldExpression,
 };
-use swc_next_ecma_semantic::{
-    Declaration, NameResolution, Reference, Semantic, SymbolFlags, scope::ScopeKind,
-};
+use swc_next_ecma_semantic::{Declaration, NameResolution, Reference, Semantic, SymbolFlags};
 
 use super::{
     Compressor, ParameterStarts, ScopeInfo,
@@ -37,7 +36,7 @@ use super::{
         REFERENCE_POSITION, TRUTHY, TYPEOF_MEMBER, UNUSED,
     },
     effects::may_have_side_effects,
-    is_global_var, is_initialized,
+    is_initialized,
     order::TreeOrder,
     statements,
     value::{Value, skip_parentheses},
@@ -248,9 +247,13 @@ impl Collapse {
         reads: FxHashMap<NodeId, NodeId>,
         pairs: FxHashMap<NodeId, (NodeId, NodeId)>,
         single_writes: SingleWrites,
+        node_count: usize,
     ) {
-        for &binding in reads.keys().chain(pairs.keys()) {
-            self.bindings.insert(binding);
+        if !reads.is_empty() || !pairs.is_empty() {
+            self.bindings.grow_to(node_count);
+            for &binding in reads.keys().chain(pairs.keys()) {
+                self.bindings.insert(binding);
+            }
         }
         self.reads = reads;
         self.pairs = pairs;
@@ -276,34 +279,43 @@ impl Collapse {
     }
 }
 
-/// Classification of a symbol that cannot be read before it is initialized.
-#[derive(Clone, Copy)]
-enum InitializedKind {
-    /// Always initialized, not a `var` (e.g. function declaration or expression name).
-    Plain,
-    /// Parameter or catch binding, initialized from `start` in `scope`.
-    Parameter { start: u32, scope: ScopeId },
-    /// Function-scoped `var` binding (not a parameter or catch binding), with
-    /// its enclosing function or class static block (`None` at module top level).
-    Var { declared_fn: Option<ScopeId> },
-}
+const RULE_NONE: u32 = 0;
+const RULE_ALWAYS_STABLE: u32 = 1;
+const RULE_TAG_MASK: u32 = 0b11 << 30;
+const RULE_PAYLOAD_MASK: u32 = !RULE_TAG_MASK;
+const RULE_TAG_VAR: u32 = 0b01 << 30;
+const RULE_TAG_BLOCK_SCOPED: u32 = 0b10 << 30;
+const RULE_NO_FN: u32 = RULE_PAYLOAD_MASK;
 
 #[derive(Clone, Copy)]
-struct InitializedSymbol {
-    symbol: SymbolId,
-    kind: InitializedKind,
+struct BlockScopedRule {
+    end: u32,
+    boundary: Option<ScopeId>,
+    #[cfg(debug_assertions)]
+    decl_scope: ScopeId,
 }
 
 /// Collects `Collapse` within the symbol and reference scans of the analysis.
 #[derive(Default)]
 pub(super) struct Builder {
-    /// Symbols that a reference writes.
-    written: IdSet<SymbolId>,
-    /// Used symbols that cannot be read before they are initialized, whose
-    /// reads become `stable` or `captured` if nothing writes the symbol.
-    initialized_symbols: Vec<InitializedSymbol>,
+    /// Per-symbol stability rule indexed by `SymbolId`:
+    /// - `RULE_NONE` (`0`): not eligible or written
+    /// - `RULE_ALWAYS_STABLE` (`1`): always stable (`Plain` or `Parameter` with `start == 0`)
+    /// - `2..=RULE_PAYLOAD_MASK`: `Parameter` / `catch` binding initialized from `rule - 1`
+    /// - `RULE_TAG_VAR | fn_id`: function-scoped `var` with enclosing function `fn_id`
+    /// - `RULE_TAG_BLOCK_SCOPED | idx`: local lexical binding in `block_scoped[idx]`
+    rules: Vec<u32>,
+    /// Whether `rules` has at least one initialized-symbol entry.
+    has_init_rules: bool,
+    /// Parameter symbols with their declaration scopes, cleared in `finish`
+    /// when their enclosing function uses `arguments`.
+    param_scopes: Vec<(SymbolId, ScopeId)>,
+    /// Local lexical bindings eligible for `stable_bases` if never written.
+    block_scoped: Vec<BlockScopedRule>,
     /// Symbols whose writes `collapse_vars` can move.
     assignable: IdSet<SymbolId>,
+    /// Whether `Collapse::assignable` has been pre-grown to `node_count`.
+    assignable_grown: bool,
     /// Whether reads of [`stable_global_index`] globals can be stable.
     pristine_globals: bool,
     /// Reads of [`stable_global_index`] globals, with the index of the name.
@@ -313,8 +325,10 @@ pub(super) struct Builder {
 }
 
 impl Builder {
-    pub(super) fn new(pristine_globals: bool) -> Self {
+    pub(super) fn new(pristine_globals: bool, symbol_count: usize) -> Self {
         Self {
+            rules: vec![RULE_NONE; symbol_count],
+            assignable: IdSet::with_capacity(symbol_count),
             pristine_globals,
             ..Self::default()
         }
@@ -333,9 +347,9 @@ impl Builder {
         name: AstWtf8,
         flags: SymbolFlags,
         declaration: Declaration,
+        is_global: bool,
     ) {
-        let scope = semantic.scope(declaration.scope);
-        if is_global_var(scope.kind, declaration.flags) {
+        if is_global && declaration.flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR) {
             return;
         }
         // A write to a function expression's name is ignored outside strict
@@ -363,96 +377,146 @@ impl Builder {
         // stable. A call can resume a generator, which then runs the
         // declarators of its `var` names; they are not write references.
         if !is_initialized(flags)
-            || scope.kind == ScopeKind::Global && declaration.flags.contains(SymbolFlags::FUNCTION)
+            || is_global && declaration.flags.contains(SymbolFlags::FUNCTION)
             || flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR)
                 && scopes.in_generator(declaration.scope)
         {
             return;
         }
-        let kind = if declaration
+        let rule = if declaration
             .flags
             .intersects(SymbolFlags::PARAMETER | SymbolFlags::CATCH_VAR)
         {
             let Some(start) = starts.get(ast, semantic, flags, declaration.scope) else {
                 return;
             };
-            InitializedKind::Parameter {
-                start,
-                scope: declaration.scope,
+            if declaration.flags.contains(SymbolFlags::PARAMETER) {
+                self.param_scopes.push((symbol, declaration.scope));
+            }
+            if start == 0 {
+                RULE_ALWAYS_STABLE
+            } else {
+                debug_assert!(start < RULE_PAYLOAD_MASK);
+                start + 1
             }
         } else if flags.contains(SymbolFlags::FUNCTION_SCOPED_VAR) {
-            InitializedKind::Var {
-                declared_fn: scopes.enclosing_function(declaration.scope),
-            }
+            let fn_id = scopes
+                .enclosing_function(declaration.scope)
+                .map_or(RULE_NO_FN, |id| {
+                    let index = id.index() as u32;
+                    debug_assert!(index < RULE_NO_FN);
+                    index
+                });
+            RULE_TAG_VAR | fn_id
         } else {
-            InitializedKind::Plain
+            RULE_ALWAYS_STABLE
         };
-        self.initialized_symbols
-            .push(InitializedSymbol { symbol, kind });
+        self.rules[symbol.index()] = rule;
+        self.has_init_rules = true;
     }
 
-    /// Records a reference.
+    /// Records a local lexical binding whose post-declaration reads in the
+    /// same function/class boundary become `stable_bases` if never written.
     #[inline]
-    pub(super) fn reference(
+    pub(super) fn record_block_scoped(
+        &mut self,
+        symbol: SymbolId,
+        end: u32,
+        boundary: Option<ScopeId>,
+        #[cfg(debug_assertions)] decl_scope: ScopeId,
+    ) {
+        let index = self.block_scoped.len() as u32;
+        debug_assert!(index <= RULE_PAYLOAD_MASK);
+        debug_assert_eq!(self.rules[symbol.index()], RULE_NONE);
+        self.block_scoped.push(BlockScopedRule {
+            end,
+            boundary,
+            #[cfg(debug_assertions)]
+            decl_scope,
+        });
+        self.rules[symbol.index()] = RULE_TAG_BLOCK_SCOPED | index;
+    }
+
+    /// Records a read shadowed by a `with` or direct `eval` scope.
+    #[inline]
+    pub(super) fn record_dynamic(&self, node: NodeId, collapse: &mut Collapse) {
+        collapse.dynamic.insert(node);
+    }
+
+    /// Records an unresolved reference against `stable_global_index`.
+    #[inline]
+    pub(super) fn record_unresolved(
         &mut self,
         ast: &Ast<'_>,
         dynamic: &DynamicScopes,
-        collapse: &mut Collapse,
         reference: Reference,
-        name: Option<&str>,
+        name: &str,
     ) {
-        if !dynamic.is_empty() && reference.flags.is_read() && dynamic.shadows(reference.scope) {
-            collapse.dynamic.insert(reference.node);
-        }
-        match reference.resolution() {
-            NameResolution::Unresolved => {
-                if self.pristine_globals
-                    && let Some(index) = stable_global_index(
-                        name.unwrap_or_else(|| ast.get_utf8(reference.name))
-                            .as_bytes(),
-                    )
-                {
-                    if reference.flags.is_write() {
-                        self.written_globals |= 1 << index;
-                    } else if (dynamic.is_empty() || !dynamic.shadows(reference.scope))
-                        && ast.node_kind(reference.node) == NodeKind::IdentifierReference
-                    {
-                        self.global_reads.push((reference.node, index));
-                    }
-                }
+        if self.pristine_globals
+            && let Some(index) = stable_global_index(name.as_bytes())
+        {
+            if reference.flags.is_write() {
+                self.written_globals |= 1 << index;
+            } else if (dynamic.is_empty() || !dynamic.shadows(reference.scope))
+                && ast.node_kind(reference.node) == NodeKind::IdentifierReference
+            {
+                self.global_reads.push((reference.node, index));
             }
-            NameResolution::Resolved(symbol) => {
-                if reference.flags.is_write() {
-                    self.written.insert(symbol);
-                    if self.assignable.contains(symbol) {
-                        collapse.assignable.insert(reference.node);
-                    }
-                }
-            }
-            NameResolution::Uncertain { .. } => {}
         }
     }
 
-    /// Records the reads of symbols that nothing writes as stable.
+    /// Records a resolved write reference.
+    #[inline]
+    pub(super) fn record_write(
+        &mut self,
+        symbol: SymbolId,
+        node: NodeId,
+        node_count: usize,
+        collapse: &mut Collapse,
+    ) {
+        self.rules[symbol.index()] = RULE_NONE;
+        if self.assignable.contains(symbol) {
+            if !self.assignable_grown {
+                collapse.assignable.grow_to(node_count);
+                self.assignable_grown = true;
+            }
+            collapse.assignable.insert(node);
+        }
+    }
+
+    /// Clears a block-scoped `stable_bases` candidate on an uncertain write.
+    #[inline]
+    pub(super) fn record_uncertain_write(&mut self, symbol: SymbolId) {
+        let slot = &mut self.rules[symbol.index()];
+        if *slot & RULE_TAG_MASK == RULE_TAG_BLOCK_SCOPED {
+            *slot = RULE_NONE;
+        }
+    }
+
+    /// Records the reads of symbols that nothing writes as stable, and fills
+    /// `stable_bases` for unwritten local lexical bindings in one sequential
+    /// reference pass.
     ///
     /// `arguments` aliases the parameters of the functions in
     /// `own_arguments` outside strict code, so code that reaches it can
     /// write them.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn finish(
-        self,
+        mut self,
         semantic: &Semantic<'_>,
         order: &TreeOrder,
         scopes: &ScopeInfo,
         dynamic: &DynamicScopes,
         own_arguments: &IdSet<NodeId>,
+        has_own_arguments: bool,
         node_count: usize,
         patched_globals: u32,
         safe_global_reads: &IdSet<NodeId>,
         collapse: &mut Collapse,
+        stable_bases: &mut IdSet<NodeId>,
     ) {
         let has_globals = dynamic.is_empty() && !self.global_reads.is_empty();
-        if has_globals || !self.initialized_symbols.is_empty() {
+        if has_globals || self.has_init_rules {
             collapse.stable.grow_to(node_count);
         }
         // A direct `eval` or a `with` statement can assign any global.
@@ -463,67 +527,82 @@ impl Builder {
                     written |= 1 << index;
                 }
             }
+            let mut namespaces_grown = false;
             for (node, index) in self.global_reads {
                 if written & (1 << index) == 0 {
                     collapse.stable.insert(node);
                     if index < STABLE_NAMESPACES {
+                        if !namespaces_grown {
+                            collapse.namespaces.grow_to(node_count);
+                            namespaces_grown = true;
+                        }
                         collapse.namespaces.insert(node);
                     }
                 }
             }
         }
-        for entry in self.initialized_symbols {
-            if self.written.contains(entry.symbol) {
+        if !self.has_init_rules && self.block_scoped.is_empty() {
+            return;
+        }
+        if has_own_arguments {
+            for (symbol, scope) in self.param_scopes {
+                if own_arguments.contains(semantic.scope(scope).node) {
+                    self.rules[symbol.index()] = RULE_NONE;
+                }
+            }
+        }
+        if !self.block_scoped.is_empty() {
+            stable_bases.grow_to(node_count);
+        }
+        let mut captured_grown = false;
+        for entry in semantic.iter_references() {
+            let reference = entry.reference;
+            if !reference.flags.is_read_only() {
                 continue;
             }
-            match entry.kind {
-                InitializedKind::Plain => {
-                    for &id in semantic.uses(entry.symbol) {
-                        let reference = semantic.reference(id);
-                        if reference.resolution() == NameResolution::Resolved(entry.symbol)
-                            && reference.flags.is_read_only()
-                        {
+            let NameResolution::Resolved(symbol) = reference.resolution() else {
+                continue;
+            };
+            let rule = self.rules[symbol.index()];
+            if rule == RULE_ALWAYS_STABLE {
+                collapse.stable.insert(reference.node);
+            } else if rule != RULE_NONE {
+                match rule & RULE_TAG_MASK {
+                    RULE_TAG_BLOCK_SCOPED => {
+                        let info = self.block_scoped[(rule & RULE_PAYLOAD_MASK) as usize];
+                        let same_boundary =
+                            scopes.enclosing_boundary(reference.scope) == info.boundary;
+                        #[cfg(debug_assertions)]
+                        debug_assert_eq!(
+                            !same_boundary,
+                            super::candidates::crosses_closure_or_class(
+                                semantic,
+                                reference.scope,
+                                info.decl_scope
+                            )
+                        );
+                        if same_boundary && order.start(reference.node) >= info.end {
+                            stable_bases.insert(reference.node);
+                        }
+                    }
+                    RULE_TAG_VAR => {
+                        let declared_fn = rule & RULE_PAYLOAD_MASK;
+                        let ref_fn = scopes
+                            .enclosing_function(reference.scope)
+                            .map_or(RULE_NO_FN, |id| id.index() as u32);
+                        if ref_fn != RULE_NO_FN && ref_fn != declared_fn {
+                            if !captured_grown {
+                                collapse.captured.grow_to(node_count);
+                                captured_grown = true;
+                            }
+                            collapse.captured.insert(reference.node);
+                        } else {
                             collapse.stable.insert(reference.node);
                         }
                     }
-                }
-                InitializedKind::Parameter { start, scope } => {
-                    if own_arguments.contains(semantic.scope(scope).node) {
-                        continue;
-                    }
-                    if start == 0 {
-                        for &id in semantic.uses(entry.symbol) {
-                            let reference = semantic.reference(id);
-                            if reference.resolution() == NameResolution::Resolved(entry.symbol)
-                                && reference.flags.is_read_only()
-                            {
-                                collapse.stable.insert(reference.node);
-                            }
-                        }
-                    } else {
-                        for &id in semantic.uses(entry.symbol) {
-                            let reference = semantic.reference(id);
-                            if reference.resolution() == NameResolution::Resolved(entry.symbol)
-                                && reference.flags.is_read_only()
-                                && order.start(reference.node) >= start
-                            {
-                                collapse.stable.insert(reference.node);
-                            }
-                        }
-                    }
-                }
-                InitializedKind::Var { declared_fn } => {
-                    for &id in semantic.uses(entry.symbol) {
-                        let reference = semantic.reference(id);
-                        if reference.resolution() == NameResolution::Resolved(entry.symbol)
-                            && reference.flags.is_read_only()
-                        {
-                            let ref_fn = scopes.enclosing_function(reference.scope);
-                            if ref_fn.is_some() && ref_fn != declared_fn {
-                                collapse.captured.insert(reference.node);
-                            } else {
-                                collapse.stable.insert(reference.node);
-                            }
+                    _ => {
+                        if order.start(reference.node) >= rule - 1 {
+                            collapse.stable.insert(reference.node);
                         }
                     }
                 }
