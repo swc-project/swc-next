@@ -17,8 +17,8 @@
 
 use swc_next_ecma_ast::{
     ArgumentData, Ast, BinaryOperator, Class, Expr, ExprData, ForStatementInit,
-    ForStatementInitData, GetSpan, LogicalOperator, ObjectPropertyKindData, PropertyKeyData,
-    PropertyKind, Span, Stmt, StmtData, UnaryExpression, UnaryOperator,
+    ForStatementInitData, GetSpan, LogicalOperator, NodeKindData, ObjectPropertyKindData,
+    PropertyKeyData, PropertyKind, Span, Stmt, UnaryExpression, UnaryOperator,
 };
 
 use super::{
@@ -47,7 +47,7 @@ impl Compressor {
 
     /// O(1) fast path for expressions whose dropped form is known without
     /// touching the `effects` buffer.
-    #[inline]
+    #[inline(always)]
     fn drop_value_fast(&self, ast: &Ast<'_>, expr: Expr) -> Option<Option<Expr>> {
         match ast.expr_data(expr) {
             ExprData::AssignmentExpression(_)
@@ -143,8 +143,8 @@ impl Compressor {
     /// Returns the statement that replaces an expression statement with
     /// nothing to evaluate.
     pub(super) fn drop_statement_values(&self, ast: &mut Ast<'_>, node: Stmt) -> Option<Stmt> {
-        match ast.stmt_data(node) {
-            StmtData::ExpressionStatement(statement) => {
+        match ast.kind_data(node.node_id()) {
+            NodeKindData::ExpressionStatement(statement) => {
                 let expression = statement.expression(ast);
                 let kept = if self.options.side_effects {
                     self.drop_value(ast, expression)
@@ -159,7 +159,7 @@ impl Compressor {
                     statement.set_expression(ast, kept);
                 }
             }
-            StmtData::ForStatement(statement) if self.options.side_effects => {
+            NodeKindData::ForStatement(statement) if self.options.side_effects => {
                 if let Some(init) = statement.init(ast)
                     && let ForStatementInitData::Expr(init) = ast.for_statement_init_data(init)
                 {

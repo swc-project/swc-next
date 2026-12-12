@@ -16,8 +16,8 @@
 
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
-    Ast, BindingIdentifier, BindingPattern, BindingPatternData, DeclData, Expr, ExprData, GetSpan,
-    Span, Stmt, StmtData, VariableDeclaration, VariableDeclarator, VariableKind,
+    Ast, BindingIdentifier, BindingPattern, BindingPatternData, Expr, ExprData, GetSpan,
+    NodeKindData, Span, Stmt, VariableDeclaration, VariableDeclarator, VariableKind,
 };
 
 use super::value::skip_parentheses;
@@ -128,18 +128,29 @@ pub(super) fn var_statement(
 /// Whether `statement` declares a block-scoped name or cannot appear in a
 /// single-statement context. Function declarations count (in a block they are
 /// block-scoped), as do labeled function declarations and module declarations.
-pub(super) fn is_lexical(ast: &Ast<'_>, statement: Stmt) -> bool {
-    match ast.stmt_data(statement) {
-        StmtData::Declaration(declaration) => {
-            !matches!(ast.decl_data(declaration), DeclData::VariableDeclaration(declaration)
-                if declaration.kind(ast) == VariableKind::Var)
+#[inline]
+pub(super) fn is_lexical(ast: &Ast<'_>, mut statement: Stmt) -> bool {
+    loop {
+        match ast.kind_data(statement.node_id()) {
+            NodeKindData::VariableDeclaration(declaration) => {
+                return declaration.kind(ast) != VariableKind::Var;
+            }
+            NodeKindData::Function(_)
+            | NodeKindData::Class(_)
+            | NodeKindData::TsFunction(_)
+            | NodeKindData::TsTypeAliasDeclaration(_)
+            | NodeKindData::TsInterfaceDeclaration(_)
+            | NodeKindData::TsEnumDeclaration(_)
+            | NodeKindData::TsModuleDeclaration(_)
+            | NodeKindData::TsGlobalDeclaration(_)
+            | NodeKindData::TsImportEqualsDeclaration(_)
+            | NodeKindData::ImportDeclaration(_)
+            | NodeKindData::ExportNamedDeclaration(_)
+            | NodeKindData::ExportDefaultDeclaration(_)
+            | NodeKindData::ExportAllDeclaration(_) => return true,
+            NodeKindData::LabeledStatement(labeled) => statement = labeled.body(ast),
+            _ => return false,
         }
-        StmtData::ImportDeclaration(_)
-        | StmtData::ExportNamedDeclaration(_)
-        | StmtData::ExportDefaultDeclaration(_)
-        | StmtData::ExportAllDeclaration(_) => true,
-        StmtData::LabeledStatement(statement) => is_lexical(ast, statement.body(ast)),
-        _ => false,
     }
 }
 
@@ -157,8 +168,8 @@ pub(super) fn join(
 ) -> Stmt {
     let mut statements: Vec<Stmt> = hoisted.into_iter().collect();
     if let Some(kept) = kept {
-        match ast.stmt_data(kept) {
-            StmtData::BlockStatement(block)
+        match ast.kind_data(kept.node_id()) {
+            NodeKindData::BlockStatement(block)
                 if !statements.is_empty()
                     && !block
                         .body(ast)

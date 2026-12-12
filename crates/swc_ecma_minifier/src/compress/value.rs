@@ -35,26 +35,46 @@ impl<'a> Value<'a> {
     /// operand is already constant when its parent is inspected; recursive
     /// evaluation would instead make long operator chains quadratic.
     #[inline]
-    pub(super) fn of(ast: &Ast<'a>, mut expr: Expr) -> Option<Self> {
-        loop {
-            return Some(match ast.expr_data(expr) {
-                ExprData::ParenthesizedExpression(parenthesized) => {
-                    expr = parenthesized.expression(ast);
-                    continue;
-                }
-                ExprData::StringLiteral(literal) => Self::String(ast.get_wtf8(literal.value(ast))),
-                ExprData::NumericLiteral(literal) => Self::Number(literal.value(ast)),
-                ExprData::BigIntLiteral(_) => Self::BigInt,
-                ExprData::BooleanLiteral(literal) => Self::Boolean(literal.value(ast)),
-                ExprData::NullLiteral(_) => Self::Null,
-                ExprData::UnaryExpression(unary) => return Self::of_unary(ast, unary),
-                ExprData::BinaryExpression(binary) => return Self::of_binary(ast, binary),
-                ExprData::TemplateLiteral(template) => return Self::of_template(ast, template),
-                _ => return None,
-            });
+    pub(super) fn of(ast: &Ast<'a>, expr: Expr) -> Option<Self> {
+        match ast.expr_data(expr) {
+            ExprData::StringLiteral(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::UnaryExpression(_)
+            | ExprData::BinaryExpression(_)
+            | ExprData::TemplateLiteral(_)
+            | ExprData::ParenthesizedExpression(_) => Self::of_slow(ast, expr),
+            _ => None,
         }
     }
 
+    #[inline(never)]
+    fn of_slow(ast: &Ast<'a>, expr: Expr) -> Option<Self> {
+        Some(match ast.expr_data(expr) {
+            ExprData::StringLiteral(literal) => Self::String(ast.get_wtf8(literal.value(ast))),
+            ExprData::NumericLiteral(literal) => Self::Number(literal.value(ast)),
+            ExprData::BigIntLiteral(_) => Self::BigInt,
+            ExprData::BooleanLiteral(literal) => Self::Boolean(literal.value(ast)),
+            ExprData::NullLiteral(_) => Self::Null,
+            ExprData::UnaryExpression(unary) => return Self::of_unary(ast, unary),
+            ExprData::BinaryExpression(binary) => return Self::of_binary(ast, binary),
+            ExprData::TemplateLiteral(template) => return Self::of_template(ast, template),
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                return Self::of_paren(ast, parenthesized.expression(ast));
+            }
+            _ => return None,
+        })
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn of_paren(ast: &Ast<'a>, expr: Expr) -> Option<Self> {
+        Self::of_slow(ast, skip_parentheses(ast, expr))
+    }
+
+    #[inline(never)]
     fn of_unary(ast: &Ast<'a>, unary: UnaryExpression) -> Option<Self> {
         Self::unary(
             unary.operator(ast),
@@ -62,6 +82,8 @@ impl<'a> Value<'a> {
         )
     }
 
+    #[cold]
+    #[inline(never)]
     fn of_binary(ast: &Ast<'a>, binary: BinaryExpression) -> Option<Self> {
         Self::binary(
             ast,
@@ -71,8 +93,39 @@ impl<'a> Value<'a> {
         )
     }
 
+    #[cold]
+    #[inline(never)]
     fn of_template(ast: &Ast<'a>, template: TemplateLiteral) -> Option<Self> {
         Some(Self::String(static_template_cooked(ast, template)?))
+    }
+
+    /// Returns whether `Value::of(ast, expr) == Some(Value::Undefined)`.
+    ///
+    /// Only a `void <literal>` unary expression (possibly parenthesized)
+    /// evaluates to `Value::Undefined` under `Value::of`.
+    #[inline]
+    pub(super) fn is_undefined(ast: &Ast<'a>, expr: Expr) -> bool {
+        match ast.expr_data(expr) {
+            ExprData::UnaryExpression(unary) => {
+                unary.operator(ast) == UnaryOperator::Void
+                    && Self::literal(ast, unary.argument(ast)).is_some()
+            }
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                Self::is_undefined_paren(ast, parenthesized.expression(ast))
+            }
+            _ => false,
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn is_undefined_paren(ast: &Ast<'a>, expr: Expr) -> bool {
+        matches!(
+            ast.expr_data(skip_parentheses(ast, expr)),
+            ExprData::UnaryExpression(unary)
+                if unary.operator(ast) == UnaryOperator::Void
+                    && Self::literal(ast, unary.argument(ast)).is_some()
+        )
     }
 
     fn operand(ast: &Ast<'a>, mut expr: Expr) -> Option<Self> {

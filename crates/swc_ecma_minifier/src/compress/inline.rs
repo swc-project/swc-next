@@ -180,6 +180,26 @@ impl MovedFunctions {
             .map(|inner| (&inner.use_nodes, &inner.uses))
     }
 
+    /// Takes `use_nodes` for the compressor's hot identifier lookup when moved
+    /// uses are present.
+    #[inline]
+    pub(super) fn take_use_nodes(&mut self) -> IdSet<NodeId> {
+        self.inner
+            .as_deref_mut()
+            .filter(|inner| !inner.uses.is_empty())
+            .map_or_else(IdSet::default, |inner| std::mem::take(&mut inner.use_nodes))
+    }
+
+    /// Copies moved declarator bindings into `target`.
+    #[inline]
+    pub(super) fn extend_declarators_into(&self, target: &mut IdSet<NodeId>) {
+        if let Some(inner) = self.inner.as_deref()
+            && !inner.declarators.is_known_empty()
+        {
+            target.extend(&inner.declarators);
+        }
+    }
+
     /// Number of moved references.
     #[inline]
     pub(super) fn uses_len(&self) -> usize {

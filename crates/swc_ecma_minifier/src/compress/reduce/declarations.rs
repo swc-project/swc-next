@@ -158,6 +158,9 @@ pub(in crate::compress) struct Declarations {
     /// Additional enclosing function nodes directly containing a `typeof`
     /// expression.
     pub(in crate::compress) typeof_functions: Vec<NodeId>,
+    /// `FormalParameters` nodes that have decorators, default initializers,
+    /// destructuring patterns, or TS parameter properties.
+    pub(in crate::compress) complex_params: IdSet<NodeId>,
     /// Scopes of `catch` clauses that declare a parameter binding.
     pub(in crate::compress) catch_scopes: Vec<ScopeId>,
 }
