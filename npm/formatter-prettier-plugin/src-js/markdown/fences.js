@@ -62,12 +62,22 @@ export async function embedBlock(block, options, textToDoc) {
 
 function prepareFence(doc, minimum) {
   const marker = minimum[0];
-  // Restore the container prefix for literal lines after dedentToRoot.
-  const body = utils.mapDoc(utils.replaceEndOfLine(doc), (part) =>
-    part.type === "align" && part.n === Number.NEGATIVE_INFINITY
+  let hasMarker = false;
+  // Normalize the guest without fixing its line breaks. Check for the marker
+  // in the same pass so ordinary code needs no additional traversal.
+  const body = utils.mapDoc(doc, (part) => {
+    if (typeof part === "string") {
+      hasMarker ||= part.includes(marker);
+      return part.includes("\n") ? utils.replaceEndOfLine(part) : part;
+    }
+    if (part.type !== "align") return part;
+    if (typeof part.n === "string") hasMarker ||= part.n.includes(marker);
+    // Restore the container prefix for literal lines after dedentToRoot.
+    return part.n === Number.NEGATIVE_INFINITY
       ? builders.dedentToRoot(builders.markAsRoot(part.contents))
-      : part,
-  );
+      : part;
+  });
+  if (!hasMarker) return { body, delimiter: minimum };
   const { longest, deferred } = describeFenceRuns(body, marker);
   const delimiter = marker.repeat(
     Math.max(minimum.length, longest + deferred + 1),

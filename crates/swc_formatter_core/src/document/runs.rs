@@ -1,6 +1,6 @@
 //! Width-independent bounds for delimiters enclosing a document.
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::{
     Fragment, Instruction as I,
@@ -79,7 +79,39 @@ impl Runs {
     }
 }
 
+// Most guests contain no delimiter at all. Check the actual Doc, including
+// synthesized text, before computing adjacency across layout alternatives.
+fn contains(root: Fragment<'_>, byte: u8) -> bool {
+    let mut visited = FxHashSet::default();
+    let mut pending = vec![root];
+    while let Some(fragment) = pending.pop() {
+        for &element in fragment.elements() {
+            let text = match element {
+                I::Text { source, .. }
+                | I::TextIfBreak { source, .. }
+                | I::TextIfFlat { source, .. } => source.as_str(),
+                I::StartAlignText(align) => align.source,
+                _ => {
+                    children(element, Operation::Clean, |child| {
+                        if visited.insert(key(child.elements())) {
+                            pending.push(child);
+                        }
+                    });
+                    continue;
+                }
+            };
+            if text.as_bytes().contains(&byte) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub(super) fn maximum(root: Fragment<'_>, byte: u8) -> usize {
+    if !contains(root, byte) {
+        return 0;
+    }
     // Visit each shared fragment once, after all of its possible layouts.
     let mut measured = FxHashMap::default();
     let mut pending = vec![(root, false)];
