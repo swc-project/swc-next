@@ -2405,15 +2405,15 @@ const MAX_KEYWORD_LEN: usize = 11;
 /// different slot; [`build_keyword_table`] rejects a collision at compile time.
 const KEYWORD_HASH_MULTIPLIER: u64 = 0xf52b_5853_3d7a_32d9;
 
-/// A keyword hash table slot. `lo` holds bytes 0..8 and `hi` holds bytes 8..
-/// of the zero-padded keyword in little-endian order. Empty slots hold zero
-/// words, which no identifier matches.
+/// A keyword hash table slot. `lo` holds bytes 0..8 of the zero-padded keyword
+/// in little-endian order, and `hi_tag` packs bytes 8..12 in the low 32 bits
+/// with the [`TokenTag`] discriminant in the high 32 bits. Empty slots hold
+/// zero `lo` and `hi` with [`TokenTag::Identifier`], which no identifier matches.
 #[derive(Clone, Copy)]
 #[repr(align(16))]
 struct KeywordSlot {
     lo: u64,
-    hi: u32,
-    tag: TokenTag,
+    hi_tag: u64,
 }
 
 static KEYWORD_TABLE: [KeywordSlot; 256] = build_keyword_table();
@@ -2428,8 +2428,7 @@ const fn keyword_hash(lo: u64, hi: u32) -> usize {
 const fn build_keyword_table() -> [KeywordSlot; 256] {
     let mut table = [KeywordSlot {
         lo: 0,
-        hi: 0,
-        tag: TokenTag::Identifier,
+        hi_tag: (TokenTag::Identifier as u64) << 32,
     }; 256];
     let mut i = 0;
     while i < KEYWORDS.len() {
@@ -2447,7 +2446,10 @@ const fn build_keyword_table() -> [KeywordSlot; 256] {
         let hi = u32::from_le_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]);
         let slot = keyword_hash(lo, hi);
         assert!(table[slot].lo == 0, "keyword hash collision");
-        table[slot] = KeywordSlot { lo, hi, tag };
+        table[slot] = KeywordSlot {
+            lo,
+            hi_tag: (hi as u64) | ((tag as u64) << 32),
+        };
         i += 1;
     }
     table
@@ -2489,11 +2491,16 @@ fn get_keyword_type(lexeme: &[u8]) -> TokenTag {
 #[inline]
 fn keyword_type_of_words(lo: u64, hi: u32) -> TokenTag {
     let slot = &KEYWORD_TABLE[keyword_hash(lo, hi)];
-    if slot.lo == lo && slot.hi == hi {
-        slot.tag
-    } else {
-        TokenTag::Identifier
-    }
+    let hi_tag = slot.hi_tag;
+    let matched = ((slot.lo ^ lo) | u64::from((hi_tag as u32) ^ hi)) == 0;
+    let tag_bits = std::hint::select_unpredictable(
+        matched,
+        (hi_tag >> 32) as u32,
+        TokenTag::Identifier as u32,
+    );
+    // SAFETY: Every entry in `KEYWORD_TABLE` stores a valid `TokenTag` discriminant
+    // in the upper 32 bits of `hi_tag`, and the fallback is `TokenTag::Identifier`.
+    unsafe { std::mem::transmute::<u32, TokenTag>(tag_bits) }
 }
 
 #[cfg(test)]
