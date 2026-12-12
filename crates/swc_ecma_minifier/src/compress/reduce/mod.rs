@@ -142,10 +142,11 @@ pub(super) struct Reduction {
     /// that `collapse_vars` can move into a read.
     pub(super) collapse_functions: Vec<NodeId>,
     /// Reads in functions and classes that would let `collapse_vars` move
-    /// a value into them if they were not nested. A call that becomes the
-    /// value of its function would leave such a read for a second pass, so
-    /// `inline` keeps the call; see `iife`.
-    pub(super) nested_collapse_reads: IdSet<NodeId>,
+    /// a value into them if they were not nested, paired with the enclosing
+    /// execution container of their declaration. A call that becomes the
+    /// value of its function must keep such a read nested relative to that
+    /// container, so `inline` keeps calls that would lift it out; see `iife`.
+    pub(super) nested_collapse_reads: Vec<(NodeId, Option<NodeId>)>,
     /// Assignments that the traversal replaces with their right-hand sides.
     pub(super) dropped_writes: IdSet<NodeId>,
     /// Reads in the unused values of removed writes, which the traversal
@@ -834,6 +835,27 @@ pub(super) fn in_nested_code(semantic: &Semantic<'_>, scope: ScopeId, declared: 
         ancestor = scope.parent;
     }
     false
+}
+
+/// Nearest enclosing execution container (`Function`, `Class`, `StaticBlock`,
+/// `Module`, or `Global`) node for `scope`, matching `Compressor::nesting`.
+pub(super) fn enclosing_container(semantic: &Semantic<'_>, scope: ScopeId) -> Option<NodeId> {
+    let mut ancestor = Some(scope);
+    while let Some(id) = ancestor {
+        let scope = semantic.scope(id);
+        if matches!(
+            scope.kind,
+            ScopeKind::Function
+                | ScopeKind::Class
+                | ScopeKind::StaticBlock
+                | ScopeKind::Module
+                | ScopeKind::Global
+        ) {
+            return Some(scope.node);
+        }
+        ancestor = scope.parent;
+    }
+    None
 }
 
 /// Approximate printed length of a constant, or `None` for a BigInt.

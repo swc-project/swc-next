@@ -144,6 +144,7 @@ pub(super) fn compress(
         extracted_len: 0,
         trailing: FxHashSet::default(),
         converted_arrows: IdSet::default(),
+        nesting: Vec::new(),
     };
     compressor.walk_program(ast, program);
     annotations::drop_stale_annotations(ast);
@@ -219,6 +220,11 @@ struct Compressor {
     /// already verified free of function-context references (`this`,
     /// `arguments`, `super`, `new.target`, direct `eval`, `await`, `yield`).
     converted_arrows: IdSet<NodeId>,
+    /// Currently open execution containers (`Program`, `Function`,
+    /// `ArrowFunctionExpression`, `Class` body, `StaticBlock`), outermost
+    /// first. Used by `iife::Blocked` to allow inlining calls that remain
+    /// nested relative to a blocked read's declaration container.
+    nesting: Vec<NodeId>,
 }
 
 /// A `"u" < typeof a` comparison of a local `var` binding.
@@ -1002,6 +1008,7 @@ impl Compressor {
     /// Runs the single-pass bottom-up compression and mangling traversal over
     /// `program`.
     fn walk_program(&mut self, ast: &mut Ast<'_>, program: Program) {
+        self.nesting.push(program.node_id());
         self.walk_stmt_list(ast, program.body(ast));
         // Forward uses can precede their declarations. Patch recorded handles on
         // exit; this worklist never visits a node or walks its children again.
@@ -1032,6 +1039,7 @@ impl Compressor {
         if let Some(body) = self.compress_scope_list(ast, program.body(ast)) {
             program.set_body(ast, body);
         }
+        self.nesting.pop();
     }
 
     #[inline]
@@ -1916,8 +1924,10 @@ impl Compressor {
         self.function_flags = flags;
         let prev_derived_this = self.derived_this;
         self.derived_this = is_derived_ctor;
+        self.nesting.push(node.node_id());
         self.walk_formal_parameters(ast, node.params(ast));
         self.walk_function_body(ast, node.body(ast));
+        self.nesting.pop();
         self.exit_function_scope(hoisted_start);
         self.function_flags = prev_function_flags;
         self.derived_this = prev_derived_this;
@@ -1947,6 +1957,10 @@ impl Compressor {
         let class_body = class.body(ast);
         let elements = class_body.body(ast);
         let mut has_removable = false;
+        // Push the class container only for the body; decorators and
+        // `super_class` can be evaluated in or extracted into the enclosing
+        // scope.
+        self.nesting.push(class.node_id());
         for slot in elements.iter() {
             match ast.class_element_data(ast.get_node_in_sub_range(slot)) {
                 ClassElementData::MethodDefinition(method) => {
@@ -2001,10 +2015,12 @@ impl Compressor {
                     let hoisted_start = self.enter_function_scope(false);
                     let prev_function_flags = self.function_flags;
                     self.function_flags = 0;
+                    self.nesting.push(block.node_id());
                     self.walk_stmt_list(ast, block.body(ast));
                     if let Some(body) = self.compress_scope_list(ast, block.body(ast)) {
                         block.set_body(ast, body);
                     }
+                    self.nesting.pop();
                     self.exit_function_scope(hoisted_start);
                     self.function_flags = prev_function_flags;
                     if drop_static && block.body(ast).is_empty() {
@@ -2029,6 +2045,7 @@ impl Compressor {
                 ClassElementData::TsIndexSignature(_) => {}
             }
         }
+        self.nesting.pop();
         if has_removable {
             let kept: Vec<_> = elements
                 .iter()
@@ -3190,6 +3207,7 @@ impl Compressor {
         } else {
             0
         };
+        self.nesting.push(arrow.node_id());
         self.walk_formal_parameters(ast, arrow.params(ast));
         match ast.arrow_function_body_data(arrow.body(ast)) {
             ArrowFunctionBodyData::FunctionBody(body) => {
@@ -3204,6 +3222,7 @@ impl Compressor {
         if self.options.arrows {
             concise_arrow_body(ast, arrow);
         }
+        self.nesting.pop();
         self.exit_function_scope(hoisted_start);
         self.function_flags = prev_function_flags;
     }
