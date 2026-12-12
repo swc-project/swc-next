@@ -312,6 +312,10 @@ impl From<JsCompressConfig> for CompressOptions {
 )]
 #[derive(Clone, Debug, Default)]
 pub struct JsMangleConfig {
+    /// Order generated names by input character frequency. Set to `false` to
+    /// generate names in a fixed order (`a`, `b`, `c`, ...) across inputs.
+    /// Defaults to true.
+    pub char_freq: Option<bool>,
     /// Keep class names, also the property keys that `props` would rename and
     /// that name anonymous classes. Compression still removes the unused
     /// names of class expressions, and moves anonymous classes out of the
@@ -340,6 +344,7 @@ impl From<JsMangleConfig> for MangleOptions {
     fn from(options: JsMangleConfig) -> Self {
         let defaults = Self::default();
         Self {
+            char_freq: options.char_freq.unwrap_or(defaults.char_freq),
             keep_class_names: options
                 .keep_class_names
                 .unwrap_or(defaults.keep_class_names),
@@ -644,5 +649,43 @@ mod tests {
         let output = minify_js("export const a = { _b: 1 };", property_regex("^_"));
         assert!(!has_error(&output));
         assert!(!output.code.contains("_b"));
+    }
+
+    #[test]
+    fn mangle_char_freq() {
+        let minify_mangle = |source: &str, char_freq: Option<bool>| -> String {
+            let output = minify_js(
+                source,
+                JsMinifyApiOptions {
+                    minifier: Some(JsMinifierConfig {
+                        compress: Some(BoolOr::Bool(false)),
+                        mangle: Some(BoolOr::Options(JsMangleConfig {
+                            char_freq,
+                            top_level: Some(true),
+                            ..JsMangleConfig::default()
+                        })),
+                        ..JsMinifierConfig::default()
+                    }),
+                    generator: Some(crate::js::generator::JsGeneratorConfig {
+                        minify: Some(true),
+                        ..Default::default()
+                    }),
+                    ..JsMinifyApiOptions::default()
+                },
+            );
+            assert!(!has_error(&output));
+            output.code
+        };
+
+        let source = "const longName = 1; console.log(longName);";
+        assert_eq!(minify_mangle(source, None), "const o=1;console.log(o);");
+        assert_eq!(
+            minify_mangle(source, Some(true)),
+            "const o=1;console.log(o);"
+        );
+        assert_eq!(
+            minify_mangle(source, Some(false)),
+            "const a=1;console.log(a);"
+        );
     }
 }

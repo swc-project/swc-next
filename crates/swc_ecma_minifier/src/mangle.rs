@@ -73,6 +73,12 @@ struct Alphabet {
 }
 
 impl Alphabet {
+    /// Fixed alphabet in default character order (`a`, `b`, `c`, ...).
+    const DEFAULT: Self = Self {
+        first: *FIRST,
+        rest: *REST,
+    };
+
     /// Orders the characters by `scores` (aligned with `REST`), most frequent
     /// first. Ties keep the default order.
     fn from_rest_scores(scores: &[i64; 64]) -> Self {
@@ -219,11 +225,7 @@ impl Alphabet {
 /// Returns the `index`th name in order of length, with the characters in
 /// default order. The first character varies fastest.
 pub(crate) fn name(index: usize) -> String {
-    let alphabet = Alphabet {
-        first: *FIRST,
-        rest: *REST,
-    };
-    alphabet.name(index)
+    Alphabet::DEFAULT.name(index)
 }
 
 /// The size of a block of source text sampled for character frequencies.
@@ -466,6 +468,7 @@ impl Renames {
         let mut extra_decl_sites: Vec<(u32, SymbolId)> = Vec::new();
         let mut has_annex_b_targets = false;
         let has_reserved_opts = !options.reserved.is_empty();
+        let char_freq = options.char_freq;
         // The characters of the mangled names in the source text.
         let mut renamed_chars = [0i64; 256];
 
@@ -546,8 +549,10 @@ impl Renames {
                 last_scope: home_idx,
                 home: home_idx,
             });
-            for &byte in ast.get_wtf8(name_id).as_bytes() {
-                renamed_chars[usize::from(byte)] += i64::from(count);
+            if char_freq {
+                for &byte in ast.get_wtf8(name_id).as_bytes() {
+                    renamed_chars[usize::from(byte)] += i64::from(count);
+                }
             }
             // The name of a function expression is declared first but takes a
             // slot last, so that it does not shift the parameters.
@@ -620,7 +625,7 @@ impl Renames {
                     &mut sym_marks,
                     &mut slots,
                     &mut reserved,
-                    &mut renamed_chars,
+                    char_freq.then_some(&mut renamed_chars),
                 );
                 continue;
             }
@@ -639,7 +644,7 @@ impl Renames {
                     mark,
                     &mut slots,
                     &mut reserved,
-                    &mut renamed_chars,
+                    char_freq.then_some(&mut renamed_chars),
                 );
                 continue;
             }
@@ -660,7 +665,7 @@ impl Renames {
                     mark,
                     &mut slots,
                     &mut reserved,
-                    &mut renamed_chars,
+                    char_freq.then_some(&mut renamed_chars),
                 );
                 continue;
             }
@@ -860,7 +865,11 @@ impl Renames {
             return Self::default();
         }
 
-        let alphabet = Alphabet::from_source(ast, &renamed_chars);
+        let alphabet = if char_freq {
+            Alphabet::from_source(ast, &renamed_chars)
+        } else {
+            Alphabet::DEFAULT
+        };
         let mut generated_bytes = Vec::with_capacity(slot_count * 2);
         let mut generated_ends = Vec::with_capacity(slot_count);
         let mut buf = [0u8; 16];
@@ -1086,14 +1095,16 @@ fn demote_symbol(
     mark: &mut SymMark,
     slots: &mut [u32],
     reserved: &mut Reserved<'_>,
-    renamed_chars: &mut [i64; 256],
+    renamed_chars: Option<&mut [i64; 256]>,
 ) {
     mark.last_scope = KEPT;
     slots[symbol.index()] = KEPT;
     let name = ast.get_wtf8(semantic.symbol(symbol).name).as_bytes();
-    let count = (semantic.declarations(symbol).len() + semantic.uses(symbol).len()) as i64;
-    for &byte in name {
-        renamed_chars[usize::from(byte)] -= count;
+    if let Some(renamed_chars) = renamed_chars {
+        let count = (semantic.declarations(symbol).len() + semantic.uses(symbol).len()) as i64;
+        for &byte in name {
+            renamed_chars[usize::from(byte)] -= count;
+        }
     }
     reserved.insert_short(name);
 }
@@ -1107,7 +1118,7 @@ fn demote_uncertain_candidates(
     sym_marks: &mut [SymMark],
     slots: &mut [u32],
     reserved: &mut Reserved<'_>,
-    renamed_chars: &mut [i64; 256],
+    mut renamed_chars: Option<&mut [i64; 256]>,
 ) {
     for candidate in semantic.reference_candidates(reference_id) {
         let mark = &mut sym_marks[candidate.index()];
@@ -1119,7 +1130,7 @@ fn demote_uncertain_candidates(
                 mark,
                 slots,
                 reserved,
-                renamed_chars,
+                renamed_chars.as_deref_mut(),
             );
         }
     }
@@ -1302,7 +1313,7 @@ mod tests {
     use swc_next_ecma_semantic::{AnalyzeOptions, SyntaxChecks, analyze};
 
     use super::Alphabet;
-    use crate::{Minifier, MinifierOptions};
+    use crate::{MangleOptions, Minifier, MinifierOptions};
 
     /// Minifies `source` without compression after the binding named
     /// `spanless` loses its source span, as in an AST from a transform.
@@ -1534,5 +1545,94 @@ mod tests {
             Lang::Jsx,
         );
         assert!(out.contains("Comp"), "{out}");
+    }
+
+    #[test]
+    fn char_freq_option() {
+        let minify_script = |source: &str, compress: bool, mangle: MangleOptions| -> String {
+            let allocator = Allocator::new();
+            let parsed = Parser::init(
+                &allocator,
+                source,
+                Options {
+                    source_type: SourceType::Script,
+                    ..Options::default()
+                },
+                NoTokenParserConfig,
+            )
+            .parse();
+            assert!(parsed.diagnostics.is_empty());
+            let mut ast = parsed.ast;
+            Minifier::minify(
+                &mut ast,
+                MinifierOptions {
+                    compress: compress.then(Default::default),
+                    mangle: Some(mangle),
+                },
+            );
+            generate(
+                &ast,
+                GeneratorOptions {
+                    minify: true,
+                    ..GeneratorOptions::default()
+                },
+            )
+            .code
+        };
+
+        let default_mangle = MangleOptions::default();
+        let fixed_mangle = MangleOptions {
+            char_freq: false,
+            ..MangleOptions::default()
+        };
+        let fixed_reserved = MangleOptions {
+            char_freq: false,
+            reserved: vec!["a".into()],
+            ..MangleOptions::default()
+        };
+
+        let card = r#"function card(ctx){var r=ctx.i(1);function Card({title,count}){const[open,setOpen]=(0,r.useState)(false);return(0,r.jsx)("div",{onClick:()=>setOpen(!open),children:[title,count]})}ctx.s(["Card",Card])}"#;
+        let list = r#"function list(ctx){var r=ctx.i(1);function List({items,label}){const[selected,setSelected]=(0,r.useState)(null);return(0,r.jsx)("ul",{"aria-label":label,children:items.map(item=>(0,r.jsx)("li",{onClick:()=>setSelected(item),children:item}))})}ctx.s(["List",List])}"#;
+
+        let out = minify_script(card, true, fixed_mangle.clone());
+        assert_eq!(
+            out,
+            r#"function card(a){var b=a.i(1);a.s(["Card",function({title:a,count:c}){let[d,e]=(0,b.useState)(!1);return(0,b.jsx)("div",{onClick:()=>e(!d),children:[a,c]})}])}"#
+        );
+
+        let out = minify_script(list, true, fixed_mangle.clone());
+        assert_eq!(
+            out,
+            r#"function list(a){var b=a.i(1);a.s(["List",function({items:a,label:c}){let[d,e]=(0,b.useState)(null);return(0,b.jsx)("ul",{"aria-label":c,children:a.map(a=>(0,b.jsx)("li",{onClick:()=>e(a),children:a}))})}])}"#
+        );
+
+        let out = minify_script(card, true, default_mangle.clone());
+        assert_eq!(
+            out,
+            r#"function card(n){var c=n.i(1);n.s(["Card",function({title:n,count:i}){let[r,t]=(0,c.useState)(!1);return(0,c.jsx)("div",{onClick:()=>t(!r),children:[n,i]})}])}"#
+        );
+
+        let out = minify_script(list, true, default_mangle);
+        assert_eq!(
+            out,
+            r#"function list(i){var l=i.i(1);i.s(["List",function({items:i,label:n}){let[t,s]=(0,l.useState)(null);return(0,l.jsx)("ul",{"aria-label":n,children:i.map(i=>(0,l.jsx)("li",{onClick:()=>s(i),children:i}))})}])}"#
+        );
+
+        let out = minify_script(
+            "function f(first, second) { return first + second; }",
+            false,
+            fixed_reserved,
+        );
+        assert_eq!(out, "function f(b,c){return b+c}");
+
+        let params: Vec<String> = (0..55).map(|i| format!("p{i}")).collect();
+        let many = format!(
+            "function fn_({}) {{ return [{}]; }}",
+            params.join(","),
+            params.join(",")
+        );
+        let out = minify_script(&many, false, fixed_mangle);
+        assert!(out.starts_with("function fn_(a,b,c,"));
+        assert!(out.contains(",$,_,aa)"));
     }
 }

@@ -52,7 +52,7 @@ const compressFlags = [
   "unused",
 ];
 const compressKeys = new Set([...compressFlags, "defines", "pureFuncs"]);
-const mangleKeys = new Set(["keepClassNames", "keepFnNames", "props", "reserved", "topLevel"]);
+const mangleKeys = new Set(["charFreq", "keepClassNames", "keepFnNames", "props", "reserved", "topLevel"]);
 const propsKeys = new Set(["builtins", "keepQuoted", "regex", "reserved", "undeclared"]);
 
 function isPlainObject(value) {
@@ -225,7 +225,8 @@ function writeMangleConfig(mangle) {
       (boolean(mangle.keepFnNames, "minifier.mangle.keepFnNames") << 2) |
       (boolean(mangle.topLevel, "minifier.mangle.topLevel") << 4) |
       (propsMode << 6) |
-      (reserved != null ? 0x100 : 0),
+      (reserved != null ? 0x100 : 0) |
+      (boolean(mangle.charFreq, "minifier.mangle.charFreq") << 9),
   );
   if (reserved != null) writeStrings(reserved);
   if (propsMode === 3) writeManglePropsConfig(mangle.props);
