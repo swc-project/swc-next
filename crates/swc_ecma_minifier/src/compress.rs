@@ -109,15 +109,19 @@ pub(super) fn compress(
 ) {
     options.const_to_let &= options.target >= 2015;
     let mut candidates = Candidates::build(ast, &options, mangle);
-    let has_moved_uses = !candidates.moved.uses.is_empty();
-    if has_moved_uses && !candidates.replaced.is_known_empty() {
-        candidates.moved.use_nodes.extend(&candidates.replaced);
-    }
-    if !candidates.moved.declarators.is_known_empty() {
-        candidates
-            .constant_bindings
-            .extend(&candidates.moved.declarators);
-    }
+    let has_moved_uses = candidates.moved.uses_len() != 0;
+    let moved_use_nodes = if has_moved_uses {
+        let mut nodes = candidates.moved.take_use_nodes();
+        if !candidates.replaced.is_known_empty() {
+            nodes.extend(&candidates.replaced);
+        }
+        nodes
+    } else {
+        IdSet::default()
+    };
+    candidates
+        .moved
+        .extend_declarators_into(&mut candidates.constant_bindings);
     // SAFETY: Compression keeps all handles within their originating AST.
     let ast = unsafe { ast.ast_mut() };
     let program = ast.root_program();
@@ -133,6 +137,7 @@ pub(super) fn compress(
         options,
         candidates,
         has_moved_uses,
+        moved_use_nodes,
         deleted_globals: IdSet::default(),
         deleted_reads: IdSet::default(),
         primitive_bindings: IdSet::default(),
@@ -176,11 +181,12 @@ const FUNCTION_CAN_SUSPEND: u8 = 2;
 struct Compressor {
     options: CompressOptions,
     candidates: Candidates,
-    /// Whether `candidates.moved.uses` is non-empty (in which case
-    /// `candidates.moved.use_nodes` has been extended with `candidates.replaced`
-    /// so hot `IdentifierReference` visits check one bitset without extra
-    /// allocations).
+    /// Whether `candidates.moved` has moved uses (in which case
+    /// `moved_use_nodes` has been taken from it and extended with
+    /// `candidates.replaced` so hot `IdentifierReference` visits check one
+    /// inline bitset without extra allocations or pointer indirection).
     has_moved_uses: bool,
+    moved_use_nodes: IdSet<NodeId>,
     /// Global reads and property chains that are `delete` operands, which
     /// are kept. Reads inside the operands, such as computed keys, are
     /// replaced.
@@ -1230,8 +1236,7 @@ impl Compressor {
                 if self
                     .candidates
                     .moved
-                    .declarations
-                    .contains(function.node_id())
+                    .is_moved_declaration(function.node_id())
                     || function.id(ast).is_some_and(|binding| {
                         self.candidates
                             .removed_functions
@@ -2496,7 +2501,7 @@ impl Compressor {
     #[inline(always)]
     fn ident_action_contains(&self, id: NodeId) -> bool {
         if self.has_moved_uses {
-            self.candidates.moved.use_nodes.contains(id)
+            self.moved_use_nodes.contains(id)
         } else {
             self.candidates.replaced.contains(id)
         }
@@ -3238,7 +3243,7 @@ impl Compressor {
     ) -> Option<Expr> {
         // The moved function is visited here, where it now is; its
         // declaration is removed without a visit.
-        if let Some(function) = self.candidates.moved.uses.get(&id).copied() {
+        if let Some(function) = self.candidates.moved.moved_use(id) {
             if let ExprData::Function(function) = ast.expr_data(function)
                 && function.function_type(ast) == FunctionType::FunctionDeclaration
             {
@@ -3246,7 +3251,7 @@ impl Compressor {
                 // The name of a function expression is visible only inside
                 // it and through `name`.
                 if !self.options.keep_fn_names
-                    && !self.candidates.moved.recursive.contains(function.node_id())
+                    && !self.candidates.moved.is_recursive(function.node_id())
                 {
                     function.set_id(ast, None);
                 }

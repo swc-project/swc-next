@@ -41,7 +41,9 @@ use swc_next_ecma_semantic::{ReferenceId, Semantic, SymbolFlags, scope::ScopeKin
 
 pub(super) use self::{
     alias::{AliasedRead, apply_aliases},
-    declarations::{Declarations, Declarator, StatementListInfo, collect_callable},
+    declarations::{
+        Declarations, Declarator, FunctionLikeDecl, StatementListInfo, collect_callable,
+    },
     eval::keeps_left,
     inline::reads_follow,
     unused::keeps_heritage,
@@ -335,7 +337,9 @@ impl Reduction {
         }
         if options.reduce_funcs {
             reduction.moved = MovedFunctions::collect(ast, context, declarations);
-            reduction.update_moved(ast, context, declarations);
+            if reduction.moved.has_pending() {
+                reduction.lost_uses = Some(IdSet::default());
+            }
         }
         if options.unused {
             let symbol_count = context.semantic.iter_symbols().len();
@@ -579,7 +583,7 @@ impl Reduction {
             }
             let removed = reduction.removed_count;
             reduction.reduce(ast, context, declarations);
-            let moved_before = reduction.moved.revision;
+            let moved_before = reduction.moved.revision();
             let moved_applied = options.reduce_funcs
                 && (reduction.removed_count != removed || new_removed)
                 && reduction.decide_moves(ast, context, &mut move_state);
@@ -616,7 +620,7 @@ impl Reduction {
                 }
                 break;
             }
-            if reduction.moved.revision != moved_before {
+            if reduction.moved.revision() != moved_before {
                 moved_calls = reduction.collect_moved_calls(ast, context, declarations);
             }
         }
@@ -711,6 +715,7 @@ impl Reduction {
     /// Decides which candidate functions move. A repeated decision applies
     /// only when every function that moved still moves, because
     /// reductions depend on those moves. Returns whether it applies.
+    #[inline]
     fn decide_moves<'s, 'a>(
         &mut self,
         ast: &Ast<'a>,
@@ -720,11 +725,21 @@ impl Reduction {
         if state.is_none() && !self.moved.has_candidates() {
             return true;
         }
+        self.decide_moves_slow(ast, context, state)
+    }
+
+    #[inline(never)]
+    fn decide_moves_slow<'s, 'a>(
+        &mut self,
+        ast: &Ast<'a>,
+        context: &Context<'s, 'a>,
+        state: &mut Option<Box<MoveDecisionState<'s>>>,
+    ) -> bool {
         let mut moved = std::mem::take(&mut self.moved);
         let applied = moved.decide(
             ast,
             context,
-            &|symbol| {
+            |symbol| {
                 self.removed_symbols.contains(symbol)
                     || self.inlined_symbols.contains(symbol)
                     // A function expression loses an unused name.
@@ -737,7 +752,7 @@ impl Reduction {
                             .contains(SymbolFlags::FUNCTION_EXPRESSION)
                         && context.semantic.uses(symbol).is_empty()
             },
-            &|id| {
+            |id| {
                 self.is_removed(id)
                     || self
                         .inlined_set
@@ -753,19 +768,38 @@ impl Reduction {
 
     /// Adds the functions that removed code leaves with one use as
     /// candidates to move.
+    #[inline]
     fn update_moved(
         &mut self,
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
     ) {
+        if !self.moved.has_pending() {
+            return;
+        }
+        self.update_moved_slow(ast, context, declarations);
+    }
+
+    #[inline(never)]
+    fn update_moved_slow(
+        &mut self,
+        ast: &Ast<'_>,
+        context: &Context<'_, '_>,
+        declarations: &Declarations,
+    ) {
         let mut moved = std::mem::take(&mut self.moved);
+        let semantic = context.semantic;
         moved.update(
             ast,
             context,
             declarations,
-            &|id| self.is_removed(id),
-            &|symbol| {
+            |symbol| match self.live_uses.get(symbol.index()) {
+                Some(&live) => live as usize,
+                None => semantic.uses(symbol).len(),
+            },
+            |id| self.is_removed(id),
+            |symbol| {
                 self.lost_uses
                     .as_ref()
                     .is_none_or(|lost| lost.contains(symbol))

@@ -1446,7 +1446,7 @@ impl Candidates {
                 && !declarations.typeof_vars.is_empty()
             {
                 if declarations.typeof_functions.is_empty()
-                    && !candidates.moved.functions.contains(first_fn)
+                    && !candidates.moved.has_function(first_fn)
                     && let Some(scope_id) = semantic.scope_of(first_fn)
                     && semantic
                         .scope(scope_id)
@@ -1490,10 +1490,7 @@ impl Candidates {
                                 if let Some(body_scope) = scope.function_body {
                                     typeof_scopes.insert(body_scope);
                                 }
-                                if candidates.moved.functions.contains(scope.node)
-                                    && let Some(&target_ref) =
-                                        candidates.moved.targets.get(&scope.node)
-                                {
+                                if let Some(target_ref) = candidates.moved.target(scope.node) {
                                     worklist.push(semantic.reference(target_ref).scope);
                                 }
                             }

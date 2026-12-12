@@ -103,7 +103,7 @@ impl Reduction {
                 continue;
             };
             let init_node = init_ident.node_id();
-            if self.moved.use_nodes.contains(init_node)
+            if self.moved.has_moved_use(init_node)
                 || self.inlined_set.contains(init_node)
                 || context.globals_set.contains(init_node)
             {
@@ -113,8 +113,7 @@ impl Reduction {
                 || !context.in_function.contains(symbol)
                 || self.removed_symbols.contains(symbol)
                 || self.inlined_symbols.contains(symbol)
-                || self.moved.declarators.contains(binding)
-                || self.moved.blockers.contains(binding)
+                || self.moved.blocks_collapse(binding)
             {
                 continue;
             }
@@ -185,7 +184,7 @@ impl Reduction {
                     && ast.node_kind(reference.node) == NodeKind::IdentifierReference
                     && !declarations.deleted.contains(reference.node)
                     && !self.inlined_set.contains(reference.node)
-                    && !self.moved.use_nodes.contains(reference.node)
+                    && !self.moved.has_moved_use(reference.node)
                     && (!has_dynamic || !context.dynamic.shadows(reference.scope))
             });
             if !all_valid_reads {
@@ -194,7 +193,7 @@ impl Reduction {
             if !reads_follow(
                 ast,
                 context,
-                &self.moved,
+                self.moved.targets_lookup(),
                 &self.removed_references,
                 &uses_buf,
                 symbol,
@@ -439,7 +438,7 @@ impl Reduction {
         if !context.dynamic.is_empty() && context.dynamic.contains(semantic, target) {
             return None;
         }
-        if self.moved.declarators.contains(decl.node) {
+        if self.moved.is_moved_declarator(decl.node) {
             return None;
         }
         // Check never reassigned across all live uses (cached per target symbol
@@ -484,9 +483,7 @@ impl Reduction {
             }
             if let Some(function) = declarations.function(target, decl.node) {
                 let fn_node = function.node_id();
-                if self.moved.declarations.contains(fn_node)
-                    || self.moved.functions.contains(fn_node)
-                {
+                if self.moved.is_moved_declaration(fn_node) || self.moved.has_function(fn_node) {
                     return None;
                 }
             }
@@ -535,7 +532,7 @@ impl Reduction {
             if !reads_follow(
                 ast,
                 context,
-                &self.moved,
+                self.moved.targets_lookup(),
                 &self.removed_references,
                 &[init_ref],
                 target,
@@ -559,14 +556,14 @@ impl Reduction {
             }
             if let Some(init) = declarator.init {
                 let init_node = skip_parentheses(ast, init).node_id();
-                if self.moved.functions.contains(init_node) {
+                if self.moved.has_function(init_node) {
                     return None;
                 }
             }
             if !reads_follow(
                 ast,
                 context,
-                &self.moved,
+                self.moved.targets_lookup(),
                 &self.removed_references,
                 &[init_ref],
                 target,
@@ -631,7 +628,8 @@ impl Reduction {
         let semantic = context.semantic;
         let has_dynamic = !context.dynamic.is_empty();
         let mut current = read_scope;
-        let mut moves = self.moved.targets.len();
+        let targets = self.moved.targets_lookup();
+        let mut moves = targets.map_or(0, |(_, map)| map.len());
         while current != target_scope {
             let scope = semantic.scope(current);
             if scope.kind == ScopeKind::With || (has_dynamic && context.dynamic.shadows(current)) {
@@ -641,8 +639,8 @@ impl Reduction {
             // `keep_fn_names` or live self-references) becomes a named function
             // expression whose name binds inside its own scope.
             if scope.kind == ScopeKind::Function
-                && (context.options.keep_fn_names || self.moved.recursive.contains(scope.node))
-                && self.moved.declarations.contains(scope.node)
+                && (context.options.keep_fn_names || self.moved.is_recursive(scope.node))
+                && self.moved.is_moved_declaration(scope.node)
                 && let NodeKindData::Function(function) = ast.kind_data(scope.node)
                 && let Some(binding) = function.id(ast)
                 && let Some(fn_sym) = semantic.symbol_of(binding.node_id())
@@ -677,12 +675,12 @@ impl Reduction {
                 }
             }
             if moves != 0
-                && self.moved.functions.contains(scope.node)
-                && let Some(&target_ref) = self.moved.targets.get(&scope.node)
+                && let Some((functions, map)) = targets
+                && functions.contains(scope.node)
+                && let Some(&target_ref) = map.get(&scope.node)
                 && self
                     .moved
-                    .use_nodes
-                    .contains(semantic.reference(target_ref).node)
+                    .has_moved_use(semantic.reference(target_ref).node)
             {
                 moves -= 1;
                 current = semantic.reference(target_ref).scope;
@@ -715,19 +713,19 @@ impl Reduction {
         {
             return true;
         }
-        if !self.moved.uses.is_empty() {
+        if self.moved.uses_len() != 0 {
             if flags.contains(SymbolFlags::FUNCTION) {
                 let mut decls = semantic.declarations(symbol);
                 if let (Some(decl), None) = (decls.next(), decls.next())
                     && let Some(function) = declarations.function(symbol, decl.node)
-                    && self.moved.declarations.contains(function.node_id())
+                    && self.moved.is_moved_declaration(function.node_id())
                 {
                     return true;
                 }
             }
             let mut decls = semantic.declarations(symbol);
             if let (Some(decl), None) = (decls.next(), decls.next())
-                && self.moved.declarators.contains(decl.node)
+                && self.moved.is_moved_declarator(decl.node)
             {
                 return true;
             }

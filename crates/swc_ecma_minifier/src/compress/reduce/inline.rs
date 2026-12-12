@@ -16,6 +16,7 @@
 //! }
 //! ```
 
+use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
     Ast, Expr, ExprData, Function, FunctionType, NodeId, NodeKind, NodeKindData, ScopeId, SymbolId,
     VariableDeclarator, VariableKind,
@@ -29,7 +30,6 @@ use super::{
 };
 use crate::{
     compress::{
-        inline::MovedFunctions,
         order::Extent,
         value::{Value, skip_parentheses},
     },
@@ -460,7 +460,7 @@ impl Reduction {
                     || !reads_follow(
                         ast,
                         context,
-                        &self.moved,
+                        self.moved.targets_lookup(),
                         &self.removed_references,
                         live,
                         symbol,
@@ -508,7 +508,7 @@ impl Reduction {
             } else if !reads_follow(
                 ast,
                 context,
-                &self.moved,
+                self.moved.targets_lookup(),
                 &self.removed_references,
                 live,
                 symbol,
@@ -591,7 +591,7 @@ impl VisitedFunctions {
 pub(in crate::compress) fn reads_follow(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
-    moved: &MovedFunctions,
+    targets: Option<(&IdSet<NodeId>, &FxHashMap<NodeId, ReferenceId>)>,
     removed_references: &IdSet<ReferenceId>,
     uses: &[ReferenceId],
     symbol: SymbolId,
@@ -610,7 +610,7 @@ pub(in crate::compress) fn reads_follow(
         reference_follows(
             ast,
             context,
-            moved,
+            targets,
             removed_references,
             reference.node,
             reference.scope,
@@ -626,7 +626,7 @@ pub(in crate::compress) fn reads_follow(
 fn reference_follows(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
-    moved: &MovedFunctions,
+    targets: Option<(&IdSet<NodeId>, &FxHashMap<NodeId, ReferenceId>)>,
     removed_references: &IdSet<ReferenceId>,
     node: NodeId,
     scope: ScopeId,
@@ -640,15 +640,16 @@ fn reference_follows(
     let mut current = scope;
     // Following more uses than there are functions means that the
     // functions contain each other's uses, so none of them runs.
-    let mut moves = moved.targets.len();
+    let mut moves = targets.map_or(0, |(_, map)| map.len());
     while current != declaration_scope {
         let scope = semantic.scope(current);
         // A function whose use is outside the declaration scope still
         // runs after it is created. It can move there only when the read
         // is replaced; see `inline::scopes_left`.
         if moves != 0
-            && moved.functions.contains(scope.node)
-            && let Some(&target) = moved.targets.get(&scope.node)
+            && let Some((functions, map)) = targets
+            && functions.contains(scope.node)
+            && let Some(&target) = map.get(&scope.node)
             && scope_extent.contains(order.extent(semantic.reference(target).node))
         {
             if removed_references.contains(target) {
@@ -678,7 +679,7 @@ fn reference_follows(
                 Some(visited) => hoisted_function_follows(
                     ast,
                     context,
-                    moved,
+                    targets,
                     removed_references,
                     function,
                     parent,
@@ -690,7 +691,7 @@ fn reference_follows(
                 None => hoisted_function_follows_root(
                     ast,
                     context,
-                    moved,
+                    targets,
                     removed_references,
                     function,
                     parent,
@@ -711,7 +712,7 @@ fn reference_follows(
 fn hoisted_function_follows_root(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
-    moved: &MovedFunctions,
+    targets: Option<(&IdSet<NodeId>, &FxHashMap<NodeId, ReferenceId>)>,
     removed_references: &IdSet<ReferenceId>,
     function: Function,
     parent: ScopeId,
@@ -723,7 +724,7 @@ fn hoisted_function_follows_root(
     hoisted_function_follows(
         ast,
         context,
-        moved,
+        targets,
         removed_references,
         function,
         parent,
@@ -738,7 +739,7 @@ fn hoisted_function_follows_root(
 fn hoisted_function_follows(
     ast: &Ast<'_>,
     context: &Context<'_, '_>,
-    moved: &MovedFunctions,
+    targets: Option<(&IdSet<NodeId>, &FxHashMap<NodeId, ReferenceId>)>,
     removed_references: &IdSet<ReferenceId>,
     function: Function,
     parent: ScopeId,
@@ -789,7 +790,7 @@ fn hoisted_function_follows(
         if !reference_follows(
             ast,
             context,
-            moved,
+            targets,
             removed_references,
             use_ref.node,
             use_ref.scope,

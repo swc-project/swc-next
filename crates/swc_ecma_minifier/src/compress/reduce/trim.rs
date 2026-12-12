@@ -358,18 +358,18 @@ impl Reduction {
         declarations: &Declarations,
     ) -> MovedCalls {
         let mut moved = MovedCalls::default();
-        if self.moved.uses.is_empty() {
+        let Some((use_nodes, uses)) = self.moved.moved_uses() else {
             return moved;
-        }
+        };
         let semantic = context.semantic;
         moved
             .declared
-            .reserve(self.moved.uses.len().min(declarations.callee_calls.len()));
+            .reserve(uses.len().min(declarations.callee_calls.len()));
         for callee_call in &declarations.callee_calls {
-            if !self.moved.use_nodes.contains(callee_call.callee) {
+            if !use_nodes.contains(callee_call.callee) {
                 continue;
             }
-            let Some(&function) = self.moved.uses.get(&callee_call.callee) else {
+            let Some(&function) = uses.get(&callee_call.callee) else {
                 continue;
             };
             let call = callee_call.call;
@@ -385,7 +385,7 @@ impl Reduction {
                 .filter(|(_, declared, _)| {
                     declared.is_some_and(|declared| declared.node_id() == function.node_id())
                 });
-            let recursive = self.moved.recursive.contains(function.node_id());
+            let recursive = self.moved.is_recursive(function.node_id());
             if let Some((_, _, params)) = declared {
                 if arguments > 0 || params.len() > 0 || params.has_rest() {
                     moved.declared.push(parameters::Iife::moved(

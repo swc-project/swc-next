@@ -313,7 +313,7 @@ impl Reduction {
             if !reads_follow(
                 ast,
                 context,
-                &self.moved,
+                self.moved.targets_lookup(),
                 &self.removed_references,
                 &live,
                 symbol,

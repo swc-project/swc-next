@@ -168,14 +168,11 @@ impl Inline {
         unused: &IdSet<NodeId>,
     ) -> Self {
         let mut inline = Self::default();
-        let blocked_len = reduction.nested_collapse_reads.len() + reduction.moved.nested_uses.len();
+        let moved_nested = reduction.moved.nested_uses();
+        let blocked_len = reduction.nested_collapse_reads.len() + moved_nested.len();
         if blocked_len > 0 {
             inline.blocked_containers.reserve(blocked_len);
-            for &(node, container) in reduction
-                .nested_collapse_reads
-                .iter()
-                .chain(&reduction.moved.nested_uses)
-            {
+            for &(node, container) in reduction.nested_collapse_reads.iter().chain(moved_nested) {
                 inline.blocked.insert(node);
                 inline
                     .blocked_containers
@@ -207,7 +204,7 @@ impl Inline {
         let mut candidates = Vec::with_capacity(
             declarations.iife_calls.len()
                 + declarations.inline_candidates.len()
-                + reduction.moved.uses.len()
+                + reduction.moved.uses_len()
                 + reduction.collapse_functions.len(),
         );
         for iife in &declarations.iife_calls {
@@ -218,9 +215,9 @@ impl Inline {
         }
         candidates.extend_from_slice(&declarations.inline_candidates);
         candidates.extend_from_slice(&reduction.collapse_functions);
-        for &expr in reduction.moved.uses.values() {
+        reduction.moved.for_each_moved_expr(|expr| {
             collect_callable(ast, expr, &mut candidates);
-        }
+        });
         if candidates.is_empty() {
             return inline;
         }
@@ -241,9 +238,9 @@ impl Inline {
                 NodeKindData::Function(function) => {
                     if function.generator(ast)
                         || function.r#async(ast)
-                        || reduction.moved.recursive.contains(node)
+                        || reduction.moved.is_recursive(node)
                         || function.function_type(ast) == FunctionType::FunctionDeclaration
-                            && !reduction.moved.declarations.contains(node)
+                            && !reduction.moved.is_moved_declaration(node)
                     {
                         continue;
                     }
@@ -586,7 +583,7 @@ fn var_decl_is_kept(
         let id = binding.node_id();
         if !reduction.removed.contains(id)
             && !reduction.extracted.contains(id)
-            && !reduction.moved.declarators.contains(id)
+            && !reduction.moved.is_moved_declarator(id)
             && !reduction.constant_bindings.contains(id)
             && !unused.contains(id)
             && !reduction.collapse_reads.contains_key(&id)
@@ -612,7 +609,7 @@ fn declaration_is_kept(
     match ast.decl_data(decl) {
         DeclData::Function(function) => function.id(ast).is_some_and(|binding| {
             let id = binding.node_id();
-            !reduction.moved.declarations.contains(function.node_id())
+            !reduction.moved.is_moved_declaration(function.node_id())
                 && !reduction.functions.contains(id)
                 && !reduction.removed.contains(id)
                 && !reduction.extracted.contains(id)
@@ -620,7 +617,7 @@ fn declaration_is_kept(
         }),
         DeclData::Class(class) => class.id(ast).is_some_and(|binding| {
             let id = binding.node_id();
-            !reduction.moved.declarations.contains(class.node_id())
+            !reduction.moved.is_moved_declaration(class.node_id())
                 && !reduction.classes.contains(id)
                 && !reduction.removed.contains(id)
                 && !reduction.extracted.contains(id)
