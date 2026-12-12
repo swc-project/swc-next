@@ -172,6 +172,32 @@ fn list_items() {
     };
     let syntax = SyntaxOptions::default();
 
+    let source = "- para\n  - a\n\n  1. x\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "- para\n\n  - a\n\n  1. x\n";
+    assert_eq!(format(source, layout, syntax), "- para\n\n  - a\n  1. x\n");
+
+    let source = "- para\n  - a\n\n  1. x\n\n  tail\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- para\n  - a\n  1. x\n\n  tail\n"
+    );
+
+    let source = "- first\n\n- para\n  - a\n\n  1. x\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "- first\n\n- para\n  - a\n  1. x\n"
+    );
+
+    let source = "- para\n  - a\n\n  1. x\n- next\n";
+    let formatted = format(source, layout, syntax);
+    assert_eq!(formatted, "- para\n  - a\n  1. x\n\n- next\n");
+    assert_eq!(format(&formatted, layout, syntax), formatted);
+
+    let source = "- First\n  <!-- prettier-ignore -->\n\n  Second   paragraph\n";
+    assert_eq!(format(source, layout, syntax), source);
+
     let source = "-\n  [ ] Install.\n-\n  [x] Configure.\n";
     assert_eq!(
         format(source, layout, syntax),
