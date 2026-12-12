@@ -1295,6 +1295,7 @@ impl Candidates {
                 &not_read_only,
                 &declarations,
                 &reduction,
+                &candidates.unused,
             );
         }
         candidates.moved = std::mem::take(&mut reduction.moved);

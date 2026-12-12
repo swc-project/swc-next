@@ -536,14 +536,16 @@ impl Scan<'_, '_> {
                     self.declarations.safe_global_reads.insert(callee_id);
                 }
                 if self.flag(SCAN_CALLEES) {
-                    if !call.optional(ast) {
+                    let optional = call.optional(ast);
+                    if !optional {
                         self.declarations.callees.insert(callee_id);
                     }
-                    self.declarations.callee_calls.push(CalleeCall {
-                        callee: callee_id,
-                        call: node,
-                        arguments: call.arguments(ast).len() as u32,
-                    });
+                    self.declarations.callee_calls.push(CalleeCall::new(
+                        callee_id,
+                        call,
+                        call.arguments(ast).len(),
+                        optional,
+                    ));
                 }
             }
             NodeKind::Function | NodeKind::ArrowFunctionExpression => {
@@ -569,11 +571,14 @@ impl Scan<'_, '_> {
                     }
                     let tail_id = tail.node_id();
                     if ast.node_kind(tail_id) == NodeKind::IdentifierReference {
-                        self.declarations.sequence_callee_calls.push(CalleeCall {
-                            callee: tail_id,
-                            call: node,
-                            arguments: call.arguments(ast).len() as u32,
-                        });
+                        self.declarations
+                            .sequence_callee_calls
+                            .push(CalleeCall::new(
+                                tail_id,
+                                call,
+                                call.arguments(ast).len(),
+                                false,
+                            ));
                     }
                 }
                 if self.flag(SCAN_INLINE) {
@@ -1197,7 +1202,9 @@ impl Scan<'_, '_> {
         let saved_async_gen = self.async_generator;
         let saved_fn = self.enclosing_fn;
         self.top_level_state = TopLevelState::None;
-        self.async_generator = function.r#async(ast) && function.generator(ast);
+        let is_async = function.r#async(ast);
+        let is_generator = function.generator(ast);
+        self.async_generator = is_async && is_generator;
         self.enclosing_fn = Some(function.node_id());
         let id = function.id(ast);
         let params = function.params(ast);
@@ -1214,12 +1221,62 @@ impl Scan<'_, '_> {
             self.order.leaf(binding.node_id());
         }
         let params_extent = self.walk_formal_parameters(params);
-        self.walk_function_body(function.body(ast));
+        let body = function.body(ast);
+        self.walk_function_body(body);
         self.top_level_state = saved;
         self.async_generator = saved_async_gen;
         self.enclosing_fn = saved_fn;
         self.record_parameters_end(function.node_id(), params_extent, false);
         if let Some((binding, params)) = declared {
+            if self.flag(SCAN_INLINE)
+                && !is_async
+                && !is_generator
+                && params.all_simple(&self.declarations.param_symbols)
+                && body.directives(ast).is_empty()
+            {
+                let stmts = body.body(ast);
+                match stmts.len() {
+                    0 => {
+                        self.declarations
+                            .wrapper_functions
+                            .push((binding, function, params, None));
+                    }
+                    1 => {
+                        if let NodeKindData::ReturnStatement(ret) =
+                            ast.kind_data(stmts.get_node(ast, 0).unwrap().node_id())
+                        {
+                            let arg = ret.argument(ast);
+                            let keep = match arg {
+                                None => true,
+                                Some(expr) => matches!(
+                                    ast.node_kind(expr.node_id()),
+                                    NodeKind::IdentifierReference
+                                        | NodeKind::ParenthesizedExpression
+                                        | NodeKind::StringLiteral
+                                        | NodeKind::NumericLiteral
+                                        | NodeKind::BooleanLiteral
+                                        | NodeKind::NullLiteral
+                                        | NodeKind::UnaryExpression
+                                        | NodeKind::BinaryExpression
+                                        | NodeKind::LogicalExpression
+                                        | NodeKind::ConditionalExpression
+                                        | NodeKind::CallExpression
+                                        | NodeKind::ChainExpression
+                                        | NodeKind::MemberExpression
+                                        | NodeKind::TemplateLiteral
+                                        | NodeKind::SequenceExpression
+                                ),
+                            };
+                            if keep {
+                                self.declarations
+                                    .wrapper_functions
+                                    .push((binding, function, params, arg));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
             self.declarations.record_function(
                 self.semantic.symbol_of(binding),
                 binding,
@@ -1471,14 +1528,16 @@ impl Scan<'_, '_> {
                     self.declarations.safe_global_reads.insert(callee_id);
                 }
                 if self.flag(SCAN_CALLEES) {
-                    if !call.optional(ast) {
+                    let optional = call.optional(ast);
+                    if !optional {
                         self.declarations.callees.insert(callee_id);
                     }
-                    self.declarations.callee_calls.push(CalleeCall {
-                        callee: callee_id,
-                        call: node,
-                        arguments: args.len() as u32,
-                    });
+                    self.declarations.callee_calls.push(CalleeCall::new(
+                        callee_id,
+                        call,
+                        args.len(),
+                        optional,
+                    ));
                 }
             }
             NodeKindData::MemberExpression(member) => {

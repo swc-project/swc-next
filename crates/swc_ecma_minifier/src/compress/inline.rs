@@ -67,6 +67,8 @@ pub(super) struct MovedFunctions {
     /// their bodies and keep their names as named function expressions, by
     /// function node.
     pub(super) recursive: IdSet<NodeId>,
+    /// Incremented whenever `uses` or `recursive` is rebuilt by `decide`.
+    pub(super) revision: u32,
     /// Bindings whose declarators are removed.
     pub(super) declarators: IdSet<NodeId>,
     /// The only use of each function that may move, by function node. Only
@@ -533,6 +535,7 @@ impl MovedFunctions {
             }
         }
         self.uses.clear();
+        self.revision = self.revision.wrapping_add(1);
         self.use_nodes = IdSet::default();
         self.declarations = IdSet::default();
         self.recursive = IdSet::default();
