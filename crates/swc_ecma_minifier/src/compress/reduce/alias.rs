@@ -239,6 +239,7 @@ impl Reduction {
         }
 
         let mut resolved_through = IdSet::default();
+        let mut target_read_only: FxHashMap<SymbolId, bool> = FxHashMap::default();
         let mut surviving_uses: Vec<ReferenceId> = Vec::new();
         let mut hops: Vec<(SymbolId, ReferenceId)> = Vec::with_capacity(MAX_ALIAS_CHAIN);
         let mut bypassed: Vec<SymbolId> = Vec::with_capacity(MAX_ALIAS_CHAIN + 1);
@@ -306,6 +307,7 @@ impl Reduction {
                     declarations,
                     &remaining_inline,
                     &wrappers,
+                    &mut target_read_only,
                     target,
                     target_init_ref,
                     &surviving_uses,
@@ -410,6 +412,7 @@ impl Reduction {
         declarations: &Declarations,
         remaining_inline: &IdSet<SymbolId>,
         wrappers: &IdSet<SymbolId>,
+        target_read_only: &mut FxHashMap<SymbolId, bool>,
         target: SymbolId,
         init_ref: ReferenceId,
         surviving_uses: &[ReferenceId],
@@ -443,13 +446,16 @@ impl Reduction {
         if self.moved.declarators.contains(decl.node) {
             return None;
         }
-        // Check never reassigned across all live uses.
-        if context.not_read_only.contains(target)
-            && !self
-                .live_uses(semantic, target)
-                .all(|id| semantic.reference(id).flags.is_read_only())
-        {
-            return None;
+        // Check never reassigned across all live uses (cached per target symbol
+        // because `resolve_aliases` never modifies `removed_references`).
+        if context.not_read_only.contains(target) {
+            let read_only = *target_read_only.entry(target).or_insert_with(|| {
+                self.live_uses(semantic, target)
+                    .all(|id| semantic.reference(id).flags.is_read_only())
+            });
+            if !read_only {
+                return None;
+            }
         }
         // Sloppy-mode `arguments` can alias and mutate formal parameters.
         if flags.contains(SymbolFlags::PARAMETER)
@@ -1052,6 +1058,9 @@ mod tests {
 
         let out = compress("function f(){return class C{p=(()=>{let b=C;return[b,b]})()}}");
         assert_eq!(out, "function f(){return class C{p=[C,C]}}");
+
+        let out = compress("function f(g){let a=g();if(false)a=0;const b=a,c=a;return[a,b,c]}");
+        assert_eq!(out, "function f(g){let a=g();return[a,a,a]}");
     }
 
     #[test]
@@ -1110,6 +1119,9 @@ mod tests {
             "function make(){let saved;const X=class C extends(()=>{let b=C;saved=()=>b;return Object})(){};return saved}",
         );
         assert!(out.contains("b=C") && out.contains("=>b"));
+
+        let out = compress("function f(g){let a=g();const b=a,c=a;a=g();return[b,b,c,c,a]}");
+        assert!(out.contains("b=a") && out.contains("c=a") && out.contains("[b,b,c,c,"));
     }
 
     #[test]
