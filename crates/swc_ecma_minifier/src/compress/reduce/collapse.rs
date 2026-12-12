@@ -84,10 +84,14 @@ impl Reduction {
         let Some(init) = declarator.init else {
             return;
         };
+        let mut container = None;
         for read in std::iter::once(read).chain(second) {
             let reference = semantic.reference(read);
             if in_nested_code(semantic, reference.scope, declaration.scope) {
-                self.nested_collapse_reads.insert(reference.node);
+                let decl_container = *container
+                    .get_or_insert_with(|| super::enclosing_container(semantic, declaration.scope));
+                self.nested_collapse_reads
+                    .push((reference.node, decl_container));
             }
         }
         // A function that moves to its use leaves its declarator, and a
