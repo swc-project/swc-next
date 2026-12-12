@@ -336,15 +336,22 @@ impl ContainerPrefix {
         if line.lazy {
             return None;
         }
-        match self {
-            Self::Quote => quote(source, line),
-            Self::Footnote if line.blank(source) => Some(line),
-            Self::Footnote => (line.indent(source) >= 4).then(|| line.strip(source, 4)),
-            Self::ListItem(width) => {
-                let body = line.strip(source, width);
-                (body.column - line.column == width || body.content.is_empty()).then_some(body)
-            }
+        let width = match self {
+            Self::Quote => return quote(source, line),
+            Self::Footnote => 4,
+            Self::ListItem(width) => width,
+        };
+        // A short blank line can continue either container. In a footnote
+        // strip only a complete prefix, so any literal whitespace on a line
+        // without one remains part of the body.
+        let body = line.strip(source, width);
+        if body.column - line.column == width {
+            return Some(body);
         }
+        body.content.is_empty().then_some(match self {
+            Self::Footnote => line,
+            _ => body,
+        })
     }
 }
 

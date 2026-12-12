@@ -390,7 +390,7 @@ impl<'a> Formatter<'a, '_, '_> {
                 writer.literal_line_with_indent();
                 if loose {
                     separated = true;
-                    writer.hard_line();
+                    self.blank_line(writer);
                 }
             }
         }

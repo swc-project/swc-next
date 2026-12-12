@@ -606,6 +606,18 @@ fn footnote_code() {
     let layout = PrintOptions::default();
     let syntax = SyntaxOptions::default();
 
+    let source = "Note[^x]\n\n[^x]: Example\n\n    ```text\n    one\n  \n    two\n    ```\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "[^note]: One\n  \n    two\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "> [^note]: One\n>\n>     two\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "[^note]:\n    <pre>\n    first\n  \n    second\n    </pre>\n";
+    assert_eq!(format(source, layout, syntax), source);
+
     let source = "[^note]:\n    ```\n      \n    ```\n";
     assert_eq!(format(source, layout, syntax), source);
 
@@ -617,12 +629,27 @@ fn footnote_code() {
     );
 
     let source = "[^note]:\n        code\n      \n        more\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "[^note]:\n        code\n\n        more\n"
+    );
+
+    let source = "[^note]:\n        code\n          \n        more\n";
     assert_eq!(format(source, layout, syntax), source);
+
+    let source = "[^note]: Note.\n\n    <pre>\n\n    other </pre>\n";
+    assert_eq!(
+        format(source, layout, syntax),
+        "[^note]: Note.\n\n    <pre>\n    \n    other </pre>\n"
+    );
 
     let source = "- [^note]:\n      ```\n        \n      ```\n";
     assert_eq!(format(source, layout, syntax), source);
 
     let source = "[^note]:\n    - ```\n        \n      ```\n";
+    assert_eq!(format(source, layout, syntax), source);
+
+    let source = "> [^note]:\n>     ```\n>     one\n>     \n>     two\n>     ```\n";
     assert_eq!(format(source, layout, syntax), source);
 
     let source = "> [^note]:\n>     ```\n>       \n>     ```\n";

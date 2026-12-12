@@ -2120,6 +2120,14 @@ fn markdown_fence_dispatch() {
     use swc_next_formatter::markdown::{FormatOptions, format};
 
     let mut options = FormatOptions::default();
+    let source = "[^demo]:\n    ```js\n    const t=`one\n\n    two`;\n    ```\n";
+    let result = format(source, options).unwrap();
+    assert_eq!(
+        result,
+        "[^demo]:\n    ```js\n    const t = `one\n    \n    two`;\n    ```\n"
+    );
+    assert_eq!(format(&result, options).unwrap(), result);
+
     let unknown = "```example extra\n  x    =1\n```\n";
     assert_eq!(format(unknown, options).unwrap(), unknown);
 

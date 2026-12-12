@@ -205,6 +205,15 @@ test("retains container prefixes on literal lines in embedded documents", async 
 
   const root = "```yaml\nmessage: |+\n  value\n\n```\n";
   assert.equal(await formatWithPrettierGuests(root), root);
+
+  const footnote = "[^x]:\n    ```js\n    const t=`one\n\n    two`;\n    ```\n";
+  const options = { plugins: [markdown, javascript] };
+  const formatted = await formatWithPlugin(footnote, options);
+  assert.equal(
+    formatted,
+    "[^x]:\n    ```js\n    const t = `one\n    \n    two`;\n    ```\n",
+  );
+  assert.equal(await formatWithPlugin(formatted, options), formatted);
 });
 
 test("passes a complete front matter document to the guest", async () => {
