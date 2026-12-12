@@ -158,16 +158,22 @@ struct TypeofAliases<'a> {
     alias_target_reads: &'a FxHashMap<SymbolId, Vec<swc_next_ecma_semantic::ReferenceId>>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn collect_typeof_symbol(
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
+    not_read_only: &IdSet<SymbolId>,
     aliases: &TypeofAliases<'_>,
     root_program: NodeId,
     symbol_id: SymbolId,
-    expected_scope: Option<ScopeId>,
     reads: &mut Vec<(NodeId, NodeId)>,
 ) {
-    if aliases.removed_symbols.contains(symbol_id) {
+    if aliases.removed_symbols.contains(symbol_id)
+        || !semantic
+            .symbol(symbol_id)
+            .flags
+            .contains(SymbolFlags::FUNCTION_SCOPED_VAR)
+    {
         return;
     }
     let uses = semantic.uses(symbol_id);
@@ -179,9 +185,6 @@ fn collect_typeof_symbol(
         return;
     };
     if declaration.flags != SymbolFlags::FUNCTION_SCOPED_VAR {
-        return;
-    }
-    if expected_scope.is_some_and(|scope| declaration.scope != scope) {
         return;
     }
     let scope = semantic.scope(declaration.scope);
@@ -200,9 +203,10 @@ fn collect_typeof_symbol(
     {
         return;
     }
-    if uses
-        .iter()
-        .any(|&id| semantic.reference(id).flags.is_write())
+    if not_read_only.contains(symbol_id)
+        && uses
+            .iter()
+            .any(|&id| semantic.reference(id).flags.is_write())
     {
         return;
     }
@@ -222,47 +226,86 @@ fn collect_typeof_symbol(
     }
 }
 
-fn collect_typeof_scope(
+#[allow(clippy::too_many_arguments)]
+fn collect_typeof_var(
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
+    not_read_only: &IdSet<SymbolId>,
     aliases: &TypeofAliases<'_>,
-    root_program: NodeId,
-    scope_id: ScopeId,
+    declarations: &Declarations,
+    catch_linked: Option<&IdSet<SymbolId>>,
+    symbol_id: SymbolId,
+    binding_id: NodeId,
+    in_scope: impl Fn(ScopeId) -> bool,
     reads: &mut Vec<(NodeId, NodeId)>,
 ) {
-    let has_dynamic = !dynamic.is_empty();
-    if !has_dynamic || !dynamic.is_visible(scope_id) {
-        for symbol_id in semantic.bindings(scope_id) {
-            collect_typeof_symbol(
-                semantic,
-                dynamic,
-                aliases,
-                root_program,
-                symbol_id,
-                Some(scope_id),
-                reads,
-            );
+    if aliases.removed_symbols.contains(symbol_id) {
+        return;
+    }
+    let mut decls = semantic.declarations(symbol_id);
+    let (Some(declaration), None) = (decls.next(), decls.next()) else {
+        return;
+    };
+    if declaration.node != binding_id
+        || declaration.flags != SymbolFlags::FUNCTION_SCOPED_VAR
+        || !in_scope(declaration.scope)
+    {
+        return;
+    }
+    let uses = semantic.uses(symbol_id);
+    if uses.is_empty() {
+        return;
+    }
+    if not_read_only.contains(symbol_id)
+        && uses
+            .iter()
+            .any(|&id| semantic.reference(id).flags.is_write())
+    {
+        return;
+    }
+    if !dynamic.is_empty() && dynamic.is_visible(declaration.scope) {
+        return;
+    }
+    if declarations.statement(symbol_id, binding_id).is_none() {
+        return;
+    }
+    let is_catch_linked = catch_linked.is_some_and(|set| set.contains(symbol_id));
+    debug_assert_eq!(is_catch_linked, has_linked_catch_var(semantic, symbol_id));
+    if is_catch_linked {
+        return;
+    }
+    for &id in uses {
+        if aliases.alias_removed_refs.contains(id) {
+            continue;
+        }
+        let reference = semantic.reference(id);
+        if reference.resolution() == NameResolution::Resolved(symbol_id) {
+            reads.push((reference.node, binding_id));
         }
     }
-    if let Some(body_scope) = semantic.scope(scope_id).function_body
-        && (!has_dynamic || !dynamic.is_visible(body_scope))
-    {
-        for symbol_id in semantic.bindings(body_scope) {
-            collect_typeof_symbol(
-                semantic,
-                dynamic,
-                aliases,
-                root_program,
-                symbol_id,
-                Some(body_scope),
-                reads,
-            );
+    if let Some(extra) = aliases.alias_target_reads.get(&symbol_id) {
+        for &id in extra {
+            reads.push((semantic.reference(id).node, binding_id));
         }
     }
 }
 
 #[inline]
-fn in_outermost_loop(outermost_loops: &[Extent], extent: Extent) -> bool {
+fn in_outermost_loop(outermost_loops: &[Extent], cursor: &mut usize, extent: Extent) -> bool {
+    let mut i = *cursor;
+    if i < outermost_loops.len() && outermost_loops[i].start <= extent.start {
+        while i + 1 < outermost_loops.len() && outermost_loops[i + 1].start <= extent.start {
+            i += 1;
+        }
+        *cursor = i;
+        return outermost_loops[i].contains(extent);
+    }
+    if i == 0 {
+        return false;
+    }
+    if outermost_loops[i - 1].end <= extent.start {
+        return false;
+    }
     let index = outermost_loops.partition_point(|loop_extent| loop_extent.start <= extent.start);
     index > 0 && outermost_loops[index - 1].contains(extent)
 }
@@ -465,6 +508,7 @@ impl Candidates {
             options.directives,
             options.collapse_vars || options.conditionals,
             options.conditionals,
+            positions.then_some(&declarations),
             &mut candidates.strict_bodies,
             &mut candidates.kept_heritage,
         );
@@ -504,19 +548,24 @@ impl Candidates {
         } else {
             Vec::new()
         };
-        let mut stable_symbols = if track_stable {
+        let prealloc_symbols = symbol_count >= 64;
+        let mut stable_symbols = if prealloc_symbols && track_stable {
             IdSet::with_capacity(symbol_count)
         } else {
             IdSet::default()
         };
-        if track_stable && track_immutable {
+        if prealloc_symbols && track_stable && track_immutable {
             candidates.writable_bindings = IdSet::with_capacity(symbol_count);
             candidates.immutable_bindings = IdSet::with_capacity(symbol_count);
         }
         let mut stable_ref_count = 0usize;
         let mut check_consts = IdSet::default();
         let mut has_check_consts = false;
-        let mut in_function = IdSet::with_capacity(symbol_count);
+        let mut in_function = if prealloc_symbols {
+            IdSet::with_capacity(symbol_count)
+        } else {
+            IdSet::default()
+        };
         let mut has_in_function = false;
         // The bindings of `catch` clauses that are identifiers, which are
         // removed when they are unused.
@@ -563,10 +612,12 @@ impl Candidates {
             }
         }
         let has_dynamic = !dynamic.is_empty();
+        let mut loop_cursor = 0usize;
         for entry in semantic.iter_symbols() {
             let flags = entry.symbol.flags;
             if find_arguments
                 && entry.symbol.name.len() == 9
+                && !semantic.uses(entry.id).is_empty()
                 && ast.get_wtf8(entry.symbol.name).as_bytes() == b"arguments"
             {
                 for &id in semantic.uses(entry.id) {
@@ -694,6 +745,7 @@ impl Candidates {
                                 && (outermost_loops.is_empty()
                                     || !in_outermost_loop(
                                         &outermost_loops,
+                                        &mut loop_cursor,
                                         order.extent(declaration.node),
                                     ))))
                     {
@@ -766,7 +818,11 @@ impl Candidates {
         let mut console = IdSet::default();
         let mut chain_roots = IdSet::default();
         // Symbols with a use that does not only read them, such as a write.
-        let mut not_read_only = IdSet::with_capacity(symbol_count);
+        let mut not_read_only = if prealloc_symbols {
+            IdSet::with_capacity(symbol_count)
+        } else {
+            IdSet::default()
+        };
         for entry in semantic.iter_references() {
             let reference = entry.reference;
             let read_only = reference.flags.is_read_only();
@@ -1227,6 +1283,7 @@ impl Candidates {
         }
         if options.conditionals && options.reduce_funcs {
             for symbol in reduction.moved.pending_symbols() {
+                let is_alias_target = reduction.alias_targets.contains(symbol);
                 let info = semantic.symbol(symbol);
                 let own_extent = if info.flags.contains(SymbolFlags::FUNCTION)
                     && !info.flags.contains(SymbolFlags::ANNEX_B_IF_FUNCTION)
@@ -1238,6 +1295,12 @@ impl Candidates {
                 } else {
                     None
                 };
+                if !is_alias_target {
+                    let count = reduction.live_use_count(&semantic, symbol);
+                    if count < 2 || (own_extent.is_none() && count != 2) {
+                        continue;
+                    }
+                }
                 // Self-references inside the function, including reads
                 // redirected there from eliminated aliases, do not count.
                 let outside = |id: swc_next_ecma_semantic::ReferenceId| {
@@ -1245,7 +1308,7 @@ impl Candidates {
                         !extent.contains(order.extent(semantic.reference(id).node))
                     })
                 };
-                let (a, b, c) = if reduction.alias_targets.contains(symbol) {
+                let (a, b, c) = if is_alias_target {
                     let mut uses = reduction
                         .post_alias_live_uses(&semantic, symbol)
                         .map(|(id, _)| id)
@@ -1268,7 +1331,7 @@ impl Candidates {
             }
         }
         for (name, node) in unused_lexical {
-            if !reduction.blocks_function(ast, name) {
+            if !declarations.blocks_function(ast, name) {
                 candidates.unused.insert(node);
             }
         }
@@ -1366,19 +1429,22 @@ impl Candidates {
                 alias_removed_refs: &reduction.alias_removed_refs,
                 alias_target_reads: &reduction.alias_target_reads,
             };
+            let catch_linked_ref = has_catch_linked.then_some(&catch_linked);
             if !positions {
                 for entry in semantic.iter_symbols() {
                     collect_typeof_symbol(
                         &semantic,
                         &dynamic,
+                        &not_read_only,
                         &typeof_aliases,
                         root_program,
                         entry.id,
-                        None,
                         &mut candidates.typeofs.reads,
                     );
                 }
-            } else if let Some(first_fn) = declarations.typeof_fn {
+            } else if let Some(first_fn) = declarations.typeof_fn
+                && !declarations.typeof_vars.is_empty()
+            {
                 if declarations.typeof_functions.is_empty()
                     && !candidates.moved.functions.contains(first_fn)
                     && let Some(scope_id) = semantic.scope_of(first_fn)
@@ -1388,14 +1454,21 @@ impl Candidates {
                         .and_then(|parent| scope_info.enclosing_function(parent))
                         .is_none_or(|enc| semantic.scope(enc).node == root_program)
                 {
-                    collect_typeof_scope(
-                        &semantic,
-                        &dynamic,
-                        &typeof_aliases,
-                        root_program,
-                        scope_id,
-                        &mut candidates.typeofs.reads,
-                    );
+                    let body_scope = semantic.scope(scope_id).function_body;
+                    for &(symbol_id, binding_id) in &declarations.typeof_vars {
+                        collect_typeof_var(
+                            &semantic,
+                            &dynamic,
+                            &not_read_only,
+                            &typeof_aliases,
+                            &declarations,
+                            catch_linked_ref,
+                            symbol_id,
+                            binding_id,
+                            |scope| scope == scope_id || body_scope == Some(scope),
+                            &mut candidates.typeofs.reads,
+                        );
+                    }
                 } else {
                     let mut typeof_scopes = IdSet::default();
                     let mut worklist: Vec<ScopeId> = Vec::new();
@@ -1414,14 +1487,9 @@ impl Candidates {
                                 if !typeof_scopes.insert(id) {
                                     break;
                                 }
-                                collect_typeof_scope(
-                                    &semantic,
-                                    &dynamic,
-                                    &typeof_aliases,
-                                    root_program,
-                                    id,
-                                    &mut candidates.typeofs.reads,
-                                );
+                                if let Some(body_scope) = scope.function_body {
+                                    typeof_scopes.insert(body_scope);
+                                }
                                 if candidates.moved.functions.contains(scope.node)
                                     && let Some(&target_ref) =
                                         candidates.moved.targets.get(&scope.node)
@@ -1433,6 +1501,20 @@ impl Candidates {
                                 .parent
                                 .and_then(|parent| scope_info.enclosing_function(parent));
                         }
+                    }
+                    for &(symbol_id, binding_id) in &declarations.typeof_vars {
+                        collect_typeof_var(
+                            &semantic,
+                            &dynamic,
+                            &not_read_only,
+                            &typeof_aliases,
+                            &declarations,
+                            catch_linked_ref,
+                            symbol_id,
+                            binding_id,
+                            |scope| typeof_scopes.contains(scope),
+                            &mut candidates.typeofs.reads,
+                        );
                     }
                 }
             }
@@ -1675,12 +1757,14 @@ struct ScopeEntryInfo {
 }
 
 impl ScopeInfo {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn build(
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
         collect_directives: bool,
         track_generators: bool,
         track_switches: bool,
+        scanned: Option<&Declarations>,
         strict_bodies: &mut IdSet<NodeId>,
         kept_heritage: &mut IdSet<NodeId>,
     ) -> Self {
@@ -1688,6 +1772,109 @@ impl ScopeInfo {
         let scopes = semantic.iter_scopes();
         let mut entries: Vec<ScopeEntryInfo> =
             Vec::with_capacity(scopes.size_hint().1.unwrap_or(0));
+        if let Some(declarations) = scanned {
+            let has_generators = track_generators && !declarations.generator_functions.is_empty();
+            // Scopes are created before their descendants, in id order.
+            for entry in scopes {
+                let index = entry.id.index();
+                let scope = entry.scope;
+                let parent = scope.parent.map(|id| entries[id.index()]);
+                let top_level = match scope.kind {
+                    ScopeKind::Function | ScopeKind::FunctionBody => scope.node == root_program,
+                    _ => parent.is_none_or(|parent| parent.flags & SCOPE_TOP_LEVEL != 0),
+                };
+                let mut is_switch = false;
+                let in_generator = match scope.kind {
+                    ScopeKind::Block => {
+                        if track_switches {
+                            is_switch = ast.node_kind(scope.node) == NodeKind::SwitchStatement;
+                        }
+                        has_generators
+                            && parent.is_some_and(|parent| parent.flags & SCOPE_IN_GENERATOR != 0)
+                    }
+                    ScopeKind::FunctionBody | ScopeKind::With => {
+                        has_generators
+                            && parent.is_some_and(|parent| parent.flags & SCOPE_IN_GENERATOR != 0)
+                    }
+                    ScopeKind::Function => {
+                        has_generators
+                            && scope.flags.arguments_barrier
+                            && scope.node != root_program
+                            && declarations.generator_functions.contains(scope.node)
+                    }
+                    _ => false,
+                };
+                if scope.kind == ScopeKind::Class
+                    && let NodeKindData::Class(class) = ast.kind_data(scope.node)
+                    && reduce::keeps_heritage(ast, semantic, class)
+                {
+                    kept_heritage.insert(scope.node);
+                }
+                let enclosing_function = match scope.kind {
+                    ScopeKind::Function | ScopeKind::StaticBlock => Some(entry.id),
+                    _ => parent.and_then(|parent| parent.enclosing_function),
+                };
+                let enclosing_boundary = match scope.kind {
+                    ScopeKind::Function | ScopeKind::Class | ScopeKind::StaticBlock => {
+                        Some(entry.id)
+                    }
+                    _ => parent.and_then(|parent| parent.enclosing_boundary),
+                };
+                let non_strict_block = !scope.flags.strict
+                    && !matches!(
+                        scope.kind,
+                        ScopeKind::Function
+                            | ScopeKind::FunctionBody
+                            | ScopeKind::Global
+                            | ScopeKind::Module
+                    );
+                let mut flags = 0u8;
+                if top_level {
+                    flags |= SCOPE_TOP_LEVEL;
+                }
+                if in_generator {
+                    flags |= SCOPE_IN_GENERATOR;
+                }
+                if scope.flags.strict {
+                    flags |= SCOPE_STRICT;
+                }
+                if scope.kind == ScopeKind::Global {
+                    flags |= SCOPE_GLOBAL;
+                }
+                if is_switch {
+                    flags |= SCOPE_SWITCH;
+                }
+                if non_strict_block {
+                    flags |= SCOPE_NON_STRICT_BLOCK;
+                }
+                let info = ScopeEntryInfo {
+                    enclosing_function,
+                    enclosing_boundary,
+                    flags,
+                };
+                if index == entries.len() {
+                    entries.push(info);
+                } else {
+                    entries.resize(index + 1, ScopeEntryInfo::default());
+                    entries[index] = info;
+                }
+            }
+            if collect_directives && !declarations.directive_bodies.is_empty() {
+                for &(fn_node, body_node) in &declarations.directive_bodies {
+                    if let Some(scope_id) = semantic.scope_of(fn_node) {
+                        let scope = semantic.scope(scope_id);
+                        if scope.kind == ScopeKind::Function
+                            && scope
+                                .parent
+                                .is_some_and(|p| entries[p.index()].flags & SCOPE_STRICT != 0)
+                        {
+                            strict_bodies.insert(body_node);
+                        }
+                    }
+                }
+            }
+            return Self { entries };
+        }
         let mut has_directives: Option<bool> = None;
         // Scopes are created before their descendants, in id order.
         for entry in scopes {

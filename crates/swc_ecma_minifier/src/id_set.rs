@@ -84,10 +84,17 @@ impl<I: Idx> IdSet<I> {
     }
 
     pub(crate) fn extend(&mut self, other: &Self) {
-        if self.words.len() < other.words.len() {
-            self.words.resize(other.words.len(), 0);
+        let mut last = other.words.len();
+        while last > 0 && other.words[last - 1] == 0 {
+            last -= 1;
         }
-        for (word, other) in self.words.iter_mut().zip(&other.words) {
+        if last == 0 {
+            return;
+        }
+        if self.words.len() < last {
+            self.words.resize(last, 0);
+        }
+        for (word, &other) in self.words[..last].iter_mut().zip(&other.words[..last]) {
             *word |= other;
         }
     }
@@ -111,8 +118,11 @@ impl<I: Idx> IdSet<I> {
         if self.words.len() < last {
             self.words.resize(last, 0);
         }
-        for i in 0..last {
-            self.words[i] |= a.words[i] & b.words[i];
+        for (dst, (&x, &y)) in self.words[..last]
+            .iter_mut()
+            .zip(a.words[..last].iter().zip(&b.words[..last]))
+        {
+            *dst |= x & y;
         }
     }
 
@@ -128,18 +138,36 @@ impl<I: Idx> IdSet<I> {
     }
 
     /// Iterates the members in ascending id order.
-    pub(crate) fn iter(&self) -> impl Iterator<Item = I> + '_ {
-        self.words.iter().enumerate().flat_map(|(index, &word)| {
-            let mut word = word;
-            std::iter::from_fn(move || {
-                if word == 0 {
-                    return None;
-                }
-                let bit = word.trailing_zeros() as usize;
-                word &= word - 1;
-                Some(I::from_usize(index * 64 + bit))
-            })
-        })
+    #[inline]
+    pub(crate) fn iter(&self) -> IdSetIter<'_, I> {
+        IdSetIter {
+            words: self.words.iter(),
+            word: 0,
+            base: 0usize.wrapping_sub(64),
+            _marker: PhantomData,
+        }
+    }
+}
+
+pub(crate) struct IdSetIter<'a, I> {
+    words: std::slice::Iter<'a, u64>,
+    word: u64,
+    base: usize,
+    _marker: PhantomData<I>,
+}
+
+impl<I: Idx> Iterator for IdSetIter<'_, I> {
+    type Item = I;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        while self.word == 0 {
+            self.word = *self.words.next()?;
+            self.base = self.base.wrapping_add(64);
+        }
+        let bit = self.word.trailing_zeros() as usize;
+        self.word &= self.word - 1;
+        Some(I::from_usize(self.base + bit))
     }
 }
 

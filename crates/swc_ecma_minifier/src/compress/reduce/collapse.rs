@@ -68,10 +68,7 @@ impl Reduction {
             {
                 continue;
             }
-            let live_count = match self.live_uses.get(symbol.index()) {
-                Some(&live) => live as usize,
-                None => semantic.uses(symbol).len(),
-            };
+            let live_count = self.live_use_count(semantic, symbol);
             if let Some(init) = declarator.init {
                 // An alias target also gains the reads of its eliminated
                 // aliases, so its live count does not bound its reads.
@@ -259,6 +256,7 @@ impl Reduction {
                 }
             } else if check_single_writes {
                 if live_count < 2
+                    || !context.not_read_only.contains(symbol)
                     || !matches!(declarator.kind, VariableKind::Var | VariableKind::Let)
                 {
                     continue;
