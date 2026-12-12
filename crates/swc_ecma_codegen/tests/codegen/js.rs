@@ -1748,6 +1748,28 @@ fn test_for_initializer_comments() {
 
 #[test]
 fn test_for_initializers() {
+    let pretty = GeneratorOptions::default();
+    let minified = GeneratorOptions {
+        minify: true,
+        ..GeneratorOptions::default()
+    };
+
+    expect_stable_with_parens("for ((a in b);;);", "for ((a in b); ; ) ;\n", &pretty);
+
+    expect_stable_with_parens("for ((a in b);;);", "for((a in b);;);", &minified);
+
+    expect_stable_with_parens(
+        "for (var f = function() { return a in b; };;);",
+        "for (var f = function() {\n  return a in b;\n}; ; ) ;\n",
+        &pretty,
+    );
+
+    expect_stable_with_parens(
+        "for (var f = function() { return a in b; };;);",
+        "for(var f=function(){return a in b};;);",
+        &minified,
+    );
+
     expect_stable(
         r#"for (obj = { get ["x" in empty]() {}, value: "x" in empty }; ;);"#,
         "for (obj = { get [\"x\" in empty]() {\n}, value: \"x\" in empty }; ; ) ;\n",

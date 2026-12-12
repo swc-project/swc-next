@@ -1655,6 +1655,8 @@ impl<'a> Printer<'a> {
     }
 
     fn print_function(&mut self, f: Function) {
+        let old_forbid_in = self.forbid_in;
+        self.forbid_in = false;
         let is_expression = matches!(f.function_type(self.ast), FunctionType::FunctionExpression);
         let offset = self.js.len();
         let wrap =
@@ -1685,6 +1687,7 @@ impl<'a> Printer<'a> {
         }
         self.print_space();
         self.print_function_body(f.body(self.ast));
+        self.forbid_in = old_forbid_in;
         self.print_attached_trailing_comments(f.body(self.ast).span(self.ast).end);
         if wrap {
             self.print(")");
@@ -2125,6 +2128,18 @@ impl<'a> Printer<'a> {
         self.print_expr_with_context(expr, level, ExprContext::empty());
     }
 
+    fn print_grouped(&mut self, group: bool, print: impl FnOnce(&mut Self)) {
+        if !group {
+            return print(self);
+        }
+        let forbid_in = self.forbid_in;
+        self.forbid_in = false;
+        self.js.push(b'(');
+        print(self);
+        self.js.push(b')');
+        self.forbid_in = forbid_in;
+    }
+
     fn print_expr_leading_comments(&mut self, expr: Expr) {
         let is_at_stmt_start = self.js.len() == self.stmt_start;
         let is_at_export_default_start = self.js.len() == self.export_default_start;
@@ -2363,10 +2378,10 @@ impl<'a> Printer<'a> {
             ExprData::ArrayExpression(e) => self.print_array(e),
             ExprData::ObjectExpression(e) => self.print_object(e, level),
             ExprData::ParenthesizedExpression(e) => {
-                self.print("(");
-                self.print_expr(e.expression(self.ast), Precedence::Lowest);
-                self.print_comments_before(e.span(self.ast).end, false, true);
-                self.print(")");
+                self.print_grouped(true, |p| {
+                    p.print_expr(e.expression(p.ast), Precedence::Lowest);
+                    p.print_comments_before(e.span(p.ast).end, false, true);
+                });
             }
             ExprData::Function(e) => self.print_function(e),
             ExprData::Class(e) => self.print_class(e, false),
