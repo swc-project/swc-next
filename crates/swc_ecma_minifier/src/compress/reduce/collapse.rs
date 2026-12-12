@@ -39,7 +39,6 @@ impl Reduction {
         ast: &Ast<'_>,
         context: &Context<'_, '_>,
         declarations: &Declarations,
-        node_count: usize,
         collect_single_writes: bool,
     ) {
         if declarations.declarator_list.is_empty() {
@@ -56,7 +55,6 @@ impl Reduction {
                 self.collapse_pairs.reserve(est);
             }
         }
-        let mut nested_grown = false;
         let mut srw_candidates: Vec<(SymbolId, NodeId, NodeId, usize, usize)> = Vec::new();
         let mut srw_write_nodes: Vec<NodeId> = Vec::new();
         let mut needed_writes: FxHashSet<NodeId> = FxHashSet::default();
@@ -138,21 +136,16 @@ impl Reduction {
                 };
                 let ref1 = semantic.reference(read);
                 let nested1 = is_nested(ref1);
-                if nested1 {
-                    if !nested_grown {
-                        self.nested_collapse_reads.grow_to(node_count);
-                        nested_grown = true;
-                    }
-                    self.nested_collapse_reads.insert(ref1.node);
-                }
                 let ref2 = second.map(|(id, _)| semantic.reference(id));
                 let nested2 = ref2.is_some_and(is_nested);
-                if nested2 {
-                    if !nested_grown {
-                        self.nested_collapse_reads.grow_to(node_count);
-                        nested_grown = true;
+                if nested1 || nested2 {
+                    let decl_container = super::enclosing_container(semantic, declaration.scope);
+                    if nested1 {
+                        self.nested_collapse_reads.push((ref1.node, decl_container));
                     }
-                    self.nested_collapse_reads.insert(ref2.unwrap().node);
+                    if let Some(ref2) = ref2.filter(|_| nested2) {
+                        self.nested_collapse_reads.push((ref2.node, decl_container));
+                    }
                 }
                 // A read in a function or a class is not a target. Such a
                 // declarator stays and stops the earlier values that can call
