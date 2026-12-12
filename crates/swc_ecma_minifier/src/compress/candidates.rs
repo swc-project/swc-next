@@ -1120,6 +1120,7 @@ impl Candidates {
         candidates.unused.extend(&reduction.removed);
         candidates.unused.extend(&reduction.extracted);
         candidates.replaced.extend(&reduction.inlined_set);
+        candidates.has_replaced_members |= reduction.has_inlined_members;
         candidates.inlined = reduction.inlined;
         candidates.constant_bindings = reduction.constant_bindings;
         candidates.branches = std::mem::take(&mut reduction.branches);
