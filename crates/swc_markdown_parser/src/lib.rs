@@ -1958,6 +1958,16 @@ mod tests {
             assert!(matches!(blocks[0].kind, BlockKind::Paragraph(_)));
         }
 
+        let doc = parse("Key\n:---:\nValue\n");
+        let BlockKind::Table(table) = &doc.blocks[0].kind else {
+            panic!()
+        };
+        assert_eq!(table.alignments.as_slice(), &[Alignment::Center]);
+        assert_eq!(table.rows.len(), 1);
+
+        let doc = parse("Key\n---\n");
+        assert!(matches!(doc.blocks[0].kind, BlockKind::Heading(_)));
+
         let doc = parse("> a | b\n> - | -\nc | d");
         let tree = doc.syntax();
         assert_eq!(
