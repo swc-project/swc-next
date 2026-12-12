@@ -313,6 +313,11 @@ impl TokenTag {
     }
 
     #[inline]
+    pub fn is_binary_or_logical_operator(self) -> bool {
+        TokenFlags::from_bits_retain(self.raw()).intersects(TokenFlags::IS_BIN_OP)
+    }
+
+    #[inline]
     pub fn is_unary_operator(self) -> bool {
         self.has_flag(TokenFlags::IS_UNARY_OP)
     }

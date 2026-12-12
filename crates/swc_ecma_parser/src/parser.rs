@@ -9637,10 +9637,20 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                     break;
                 }
                 left_max_prec = Precedence::Prefix;
-                self.parse_binary_expression(left, token.tag())?
+                let min_prec = if minimum > Precedence::BitwiseOr {
+                    minimum
+                } else {
+                    Precedence::BitwiseOr
+                };
+                self.parse_binary_expression(left, token.tag(), min_prec)?
             } else if token.tag().is_logical_operator() {
                 left_max_prec = Precedence::Prefix;
-                self.parse_logical_expression(left, token.tag())?
+                let min_prec = if minimum > Precedence::LogicalOr {
+                    minimum
+                } else {
+                    Precedence::LogicalOr
+                };
+                self.parse_logical_expression(left, token.tag(), min_prec)?
             } else if token.tag().is_assignment_operator() {
                 left_max_prec = Precedence::Comma;
                 self.parse_assignment_expression(left, token.tag())?
@@ -14204,30 +14214,224 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
         )
     }
 
-    fn parse_binary_expression(&mut self, left: Expr, tag: TokenTag) -> Option<Expr> {
-        if tag == TokenTag::Exponent {
-            self.check_exponentiation_left_operand(left);
-        }
+    fn parse_binary_expression(
+        &mut self,
+        mut left: Expr,
+        mut tag: TokenTag,
+        min_prec: Precedence,
+    ) -> Option<Expr> {
         let start = left.span(&self.ast).start;
-        let precedence = tag.precedence();
-        self.advance()?;
-        let right = self.parse_expr(
-            if tag == TokenTag::Exponent {
-                precedence
+        loop {
+            let next_prec = if tag == TokenTag::Exponent {
+                cold_path();
+                self.check_exponentiation_left_operand(left);
+                Precedence::Exponent
             } else {
-                precedence.next()
-            },
-            ParseExpressionOpts::default(),
-        )?;
-        let operator = binary_operator(tag);
-        Some(self.ast.expr_binary_expression(
-            Span::new(start, right.span(&self.ast).end),
-            left,
-            right,
-            operator,
-        ))
+                tag.precedence().next()
+            };
+            if tag.is_keyword() {
+                cold_path();
+                self.check_escaped_keyword(self.current_token);
+            }
+            self.advance_without_escape_check()?;
+
+            let (mut right, mut right_max_prec) = self.parse_expression_head(next_prec, false)?;
+            let next_tag = self.current_token.tag();
+            if (next_tag.precedence() >= Precedence::Call
+                || (is_angle_open(next_tag) || next_tag == TokenTag::LogicalNot)
+                    && self.lang.is_typescript())
+                && right_max_prec >= Precedence::Call
+            {
+                right = self.parse_postfix_expression::<false>(right)?;
+                right_max_prec = Precedence::Primary;
+            }
+
+            if self.current_token.tag().precedence() >= next_prec && right_max_prec >= next_prec {
+                right = self.parse_binary_rhs_continuation(right, next_prec, right_max_prec)?;
+            }
+
+            let operator = binary_operator(tag);
+            left = self.ast.expr_binary_expression(
+                Span::new(start, right.span(&self.ast).end),
+                left,
+                right,
+                operator,
+            );
+
+            let next_token = self.current_token;
+            let next_tag = next_token.tag();
+            if !next_tag.is_binary_operator() || next_tag.precedence() < min_prec {
+                return Some(left);
+            }
+            if next_tag.is_keyword()
+                && ((next_tag == TokenTag::In && !self.context.contains(Context::IN))
+                    || (next_token.is_escaped() && next_token.has_line_terminator_before()))
+            {
+                cold_path();
+                return Some(left);
+            }
+            tag = next_tag;
+        }
     }
 
+    #[inline(never)]
+    fn parse_binary_rhs_continuation(
+        &mut self,
+        mut left: Expr,
+        minimum: Precedence,
+        mut left_max_prec: Precedence,
+    ) -> Option<Expr> {
+        loop {
+            let token = self.current_token;
+            if token.tag().precedence() < minimum {
+                break;
+            }
+            let precedence = self.infix_precedence(token);
+            if precedence == Precedence::Lowest || precedence > left_max_prec {
+                break;
+            }
+            left = if token.tag().is_binary_operator() {
+                if token.tag() == TokenTag::In && !self.context.contains(Context::IN) {
+                    break;
+                }
+                left_max_prec = Precedence::Prefix;
+                self.parse_binary_expression(left, token.tag(), minimum)?
+            } else {
+                let expr = self.parse_infix(precedence, left)?;
+                left_max_prec = max_left_precedence(expr, &self.ast);
+                expr
+            };
+        }
+        Some(left)
+    }
+
+    fn parse_logical_expression(
+        &mut self,
+        mut left: Expr,
+        mut tag: TokenTag,
+        min_prec: Precedence,
+    ) -> Option<Expr> {
+        debug_assert!(tag.is_logical_operator());
+        debug_assert!(!matches!(
+            self.ast.expr_data(left),
+            ExprData::LogicalExpression(_)
+        ));
+
+        let start = left.span(&self.ast).start;
+        let mut left_logical = LogicalKind::None;
+        loop {
+            let (operator, next_prec) = match tag {
+                TokenTag::LogicalAnd => (LogicalOperator::And, Precedence::BitwiseOr),
+                TokenTag::LogicalOr => (LogicalOperator::Or, Precedence::LogicalAnd),
+                TokenTag::NullishCoalescing => {
+                    (LogicalOperator::NullishCoalescing, Precedence::LogicalAnd)
+                }
+                _ => unreachable!(),
+            };
+            self.advance_without_escape_check()?;
+
+            let (mut right, mut right_max_prec) = self.parse_expression_head(next_prec, false)?;
+            let next_tag = self.current_token.tag();
+            if (next_tag.precedence() >= Precedence::Call
+                || (is_angle_open(next_tag) || next_tag == TokenTag::LogicalNot)
+                    && self.lang.is_typescript())
+                && right_max_prec >= Precedence::Call
+            {
+                right = self.parse_postfix_expression::<false>(right)?;
+                right_max_prec = Precedence::Primary;
+            }
+
+            let mut right_has_logical = false;
+            let next_token = self.current_token;
+            let next_tag = next_token.tag();
+            if next_tag.precedence() >= next_prec && right_max_prec >= next_prec {
+                if next_tag.is_binary_operator()
+                    && next_tag.precedence() <= right_max_prec
+                    && (next_tag != TokenTag::In || self.context.contains(Context::IN))
+                    && !(next_tag.is_keyword()
+                        && next_token.is_escaped()
+                        && next_token.has_line_terminator_before())
+                {
+                    right = self.parse_binary_expression(right, next_tag, Precedence::BitwiseOr)?;
+                    right_max_prec = Precedence::Prefix;
+                }
+                if self.current_token.tag().precedence() >= next_prec {
+                    right =
+                        self.parse_logical_rhs_continuation(right, next_prec, right_max_prec)?;
+                    right_has_logical = true;
+                }
+            }
+
+            let span = Span::new(start, right.span(&self.ast).end);
+            if operator == LogicalOperator::NullishCoalescing {
+                cold_path();
+                if left_logical == LogicalKind::AndOr
+                    || (right_has_logical
+                        && matches!(
+                            self.ast.expr_data(right),
+                            ExprData::LogicalExpression(expression)
+                                if expression.operator(&self.ast)
+                                    != LogicalOperator::NullishCoalescing
+                        ))
+                {
+                    self.report_mixed_logical_coalesce(span);
+                }
+                left_logical = LogicalKind::Coalesce;
+            } else {
+                if left_logical == LogicalKind::Coalesce {
+                    self.report_mixed_logical_coalesce(span);
+                }
+                left_logical = LogicalKind::AndOr;
+            }
+
+            left = self
+                .ast
+                .expr_logical_expression(span, left, right, operator);
+
+            let next_tag = self.current_token.tag();
+            if !next_tag.is_logical_operator() || next_tag.precedence() < min_prec {
+                return Some(left);
+            }
+            tag = next_tag;
+        }
+    }
+
+    #[inline(never)]
+    fn parse_logical_rhs_continuation(
+        &mut self,
+        mut left: Expr,
+        minimum: Precedence,
+        mut left_max_prec: Precedence,
+    ) -> Option<Expr> {
+        loop {
+            let token = self.current_token;
+            if token.tag().precedence() < minimum {
+                break;
+            }
+            let precedence = self.infix_precedence(token);
+            if precedence == Precedence::Lowest || precedence > left_max_prec {
+                break;
+            }
+            left = if token.tag().is_binary_operator() {
+                if token.tag() == TokenTag::In && !self.context.contains(Context::IN) {
+                    break;
+                }
+                left_max_prec = Precedence::Prefix;
+                self.parse_binary_expression(left, token.tag(), Precedence::BitwiseOr)?
+            } else if token.tag().is_logical_operator() {
+                left_max_prec = Precedence::Prefix;
+                self.parse_logical_expression(left, token.tag(), minimum)?
+            } else {
+                let expr = self.parse_infix(precedence, left)?;
+                left_max_prec = max_left_precedence(expr, &self.ast);
+                expr
+            };
+        }
+        Some(left)
+    }
+
+    #[cold]
+    #[inline(never)]
     fn check_exponentiation_left_operand(&mut self, expression: Expr) {
         // Validate after postfix assertions have been parsed, without changing
         // the operand used to build the recovery AST. Parentheses stop unwrapping.
@@ -14255,40 +14459,6 @@ impl<'a, C: ParserConfig> Parser<'a, C> {
                 ..ReportOptions::default()
             },
         );
-    }
-
-    fn parse_logical_expression(&mut self, left: Expr, tag: TokenTag) -> Option<Expr> {
-        let start = left.span(&self.ast).start;
-        let (operator, next_precedence) = match tag {
-            TokenTag::LogicalAnd => (LogicalOperator::And, Precedence::LogicalAnd.next()),
-            TokenTag::LogicalOr => (LogicalOperator::Or, Precedence::LogicalOr.next()),
-            TokenTag::NullishCoalescing => (
-                LogicalOperator::NullishCoalescing,
-                Precedence::LogicalOr.next(),
-            ),
-            _ => unreachable!(),
-        };
-        self.advance_without_escape_check()?;
-        let right = self.parse_expr(next_precedence, ParseExpressionOpts::default())?;
-        let span = Span::new(start, right.span(&self.ast).end);
-        let is_coalesce = operator == LogicalOperator::NullishCoalescing;
-        if matches!(
-            self.ast.expr_data(left),
-            ExprData::LogicalExpression(expression)
-                if (expression.operator(&self.ast) == LogicalOperator::NullishCoalescing)
-                    != is_coalesce
-        ) || matches!(
-            self.ast.expr_data(right),
-            ExprData::LogicalExpression(expression)
-                if (expression.operator(&self.ast) == LogicalOperator::NullishCoalescing)
-                    != is_coalesce
-        ) {
-            self.report_mixed_logical_coalesce(span);
-        }
-        Some(
-            self.ast
-                .expr_logical_expression(span, left, right, operator),
-        )
     }
 
     #[cold]
@@ -15068,7 +15238,7 @@ fn assertion_erasure_changes_binary_grouping(
     ast: &Ast<'_>,
 ) -> bool {
     // Only the assertion before an operator needs to inspect the chain.
-    if !next_operator.is_binary_operator() && !next_operator.is_logical_operator() {
+    if !next_operator.is_binary_or_logical_operator() {
         return false;
     }
 
@@ -15278,8 +15448,7 @@ fn can_follow_type_arguments_in_expression(token: Token) -> bool {
 
 #[inline]
 fn is_binary_operator_like(tag: TokenTag) -> bool {
-    tag.is_binary_operator()
-        || tag.is_logical_operator()
+    tag.is_binary_or_logical_operator()
         || tag.is_assignment_operator()
         || matches!(
             tag,
@@ -15324,33 +15493,51 @@ fn is_start_of_expression(tag: TokenTag) -> bool {
         || tag.is_numeric_literal()
 }
 
-#[inline]
-fn binary_operator(tag: TokenTag) -> BinaryOperator {
-    match tag {
-        TokenTag::Equal => BinaryOperator::Equal,
-        TokenTag::NotEqual => BinaryOperator::NotEqual,
-        TokenTag::StrictEqual => BinaryOperator::StrictEqual,
-        TokenTag::StrictNotEqual => BinaryOperator::StrictNotEqual,
-        TokenTag::LessThan => BinaryOperator::LessThan,
-        TokenTag::LessThanEqual => BinaryOperator::LessThanOrEqual,
-        TokenTag::GreaterThan => BinaryOperator::GreaterThan,
-        TokenTag::GreaterThanEqual => BinaryOperator::GreaterThanOrEqual,
-        TokenTag::Plus => BinaryOperator::Add,
-        TokenTag::Minus => BinaryOperator::Subtract,
-        TokenTag::Star => BinaryOperator::Multiply,
-        TokenTag::Slash => BinaryOperator::Divide,
-        TokenTag::Percent => BinaryOperator::Modulo,
-        TokenTag::Exponent => BinaryOperator::Exponent,
-        TokenTag::BitwiseOr => BinaryOperator::BitwiseOr,
-        TokenTag::BitwiseXor => BinaryOperator::BitwiseXor,
-        TokenTag::BitwiseAnd => BinaryOperator::BitwiseAnd,
-        TokenTag::LeftShift => BinaryOperator::LeftShift,
-        TokenTag::RightShift => BinaryOperator::RightShift,
-        TokenTag::UnsignedRightShift => BinaryOperator::UnsignedRightShift,
-        TokenTag::In => BinaryOperator::In,
-        TokenTag::Instanceof => BinaryOperator::Instanceof,
-        _ => unreachable!(),
+#[derive(Clone, Copy, Eq, PartialEq)]
+#[repr(u8)]
+enum LogicalKind {
+    None = 0,
+    AndOr = 1,
+    Coalesce = 2,
+}
+
+const BINARY_OPERATOR_TABLE: [BinaryOperator; 128] = {
+    const fn idx(tag: TokenTag) -> usize {
+        let low = (tag as u32) & 0xff;
+        assert!(low < 128);
+        low as usize
     }
+
+    let mut table = [BinaryOperator::Add; 128];
+    table[idx(TokenTag::Equal)] = BinaryOperator::Equal;
+    table[idx(TokenTag::NotEqual)] = BinaryOperator::NotEqual;
+    table[idx(TokenTag::StrictEqual)] = BinaryOperator::StrictEqual;
+    table[idx(TokenTag::StrictNotEqual)] = BinaryOperator::StrictNotEqual;
+    table[idx(TokenTag::LessThan)] = BinaryOperator::LessThan;
+    table[idx(TokenTag::LessThanEqual)] = BinaryOperator::LessThanOrEqual;
+    table[idx(TokenTag::GreaterThan)] = BinaryOperator::GreaterThan;
+    table[idx(TokenTag::GreaterThanEqual)] = BinaryOperator::GreaterThanOrEqual;
+    table[idx(TokenTag::Plus)] = BinaryOperator::Add;
+    table[idx(TokenTag::Minus)] = BinaryOperator::Subtract;
+    table[idx(TokenTag::Star)] = BinaryOperator::Multiply;
+    table[idx(TokenTag::Slash)] = BinaryOperator::Divide;
+    table[idx(TokenTag::Percent)] = BinaryOperator::Modulo;
+    table[idx(TokenTag::Exponent)] = BinaryOperator::Exponent;
+    table[idx(TokenTag::BitwiseOr)] = BinaryOperator::BitwiseOr;
+    table[idx(TokenTag::BitwiseXor)] = BinaryOperator::BitwiseXor;
+    table[idx(TokenTag::BitwiseAnd)] = BinaryOperator::BitwiseAnd;
+    table[idx(TokenTag::LeftShift)] = BinaryOperator::LeftShift;
+    table[idx(TokenTag::RightShift)] = BinaryOperator::RightShift;
+    table[idx(TokenTag::UnsignedRightShift)] = BinaryOperator::UnsignedRightShift;
+    table[idx(TokenTag::In)] = BinaryOperator::In;
+    table[idx(TokenTag::Instanceof)] = BinaryOperator::Instanceof;
+    table
+};
+
+#[inline(always)]
+fn binary_operator(tag: TokenTag) -> BinaryOperator {
+    debug_assert!(tag.is_binary_operator());
+    BINARY_OPERATOR_TABLE[(tag.raw() & 0x7f) as usize]
 }
 
 #[inline]
