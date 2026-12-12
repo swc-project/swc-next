@@ -298,11 +298,30 @@ test("Markdown guests preserve template quoting and delegate nested code fences"
   await checkAgainstPrettier("md`*  item ${a+b}`", "md`*  item ${a + b}`;\n");
 });
 
+const formatNative = (source) =>
+  printDocBufferSync(
+    formatRange(source, { start: 0, end: source.length }).docBuffer,
+  );
+
+test("Markdown template margins and front matter agree across hosts", async () => {
+  async function checkTemplate(source) {
+    const expected = source + "\n";
+    assert.equal(formatNative(source), expected);
+    assert.equal(formatNative(expected), expected);
+    await check(source, expected);
+  }
+
+  await checkTemplate("const doc = md`\n  # Title\n`;");
+  await checkTemplate("const doc = markdown`\n  Hello world\n`;");
+  await checkTemplate(
+    "const doc = md`---\ntitle: Example\n---\n\n# Heading\n`;",
+  );
+  await checkTemplate('const doc = md`+++\ntitle = "Home"\n+++\n\n# Welcome`;');
+  await checkTemplate("const doc = md`\n\tread();\n    parse();\n`;");
+  await check("md`---\n\n# Heading`", "md`\n***\n\n# Heading\n`;\n");
+});
+
 test("both Markdown hosts preserve the values passed to the tag", async () => {
-  const native = (source) =>
-    printDocBufferSync(
-      formatRange(source, { start: 0, end: source.length }).docBuffer,
-    );
   const content = (s) => s.replace(/^\n|\n$/gu, "");
   const values = (source) =>
     runInNewContext(source, {
@@ -318,7 +337,7 @@ test("both Markdown hosts preserve the values passed to the tag", async () => {
     "md`\n    console.log(42)\n\nA paragraph.\n`",
   ]) {
     const original = values(source);
-    for (const render of [format, native]) {
+    for (const render of [format, formatNative]) {
       const output = await render(source);
       assert.deepEqual(values(output), original);
       assert.equal(await render(output), output);
