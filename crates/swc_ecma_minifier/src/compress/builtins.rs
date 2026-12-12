@@ -24,19 +24,19 @@
 //! (0, mod.run)(x);
 //! ```
 
-use swc_next_allocator::wtf8::Wtf8;
+use swc_next_allocator::wtf8::{Wtf8, Wtf8Buf};
 use swc_next_ecma_ast::{
     Argument, ArgumentData, Ast, BinaryOperator, CallExpression, Expr, ExprData, GetSpan,
-    IdentifierReference, NewExpression, Span, SubRange, UnaryOperator,
+    IdentifierReference, MemberExpression, NewExpression, Span, SubRange, UnaryOperator,
 };
 
 use super::{
     Compressor,
     booleans::Context,
-    dead_code, quoted_length,
+    calls, dead_code, quoted_length,
     types::{PrimitiveType, primitive_type},
     unbound_value,
-    value::{Value, skip_parentheses},
+    value::{self, Value, skip_parentheses},
 };
 
 /// The index of `Object` in [`constructor_index`].
@@ -59,18 +59,46 @@ const TYPED_ARRAY_START: usize = 12;
 /// One past the last standard typed array constructor index.
 const TYPED_ARRAY_END: usize = 24;
 
+const MAX_SAFE_INTEGER_U64: u64 = (1u64 << 53) - 1;
+const MAX_SAFE_INTEGER: f64 = MAX_SAFE_INTEGER_U64 as f64;
+
 /// Primitive wrapper constructors where `new` cannot be dropped, only direct
 /// calls can be shortened.
 const BOOLEAN: usize = 24;
-const NUMBER: usize = 25;
-const STRING: usize = 26;
+pub(super) const NUMBER: usize = 25;
+pub(super) const STRING: usize = 26;
 
-/// Returns the index of `name` if it is a tracked global constructor.
+/// Global numeric functions that are not constructors (`new` is never dropped).
+const IS_NAN: usize = 27;
+const IS_FINITE: usize = 28;
+const PARSE_INT: usize = 29;
+const PARSE_FLOAT: usize = 30;
+
+/// Bitmask of global numeric functions in [`constructor_index`].
+pub(super) const NUMERIC_GLOBALS_MASK: u32 =
+    (1 << IS_NAN) | (1 << IS_FINITE) | (1 << PARSE_INT) | (1 << PARSE_FLOAT);
+
+/// Returns the [`constructor_index`] bit for a global numeric function if
+/// `name` matches one, or `0` otherwise.
+#[inline]
+pub(super) fn numeric_global_bit(name: &[u8]) -> u32 {
+    match name {
+        b"isNaN" => 1 << IS_NAN,
+        b"isFinite" => 1 << IS_FINITE,
+        b"parseInt" => 1 << PARSE_INT,
+        b"parseFloat" => 1 << PARSE_FLOAT,
+        _ => 0,
+    }
+}
+
+/// Returns the index of `name` if it is a tracked global constructor or
+/// standard numeric function.
 ///
 /// Indices `0..12` are constructors where `new` can be dropped (`Object`,
 /// `Array`, `Function`, `Error` subclasses, and `RegExp`); indices `12..24` are
 /// standard typed array constructors; indices `24..27` are primitive wrapper
-/// constructors (`Boolean`, `Number`, `String`).
+/// constructors (`Boolean`, `Number`, `String`); indices `27..31` are global
+/// numeric functions (`isNaN`, `isFinite`, `parseInt`, `parseFloat`).
 #[inline]
 pub(super) fn constructor_index(name: &[u8]) -> Option<usize> {
     if !(5..=17).contains(&name.len()) {
@@ -128,6 +156,16 @@ pub(super) fn constructor_index(name: &[u8]) -> Option<usize> {
             b"Uint32Array" => 18,
             _ => return None,
         },
+        b'i' => match name {
+            b"isNaN" => IS_NAN,
+            b"isFinite" => IS_FINITE,
+            _ => return None,
+        },
+        b'p' => match name {
+            b"parseInt" => PARSE_INT,
+            b"parseFloat" => PARSE_FLOAT,
+            _ => return None,
+        },
         _ => return None,
     })
 }
@@ -144,10 +182,11 @@ impl Compressor {
         let ExprData::IdentifierReference(ident) = ast.expr_data(callee) else {
             return None;
         };
-        if !self.candidates.constructors.contains(callee.node_id()) {
+        let name = ident.name(ast);
+        if name.len() < 5 || !self.candidates.constructors.contains(callee.node_id()) {
             return None;
         }
-        constructor_index(ast.get_utf8(ident.name(ast)).as_bytes())
+        constructor_index(ast.get_utf8(name).as_bytes())
     }
 
     #[inline]
@@ -156,9 +195,10 @@ impl Compressor {
         let ExprData::IdentifierReference(ident) = ast.expr_data(callee) else {
             return false;
         };
-        self.candidates.constructors.contains(callee.node_id())
-            && ident.name(ast).len() == 6
-            && ast.get_utf8(ident.name(ast)) == "Object"
+        let name = ident.name(ast);
+        name.len() == 6
+            && self.candidates.constructors.contains(callee.node_id())
+            && ast.get_utf8(name) == "Object"
     }
 
     /// Simplifies a `new` expression on an unshadowed global constructor from
@@ -238,6 +278,108 @@ impl Compressor {
             b"RegExp" if self.options.evaluate => {
                 self.fold_regexp_literal(ast, span, arguments, false)
             }
+            b"isNaN" if self.options.evaluate => self.fold_is_nan(ast, span, arguments),
+            b"isFinite" if self.options.evaluate => self.fold_is_finite(ast, span, arguments),
+            b"parseInt" if self.options.evaluate => self.fold_parse_int(ast, span, arguments),
+            b"parseFloat" if self.options.evaluate => self.fold_parse_float(ast, span, arguments),
+            _ => None,
+        }
+    }
+
+    /// Compresses a non-optional call whose callee is a non-optional member
+    /// expression (`Math.*`, `String.fromCharCode`/`fromCodePoint`, `Number.*`,
+    /// `"str".*`, `` `tpl`.concat ``, `[...].join`).
+    #[inline(never)]
+    pub(super) fn compress_member_call(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        call: CallExpression,
+        member: MemberExpression,
+    ) -> Option<Expr> {
+        let mut receiver = member.object(ast);
+        let mut receiver_data = ast.expr_data(receiver);
+        if let ExprData::ParenthesizedExpression(_) = receiver_data {
+            receiver = skip_parentheses(ast, receiver);
+            receiver_data = ast.expr_data(receiver);
+        }
+        match receiver_data {
+            ExprData::IdentifierReference(ident) => {
+                let name = ident.name(ast);
+                match name.len() {
+                    4 if self.candidates.has_math_reads
+                        && self.candidates.math_reads.contains(receiver.node_id()) =>
+                    {
+                        self.compress_math_member_call(ast, node, call, member)
+                    }
+                    6 if self.options.evaluate
+                        && (self.candidates.string_static_safe
+                            || (self.options.target >= 2015
+                                && self.candidates.number_static_safe))
+                        && self.candidates.constructors.contains(receiver.node_id()) =>
+                    {
+                        match ast.get_utf8(name) {
+                            "String" if self.candidates.string_static_safe => {
+                                self.compress_string_static_call(ast, node, call, member)
+                            }
+                            "Number"
+                                if self.options.target >= 2015
+                                    && self.candidates.number_static_safe
+                                    && call.type_arguments(ast).is_none() =>
+                            {
+                                self.compress_number_static_member_call(ast, node, call, member)
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                }
+            }
+            ExprData::StringLiteral(literal)
+                if self.options.evaluate && !self.candidates.string_prototype_used =>
+            {
+                self.compress_string_literal_call(ast, node, call, member, receiver, literal)
+            }
+            ExprData::TemplateLiteral(_)
+                if self.options.evaluate
+                    && self.options.target >= 2015
+                    && !self.candidates.string_prototype_used =>
+            {
+                self.compress_template_concat_call(ast, node, call, member, receiver)
+            }
+            ExprData::ArrayExpression(array)
+                if self.options.evaluate && !self.candidates.array_prototype_used =>
+            {
+                self.compress_array_join_member(ast, node, call, member, array)
+            }
+            _ => None,
+        }
+    }
+
+    /// Folds constant calls to `Number.isNaN`, `Number.isFinite`,
+    /// `Number.isInteger`, `Number.isSafeInteger`, `Number.parseInt`, and
+    /// `Number.parseFloat` when `Number` is unshadowed and unmodified.
+    #[inline(never)]
+    pub(super) fn compress_number_static_member_call(
+        &self,
+        ast: &mut Ast<'_>,
+        node: Expr,
+        call: CallExpression,
+        member: MemberExpression,
+    ) -> Option<Expr> {
+        let method = calls::property_name(ast, member)?;
+        let span = node.span(ast);
+        let arguments = call.arguments(ast);
+        match method {
+            "isNaN" => self.fold_number_predicate(ast, span, arguments, f64::is_nan),
+            "isFinite" => self.fold_number_predicate(ast, span, arguments, f64::is_finite),
+            "isInteger" => self
+                .fold_number_predicate(ast, span, arguments, |n| n.is_finite() && n.fract() == 0.0),
+            "isSafeInteger" => self.fold_number_predicate(ast, span, arguments, |n| {
+                n.is_finite() && n.fract() == 0.0 && n.abs() <= MAX_SAFE_INTEGER
+            }),
+            "parseInt" => self.fold_parse_int(ast, span, arguments),
+            "parseFloat" => self.fold_parse_float(ast, span, arguments),
             _ => None,
         }
     }
@@ -261,12 +403,19 @@ impl Compressor {
         let inner = skip_parentheses(ast, callee);
         match ast.expr_data(inner) {
             ExprData::IdentifierReference(ident) => {
-                if !self.candidates.constructors.contains(inner.node_id())
+                if ident.name(ast).len() < 5
+                    || !self.candidates.constructors.contains(inner.node_id())
                     || call.type_arguments(ast).is_some()
                 {
                     return None;
                 }
                 return self.compress_builtin_ident_call(ast, node, call, ident, context);
+            }
+            ExprData::MemberExpression(member) => {
+                if !member.optional(ast) {
+                    return self.compress_member_call(ast, node, call, member);
+                }
+                return None;
             }
             ExprData::CallExpression(_) => {}
             _ => return None,
@@ -416,6 +565,121 @@ impl Compressor {
             }
             _ => None,
         }
+    }
+
+    fn fold_is_nan(
+        &self,
+        ast: &mut Ast<'_>,
+        span: Span,
+        arguments: SubRange<Argument>,
+    ) -> Option<Expr> {
+        let result = match arguments.len() {
+            0 => true,
+            1 => {
+                let arg = single_expr_argument(ast, arguments)?;
+                Value::of(ast, arg)?.to_number()?.is_nan()
+            }
+            _ => return None,
+        };
+        self.value_expr(ast, span, Value::Boolean(result))
+    }
+
+    fn fold_is_finite(
+        &self,
+        ast: &mut Ast<'_>,
+        span: Span,
+        arguments: SubRange<Argument>,
+    ) -> Option<Expr> {
+        let result = match arguments.len() {
+            0 => false,
+            1 => {
+                let arg = single_expr_argument(ast, arguments)?;
+                Value::of(ast, arg)?.to_number()?.is_finite()
+            }
+            _ => return None,
+        };
+        self.value_expr(ast, span, Value::Boolean(result))
+    }
+
+    fn fold_number_predicate(
+        &self,
+        ast: &mut Ast<'_>,
+        span: Span,
+        arguments: SubRange<Argument>,
+        predicate: impl FnOnce(f64) -> bool,
+    ) -> Option<Expr> {
+        let result = match arguments.len() {
+            0 => false,
+            1 => {
+                let arg = single_expr_argument(ast, arguments)?;
+                match Value::of(ast, arg)? {
+                    Value::Number(n) => predicate(n),
+                    _ => false,
+                }
+            }
+            _ => return None,
+        };
+        self.value_expr(ast, span, Value::Boolean(result))
+    }
+
+    fn fold_parse_int(
+        &self,
+        ast: &mut Ast<'_>,
+        span: Span,
+        arguments: SubRange<Argument>,
+    ) -> Option<Expr> {
+        if arguments.len() > 2 {
+            return None;
+        }
+        let mut iter = arguments.iter();
+        let Some(first_id) = iter.next() else {
+            return self.value_expr(ast, span, Value::Number(f64::NAN));
+        };
+        let ArgumentData::Expr(first_expr) = ast.argument_data(ast.get_node_in_sub_range(first_id))
+        else {
+            return None;
+        };
+        let first_val = Value::of(ast, first_expr)?;
+        let radix_val = match iter.next() {
+            None => None,
+            Some(second_id) => {
+                let ArgumentData::Expr(second_expr) =
+                    ast.argument_data(ast.get_node_in_sub_range(second_id))
+                else {
+                    return None;
+                };
+                Some(Value::of(ast, second_expr)?.to_number()?)
+            }
+        };
+        let mut buf = Wtf8Buf::new();
+        first_val.push_string(&mut buf)?;
+        let text = buf.as_str()?;
+        let parsed = parse_int_str(text, radix_val)?;
+        self.value_expr(ast, span, Value::Number(parsed))
+    }
+
+    fn fold_parse_float(
+        &self,
+        ast: &mut Ast<'_>,
+        span: Span,
+        arguments: SubRange<Argument>,
+    ) -> Option<Expr> {
+        if arguments.len() > 1 {
+            return None;
+        }
+        let Some(first_id) = arguments.iter().next() else {
+            return self.value_expr(ast, span, Value::Number(f64::NAN));
+        };
+        let ArgumentData::Expr(first_expr) = ast.argument_data(ast.get_node_in_sub_range(first_id))
+        else {
+            return None;
+        };
+        let first_val = Value::of(ast, first_expr)?;
+        let mut buf = Wtf8Buf::new();
+        first_val.push_string(&mut buf)?;
+        let text = buf.as_str()?;
+        let parsed = parse_float_str(text)?;
+        self.value_expr(ast, span, Value::Number(parsed))
     }
 
     fn fold_regexp_literal(
@@ -1020,6 +1284,113 @@ fn regexp_arguments(ast: &Ast<'_>, new: NewExpression) -> bool {
     string(pattern) || arguments.next().is_some_and(string)
 }
 
+/// ECMAScript `parseInt(text, radix)` for results exact in IEEE-754 (`<= 2^53 - 1`).
+fn parse_int_str(text: &str, radix_val: Option<f64>) -> Option<f64> {
+    let mut s = text.trim_start_matches(value::is_white_space);
+    let mut neg = false;
+    if let Some(rest) = s.strip_prefix('-') {
+        neg = true;
+        s = rest;
+    } else if let Some(rest) = s.strip_prefix('+') {
+        s = rest;
+    }
+    let mut r = radix_val.map_or(0, value::to_int32);
+    let mut strip_prefix = true;
+    if r != 0 {
+        if !(2..=36).contains(&r) {
+            return Some(f64::NAN);
+        }
+        if r != 16 {
+            strip_prefix = false;
+        }
+    } else {
+        r = 10;
+    }
+    if strip_prefix && (s.starts_with("0x") || s.starts_with("0X")) {
+        s = &s[2..];
+        r = 16;
+    }
+    let radix = r as u32;
+    let mut acc = 0u64;
+    let mut has_digit = false;
+    for b in s.bytes() {
+        let digit = match b {
+            b'0'..=b'9' => u32::from(b - b'0'),
+            b'a'..=b'z' => u32::from(b - b'a') + 10,
+            b'A'..=b'Z' => u32::from(b - b'A') + 10,
+            _ => break,
+        };
+        if digit >= radix {
+            break;
+        }
+        has_digit = true;
+        acc = acc
+            .checked_mul(u64::from(radix))?
+            .checked_add(u64::from(digit))?;
+        if acc > MAX_SAFE_INTEGER_U64 {
+            return None;
+        }
+    }
+    if !has_digit {
+        return Some(f64::NAN);
+    }
+    let value = acc as f64;
+    Some(if neg { -value } else { value })
+}
+
+/// ECMAScript `parseFloat(text)`.
+fn parse_float_str(text: &str) -> Option<f64> {
+    let s = text.trim_start_matches(value::is_white_space);
+    let (neg, rest) = if let Some(rest) = s.strip_prefix('-') {
+        (true, rest)
+    } else if let Some(rest) = s.strip_prefix('+') {
+        (false, rest)
+    } else {
+        (false, s)
+    };
+    if rest.starts_with("Infinity") {
+        return Some(if neg {
+            f64::NEG_INFINITY
+        } else {
+            f64::INFINITY
+        });
+    }
+    let bytes = rest.as_bytes();
+    let mut pos = 0;
+    while matches!(bytes.get(pos), Some(b'0'..=b'9')) {
+        pos += 1;
+    }
+    let int_digits = pos;
+    let mut frac_digits = 0;
+    if bytes.get(pos) == Some(&b'.') {
+        pos += 1;
+        let start = pos;
+        while matches!(bytes.get(pos), Some(b'0'..=b'9')) {
+            pos += 1;
+        }
+        frac_digits = pos - start;
+    }
+    if int_digits == 0 && frac_digits == 0 {
+        return Some(f64::NAN);
+    }
+    let mut end = pos;
+    if matches!(bytes.get(pos), Some(b'e' | b'E')) {
+        let mut exp_pos = pos + 1;
+        if matches!(bytes.get(exp_pos), Some(b'+' | b'-')) {
+            exp_pos += 1;
+        }
+        let exp_start = exp_pos;
+        while matches!(bytes.get(exp_pos), Some(b'0'..=b'9')) {
+            exp_pos += 1;
+        }
+        if exp_pos > exp_start {
+            end = exp_pos;
+        }
+    }
+    let val = rest[..end].parse::<f64>().ok()?;
+    Some(if neg { -val } else { val })
+}
+
 #[cfg(test)]
 mod tests {
     use swc_next_allocator::Allocator;
@@ -1587,6 +1958,245 @@ mod tests {
                 no_pristine(),
             ),
             "function f(x){return Boolean(x)}"
+        );
+    }
+
+    #[test]
+    fn global_numeric_and_number_static_calls() {
+        let es5 = CompressOptions {
+            target: 5,
+            ..CompressOptions::default()
+        };
+
+        assert_eq!(
+            minify("function f(){return isNaN()}"),
+            "function f(){return!0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return isNaN('abc')}"),
+            "function f(){return!0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return isNaN('42')}"),
+            "function f(){return!1}"
+        );
+
+        assert_eq!(
+            minify("function f(){return isNaN(1n)}"),
+            "function f(){return isNaN(1n)}"
+        );
+
+        assert_eq!(
+            minify("function f(){return isFinite()}"),
+            "function f(){return!1}"
+        );
+
+        assert_eq!(
+            minify("function f(){return isFinite('1e5')}"),
+            "function f(){return!0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return isFinite(1/0)}"),
+            "function f(){return!1}"
+        );
+
+        assert_eq!(
+            minify("function f(){return parseInt('42px')}"),
+            "function f(){return 42}"
+        );
+
+        assert_eq!(
+            minify("function f(){return parseInt('0x10')}"),
+            "function f(){return 16}"
+        );
+
+        assert_eq!(
+            minify("function f(){return parseInt('0x10',10)}"),
+            "function f(){return 0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return parseInt('0x10',16)}"),
+            "function f(){return 16}"
+        );
+
+        assert_eq!(
+            minify("function f(){return parseInt('010')}"),
+            "function f(){return 10}"
+        );
+
+        assert_eq!(
+            minify("function f(){return parseInt('-0')}"),
+            "function f(){return-0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return parseInt('10',1)}"),
+            "function f(){return 0/0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return parseInt('10',37)}"),
+            "function f(){return 0/0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return parseInt(1e21)}"),
+            "function f(){return 1}"
+        );
+
+        assert_eq!(
+            minify("function f(){return parseInt('99999999999999999999')}"),
+            "function f(){return parseInt(\"99999999999999999999\")}"
+        );
+
+        assert_eq!(
+            minify("function f(){return parseFloat(' 3.14px')}"),
+            "function f(){return 3.14}"
+        );
+
+        assert_eq!(
+            minify("function f(){return parseFloat('0x10')}"),
+            "function f(){return 0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return parseFloat('1e')}"),
+            "function f(){return 1}"
+        );
+
+        assert_eq!(
+            minify("function f(){return parseFloat('.5e2')}"),
+            "function f(){return 50}"
+        );
+
+        assert_eq!(
+            minify("function f(){return parseFloat('-Infinity!')}"),
+            "function f(){return-1/0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return parseFloat('.')}"),
+            "function f(){return 0/0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return Number.isNaN(0/0)}"),
+            "function f(){return!0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return Number.isNaN('NaN')}"),
+            "function f(){return!1}"
+        );
+
+        assert_eq!(
+            minify("function f(){return Number.isNaN(1n)}"),
+            "function f(){return!1}"
+        );
+
+        assert_eq!(
+            minify("function f(){return Number.isFinite(42)}"),
+            "function f(){return!0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return Number.isFinite('42')}"),
+            "function f(){return!1}"
+        );
+
+        assert_eq!(
+            minify("function f(){return Number.isInteger(4.0)}"),
+            "function f(){return!0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return Number.isInteger(4.5)}"),
+            "function f(){return!1}"
+        );
+
+        assert_eq!(
+            minify("function f(){return Number.isSafeInteger(9007199254740991)}"),
+            "function f(){return!0}"
+        );
+
+        assert_eq!(
+            minify("function f(){return Number.isSafeInteger(9007199254740992)}"),
+            "function f(){return!1}"
+        );
+
+        assert_eq!(
+            minify("function f(){return Number.parseInt('ff',16)}"),
+            "function f(){return 255}"
+        );
+
+        assert_eq!(
+            minify("function f(){return Number.parseFloat('-0.5')}"),
+            "function f(){return-.5}"
+        );
+
+        assert_eq!(
+            minify_with(
+                "function f(){return Number.isNaN(0/0)}",
+                SourceType::Module,
+                es5
+            ),
+            "function f(){return Number.isNaN(0/0)}"
+        );
+
+        assert_eq!(
+            minify("Number.isNaN=x;function f(){return Number.isNaN(0/0)}"),
+            "function f(){return Number.isNaN(0/0)}Number.isNaN=x;"
+        );
+
+        let input = "globalThis.Number.isNaN=()=>false;function f(){return Number.isNaN(0/0)}";
+        assert_eq!(
+            minify(input),
+            "function f(){return Number.isNaN(0/0)}globalThis.Number.isNaN=()=>!1;"
+        );
+
+        let input = "const N=globalThis.Number;N.isNaN=x;function f(){return Number.isNaN(0/0)}";
+        assert_eq!(
+            minify(input),
+            "function f(){return Number.isNaN(0/0)}let N=globalThis.Number;N.isNaN=x;"
+        );
+
+        let input = "function patch(N){N.isNaN=()=>false}patch(globalThis.Number);console.log(Number.isNaN(0/0))";
+        assert_eq!(
+            minify(input),
+            "function patch(N){N.isNaN=()=>!1}patch(globalThis.Number),console.log(Number.isNaN(0/0));"
+        );
+
+        assert_eq!(
+            minify("function f(parseInt){return parseInt('10')}"),
+            "function f(parseInt){return parseInt(\"10\")}"
+        );
+
+        let input = "globalThis.isNaN=()=>false;function f(){return isNaN('abc')}";
+        assert_eq!(
+            minify(input),
+            "function f(){return isNaN(\"abc\")}globalThis.isNaN=()=>!1;"
+        );
+
+        let input = "window['parseInt']=x;function f(){return parseInt('42')}";
+        assert_eq!(
+            minify(input),
+            "function f(){return parseInt(\"42\")}window.parseInt=x;"
+        );
+
+        let input = "delete globalThis.isFinite;function f(){return isFinite(1)}";
+        assert_eq!(
+            minify(input),
+            "function f(){return isFinite(1)}delete globalThis.isFinite;"
+        );
+
+        let input = "self.parseFloat=x;function f(){return parseFloat('1.5')}";
+        assert_eq!(
+            minify(input),
+            "function f(){return parseFloat(\"1.5\")}self.parseFloat=x;"
         );
     }
 

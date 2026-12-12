@@ -11,7 +11,7 @@ function App() {
     return 0;
   }, "useCustom{}", true)), "useCustom{}", true);
 }
-_s2(App, "useState{state(() => { useCustom(); return 0; })}");
+_s2(App, "useState{state(() => {\n    useCustom();\n    return 0;\n  })}");
 _c = App;
 var _c;
 $RefreshReg$(_c, "App");

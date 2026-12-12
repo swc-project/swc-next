@@ -1,1 +1,10 @@
-class C { [(()=>{ enum E { A=x,B } return E.B; })()](){} } const x=42;
+class C {
+  [(() => {
+    enum E {
+      A = x,
+      B,
+    }
+    return E.B;
+  })()]() {}
+}
+const x = 42;

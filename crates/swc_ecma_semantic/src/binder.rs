@@ -3076,7 +3076,7 @@ impl<'a> SymbolTracker<'a> {
         let hash = FxBuildHasher.hash_one(name_text);
         let id = match bindings
             .raw_entry_mut()
-            .from_key_hashed_nocheck(hash, name_text)
+            .from_hash(hash, |key| name_eq(key, name_text))
         {
             hashbrown::hash_map::RawEntryMut::Vacant(vacant) => {
                 let new_id = self.symbols.next_idx();
@@ -3253,7 +3253,7 @@ impl<'a> SymbolTracker<'a> {
         let hash = FxBuildHasher.hash_one(name_text);
         let id = match bindings
             .raw_entry_mut()
-            .from_key_hashed_nocheck(hash, name_text)
+            .from_hash(hash, |key| name_eq(key, name_text))
         {
             hashbrown::hash_map::RawEntryMut::Vacant(vacant) => {
                 let new_id = self.symbols.next_idx();
@@ -4363,6 +4363,13 @@ impl<'a> SymbolTracker<'a> {
         self.node_semantic[node].symbol()
     }
 
+    /// Reserves room for `additional` bindings in `scope`, so that scopes
+    /// with many declarations do not rehash their names while they grow.
+    #[inline]
+    pub(crate) fn reserve_bindings(&mut self, scope: ScopeId, additional: usize) {
+        self.scope_maps[scope].reserve(additional);
+    }
+
     #[inline]
     pub(crate) fn record_scope(&mut self, node: NodeId, id: ScopeId) {
         debug_assert_eq!(self.scope_maps.len(), id.index());
@@ -5017,7 +5024,7 @@ impl<'a> SymbolTracker<'a> {
                     let hash = FxBuildHasher.hash_one(name);
                     if let Some((_, &sym)) = scope_maps[first]
                         .raw_entry()
-                        .from_hash(hash, |candidate| *candidate == name)
+                        .from_hash(hash, |candidate| name_eq(candidate, name))
                     {
                         Some(sym)
                     } else if let Some(mut current) = jump.next {
@@ -5025,7 +5032,7 @@ impl<'a> SymbolTracker<'a> {
                         loop {
                             if let Some((_, &sym)) = scope_maps[current]
                                 .raw_entry()
-                                .from_hash(hash, |candidate| *candidate == name)
+                                .from_hash(hash, |candidate| name_eq(candidate, name))
                             {
                                 found = Some(sym);
                                 break;
@@ -5140,6 +5147,42 @@ impl<'a> SymbolTracker<'a> {
         } else {
             reference.flags.no_access()
         }
+    }
+}
+
+/// Compares two identifier names.
+///
+/// Resolution compares every reference with the binding it finds, and
+/// declarations compare names with same-scope bindings that share a hash tag.
+/// Names of at most 32 bytes, which are nearly all identifiers, are compared
+/// with a few overlapping word loads instead of a call to `memcmp`.
+#[inline(always)]
+fn name_eq(a: &[u8], b: &[u8]) -> bool {
+    #[inline(always)]
+    fn u32_at(bytes: &[u8], at: usize) -> u32 {
+        u32::from_ne_bytes(bytes[at..at + 4].try_into().unwrap())
+    }
+    #[inline(always)]
+    fn u64_at(bytes: &[u8], at: usize) -> u64 {
+        u64::from_ne_bytes(bytes[at..at + 8].try_into().unwrap())
+    }
+
+    let len = a.len();
+    if len != b.len() {
+        return false;
+    }
+    match len {
+        0 => true,
+        1..4 => a[0] == b[0] && a[len / 2] == b[len / 2] && a[len - 1] == b[len - 1],
+        4..8 => u32_at(a, 0) == u32_at(b, 0) && u32_at(a, len - 4) == u32_at(b, len - 4),
+        8..=16 => u64_at(a, 0) == u64_at(b, 0) && u64_at(a, len - 8) == u64_at(b, len - 8),
+        17..=32 => {
+            u64_at(a, 0) == u64_at(b, 0)
+                && u64_at(a, 8) == u64_at(b, 8)
+                && u64_at(a, len - 16) == u64_at(b, len - 16)
+                && u64_at(a, len - 8) == u64_at(b, len - 8)
+        }
+        _ => a == b,
     }
 }
 
@@ -5363,4 +5406,27 @@ fn ts_resolved_alias_spaces(flags: SymbolFlags) -> TsResolvedAliasSpaces {
         resolved.insert(TsResolvedAliasSpaces::NAMESPACE);
     }
     resolved
+}
+
+#[cfg(test)]
+mod tests {
+    use super::name_eq;
+
+    #[test]
+    fn name_comparison() {
+        let name: Vec<u8> = (b'a'..=b'z').chain(b'A'..=b'Z').collect();
+        for len in 0..=name.len() {
+            let a = &name[..len];
+            let mut b = a.to_vec();
+            assert!(name_eq(a, &b));
+            if len > 0 {
+                assert!(!name_eq(a, &a[..len - 1]));
+            }
+            for at in 0..len {
+                b[at] = b'_';
+                assert!(!name_eq(a, &b));
+                b[at] = a[at];
+            }
+        }
+    }
 }

@@ -1,1 +1,3 @@
-<Comp {...props} key="value">{...items}</Comp>;
+<Comp {...props} key="value">
+  {...items}
+</Comp>;

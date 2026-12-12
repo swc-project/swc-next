@@ -14,18 +14,24 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    Argument, ArgumentData, ArrowFunctionBodyData, ArrowFunctionExpression, AssignmentTarget, Ast,
-    BindingIdentifier, BindingPattern, CallExpression, Class, ClassElement, ClassElementData, Decl,
-    Expr, ExprData, FormalParameterItem, FormalParameterItemData, FormalParameterKind,
+    Argument, ArgumentData, ArrayPattern, ArrowFunctionBody, ArrowFunctionBodyData,
+    ArrowFunctionExpression, AssignmentOperator, AssignmentTarget, AssignmentTargetData, Ast,
+    BindingIdentifier, BindingPattern, BindingPatternData, CallExpression, Class, ClassElement,
+    ClassElementData, Decl, DeclData, Decorator, Expr, ExprData, ForStatementInit,
+    ForStatementInitData, ForStatementLeftData, FormalParameter, FormalParameterItem,
+    FormalParameterItemData, FormalParameterKind, FormalParameterPattern,
     FormalParameterPatternData, FormalParameters, Function, FunctionBody, FunctionType,
-    IdentifierReference, NodeId, NodeKindData, ObjectProperty, ObjectPropertyKind, PropertyKey,
-    ScopeId, Span, Stmt, StmtData, SubRange, TraverseAction, TraverseMut, TraverseMutCtx,
-    TraverseMutWith, UnaryOperator, Visit, VisitWith,
+    IdentifierReference, JsxAttributeItemData, JsxAttributeValueData, JsxChild, JsxChildData,
+    JsxElement, JsxExpression, JsxExpressionData, NodeId, NodeKindData, ObjectPattern,
+    ObjectPropertyKind, ObjectPropertyKindData, PropertyKey, PropertyKeyData, ScopeId,
+    SimpleAssignmentTarget, SimpleAssignmentTargetData, Span, Stmt, StmtData, SubRange, SymbolId,
+    UnaryOperator, VariableDeclaration, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{NameResolution, Semantic, scope::ScopeKind};
 
 use super::{
     Compressor,
+    booleans::{Flags, KEPT_MEMBER, NAMING_POSITION, REFERENCE_POSITION, TYPEOF_MEMBER},
     reduce::{self, Declarations, Reduction, collect_callable},
     undefined,
     value::{Value, skip_parentheses},
@@ -46,8 +52,11 @@ pub(super) struct Inline {
     /// the argument is stable or a small constant.
     pairs: FxHashMap<NodeId, (Read, Read)>,
     /// Three or more reads of a parameter that nothing writes, by binding
-    /// node. Only allocated when a parameter has more than two reads.
-    many: FxHashMap<NodeId, Vec<Read>>,
+    /// node, as a range of `many_reads`. Only allocated when a parameter has
+    /// more than two reads.
+    many: FxHashMap<NodeId, (u32, u32)>,
+    /// The reads that the ranges in `many` index, one list after another.
+    many_reads: Vec<Read>,
     /// Calls that initialize a variable with the function that they return,
     /// as in `var a = (function () { return function () {}; })()`. The
     /// analysis does not see a function there, so `reduce_funcs` would move
@@ -71,12 +80,80 @@ struct Read {
 }
 
 impl Inline {
+    /// Registers `cloned` as an additional read of the same parameter when a
+    /// rewrite duplicates `original`.
+    pub(super) fn record_cloned_read(&mut self, original: NodeId, cloned: NodeId) {
+        if let Some((&binding, &Some(orig))) = self
+            .reads
+            .iter()
+            .find(|&(_, read)| read.is_some_and(|r| r.node == original))
+        {
+            self.reads.remove(&binding);
+            self.pairs.insert(
+                binding,
+                (
+                    orig,
+                    Read {
+                        node: cloned,
+                        nested: orig.nested,
+                    },
+                ),
+            );
+            return;
+        }
+        if let Some((&binding, &(r1, r2))) = self
+            .pairs
+            .iter()
+            .find(|&(_, &(r1, r2))| r1.node == original || r2.node == original)
+        {
+            let nested = if r1.node == original {
+                r1.nested
+            } else {
+                r2.nested
+            };
+            self.pairs.remove(&binding);
+            let start = self.many_reads.len() as u32;
+            self.many_reads.extend([
+                r1,
+                r2,
+                Read {
+                    node: cloned,
+                    nested,
+                },
+            ]);
+            self.many
+                .insert(binding, (start, self.many_reads.len() as u32));
+            return;
+        }
+        for range in self.many.values_mut() {
+            let (start, end) = (range.0 as usize, range.1 as usize);
+            if let Some(&orig) = self.many_reads[start..end]
+                .iter()
+                .find(|r| r.node == original)
+            {
+                // Only the last range can grow in place; move any other
+                // range to the end of the list first.
+                if end != self.many_reads.len() {
+                    range.0 = self.many_reads.len() as u32;
+                    self.many_reads.extend_from_within(start..end);
+                }
+                self.many_reads.push(Read {
+                    node: cloned,
+                    nested: orig.nested,
+                });
+                range.1 = self.many_reads.len() as u32;
+                return;
+            }
+        }
+    }
+
     /// Finds the parameters of function expressions and arrow functions,
     /// and of the function declarations that `reduce_funcs` can move.
     pub(super) fn build(
         ast: &Ast<'_>,
         semantic: &Semantic<'_>,
         dynamic: &DynamicScopes,
+        not_read_only: &IdSet<SymbolId>,
         declarations: &Declarations,
         reduction: &Reduction,
     ) -> Self {
@@ -104,13 +181,12 @@ impl Inline {
                 + reduction.moved.uses.len()
                 + reduction.collapse_functions.len(),
         );
-        for &node in &declarations.iife_calls {
-            if let NodeKindData::CallExpression(call) = ast.kind_data(node) {
-                let callee = skip_parentheses(ast, call.callee(ast));
-                candidates.push(callee.node_id());
-                if !call.optional(ast) && inlinable_body(ast, callee).is_some() {
-                    transparent.insert(callee.node_id());
-                }
+        for iife in &declarations.iife_calls {
+            let call = iife.call;
+            let callee = skip_parentheses(ast, call.callee(ast));
+            candidates.push(callee.node_id());
+            if !call.optional(ast) && inlinable_body(ast, callee).is_some() {
+                transparent.insert(callee.node_id());
             }
         }
         candidates.extend_from_slice(&declarations.inline_candidates);
@@ -174,17 +250,22 @@ impl Inline {
                     ast,
                     semantic,
                     dynamic,
+                    not_read_only,
                     reduction,
                     &declarations.deleted,
                     &transparent,
                     item,
                     scope_id,
+                    &mut inline.many_reads,
                 ) else {
                     continue;
                 };
                 if let Some(body) = body_to_check.take()
                     && !may_inline_body(ast, body)
                 {
+                    if let (_, Reads::Many(start, _)) = result {
+                        inline.many_reads.truncate(start as usize);
+                    }
                     break;
                 }
                 match result {
@@ -194,8 +275,8 @@ impl Inline {
                     (binding, Reads::Pair(first, second)) => {
                         inline.pairs.insert(binding, (first, second));
                     }
-                    (binding, Reads::Many(list)) => {
-                        inline.many.insert(binding, list);
+                    (binding, Reads::Many(start, end)) => {
+                        inline.many.insert(binding, (start, end));
                     }
                 }
             }
@@ -210,8 +291,9 @@ enum Reads {
     One(Option<Read>),
     /// Two reads, in source order.
     Pair(Read, Read),
-    /// Three or more reads, in source order.
-    Many(Vec<Read>),
+    /// Three or more reads, in source order, as a range of the list that
+    /// `parameter_read` appends them to.
+    Many(u32, u32),
 }
 
 /// The surviving reads of a parameter after traversal rewrites.
@@ -241,11 +323,13 @@ fn parameter_read(
     ast: &Ast<'_>,
     semantic: &Semantic<'_>,
     dynamic: &DynamicScopes,
+    not_read_only: &IdSet<SymbolId>,
     reduction: &Reduction,
     deleted: &IdSet<NodeId>,
     transparent: &IdSet<NodeId>,
     item: FormalParameterItem,
     function: ScopeId,
+    many_reads: &mut Vec<Read>,
 ) -> Option<(NodeId, Reads)> {
     let FormalParameterItemData::FormalParameter(parameter) = ast.formal_parameter_item_data(item)
     else {
@@ -260,13 +344,9 @@ fn parameter_read(
         return None;
     };
     let symbol = semantic.symbol_of(binding.node_id())?;
-    let all_uses = semantic.uses(symbol);
     // Every use must be a read, also in code that the traversal removes,
     // where a write would still run until then.
-    if all_uses
-        .iter()
-        .any(|id| !semantic.reference(*id).flags.is_read_only())
-    {
+    if not_read_only.contains(symbol) {
         return None;
     }
     // A value in place of `__proto__` in `{ __proto__ }` sets the prototype.
@@ -301,11 +381,15 @@ fn parameter_read(
         (Some(first), None, _) => Reads::One(Some(read(first)?)),
         (Some(first), Some(second), None) => Reads::Pair(read(first)?, read(second)?),
         (Some(first), Some(second), Some(third)) => {
-            let mut list = vec![read(first)?, read(second)?, read(third)?];
-            for id in uses {
-                list.push(read(id)?);
+            let start = many_reads.len();
+            for id in [first, second, third].into_iter().chain(uses) {
+                let Some(read) = read(id) else {
+                    many_reads.truncate(start);
+                    return None;
+                };
+                many_reads.push(read);
             }
-            Reads::Many(list)
+            Reads::Many(start as u32, many_reads.len() as u32)
         }
     };
     Some((binding.node_id(), reads))
@@ -373,9 +457,17 @@ fn block_may_collapse_to_void(ast: &Ast<'_>, statements: SubRange<Stmt>) -> bool
                     return false;
                 }
             }
+            StmtData::SwitchStatement(sw) => {
+                if sw.cases(ast).iter().any(|id| {
+                    !block_may_collapse_to_void(ast, ast.get_node_in_sub_range(id).consequent(ast))
+                }) {
+                    return false;
+                }
+            }
             StmtData::ExpressionStatement(_)
             | StmtData::EmptyStatement(_)
             | StmtData::ReturnStatement(_)
+            | StmtData::BreakStatement(_)
             | StmtData::Declaration(_) => {}
             _ => return false,
         }
@@ -392,9 +484,13 @@ fn stmt_may_collapse_to_void(ast: &Ast<'_>, statement: Stmt) -> bool {
                     .alternate(ast)
                     .is_none_or(|alt| stmt_may_collapse_to_void(ast, alt))
         }
+        StmtData::SwitchStatement(sw) => sw.cases(ast).iter().all(|id| {
+            block_may_collapse_to_void(ast, ast.get_node_in_sub_range(id).consequent(ast))
+        }),
         StmtData::ExpressionStatement(_)
         | StmtData::EmptyStatement(_)
-        | StmtData::ReturnStatement(_) => true,
+        | StmtData::ReturnStatement(_)
+        | StmtData::BreakStatement(_) => true,
         _ => false,
     }
 }
@@ -432,8 +528,14 @@ fn block_may_return_only_value(ast: &Ast<'_>, statements: SubRange<Stmt>) -> boo
                     return true;
                 }
             }
+            StmtData::SwitchStatement(sw) => {
+                if sw.cases(ast).iter().any(|id| {
+                    block_may_return_only_value(ast, ast.get_node_in_sub_range(id).consequent(ast))
+                }) {
+                    return true;
+                }
+            }
             StmtData::TryStatement(_)
-            | StmtData::SwitchStatement(_)
             | StmtData::ThrowStatement(_)
             | StmtData::WithStatement(_)
             | StmtData::LabeledStatement(_)
@@ -461,6 +563,12 @@ fn contains_return_value(ast: &Ast<'_>, statement: Stmt) -> bool {
         StmtData::DoWhileStatement(stmt) => contains_return_value(ast, stmt.body(ast)),
         StmtData::ForStatement(stmt) => contains_return_value(ast, stmt.body(ast)),
         StmtData::WhileStatement(stmt) => contains_return_value(ast, stmt.body(ast)),
+        StmtData::SwitchStatement(sw) => sw.cases(ast).iter().any(|id| {
+            ast.get_node_in_sub_range(id)
+                .consequent(ast)
+                .iter()
+                .any(|stmt_id| contains_return_value(ast, ast.get_node_in_sub_range(stmt_id)))
+        }),
         _ => false,
     }
 }
@@ -778,14 +886,10 @@ impl Compressor {
             let mut substitute = Substitute {
                 compressor: self,
                 replacements,
-                changed: Vec::new(),
             };
-            let mut ctx = TraverseMutCtx::new(ast, ());
-            match value.traverse_mut_with(&mut substitute, &mut ctx) {
-                TraverseAction::ReplaceSkip(new)
-                | TraverseAction::ReplaceContinue(new)
-                | TraverseAction::ReplaceStop(new) => new,
-                _ => value,
+            match substitute.walk_expr(ast, value, 0) {
+                Subst::Replaced(new) => new,
+                Subst::Unchanged | Subst::Mutated => value,
             }
         };
         match body {
@@ -846,7 +950,8 @@ impl Compressor {
             };
             return Some((binding, reads));
         }
-        let list = inline.many.get(&binding.node_id())?;
+        let &(start, end) = inline.many.get(&binding.node_id())?;
+        let list = &inline.many_reads[start as usize..end as usize];
         let removed = self.removed_reads.borrow();
         let kept: Vec<Read> = list
             .iter()
@@ -1272,71 +1377,917 @@ impl<'a> Visit<'a> for Blocked<'a, '_> {
     }
 }
 
+/// Result of substituting parameter reads inside an expression.
+enum Subst {
+    Unchanged,
+    Mutated,
+    Replaced(Expr),
+}
+
 /// Replaces parameter reads with their arguments in a returned value, and
-/// compresses the expressions around them again.
+/// compresses the expressions around them again with their position flags.
 struct Substitute<'c> {
     compressor: &'c mut Compressor,
     replacements: FxHashMap<NodeId, Expr>,
-    /// Whether a descendant of each expression on the path was replaced.
-    changed: Vec<bool>,
 }
 
-impl<'ast> TraverseMut<'ast> for Substitute<'_> {
-    fn enter_expr(
-        &mut self,
-        node: Expr,
-        _ctx: &mut TraverseMutCtx<'_, 'ast>,
-    ) -> TraverseAction<Expr> {
+impl Substitute<'_> {
+    fn walk_expr(&mut self, ast: &mut Ast<'_>, node: Expr, flags: Flags) -> Subst {
         if let Some(argument) = self.replacements.remove(&node.node_id()) {
-            if let Some(changed) = self.changed.last_mut() {
-                *changed = true;
-            }
-            return TraverseAction::ReplaceSkip(argument);
+            return Subst::Replaced(argument);
         }
         if self.replacements.is_empty() {
-            return TraverseAction::Skip;
+            return Subst::Unchanged;
         }
-        self.changed.push(false);
-        TraverseAction::Continue
-    }
-
-    fn exit_object_property(
-        &mut self,
-        node: ObjectProperty,
-        ctx: &mut TraverseMutCtx<'_, 'ast>,
-    ) -> TraverseAction<ObjectProperty> {
-        // `{ a }` becomes `{ a: 1 }`, and `{ ["a"]: a }` becomes `{ a }`.
-        let ast = &mut *ctx.ast;
-        if self.compressor.options.properties {
-            super::properties::object_property(ast, node);
+        let mut changed = false;
+        macro_rules! walk {
+            ($child:expr, $child_flags:expr, $new:ident => $apply:expr) => {
+                match self.walk_expr(ast, $child, $child_flags) {
+                    Subst::Unchanged => {}
+                    Subst::Mutated => changed = true,
+                    Subst::Replaced($new) => {
+                        $apply;
+                        changed = true;
+                    }
+                }
+            };
         }
-        super::update_shorthand(ast, node, self.compressor.options.target >= 2015);
-        TraverseAction::Continue
-    }
-
-    fn exit_expr(
-        &mut self,
-        node: Expr,
-        ctx: &mut TraverseMutCtx<'_, 'ast>,
-    ) -> TraverseAction<Expr> {
-        if !self.changed.pop().unwrap_or(false) {
-            return TraverseAction::Continue;
+        match ast.expr_data(node) {
+            ExprData::IdentifierReference(_)
+            | ExprData::NumericLiteral(_)
+            | ExprData::StringLiteral(_)
+            | ExprData::BooleanLiteral(_)
+            | ExprData::NullLiteral(_)
+            | ExprData::BigIntLiteral(_)
+            | ExprData::RegExpLiteral(_)
+            | ExprData::ThisExpression(_)
+            | ExprData::Super(_)
+            | ExprData::MetaProperty(_)
+            | ExprData::PrivateIdentifier(_) => return Subst::Unchanged,
+            ExprData::ParenthesizedExpression(parenthesized) => {
+                walk!(parenthesized.expression(ast), flags, new => parenthesized.set_expression(ast, new));
+            }
+            ExprData::MemberExpression(member) => {
+                walk!(member.object(ast), 0, new => member.set_object(ast, new));
+                if member.computed(ast)
+                    && let PropertyKeyData::Expr(prop) = ast.property_key_data(member.property(ast))
+                {
+                    walk!(prop, 0, new => member.set_property(ast, PropertyKey::Expr(new)));
+                }
+            }
+            ExprData::CallExpression(call) => {
+                walk!(
+                    call.callee(ast),
+                    REFERENCE_POSITION | KEPT_MEMBER,
+                    new => call.set_callee(ast, new)
+                );
+                changed |= self.walk_arguments(ast, call.arguments(ast));
+            }
+            ExprData::NewExpression(new_expr) => {
+                walk!(new_expr.callee(ast), 0, new => new_expr.set_callee(ast, new));
+                changed |= self.walk_arguments(ast, new_expr.arguments(ast));
+            }
+            ExprData::BinaryExpression(binary) => {
+                walk!(binary.left(ast), 0, new => binary.set_left(ast, new));
+                walk!(binary.right(ast), 0, new => binary.set_right(ast, new));
+            }
+            ExprData::LogicalExpression(logical) => {
+                walk!(logical.left(ast), 0, new => logical.set_left(ast, new));
+                walk!(logical.right(ast), 0, new => logical.set_right(ast, new));
+            }
+            ExprData::ConditionalExpression(conditional) => {
+                walk!(conditional.test(ast), 0, new => conditional.set_test(ast, new));
+                walk!(conditional.consequent(ast), 0, new => conditional.set_consequent(ast, new));
+                walk!(conditional.alternate(ast), 0, new => conditional.set_alternate(ast, new));
+            }
+            ExprData::SequenceExpression(sequence) => {
+                changed |= self.walk_expr_list(ast, sequence.expressions(ast));
+            }
+            ExprData::UnaryExpression(unary) => {
+                let arg_flags = match unary.operator(ast) {
+                    UnaryOperator::Delete => REFERENCE_POSITION | KEPT_MEMBER,
+                    UnaryOperator::Typeof => REFERENCE_POSITION | TYPEOF_MEMBER,
+                    _ => 0,
+                };
+                walk!(unary.argument(ast), arg_flags, new => unary.set_argument(ast, new));
+            }
+            ExprData::UpdateExpression(update) => {
+                changed |= self.walk_simple_assignment_target(ast, update.argument(ast));
+            }
+            ExprData::AssignmentExpression(assignment) => {
+                let left = assignment.left(ast);
+                let mut right_flags = 0;
+                match ast.assignment_target_data(left) {
+                    AssignmentTargetData::SimpleAssignmentTarget(target) => {
+                        if let SimpleAssignmentTargetData::IdentifierReference(_) =
+                            ast.simple_assignment_target_data(target)
+                        {
+                            if matches!(
+                                assignment.operator(ast),
+                                AssignmentOperator::Assign
+                                    | AssignmentOperator::LogicalAndAssign
+                                    | AssignmentOperator::LogicalOrAssign
+                                    | AssignmentOperator::NullishAssign
+                            ) {
+                                right_flags = NAMING_POSITION;
+                            }
+                        } else {
+                            changed |= self.walk_simple_assignment_target(ast, target);
+                        }
+                    }
+                    AssignmentTargetData::ArrayAssignmentTarget(array) => {
+                        changed |= self.walk_array_pattern(ast, array);
+                    }
+                    AssignmentTargetData::ObjectAssignmentTarget(object) => {
+                        changed |= self.walk_object_pattern(ast, object);
+                    }
+                }
+                walk!(assignment.right(ast), right_flags, new => assignment.set_right(ast, new));
+            }
+            ExprData::ArrayExpression(array) => {
+                let elements = array.elements(ast);
+                for slot in elements.iter() {
+                    if self.replacements.is_empty() {
+                        break;
+                    }
+                    let Some(elem) = ast.get_node_in_sub_range(slot) else {
+                        continue;
+                    };
+                    match ast.argument_data(elem) {
+                        ArgumentData::Expr(expr) => {
+                            walk!(expr, 0, new => elements.replace_slot(ast, slot, Some(Argument::Expr(new))));
+                        }
+                        ArgumentData::SpreadElement(spread) => {
+                            walk!(spread.argument(ast), 0, new => spread.set_argument(ast, new));
+                        }
+                    }
+                }
+            }
+            ExprData::ObjectExpression(object) => {
+                for slot in object.properties(ast).iter() {
+                    if self.replacements.is_empty() {
+                        break;
+                    }
+                    match ast.object_property_kind_data(ast.get_node_in_sub_range(slot)) {
+                        ObjectPropertyKindData::ObjectProperty(prop) => {
+                            let mut prop_changed = false;
+                            if prop.computed(ast)
+                                && let PropertyKeyData::Expr(key) =
+                                    ast.property_key_data(prop.key(ast))
+                            {
+                                match self.walk_expr(ast, key, 0) {
+                                    Subst::Unchanged => {}
+                                    Subst::Mutated => prop_changed = true,
+                                    Subst::Replaced(new) => {
+                                        prop.set_key(ast, PropertyKey::Expr(new));
+                                        prop_changed = true;
+                                    }
+                                }
+                            }
+                            match self.walk_expr(ast, prop.value(ast), NAMING_POSITION) {
+                                Subst::Unchanged => {}
+                                Subst::Mutated => prop_changed = true,
+                                Subst::Replaced(new) => {
+                                    prop.set_value(ast, new);
+                                    prop_changed = true;
+                                }
+                            }
+                            if prop_changed {
+                                // `{ a }` becomes `{ a: 1 }`, and `{ ["a"]: a }` becomes `{ a }`.
+                                if self.compressor.options.properties {
+                                    super::properties::object_property(ast, prop);
+                                }
+                                super::update_shorthand(
+                                    ast,
+                                    prop,
+                                    self.compressor.options.target >= 2015,
+                                );
+                                changed = true;
+                            }
+                        }
+                        ObjectPropertyKindData::SpreadElement(spread) => {
+                            walk!(spread.argument(ast), 0, new => spread.set_argument(ast, new));
+                        }
+                    }
+                }
+            }
+            ExprData::TemplateLiteral(template) => {
+                changed |= self.walk_expr_list(ast, template.expressions(ast));
+            }
+            ExprData::TaggedTemplateExpression(tagged) => {
+                walk!(
+                    tagged.tag(ast),
+                    REFERENCE_POSITION | KEPT_MEMBER,
+                    new => tagged.set_tag(ast, new)
+                );
+                changed |= self.walk_expr_list(ast, tagged.quasi(ast).expressions(ast));
+            }
+            ExprData::ChainExpression(chain) => {
+                walk!(chain.expression(ast), 0, new => chain.set_expression(ast, new));
+            }
+            ExprData::AwaitExpression(await_expr) => {
+                walk!(await_expr.argument(ast), 0, new => await_expr.set_argument(ast, new));
+            }
+            ExprData::YieldExpression(yield_expr) => {
+                if let Some(arg) = yield_expr.argument(ast) {
+                    walk!(arg, 0, new => yield_expr.set_argument(ast, Some(new)));
+                }
+            }
+            ExprData::ImportExpression(import_expr) => {
+                walk!(import_expr.source(ast), 0, new => import_expr.set_source(ast, new));
+                if let Some(options) = import_expr.options(ast) {
+                    walk!(options, 0, new => import_expr.set_options(ast, Some(new)));
+                }
+            }
+            ExprData::Function(function) => {
+                changed |= self.walk_function(ast, function);
+            }
+            ExprData::ArrowFunctionExpression(arrow) => {
+                changed |= self.walk_formal_parameters(ast, arrow.params(ast));
+                match ast.arrow_function_body_data(arrow.body(ast)) {
+                    ArrowFunctionBodyData::Expr(expr) => {
+                        walk!(expr, 0, new => arrow.set_body(ast, ArrowFunctionBody::Expr(new)));
+                    }
+                    ArrowFunctionBodyData::FunctionBody(body) => {
+                        changed |= self.walk_stmt_list(ast, body.body(ast));
+                    }
+                }
+            }
+            ExprData::Class(class) => {
+                changed |= self.walk_class(ast, class);
+            }
+            ExprData::TsAsExpression(expr) => {
+                walk!(expr.expression(ast), 0, new => expr.set_expression(ast, new));
+            }
+            ExprData::TsSatisfiesExpression(expr) => {
+                walk!(expr.expression(ast), 0, new => expr.set_expression(ast, new));
+            }
+            ExprData::TsTypeAssertion(expr) => {
+                walk!(expr.expression(ast), 0, new => expr.set_expression(ast, new));
+            }
+            ExprData::TsNonNullExpression(expr) => {
+                walk!(expr.expression(ast), 0, new => expr.set_expression(ast, new));
+            }
+            ExprData::TsInstantiationExpression(expr) => {
+                walk!(expr.expression(ast), 0, new => expr.set_expression(ast, new));
+            }
+            ExprData::JsxElement(el) => {
+                changed |= self.walk_jsx_element(ast, el);
+            }
+            ExprData::JsxFragment(frag) => {
+                changed |= self.walk_jsx_children(ast, frag.children(ast));
+            }
         }
-        if let Some(parent) = self.changed.last_mut() {
-            *parent = true;
+        if !changed {
+            return Subst::Unchanged;
         }
         // The inlined body contained no direct eval. If its callee became
         // the identifier `eval` through substitution, keep the call indirect.
-        if let ExprData::CallExpression(call) = ctx.ast.expr_data(node)
-            && crate::dynamic::direct_eval(ctx.ast, call).is_some()
+        if let ExprData::CallExpression(call) = ast.expr_data(node)
+            && crate::dynamic::direct_eval(ast, call).is_some()
         {
-            let callee = call.callee(ctx.ast);
-            let indirect = super::unbound_value(ctx.ast, ctx.ast.span(callee.node_id()), callee);
-            call.set_callee(ctx.ast, indirect);
+            let callee = call.callee(ast);
+            let indirect = super::unbound_value(ast, ast.span(callee.node_id()), callee);
+            call.set_callee(ast, indirect);
         }
-        match self.compressor.recompress(ctx.ast, node, 0) {
-            Some(new) => TraverseAction::ReplaceSkip(new),
-            None => TraverseAction::Continue,
+        match self.compressor.recompress(ast, node, flags) {
+            Some(new) => Subst::Replaced(new),
+            None => Subst::Mutated,
         }
+    }
+
+    fn walk_expr_list(&mut self, ast: &mut Ast<'_>, list: SubRange<Expr>) -> bool {
+        let mut changed = false;
+        for slot in list.iter() {
+            if self.replacements.is_empty() {
+                break;
+            }
+            let expr = ast.get_node_in_sub_range(slot);
+            match self.walk_expr(ast, expr, 0) {
+                Subst::Unchanged => {}
+                Subst::Mutated => changed = true,
+                Subst::Replaced(new) => {
+                    list.replace_slot(ast, slot, new);
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    fn walk_arguments(&mut self, ast: &mut Ast<'_>, arguments: SubRange<Argument>) -> bool {
+        let mut changed = false;
+        for slot in arguments.iter() {
+            if self.replacements.is_empty() {
+                break;
+            }
+            match ast.argument_data(ast.get_node_in_sub_range(slot)) {
+                ArgumentData::Expr(arg) => match self.walk_expr(ast, arg, 0) {
+                    Subst::Unchanged => {}
+                    Subst::Mutated => changed = true,
+                    Subst::Replaced(new) => {
+                        arguments.replace_slot(ast, slot, Argument::Expr(new));
+                        changed = true;
+                    }
+                },
+                ArgumentData::SpreadElement(spread) => {
+                    match self.walk_expr(ast, spread.argument(ast), 0) {
+                        Subst::Unchanged => {}
+                        Subst::Mutated => changed = true,
+                        Subst::Replaced(new) => {
+                            spread.set_argument(ast, new);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+        changed
+    }
+
+    fn walk_decorators(&mut self, ast: &mut Ast<'_>, decorators: SubRange<Decorator>) -> bool {
+        let mut changed = false;
+        for slot in decorators.iter() {
+            if self.replacements.is_empty() {
+                break;
+            }
+            let dec = ast.get_node_in_sub_range(slot);
+            match self.walk_expr(ast, dec.expression(ast), 0) {
+                Subst::Unchanged => {}
+                Subst::Mutated => changed = true,
+                Subst::Replaced(new) => {
+                    dec.set_expression(ast, new);
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    fn walk_simple_assignment_target(
+        &mut self,
+        ast: &mut Ast<'_>,
+        target: SimpleAssignmentTarget,
+    ) -> bool {
+        if self.replacements.is_empty() {
+            return false;
+        }
+        match ast.simple_assignment_target_data(target) {
+            SimpleAssignmentTargetData::IdentifierReference(_) => false,
+            SimpleAssignmentTargetData::MemberExpression(member) => {
+                let mut changed = false;
+                match self.walk_expr(ast, member.object(ast), 0) {
+                    Subst::Unchanged => {}
+                    Subst::Mutated => changed = true,
+                    Subst::Replaced(new) => {
+                        member.set_object(ast, new);
+                        changed = true;
+                    }
+                }
+                if member.computed(ast)
+                    && let PropertyKeyData::Expr(prop) = ast.property_key_data(member.property(ast))
+                {
+                    match self.walk_expr(ast, prop, 0) {
+                        Subst::Unchanged => {}
+                        Subst::Mutated => changed = true,
+                        Subst::Replaced(new) => {
+                            member.set_property(ast, PropertyKey::Expr(new));
+                            if self.compressor.options.properties {
+                                super::properties::member(ast, member);
+                            }
+                            changed = true;
+                        }
+                    }
+                }
+                changed
+            }
+            SimpleAssignmentTargetData::TsAsExpression(expr) => {
+                match self.walk_expr(ast, expr.expression(ast), 0) {
+                    Subst::Unchanged => false,
+                    Subst::Mutated => true,
+                    Subst::Replaced(new) => {
+                        expr.set_expression(ast, new);
+                        true
+                    }
+                }
+            }
+            SimpleAssignmentTargetData::TsSatisfiesExpression(expr) => {
+                match self.walk_expr(ast, expr.expression(ast), 0) {
+                    Subst::Unchanged => false,
+                    Subst::Mutated => true,
+                    Subst::Replaced(new) => {
+                        expr.set_expression(ast, new);
+                        true
+                    }
+                }
+            }
+            SimpleAssignmentTargetData::TsTypeAssertion(expr) => {
+                match self.walk_expr(ast, expr.expression(ast), 0) {
+                    Subst::Unchanged => false,
+                    Subst::Mutated => true,
+                    Subst::Replaced(new) => {
+                        expr.set_expression(ast, new);
+                        true
+                    }
+                }
+            }
+            SimpleAssignmentTargetData::TsNonNullExpression(expr) => {
+                match self.walk_expr(ast, expr.expression(ast), 0) {
+                    Subst::Unchanged => false,
+                    Subst::Mutated => true,
+                    Subst::Replaced(new) => {
+                        expr.set_expression(ast, new);
+                        true
+                    }
+                }
+            }
+        }
+    }
+
+    fn walk_assignment_target(&mut self, ast: &mut Ast<'_>, target: AssignmentTarget) -> bool {
+        match ast.assignment_target_data(target) {
+            AssignmentTargetData::SimpleAssignmentTarget(simple) => {
+                self.walk_simple_assignment_target(ast, simple)
+            }
+            AssignmentTargetData::ArrayAssignmentTarget(array) => {
+                self.walk_array_pattern(ast, array)
+            }
+            AssignmentTargetData::ObjectAssignmentTarget(object) => {
+                self.walk_object_pattern(ast, object)
+            }
+        }
+    }
+
+    fn walk_binding_pattern(&mut self, ast: &mut Ast<'_>, pattern: BindingPattern) -> bool {
+        if self.replacements.is_empty() {
+            return false;
+        }
+        match ast.binding_pattern_data(pattern) {
+            BindingPatternData::BindingIdentifier(_) => false,
+            BindingPatternData::SimpleAssignmentTarget(target) => {
+                self.walk_simple_assignment_target(ast, target)
+            }
+            BindingPatternData::AssignmentPattern(assign) => {
+                let mut changed = self.walk_binding_pattern(ast, assign.left(ast));
+                match self.walk_expr(ast, assign.right(ast), NAMING_POSITION) {
+                    Subst::Unchanged => {}
+                    Subst::Mutated => changed = true,
+                    Subst::Replaced(new) => {
+                        assign.set_right(ast, new);
+                        changed = true;
+                    }
+                }
+                changed
+            }
+            BindingPatternData::BindingRestElement(rest) => {
+                self.walk_binding_pattern(ast, rest.argument(ast))
+            }
+            BindingPatternData::ArrayPattern(array) => self.walk_array_pattern(ast, array),
+            BindingPatternData::ObjectPattern(object) => self.walk_object_pattern(ast, object),
+        }
+    }
+
+    fn walk_array_pattern(&mut self, ast: &mut Ast<'_>, array: ArrayPattern) -> bool {
+        let mut changed = false;
+        for slot in array.elements(ast).iter() {
+            if self.replacements.is_empty() {
+                break;
+            }
+            if let Some(elem) = ast.get_node_in_sub_range(slot) {
+                changed |= self.walk_binding_pattern(ast, elem);
+            }
+        }
+        if let Some(rest) = array.rest(ast) {
+            changed |= self.walk_binding_pattern(ast, rest.argument(ast));
+        }
+        changed
+    }
+
+    fn walk_object_pattern(&mut self, ast: &mut Ast<'_>, object: ObjectPattern) -> bool {
+        let mut changed = false;
+        for slot in object.properties(ast).iter() {
+            if self.replacements.is_empty() {
+                break;
+            }
+            let prop = ast.get_node_in_sub_range(slot);
+            if prop.computed(ast)
+                && let PropertyKeyData::Expr(key) = ast.property_key_data(prop.key(ast))
+            {
+                match self.walk_expr(ast, key, 0) {
+                    Subst::Unchanged => {}
+                    Subst::Mutated => changed = true,
+                    Subst::Replaced(new) => {
+                        prop.set_key(ast, PropertyKey::Expr(new));
+                        changed = true;
+                    }
+                }
+            }
+            changed |= self.walk_binding_pattern(ast, prop.value(ast));
+        }
+        if let Some(rest) = object.rest(ast) {
+            changed |= self.walk_binding_pattern(ast, rest.argument(ast));
+        }
+        changed
+    }
+
+    fn walk_formal_parameters(&mut self, ast: &mut Ast<'_>, params: FormalParameters) -> bool {
+        let mut changed = false;
+        for slot in params.items(ast).iter() {
+            if self.replacements.is_empty() {
+                break;
+            }
+            match ast.formal_parameter_item_data(ast.get_node_in_sub_range(slot)) {
+                FormalParameterItemData::FormalParameter(param) => {
+                    changed |= self.walk_formal_parameter(ast, param);
+                }
+                FormalParameterItemData::TsParameterProperty(prop) => {
+                    changed |= self.walk_decorators(ast, prop.decorators(ast));
+                    changed |= self.walk_formal_parameter(ast, prop.parameter(ast));
+                }
+            }
+        }
+        if let Some(rest) = params.rest(ast) {
+            changed |= self.walk_decorators(ast, rest.decorators(ast));
+            changed |= self.walk_formal_parameter_pattern(ast, rest.argument(ast));
+        }
+        changed
+    }
+
+    fn walk_formal_parameter(&mut self, ast: &mut Ast<'_>, param: FormalParameter) -> bool {
+        let mut changed = self.walk_decorators(ast, param.decorators(ast));
+        changed |= self.walk_formal_parameter_pattern(ast, param.pattern(ast));
+        if let Some(init) = param.initializer(ast) {
+            match self.walk_expr(ast, init, NAMING_POSITION) {
+                Subst::Unchanged => {}
+                Subst::Mutated => changed = true,
+                Subst::Replaced(new) => {
+                    param.set_initializer(ast, Some(new));
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    fn walk_formal_parameter_pattern(
+        &mut self,
+        ast: &mut Ast<'_>,
+        pattern: FormalParameterPattern,
+    ) -> bool {
+        match ast.formal_parameter_pattern_data(pattern) {
+            FormalParameterPatternData::BindingIdentifier(_) => false,
+            FormalParameterPatternData::ArrayPattern(array) => self.walk_array_pattern(ast, array),
+            FormalParameterPatternData::ObjectPattern(object) => {
+                self.walk_object_pattern(ast, object)
+            }
+        }
+    }
+
+    fn walk_function(&mut self, ast: &mut Ast<'_>, function: Function) -> bool {
+        let mut changed = self.walk_formal_parameters(ast, function.params(ast));
+        changed |= self.walk_stmt_list(ast, function.body(ast).body(ast));
+        changed
+    }
+
+    fn walk_class(&mut self, ast: &mut Ast<'_>, class: Class) -> bool {
+        let mut changed = self.walk_decorators(ast, class.decorators(ast));
+        if let Some(super_class) = class.super_class(ast) {
+            match self.walk_expr(ast, super_class, 0) {
+                Subst::Unchanged => {}
+                Subst::Mutated => changed = true,
+                Subst::Replaced(new) => {
+                    class.set_super_class(ast, Some(new));
+                    changed = true;
+                }
+            }
+        }
+        for slot in class.body(ast).body(ast).iter() {
+            if self.replacements.is_empty() {
+                break;
+            }
+            match ast.class_element_data(ast.get_node_in_sub_range(slot)) {
+                ClassElementData::MethodDefinition(method) => {
+                    changed |= self.walk_decorators(ast, method.decorators(ast));
+                    if method.computed(ast)
+                        && let PropertyKeyData::Expr(key) = ast.property_key_data(method.key(ast))
+                    {
+                        match self.walk_expr(ast, key, 0) {
+                            Subst::Unchanged => {}
+                            Subst::Mutated => changed = true,
+                            Subst::Replaced(new) => {
+                                method.set_key(ast, PropertyKey::Expr(new));
+                                changed = true;
+                            }
+                        }
+                    }
+                    changed |= self.walk_function(ast, method.value(ast));
+                }
+                ClassElementData::PropertyDefinition(prop) => {
+                    changed |= self.walk_decorators(ast, prop.decorators(ast));
+                    if prop.computed(ast)
+                        && let PropertyKeyData::Expr(key) = ast.property_key_data(prop.key(ast))
+                    {
+                        match self.walk_expr(ast, key, 0) {
+                            Subst::Unchanged => {}
+                            Subst::Mutated => changed = true,
+                            Subst::Replaced(new) => {
+                                prop.set_key(ast, PropertyKey::Expr(new));
+                                changed = true;
+                            }
+                        }
+                    }
+                    if let Some(val) = prop.value(ast) {
+                        match self.walk_expr(ast, val, NAMING_POSITION) {
+                            Subst::Unchanged => {}
+                            Subst::Mutated => changed = true,
+                            Subst::Replaced(new) => {
+                                prop.set_value(ast, Some(new));
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+                ClassElementData::StaticBlock(block) => {
+                    changed |= self.walk_stmt_list(ast, block.body(ast));
+                }
+                ClassElementData::TsMethodDefinition(method) => {
+                    changed |= self.walk_decorators(ast, method.decorators(ast));
+                    if method.computed(ast)
+                        && let PropertyKeyData::Expr(key) = ast.property_key_data(method.key(ast))
+                    {
+                        match self.walk_expr(ast, key, 0) {
+                            Subst::Unchanged => {}
+                            Subst::Mutated => changed = true,
+                            Subst::Replaced(new) => {
+                                method.set_key(ast, PropertyKey::Expr(new));
+                                changed = true;
+                            }
+                        }
+                    }
+                    changed |= self.walk_formal_parameters(ast, method.value(ast).params(ast));
+                }
+                ClassElementData::TsIndexSignature(_) => {}
+            }
+        }
+        changed
+    }
+
+    fn walk_stmt_list(&mut self, ast: &mut Ast<'_>, list: SubRange<Stmt>) -> bool {
+        let mut changed = false;
+        for slot in list.iter() {
+            if self.replacements.is_empty() {
+                break;
+            }
+            changed |= self.walk_stmt(ast, ast.get_node_in_sub_range(slot));
+        }
+        changed
+    }
+
+    fn walk_var_decl(&mut self, ast: &mut Ast<'_>, decl: VariableDeclaration) -> bool {
+        let mut changed = false;
+        for slot in decl.declarators(ast).iter() {
+            if self.replacements.is_empty() {
+                break;
+            }
+            let declarator = ast.get_node_in_sub_range(slot);
+            changed |= self.walk_binding_pattern(ast, declarator.id(ast));
+            if let Some(init) = declarator.init(ast) {
+                match self.walk_expr(ast, init, NAMING_POSITION) {
+                    Subst::Unchanged => {}
+                    Subst::Mutated => changed = true,
+                    Subst::Replaced(new) => {
+                        declarator.set_init(ast, Some(new));
+                        changed = true;
+                    }
+                }
+            }
+        }
+        changed
+    }
+
+    fn walk_stmt(&mut self, ast: &mut Ast<'_>, stmt: Stmt) -> bool {
+        if self.replacements.is_empty() {
+            return false;
+        }
+        let mut changed = false;
+        macro_rules! walk {
+            ($child:expr, $new:ident => $apply:expr) => {
+                match self.walk_expr(ast, $child, 0) {
+                    Subst::Unchanged => {}
+                    Subst::Mutated => changed = true,
+                    Subst::Replaced($new) => {
+                        $apply;
+                        changed = true;
+                    }
+                }
+            };
+        }
+        match ast.stmt_data(stmt) {
+            StmtData::ExpressionStatement(s) => {
+                walk!(s.expression(ast), new => s.set_expression(ast, new));
+            }
+            StmtData::ReturnStatement(s) => {
+                if let Some(arg) = s.argument(ast) {
+                    walk!(arg, new => s.set_argument(ast, Some(new)));
+                }
+            }
+            StmtData::BlockStatement(s) => {
+                changed |= self.walk_stmt_list(ast, s.body(ast));
+            }
+            StmtData::IfStatement(s) => {
+                walk!(s.test(ast), new => s.set_test(ast, new));
+                changed |= self.walk_stmt(ast, s.consequent(ast));
+                if let Some(alt) = s.alternate(ast) {
+                    changed |= self.walk_stmt(ast, alt);
+                }
+            }
+            StmtData::Declaration(decl) => match ast.decl_data(decl) {
+                DeclData::VariableDeclaration(v) => changed |= self.walk_var_decl(ast, v),
+                DeclData::Function(f) => changed |= self.walk_function(ast, f),
+                DeclData::Class(c) => changed |= self.walk_class(ast, c),
+                _ => {}
+            },
+            StmtData::ThrowStatement(s) => {
+                walk!(s.argument(ast), new => s.set_argument(ast, new));
+            }
+            StmtData::WhileStatement(s) => {
+                walk!(s.test(ast), new => s.set_test(ast, new));
+                changed |= self.walk_stmt(ast, s.body(ast));
+            }
+            StmtData::DoWhileStatement(s) => {
+                changed |= self.walk_stmt(ast, s.body(ast));
+                walk!(s.test(ast), new => s.set_test(ast, new));
+            }
+            StmtData::ForStatement(s) => {
+                if let Some(init) = s.init(ast) {
+                    match ast.for_statement_init_data(init) {
+                        ForStatementInitData::VariableDeclaration(v) => {
+                            changed |= self.walk_var_decl(ast, v);
+                        }
+                        ForStatementInitData::Expr(e) => {
+                            walk!(e, new => s.set_init(ast, Some(ForStatementInit::Expr(new))));
+                        }
+                    }
+                }
+                if let Some(test) = s.test(ast) {
+                    walk!(test, new => s.set_test(ast, Some(new)));
+                }
+                if let Some(update) = s.update(ast) {
+                    walk!(update, new => s.set_update(ast, Some(new)));
+                }
+                changed |= self.walk_stmt(ast, s.body(ast));
+            }
+            StmtData::ForInStatement(s) => {
+                match ast.for_statement_left_data(s.left(ast)) {
+                    ForStatementLeftData::VariableDeclaration(v) => {
+                        changed |= self.walk_var_decl(ast, v);
+                    }
+                    ForStatementLeftData::AssignmentTarget(t) => {
+                        changed |= self.walk_assignment_target(ast, t);
+                    }
+                }
+                walk!(s.right(ast), new => s.set_right(ast, new));
+                changed |= self.walk_stmt(ast, s.body(ast));
+            }
+            StmtData::ForOfStatement(s) => {
+                match ast.for_statement_left_data(s.left(ast)) {
+                    ForStatementLeftData::VariableDeclaration(v) => {
+                        changed |= self.walk_var_decl(ast, v);
+                    }
+                    ForStatementLeftData::AssignmentTarget(t) => {
+                        changed |= self.walk_assignment_target(ast, t);
+                    }
+                }
+                walk!(s.right(ast), new => s.set_right(ast, new));
+                changed |= self.walk_stmt(ast, s.body(ast));
+            }
+            StmtData::SwitchStatement(s) => {
+                walk!(s.discriminant(ast), new => s.set_discriminant(ast, new));
+                for slot in s.cases(ast).iter() {
+                    if self.replacements.is_empty() {
+                        break;
+                    }
+                    let case = ast.get_node_in_sub_range(slot);
+                    if let Some(test) = case.test(ast) {
+                        walk!(test, new => case.set_test(ast, Some(new)));
+                    }
+                    changed |= self.walk_stmt_list(ast, case.consequent(ast));
+                }
+            }
+            StmtData::TryStatement(s) => {
+                changed |= self.walk_stmt_list(ast, s.block(ast).body(ast));
+                if let Some(handler) = s.handler(ast) {
+                    if let Some(param) = handler.param(ast) {
+                        changed |= self.walk_binding_pattern(ast, param);
+                    }
+                    changed |= self.walk_stmt_list(ast, handler.body(ast).body(ast));
+                }
+                if let Some(finalizer) = s.finalizer(ast) {
+                    changed |= self.walk_stmt_list(ast, finalizer.body(ast));
+                }
+            }
+            StmtData::LabeledStatement(s) => {
+                changed |= self.walk_stmt(ast, s.body(ast));
+            }
+            StmtData::WithStatement(s) => {
+                walk!(s.object(ast), new => s.set_object(ast, new));
+                changed |= self.walk_stmt(ast, s.body(ast));
+            }
+            _ => {}
+        }
+        changed
+    }
+
+    fn walk_jsx_element(&mut self, ast: &mut Ast<'_>, el: JsxElement) -> bool {
+        let mut changed = false;
+        for slot in el.opening_element(ast).attributes(ast).iter() {
+            if self.replacements.is_empty() {
+                break;
+            }
+            match ast.jsx_attribute_item_data(ast.get_node_in_sub_range(slot)) {
+                JsxAttributeItemData::JsxAttribute(attr) => {
+                    if let Some(value) = attr.value(ast) {
+                        match ast.jsx_attribute_value_data(value) {
+                            JsxAttributeValueData::JsxExpressionContainer(container) => {
+                                if let JsxExpressionData::Expr(expr) =
+                                    ast.jsx_expression_data(container.expression(ast))
+                                {
+                                    match self.walk_expr(ast, expr, 0) {
+                                        Subst::Unchanged => {}
+                                        Subst::Mutated => changed = true,
+                                        Subst::Replaced(new) => {
+                                            container.set_expression(ast, JsxExpression::Expr(new));
+                                            changed = true;
+                                        }
+                                    }
+                                }
+                            }
+                            JsxAttributeValueData::JsxElement(nested) => {
+                                changed |= self.walk_jsx_element(ast, nested);
+                            }
+                            JsxAttributeValueData::JsxFragment(nested) => {
+                                changed |= self.walk_jsx_children(ast, nested.children(ast));
+                            }
+                            JsxAttributeValueData::StringLiteral(_) => {}
+                        }
+                    }
+                }
+                JsxAttributeItemData::JsxSpreadAttribute(spread) => {
+                    match self.walk_expr(ast, spread.argument(ast), 0) {
+                        Subst::Unchanged => {}
+                        Subst::Mutated => changed = true,
+                        Subst::Replaced(new) => {
+                            spread.set_argument(ast, new);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+        changed |= self.walk_jsx_children(ast, el.children(ast));
+        changed
+    }
+
+    fn walk_jsx_children(&mut self, ast: &mut Ast<'_>, children: SubRange<JsxChild>) -> bool {
+        let mut changed = false;
+        for slot in children.iter() {
+            if self.replacements.is_empty() {
+                break;
+            }
+            match ast.jsx_child_data(ast.get_node_in_sub_range(slot)) {
+                JsxChildData::JsxExpressionContainer(container) => {
+                    if let JsxExpressionData::Expr(expr) =
+                        ast.jsx_expression_data(container.expression(ast))
+                    {
+                        match self.walk_expr(ast, expr, 0) {
+                            Subst::Unchanged => {}
+                            Subst::Mutated => changed = true,
+                            Subst::Replaced(new) => {
+                                container.set_expression(ast, JsxExpression::Expr(new));
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+                JsxChildData::JsxSpreadChild(spread) => {
+                    match self.walk_expr(ast, spread.expression(ast), 0) {
+                        Subst::Unchanged => {}
+                        Subst::Mutated => changed = true,
+                        Subst::Replaced(new) => {
+                            spread.set_expression(ast, new);
+                            changed = true;
+                        }
+                    }
+                }
+                JsxChildData::JsxElement(nested) => {
+                    changed |= self.walk_jsx_element(ast, nested);
+                }
+                JsxChildData::JsxFragment(nested) => {
+                    changed |= self.walk_jsx_children(ast, nested.children(ast));
+                }
+                JsxChildData::JsxText(_) => {}
+            }
+        }
+        changed
     }
 }

@@ -1434,7 +1434,7 @@ fn await_names(ast: &Ast<'_>, context: &Context<'_, '_>) -> Vec<u32> {
             },
         };
         if is_await {
-            starts.push(order.extent(reference.node).start);
+            starts.push(order.start(reference.node));
         }
     }
     for entry in semantic.iter_symbols() {
@@ -1455,7 +1455,7 @@ fn await_names(ast: &Ast<'_>, context: &Context<'_, '_>) -> Vec<u32> {
         };
         if is_await {
             for declaration in semantic.declarations(entry.id) {
-                starts.push(order.extent(declaration.node).start);
+                starts.push(order.start(declaration.node));
             }
         }
     }
@@ -2023,7 +2023,7 @@ impl SortedReferences {
         let mut in_order = true;
         let mut prev = 0;
         for entry in semantic.iter_references() {
-            let start = order.extent(entry.reference.node).start;
+            let start = order.start(entry.reference.node);
             if start < prev || entry.id.index() != starts.len() {
                 in_order = false;
                 break;
@@ -2036,7 +2036,7 @@ impl SortedReferences {
         }
         let mut references = Vec::with_capacity(count);
         for entry in semantic.iter_references() {
-            references.push((order.extent(entry.reference.node).start, entry.id));
+            references.push((order.start(entry.reference.node), entry.id));
         }
         references.sort_unstable_by_key(|entry| entry.0);
         Self::Sorted(references)

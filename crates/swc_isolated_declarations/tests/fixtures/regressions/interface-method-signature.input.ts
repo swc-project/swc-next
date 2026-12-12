@@ -1,1 +1,3 @@
-export interface API { m(x); }
+export interface API {
+  m(x);
+}

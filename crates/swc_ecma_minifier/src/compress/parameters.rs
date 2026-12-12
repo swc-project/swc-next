@@ -15,9 +15,9 @@
 
 use rustc_hash::FxHashMap;
 use swc_next_ecma_ast::{
-    ArgumentData, Ast, BindingIdentifier, CallExpression, Expr, ExprData, FormalParameterItemData,
-    FormalParameterKind, FormalParameterPattern, FormalParameterPatternData, FormalParameters,
-    FunctionType, NodeId, NodeKind, NodeKindData, ObjectProperty, SymbolId, Visit, VisitWith,
+    ArgumentData, Ast, CallExpression, Expr, ExprData, FormalParameterItemData,
+    FormalParameterKind, FormalParameterPatternData, FormalParameters, FunctionType, NodeId,
+    NodeKind, NodeKindData, ObjectProperty, SymbolId, Visit, VisitWith,
 };
 use swc_next_ecma_semantic::{NameResolution, ReferenceId, Semantic};
 
@@ -97,54 +97,232 @@ pub(super) fn trim_args(ast: &mut Ast<'_>, call: CallExpression, trimmed: Trimme
     }
 }
 
-/// The fewest leading arguments a call to a function with `params` may need
-/// (excluding `arguments` usage, which the caller checks). Returns `None` when
-/// a used or non-identifier rest parameter can observe any number of arguments.
-pub(super) fn max_needed_args(
-    ast: &Ast<'_>,
-    semantic: &Semantic<'_>,
-    dynamic: Option<&DynamicScopes>,
-    is_used: &dyn Fn(SymbolId) -> bool,
-    params: FormalParameters,
-) -> Option<usize> {
-    if let Some(rest) = params.rest(ast) {
-        let FormalParameterPatternData::BindingIdentifier(binding) =
-            ast.formal_parameter_pattern_data(rest.argument(ast))
-        else {
-            return None;
+/// No parameter: a function without a rest parameter or a function
+/// expression without a name.
+const NO_PARAM: u32 = u32::MAX;
+/// A parameter that is not a single name with a symbol and without a default.
+const OPAQUE_PARAM: u32 = u32::MAX - 1;
+
+/// The symbol of a binding in the encoding of `ParamList`.
+fn param_symbol(semantic: &Semantic<'_>, binding: NodeId) -> u32 {
+    semantic
+        .symbol_of(binding)
+        .map_or(OPAQUE_PARAM, |symbol| symbol.index() as u32)
+}
+
+/// The symbols of the parameters of a function, read once so that later
+/// decisions about its parameters and arguments read no nodes. The symbols
+/// are in a list that many functions share.
+#[derive(Clone, Copy)]
+pub(super) struct ParamList {
+    /// Where the parameters start in the shared list.
+    start: u32,
+    /// The number of parameters, without the rest parameter.
+    len: u32,
+    /// The rest parameter, or `NO_PARAM`.
+    rest: u32,
+}
+
+impl ParamList {
+    /// Appends the parameters of `params` to `symbols`.
+    pub(super) fn read(
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        params: FormalParameters,
+        symbols: &mut Vec<u32>,
+    ) -> Self {
+        let start = symbols.len() as u32;
+        let items = params.items(ast);
+        for id in items.iter() {
+            let item = ast.get_node_in_sub_range(id);
+            let symbol = match ast.formal_parameter_item_data(item) {
+                FormalParameterItemData::FormalParameter(parameter)
+                    if parameter.initializer(ast).is_none() =>
+                {
+                    match ast.formal_parameter_pattern_data(parameter.pattern(ast)) {
+                        FormalParameterPatternData::BindingIdentifier(binding) => {
+                            param_symbol(semantic, binding.node_id())
+                        }
+                        _ => OPAQUE_PARAM,
+                    }
+                }
+                _ => OPAQUE_PARAM,
+            };
+            symbols.push(symbol);
+        }
+        let rest = match params.rest(ast) {
+            Some(rest) => match ast.formal_parameter_pattern_data(rest.argument(ast)) {
+                FormalParameterPatternData::BindingIdentifier(binding) => {
+                    param_symbol(semantic, binding.node_id())
+                }
+                _ => OPAQUE_PARAM,
+            },
+            None => NO_PARAM,
         };
-        let symbol = semantic.symbol_of(binding.node_id())?;
-        if dynamic.is_some_and(|dynamic| dynamic.contains(semantic, symbol)) || is_used(symbol) {
-            return None;
+        Self {
+            start,
+            len: items.len() as u32,
+            rest,
         }
     }
-    let items = params.items(ast);
-    let mut needed = items.len();
-    while needed > 0 {
-        let index = needed - 1;
-        let item = ast.get_node_in_sub_range(items.get(index).unwrap());
-        let FormalParameterItemData::FormalParameter(parameter) =
-            ast.formal_parameter_item_data(item)
-        else {
-            break;
+
+    /// Appends the parameters, which are in `symbols`, to `copy`.
+    pub(super) fn copy(self, symbols: &[u32], copy: &mut Vec<u32>) -> Self {
+        let start = self.start as usize;
+        let copied = Self {
+            start: copy.len() as u32,
+            ..self
         };
-        if parameter.initializer(ast).is_some() {
-            break;
-        }
-        let FormalParameterPatternData::BindingIdentifier(binding) =
-            ast.formal_parameter_pattern_data(parameter.pattern(ast))
-        else {
-            break;
-        };
-        let Some(symbol) = semantic.symbol_of(binding.node_id()) else {
-            break;
-        };
-        if dynamic.is_some_and(|dynamic| dynamic.contains(semantic, symbol)) || is_used(symbol) {
-            break;
-        }
-        needed = index;
+        copy.extend_from_slice(&symbols[start..start + self.len()]);
+        copied
     }
-    Some(needed)
+
+    /// The number of parameters, without the rest parameter.
+    pub(super) fn len(self) -> usize {
+        self.len as usize
+    }
+
+    pub(super) fn has_rest(self) -> bool {
+        self.rest != NO_PARAM
+    }
+
+    /// The symbol of the parameter at `index`, or `None` when it is not a
+    /// single name without a default.
+    fn item(self, symbols: &[u32], index: usize) -> Option<SymbolId> {
+        let symbol = symbols[self.start as usize + index];
+        (symbol != OPAQUE_PARAM).then(|| SymbolId::from_usize(symbol as usize))
+    }
+
+    /// The symbol of the rest parameter when it is a single name. The outer
+    /// `None` means that the function has no rest parameter.
+    pub(super) fn rest(self) -> Option<Option<SymbolId>> {
+        match self.rest {
+            NO_PARAM => None,
+            OPAQUE_PARAM => Some(None),
+            symbol => Some(Some(SymbolId::from_usize(symbol as usize))),
+        }
+    }
+
+    /// The number of the first `len` parameters that remain when the trailing
+    /// ones that `is_unused` accepts are dropped.
+    pub(super) fn needed(
+        self,
+        symbols: &[u32],
+        len: usize,
+        is_unused: impl Fn(SymbolId) -> bool,
+    ) -> usize {
+        let start = self.start as usize;
+        symbols[start..start + len]
+            .iter()
+            .rposition(|&symbol| {
+                symbol == OPAQUE_PARAM || !is_unused(SymbolId::from_usize(symbol as usize))
+            })
+            .map_or(0, |index| index + 1)
+    }
+
+    /// The fewest leading arguments a call to the function may need
+    /// (excluding `arguments` usage, which the caller checks). Returns `None`
+    /// when a used or non-identifier rest parameter can observe any number of
+    /// arguments. `is_unused` rejects a parameter that has uses or that
+    /// dynamic lookup can see.
+    pub(super) fn max_needed_args(
+        self,
+        symbols: &[u32],
+        is_unused: impl Fn(SymbolId) -> bool,
+    ) -> Option<usize> {
+        match self.rest() {
+            None => {}
+            Some(Some(rest)) if is_unused(rest) => {}
+            Some(_) => return None,
+        }
+        Some(self.needed(symbols, self.len(), is_unused))
+    }
+}
+
+/// A call of a function expression or of an arrow function, with what
+/// `trailing_parameters` and argument trimming read of the call and of the
+/// function.
+#[derive(Clone, Copy)]
+pub(super) struct Iife {
+    pub(super) call: CallExpression,
+    /// The called function.
+    pub(super) function: NodeId,
+    pub(super) list: ParamList,
+    /// The name of a function expression, `NO_PARAM` without a name.
+    name: u32,
+    /// The number of arguments.
+    pub(super) arguments: u32,
+    pub(super) arrow: bool,
+    /// Whether an argument is a spread element, or `None` when the arguments
+    /// are not read yet.
+    spread: Option<bool>,
+}
+
+impl Iife {
+    /// A call of the function declaration `function` with the parameters
+    /// `list`, which moves to the call.
+    pub(super) fn moved(
+        call: CallExpression,
+        function: NodeId,
+        list: ParamList,
+        arguments: u32,
+    ) -> Self {
+        Self {
+            call,
+            function,
+            list,
+            name: NO_PARAM,
+            arguments,
+            arrow: false,
+            spread: None,
+        }
+    }
+
+    /// Whether an argument is a spread element, which can pass any number of
+    /// arguments.
+    fn has_spread(&mut self, ast: &Ast<'_>) -> bool {
+        let call = self.call;
+        *self.spread.get_or_insert_with(|| {
+            call.arguments(ast).iter().any(|id| {
+                matches!(
+                    ast.argument_data(ast.get_node_in_sub_range(id)),
+                    ArgumentData::SpreadElement(_)
+                )
+            })
+        })
+    }
+
+    /// Reads `call`, whose callee without parentheses is `callee`. Returns
+    /// `None` when the callee is not a function.
+    pub(super) fn read(
+        ast: &Ast<'_>,
+        semantic: &Semantic<'_>,
+        call: CallExpression,
+        callee: Expr,
+        symbols: &mut Vec<u32>,
+    ) -> Option<Self> {
+        let (params, name, arrow) = match ast.expr_data(callee) {
+            ExprData::Function(function) => (
+                function.params(ast),
+                function
+                    .id(ast)
+                    .filter(|_| function.function_type(ast) != FunctionType::FunctionDeclaration)
+                    .map_or(NO_PARAM, |name| param_symbol(semantic, name.node_id())),
+                false,
+            ),
+            ExprData::ArrowFunctionExpression(arrow) => (arrow.params(ast), NO_PARAM, true),
+            _ => return None,
+        };
+        Some(Self {
+            call,
+            function: callee.node_id(),
+            list: ParamList::read(ast, semantic, params, symbols),
+            name,
+            arguments: call.arguments(ast).len() as u32,
+            arrow,
+            spread: None,
+        })
+    }
 }
 
 /// Outputs updated when `trailing_parameters` replaces unpassed parameter reads
@@ -155,23 +333,33 @@ pub(super) struct InlinedOutput<'a> {
     pub(super) recheck_extents: Option<&'a mut Vec<Extent>>,
 }
 
+/// The calls that `trailing_parameters` decides.
+#[derive(Clone, Copy)]
+pub(super) struct Calls<'a> {
+    /// The calls of function expressions that the tree walk of
+    /// `Declarations::scan` found.
+    pub(super) iife: &'a [Iife],
+    /// The list that holds the parameters of `iife`.
+    pub(super) symbols: &'a [u32],
+    /// The calls that functions move to.
+    pub(super) moved: &'a [Iife],
+    /// The list that holds the parameters of `moved`.
+    pub(super) moved_symbols: &'a [u32],
+}
+
 /// Decides the parameters that each function keeps, by function node, and
 /// returns the removed `(function, symbol)` parameters whose reads hold
 /// `undefined`. A parameter that `is_used` rejects is unused: its reads are in
 /// code that the traversal removes.
 ///
-/// `iife_calls` lists the calls of function expressions that the tree walk
-/// of `Declarations::scan` found, and the calls that functions move to, or
-/// is `None` when no walk ran. With `keep_fargs`, only these calls are
-/// decided. Otherwise, or without the list, the arena is scanned here for
-/// all functions and calls. A call whose callee is a reference in `moved`
-/// calls the function that moves there; a function declaration loses its
-/// name when it moves.
+/// `calls` is `None` when no tree walk ran. With `keep_fargs`, only these
+/// calls are decided. Otherwise, or without the calls, the arena is scanned
+/// here for all functions and calls. A function declaration loses its name
+/// when it moves to a call.
 #[expect(clippy::too_many_arguments)]
 pub(super) fn trailing_parameters(
     ast: &Ast<'_>,
-    iife_calls: Option<&[NodeId]>,
-    moved: &FxHashMap<NodeId, Expr>,
+    calls: Option<Calls<'_>>,
     context: &reduce::Context<'_, '_>,
     is_used: &dyn Fn(SymbolId) -> bool,
     is_pure_expr: &dyn Fn(Expr) -> bool,
@@ -179,116 +367,50 @@ pub(super) fn trailing_parameters(
     dropped_args: &mut Vec<Expr>,
     shorthand_values: &mut Option<IdSet<NodeId>>,
 ) -> (FxHashMap<NodeId, Kept>, Vec<(NodeId, SymbolId)>) {
-    let semantic = context.semantic;
-    let dynamic = context.dynamic;
     let options = context.options;
-    let mut decisions = FxHashMap::default();
     if !options.iife_params && options.keep_fargs {
-        return (decisions, Vec::new());
+        return (FxHashMap::default(), Vec::new());
     }
-    let name_length = context.name_length;
     let mut context = Context {
         ast,
-        semantic,
-        dynamic,
+        semantic: context.semantic,
+        dynamic: context.dynamic,
         options,
-        name_length,
+        name_length: context.name_length,
         own_arguments: context.own_arguments,
         order: context.order,
         is_used,
         is_pure_expr,
         shorthand_values,
         undefined: Vec::new(),
+        decisions: FxHashMap::default(),
+        trimmed_args,
+        dropped_args,
+        symbols: Vec::new(),
     };
-    let mut visit = |node: NodeId| match ast.kind_data(node) {
-        NodeKindData::CallExpression(call) => {
-            let mut callee = skip_parentheses(ast, call.callee(ast));
-            if !moved.is_empty()
-                && let Some(&function) = moved.get(&callee.node_id())
-            {
-                callee = function;
-            }
-            let (params, name) = match ast.expr_data(callee) {
-                ExprData::Function(function) => (
-                    function.params(ast),
-                    function.id(ast).filter(|_| {
-                        function.function_type(ast) != FunctionType::FunctionDeclaration
-                    }),
-                ),
-                ExprData::ArrowFunctionExpression(arrow) => (arrow.params(ast), None),
-                _ => return,
-            };
-            let items_len = params.items(ast).len();
-            if items_len == 0 && params.rest(ast).is_none() {
-                return;
-            }
-            let arguments = call.arguments(ast);
-            // A spread argument can pass any number of arguments.
-            let count = (!arguments.iter().any(|id| {
-                matches!(
-                    ast.argument_data(ast.get_node_in_sub_range(id)),
-                    ArgumentData::SpreadElement(_)
-                )
-            }))
-            .then_some(arguments.len());
-            let function = callee.node_id();
-            // Calls are visited after functions, so this replaces a decision
-            // made without the call.
-            if let Some((kept, arg_mask)) =
-                context.decide(function, params, Some((name, count, call)), dropped_args)
-            {
-                decisions.insert(function, kept);
-                if arg_mask != 0 {
-                    let arg_len = arguments.len();
-                    trimmed_args
-                        .entry(call.node_id())
-                        .and_modify(|existing| existing.dropped_mask |= arg_mask)
-                        .or_insert(TrimmedArgs {
-                            len: arg_len,
-                            dropped_mask: arg_mask,
-                        });
-                }
-            }
-        }
-        NodeKindData::Function(function) if !options.keep_fargs => {
-            if let Some((kept, _)) = context.decide(node, function.params(ast), None, dropped_args)
-            {
-                decisions.insert(node, kept);
-            }
-        }
-        NodeKindData::ArrowFunctionExpression(arrow) if !options.keep_fargs => {
-            if let Some((kept, _)) = context.decide(node, arrow.params(ast), None, dropped_args) {
-                decisions.insert(node, kept);
-            }
-        }
-        _ => {}
-    };
-    match iife_calls {
-        Some(calls) if options.keep_fargs => calls.iter().copied().for_each(&mut visit),
+    let functions = [NodeKind::Function, NodeKind::ArrowFunctionExpression];
+    match calls {
         Some(calls) => {
-            // Visit functions first, then IIFE and moved calls.
-            for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
-                if matches!(kind, NodeKind::Function | NodeKind::ArrowFunctionExpression) {
-                    visit(NodeId::from_usize(index));
-                }
+            if !options.keep_fargs {
+                // Visit functions first, then IIFE and moved calls.
+                context.visit_kinds(functions);
             }
-            calls.iter().copied().for_each(&mut visit);
+            // Calls are visited after functions, so the decision of a call
+            // replaces a decision made without the call.
+            for &iife in calls.iife {
+                context.call(iife, calls.symbols);
+            }
+            for &iife in calls.moved {
+                context.call(iife, calls.moved_symbols);
+            }
         }
         None => {
             // A moved function can follow its call in the arena.
-            for kinds in [
-                [NodeKind::Function, NodeKind::ArrowFunctionExpression],
-                [NodeKind::CallExpression; 2],
-            ] {
-                for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
-                    if kinds.contains(&kind) {
-                        visit(NodeId::from_usize(index));
-                    }
-                }
-            }
+            context.visit_kinds(functions);
+            context.visit_kinds([NodeKind::CallExpression; 2]);
         }
     }
-    (decisions, context.undefined)
+    (context.decisions, context.undefined)
 }
 
 /// Applies removed unpassed parameters returned by `trailing_parameters` to `inlined`.
@@ -331,78 +453,137 @@ struct Context<'s, 'a> {
     shorthand_values: &'s mut Option<IdSet<NodeId>>,
     /// Removed parameters whose reads are `undefined`, with their function node.
     undefined: Vec<(NodeId, SymbolId)>,
+    /// The parameters that each function keeps, by function node.
+    decisions: FxHashMap<NodeId, Kept>,
+    trimmed_args: &'s mut FxHashMap<NodeId, TrimmedArgs>,
+    dropped_args: &'s mut Vec<Expr>,
+    /// The parameters of the function that `visit` decides.
+    symbols: Vec<u32>,
 }
 
 impl Context<'_, '_> {
+    /// Visits the nodes of the arena that have one of `kinds`.
+    fn visit_kinds(&mut self, kinds: [NodeKind; 2]) {
+        let ast = self.ast;
+        for (index, &kind) in ast.node_kinds().raw.iter().enumerate() {
+            if kinds.contains(&kind) {
+                self.visit(NodeId::from_usize(index));
+            }
+        }
+    }
+
+    /// Decides a function, or the function that a call calls.
+    fn visit(&mut self, node: NodeId) {
+        let ast = self.ast;
+        let mut symbols = std::mem::take(&mut self.symbols);
+        symbols.clear();
+        match ast.kind_data(node) {
+            NodeKindData::CallExpression(call) => {
+                let callee = skip_parentheses(ast, call.callee(ast));
+                if let Some(iife) = Iife::read(ast, self.semantic, call, callee, &mut symbols) {
+                    self.call(iife, &symbols);
+                }
+            }
+            NodeKindData::Function(function) if !self.options.keep_fargs => {
+                self.function(node, function.params(ast), &mut symbols);
+            }
+            NodeKindData::ArrowFunctionExpression(arrow) if !self.options.keep_fargs => {
+                self.function(node, arrow.params(ast), &mut symbols);
+            }
+            _ => {}
+        }
+        self.symbols = symbols;
+    }
+
+    /// Decides a function without a call.
+    fn function(&mut self, function: NodeId, params: FormalParameters, symbols: &mut Vec<u32>) {
+        // A setter needs its parameter, and a method can be exposed.
+        if params.kind(self.ast) == FormalParameterKind::UniqueFormalParameters {
+            return;
+        }
+        let list = ParamList::read(self.ast, self.semantic, params, symbols);
+        if let Some((kept, _)) = self.decide(function, list, symbols, None) {
+            self.decisions.insert(function, kept);
+        }
+    }
+
+    /// Decides the function that `iife` calls, whose parameters are in
+    /// `symbols`.
+    fn call(&mut self, iife: Iife, symbols: &[u32]) {
+        if iife.list.len() == 0 && !iife.list.has_rest() {
+            return;
+        }
+        if let Some((kept, arg_mask)) = self.decide(iife.function, iife.list, symbols, Some(iife)) {
+            self.decisions.insert(iife.function, kept);
+            if arg_mask != 0 {
+                self.trimmed_args
+                    .entry(iife.call.node_id())
+                    .and_modify(|existing| existing.dropped_mask |= arg_mask)
+                    .or_insert(TrimmedArgs {
+                        len: iife.arguments as usize,
+                        dropped_mask: arg_mask,
+                    });
+            }
+        }
+    }
+
     /// Decides the parameters that a function keeps, along with a bitmask of
-    /// removed IIFE call arguments. `call` holds the name of an invoked
-    /// function expression, the number of arguments if known, and the call
-    /// expression itself. Returns `None` when every parameter is kept.
+    /// removed IIFE call arguments. `list` holds the parameters, in `symbols`.
+    /// `call` is the call of an invoked function. Returns `None` when every
+    /// parameter is kept.
     fn decide(
         &mut self,
         function: NodeId,
-        params: FormalParameters,
-        call: Option<(Option<BindingIdentifier>, Option<usize>, CallExpression)>,
-        dropped_args: &mut Vec<Expr>,
+        list: ParamList,
+        symbols: &[u32],
+        call: Option<Iife>,
     ) -> Option<(Kept, u64)> {
         let ast = self.ast;
         let semantic = self.semantic;
-        // A setter needs its parameter, and a method can be exposed.
-        if call.is_none() && params.kind(ast) == FormalParameterKind::UniqueFormalParameters {
-            return None;
-        }
-        let (remove_unused, count, iife_call) = match call {
-            Some((name, count, call_expr)) => {
+        // The call when `iife_params` can use its arguments.
+        let (remove_unused, mut iife_call) = match call {
+            Some(iife) => {
+                let name = iife.name;
                 // The name can expose the function.
-                if name.is_some_and(|name| {
-                    semantic
-                        .symbol_of(name.node_id())
-                        .is_none_or(|symbol| !semantic.uses(symbol).is_empty())
-                }) {
+                if name != NO_PARAM
+                    && (name == OPAQUE_PARAM
+                        || !semantic
+                            .uses(SymbolId::from_usize(name as usize))
+                            .is_empty())
+                {
                     return None;
                 }
                 let iife_params = self.options.iife_params;
                 (
                     iife_params || !self.options.keep_fargs,
-                    count.filter(|_| iife_params),
-                    iife_params.then_some(call_expr),
+                    iife_params.then_some(iife),
                 )
             }
-            None => (true, None, None),
+            None => (true, None),
         };
         // `arguments.callee.length` and `arguments[i]` observe parameters.
-        if ast.node_kind(function) == NodeKind::Function && self.own_arguments.contains(function) {
+        if self.own_arguments.contains(function) && ast.node_kind(function) == NodeKind::Function {
             return None;
         }
         let undefined_start = self.undefined.len();
         let mut kept = Kept {
-            items: params.items(ast).len(),
-            rest: params.rest(ast).is_some(),
+            items: list.len(),
+            rest: list.has_rest(),
             dropped_mask: 0,
         };
-        if let Some(rest) = params.rest(ast)
-            && let Some((_, symbol)) = self.symbol(rest.argument(ast))
+        if let Some(rest) = list.rest()
+            && let Some(symbol) = self.visible(rest)
             && remove_unused
             && !(self.is_used)(symbol)
         {
             kept.rest = false;
         }
-        let items = params.items(ast);
         // Trailing parameters can only be dropped without their arguments when
         // no rest parameter remains to collect shifted arguments.
         if !kept.rest {
             while kept.items > 0 {
                 let index = kept.items - 1;
-                let item = ast.get_node_in_sub_range(items.get(index).unwrap());
-                let FormalParameterItemData::FormalParameter(parameter) =
-                    ast.formal_parameter_item_data(item)
-                else {
-                    break;
-                };
-                if parameter.initializer(ast).is_some() {
-                    break;
-                }
-                let Some((binding, symbol)) = self.symbol(parameter.pattern(ast)) else {
+                let Some(symbol) = self.visible(list.item(symbols, index)) else {
                     break;
                 };
                 if remove_unused && !(self.is_used)(symbol) {
@@ -412,14 +593,21 @@ impl Context<'_, '_> {
                 // Without an argument, a parameter that nothing assigns or
                 // redeclares holds `undefined`. Its reads become `void 0`, and
                 // the name and a comma are removed from the list. A read in the
-                // default of an earlier parameter throws instead.
-                if !count.is_some_and(|count| index >= count) {
+                // default of an earlier parameter throws instead. A spread
+                // argument can pass any number of arguments.
+                if !iife_call
+                    .as_mut()
+                    .is_some_and(|iife| index >= iife.arguments as usize && !iife.has_spread(ast))
+                {
                     break;
                 }
                 let uses = semantic.uses(symbol);
                 if uses.is_empty() {
                     break;
                 }
+                let Some((params, binding)) = binding(ast, function, index) else {
+                    break;
+                };
                 let name = (self.name_length)(ast, binding);
                 let mut declarations = semantic.declarations(symbol);
                 if uses.len() * "void 0".len() <= uses.len() * name + name + 1
@@ -449,29 +637,26 @@ impl Context<'_, '_> {
         // Remove unused middle parameters from non-optional IIFE calls when
         // the corresponding argument is either unpassed or side-effect-free.
         let mut arg_mask = 0u64;
-        if let (Some(call_expr), Some(arg_len)) = (iife_call, count)
-            && !call_expr.optional(ast)
-        {
-            let arguments = call_expr.arguments(ast);
+        if let Some(mut iife) = iife_call {
+            let call_expr = iife.call;
+            let arg_len = iife.arguments as usize;
+            let mut checked = false;
             for index in 0..kept.items.min(64) {
-                let item = ast.get_node_in_sub_range(items.get(index).unwrap());
-                let FormalParameterItemData::FormalParameter(parameter) =
-                    ast.formal_parameter_item_data(item)
-                else {
-                    continue;
-                };
-                if parameter.initializer(ast).is_some() {
-                    continue;
-                }
-                let Some((_, symbol)) = self.symbol(parameter.pattern(ast)) else {
+                let Some(symbol) = self.visible(list.item(symbols, index)) else {
                     continue;
                 };
                 if (self.is_used)(symbol) {
                     continue;
                 }
+                if !checked {
+                    if call_expr.optional(ast) || iife.has_spread(ast) {
+                        break;
+                    }
+                    checked = true;
+                }
                 if index < arg_len {
                     let ArgumentData::Expr(arg) =
-                        ast.argument_data(arguments.get_node(ast, index).unwrap())
+                        ast.argument_data(call_expr.arguments(ast).get_node(ast, index).unwrap())
                     else {
                         continue;
                     };
@@ -480,32 +665,23 @@ impl Context<'_, '_> {
                     }
                     kept.dropped_mask |= 1 << index;
                     arg_mask |= 1 << index;
-                    dropped_args.push(arg);
+                    self.dropped_args.push(arg);
                 } else {
                     kept.dropped_mask |= 1 << index;
                 }
             }
         }
-        if kept.items == items.len()
-            && kept.rest == params.rest(ast).is_some()
-            && kept.dropped_mask == 0
-        {
+        if kept.items == list.len() && kept.rest == list.has_rest() && kept.dropped_mask == 0 {
             self.undefined.truncate(undefined_start);
             return None;
         }
         Some((kept, arg_mask))
     }
 
-    /// The binding and the symbol of a parameter that binds a single name
-    /// and that dynamic lookup cannot see.
-    fn symbol(&self, pattern: FormalParameterPattern) -> Option<(NodeId, SymbolId)> {
-        let FormalParameterPatternData::BindingIdentifier(binding) =
-            self.ast.formal_parameter_pattern_data(pattern)
-        else {
-            return None;
-        };
-        let symbol = self.semantic.symbol_of(binding.node_id())?;
-        (!self.dynamic.contains(self.semantic, symbol)).then_some((binding.node_id(), symbol))
+    /// The symbol of a parameter that binds a single name, unless dynamic
+    /// lookup can see it.
+    fn visible(&self, symbol: Option<SymbolId>) -> Option<SymbolId> {
+        symbol.filter(|&symbol| !self.dynamic.contains(self.semantic, symbol))
     }
 
     /// The extra length of the reads of `binding` that are shorthand
@@ -590,4 +766,25 @@ impl Context<'_, '_> {
             .count();
         count * (name + 1)
     }
+}
+
+/// The parameters of the function `function` and the binding of the
+/// parameter at `index`, which binds a single name.
+fn binding(ast: &Ast<'_>, function: NodeId, index: usize) -> Option<(FormalParameters, NodeId)> {
+    let params = match ast.kind_data(function) {
+        NodeKindData::Function(function) => function.params(ast),
+        NodeKindData::ArrowFunctionExpression(arrow) => arrow.params(ast),
+        _ => return None,
+    };
+    let item = ast.get_node_in_sub_range(params.items(ast).get(index)?);
+    let FormalParameterItemData::FormalParameter(parameter) = ast.formal_parameter_item_data(item)
+    else {
+        return None;
+    };
+    let FormalParameterPatternData::BindingIdentifier(binding) =
+        ast.formal_parameter_pattern_data(parameter.pattern(ast))
+    else {
+        return None;
+    };
+    Some((params, binding.node_id()))
 }

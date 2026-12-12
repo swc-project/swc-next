@@ -1,1 +1,4 @@
-const enum E { X = 0 } delete E.X;
+const enum E {
+  X = 0,
+}
+delete E.X;

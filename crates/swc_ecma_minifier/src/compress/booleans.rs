@@ -31,16 +31,13 @@ use super::{
     value::{Value, skip_parentheses},
 };
 
-/// Context and position flags passed through `Compressor::traverse_expr`.
+/// Context and position flags passed through `Compressor::traverse_expr`,
+/// `collapse_vars`, and `iife::Substitute`.
 ///
 /// - bits `0..=3`: expression value-use context (`TRUTHY`, `UNUSED`,
-///   `AND_OPERAND`, `NEGATED`), propagated purely via `traverse_expr`'s `ctx`
-///   parameter and `collapse_vars` walks without touching `node_flags`.
+///   `AND_OPERAND`, `NEGATED`).
 /// - bits `4..=7`: position flags (`REFERENCE_POSITION`, `KEPT_MEMBER`,
-///   `TYPEOF_MEMBER`, `NAMING_POSITION`), also passed directly via `ctx`
-///   during `traverse_expr` and persisted into `Compressor::node_flags` only
-///   for surviving nodes that `collapse_vars` or `iife::Substitute` may
-///   recompress later.
+///   `TYPEOF_MEMBER`, `NAMING_POSITION`).
 pub(super) type Flags = u8;
 /// Only the truthiness of the value is used.
 pub(super) const TRUTHY: Flags = 1 << 0;
@@ -319,10 +316,12 @@ impl Branches<'_> {
         ast: &mut Ast<'_>,
         span: Span,
         [test, consequent, alternate]: [Expr; 3],
+        values: [Option<Value<'_>>; 2],
         truthy: bool,
     ) -> Option<Expr> {
         if self.booleans
-            && let Some(expr) = boolean_branch(ast, span, test, consequent, alternate, truthy)
+            && let Some(expr) =
+                boolean_branch(ast, span, test, consequent, alternate, values, truthy)
         {
             return Some(expr);
         }
@@ -372,21 +371,37 @@ pub(super) fn same_read(
     left: Expr,
     right: Expr,
 ) -> bool {
-    let (left, right) = (skip_parentheses(ast, left), skip_parentheses(ast, right));
-    local_references.contains(left.node_id())
-        && local_references.contains(right.node_id())
-        && same_name(ast, left, right)
+    let left = skip_parentheses(ast, left);
+    let ExprData::IdentifierReference(a) = ast.expr_data(left) else {
+        return false;
+    };
+    let right = skip_parentheses(ast, right);
+    let ExprData::IdentifierReference(b) = ast.expr_data(right) else {
+        return false;
+    };
+    let a_name = a.name(ast);
+    let b_name = b.name(ast);
+    if a_name.len() != b_name.len() {
+        return false;
+    }
+    if !local_references.contains(left.node_id()) || !local_references.contains(right.node_id()) {
+        return false;
+    }
+    a_name == b_name || ast.get_utf8(a_name) == ast.get_utf8(b_name)
 }
 
 /// Whether `left` and `right` are references to the same name.
 fn same_name(ast: &Ast<'_>, left: Expr, right: Expr) -> bool {
-    let (ExprData::IdentifierReference(a), ExprData::IdentifierReference(b)) = (
-        ast.expr_data(skip_parentheses(ast, left)),
-        ast.expr_data(skip_parentheses(ast, right)),
-    ) else {
+    let ExprData::IdentifierReference(a) = ast.expr_data(skip_parentheses(ast, left)) else {
         return false;
     };
-    ast.get_utf8(a.name(ast)) == ast.get_utf8(b.name(ast))
+    let ExprData::IdentifierReference(b) = ast.expr_data(skip_parentheses(ast, right)) else {
+        return false;
+    };
+    let a_name = a.name(ast);
+    let b_name = b.name(ast);
+    a_name == b_name
+        || (a_name.len() == b_name.len() && ast.get_utf8(a_name) == ast.get_utf8(b_name))
 }
 
 /// Rewrites `test ? consequent : alternate` with a constant branch as a
@@ -404,27 +419,26 @@ fn boolean_branch(
     test: Expr,
     consequent: Expr,
     alternate: Expr,
+    [cons_val, alt_val]: [Option<Value<'_>>; 2],
     truthy: bool,
 ) -> Option<Expr> {
-    let constant = |ast: &Ast<'_>, expr: Expr| match Value::of(ast, expr)? {
+    let constant = |value: Option<Value<'_>>| match value? {
         Value::Boolean(value) => Some(value),
         value if truthy => value.to_boolean(),
         _ => None,
     };
-    let (when, other, negated, constant_length) =
-        match (constant(ast, consequent), constant(ast, alternate)) {
-            (Some(_), Some(_)) => return None,
-            (Some(false), None) => (LogicalOperator::And, alternate, true, consequent),
-            (None, Some(true)) => (LogicalOperator::Or, consequent, true, alternate),
-            (Some(true), None) => (LogicalOperator::Or, alternate, false, consequent),
-            (None, Some(false)) => (LogicalOperator::And, consequent, false, alternate),
-            (None, None) => return None,
-        };
+    let (when, other, negated, constant_val) = match (constant(cons_val), constant(alt_val)) {
+        (Some(_), Some(_)) => return None,
+        (Some(false), None) => (LogicalOperator::And, alternate, true, cons_val),
+        (None, Some(true)) => (LogicalOperator::Or, consequent, true, alt_val),
+        (Some(true), None) => (LogicalOperator::Or, alternate, false, cons_val),
+        (None, Some(false)) => (LogicalOperator::And, consequent, false, alt_val),
+        (None, None) => return None,
+    };
     // The result is the test when it decides; it must then be a boolean.
     let convert = !negated && !truthy && !is_boolean(ast, test);
     // The operator replaces `?` and `:`.
-    let removed = 2 * i32::from(test_parenthesized(ast, test))
-        + expression_length(ast, constant_length, true);
+    let removed = 2 * i32::from(test_parenthesized(ast, test)) + value_length(constant_val, true);
     let test_cost = if negated {
         negation_cost(ast, test, truthy, None, Some(when), 0)
     } else if convert {
@@ -496,9 +510,9 @@ fn boolean_cost(ast: &Ast<'_>, expr: Expr, depth: u32) -> i32 {
     }
 }
 
-/// Approximate printed length of a constant branch.
-pub(super) fn expression_length(ast: &Ast<'_>, expr: Expr, booleans: bool) -> i32 {
-    Value::of(ast, expr)
+/// Approximate printed length of a constant value.
+pub(super) fn value_length(value: Option<Value<'_>>, booleans: bool) -> i32 {
+    value
         .and_then(|value| reduce::cost(value, booleans))
         .map_or(2, |cost| i32::try_from(cost).unwrap_or(UNBOUNDED))
 }
@@ -532,9 +546,13 @@ pub(super) fn flip_unused_logical(
 /// and negating `test` adds.
 fn flip_cost(ast: &Ast<'_>, test: Expr, expr: Expr, operator: LogicalOperator) -> i32 {
     let other = flip(operator);
-    negation_cost(ast, test, true, Some(operator), Some(other), 0)
-        + 2 * i32::from(parenthesized_in(ast, expr, Some(other)))
-        - 2 * i32::from(parenthesized_in(ast, expr, Some(operator)))
+    let mut cost = negation_cost(ast, test, true, Some(operator), Some(other), 0);
+    if let ExprData::LogicalExpression(logical) = ast.expr_data(skip_parentheses(ast, expr)) {
+        let inner = logical.operator(ast);
+        cost += 2 * i32::from(logical_parenthesized(inner, Some(other)))
+            - 2 * i32::from(logical_parenthesized(inner, Some(operator)));
+    }
+    cost
 }
 
 /// Builds the shortest negation of `expr`. With `truthy`, only the

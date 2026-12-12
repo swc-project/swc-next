@@ -21,6 +21,10 @@ use crate::{
     scope::{ScopeFlags, ScopeKind},
 };
 
+/// Functions with more parameters and top-level statements than this reserve
+/// their bindings up front. Smaller functions keep the default growth.
+const RESERVE_BINDINGS_THRESHOLD: usize = 7;
+
 impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
     pub(super) fn visit_js_program(&mut self, node: Program) {
         let tree = self.ast;
@@ -361,6 +365,7 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
             ..ScopeFlags::default()
         };
         self.push_function_scope(node.node_id(), flags);
+        self.reserve_function_bindings(node.params(tree), body);
         if !is_declaration && node.id(tree).is_none() {
             let saved_export = self.symbols.enter_arrow_function_expression();
             let has_param_expr = self.visit_js_formal_parameters(node.params(tree));
@@ -384,6 +389,18 @@ impl<'traverse, 'a> SemanticBuilder<'traverse, 'a> {
         self.visit_js_function_body(body, has_param_expr);
         self.symbols.restore_context(saved_ctx);
         self.current_scope = saved_scope;
+    }
+
+    /// Reserves one binding per parameter and top-level statement of a large
+    /// function, which bounds most of its own bindings, so that its scope map
+    /// does not rehash every name while it grows.
+    #[inline]
+    fn reserve_function_bindings(&mut self, params: FormalParameters, body: FunctionBody) {
+        let tree = self.ast;
+        let estimate = params.items(tree).len() + body.body(tree).len();
+        if estimate > RESERVE_BINDINGS_THRESHOLD {
+            self.symbols.reserve_bindings(self.current_scope, estimate);
+        }
     }
 
     #[inline]

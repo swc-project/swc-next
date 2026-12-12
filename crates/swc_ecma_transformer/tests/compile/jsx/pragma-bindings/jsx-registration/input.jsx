@@ -1,1 +1,3 @@
-function App() { return <div />; }
+function App() {
+  return <div />;
+}

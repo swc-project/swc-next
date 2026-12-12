@@ -1,1 +1,4 @@
-enum E { A=Infinity, B=NaN }
+enum E {
+  A = Infinity,
+  B = NaN,
+}
