@@ -317,9 +317,11 @@ pub(super) fn math_open(text: &str, dialect: Dialect) -> Option<usize> {
 
 /// Whether the first physical line starts with a display math opener.
 pub fn starts_display_math(text: &str) -> bool {
-    text.starts_with('$')
+    let visible = text.trim_start_matches(' ');
+    text.len() - visible.len() < 4
+        && visible.starts_with('$')
         && math_open(
-            text.split(['\r', '\n']).next().unwrap_or_default(),
+            visible.split(['\r', '\n']).next().unwrap_or_default(),
             Dialect::Markdown,
         )
         .is_some()
