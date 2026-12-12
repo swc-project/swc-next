@@ -421,6 +421,17 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
         self.diagnostic_lines.covered_line_at(position).is_some()
     }
 
+    /// A covered list can exceed the width without breaking. Its optional
+    /// comma only belongs to a layout that can move the closing delimiter.
+    pub(super) fn diagnostic_keeps_list_inline(&self, content: Span) -> bool {
+        !self.diagnostic_lines.is_empty()
+            && self.terminal_close != Some(content.end)
+            && self
+                .diagnostic_lines
+                .covered_line_at(content.start)
+                .is_some_and(|line| content.end < line.span.end)
+    }
+
     /// An interior directive can cover the closer on a line after the operand.
     pub(super) fn diagnostic_covers_closing_line(&self, enclosure: Span, content_end: u32) -> bool {
         self.diagnostic_lines

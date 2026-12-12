@@ -646,14 +646,18 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
             .first()
             .map_or(next_start, |comment| comment.span.start);
         let flat = FlatSeparator::space_if(spaced);
-        self.line_constraint(start, leading_start)
-            .write(writer, flat, |writer| {
-                if matches!(kind, TypeMemberBodyKind::Interface) {
-                    writer.hard_line();
-                } else {
-                    flat.write_breakable(writer);
-                }
-            });
+        let opening = if comments.is_empty() {
+            self.line_constraint(start, leading_start)
+        } else {
+            self.token_gap_constraint(start, leading_start)
+        };
+        opening.write(writer, flat, |writer| {
+            if matches!(kind, TypeMemberBodyKind::Interface) {
+                writer.hard_line();
+            } else {
+                flat.write_breakable(writer);
+            }
+        });
         if let Some(last) = comments.last() {
             self.comments.claim(comments)?;
             self.format_comment_run(comments, CommentRunLayout::Source, writer)?;

@@ -517,12 +517,27 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                 }
             }
         }
-        self.format_type_arguments_with_owner(
-            arguments.node,
-            arguments.mode,
-            arguments.owner,
-            writer,
-        )
+        let span = arguments.node.span(self.ast);
+        // A call's type arguments belong to its covered callee. A heritage
+        // clause can wrap independently of the declaration's type parameters.
+        let covered = arguments.owner == TypeArgumentOwner::Ordinary
+            && self.has_lint_line_directives()
+            && self
+                .lint_line_at(span.start)
+                .is_some_and(|line| span.end <= line.end);
+        let mut write = |writer: &mut Writer<'ast>| {
+            self.format_type_arguments_with_owner(
+                arguments.node,
+                arguments.mode,
+                arguments.owner,
+                writer,
+            )
+        };
+        if covered {
+            writer.flat(write)
+        } else {
+            write(writer)
+        }
     }
 
     pub(super) fn instantiation_operand_context(

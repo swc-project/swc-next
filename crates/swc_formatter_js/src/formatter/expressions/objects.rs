@@ -522,8 +522,9 @@ impl<'ast, 'source> Formatter<'ast, 'source> {
                                     })
                                     .any(|own_line| own_line)
                             });
-                            let trailing_comma =
-                                self.options.trailing_commas != TrailingCommas::None;
+                            let trailing_comma = terminal
+                                && self.options.trailing_commas != TrailingCommas::None
+                                && !self.diagnostic_keeps_list_inline(content);
                             let write_comma = |writer: &mut Writer<'ast>| {
                                 if !terminal {
                                     writer.text(",");
