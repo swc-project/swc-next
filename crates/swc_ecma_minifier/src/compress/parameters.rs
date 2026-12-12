@@ -166,15 +166,25 @@ impl ParamList {
         }
     }
 
-    /// Appends the parameters, which are in `symbols`, to `copy`.
-    pub(super) fn copy(self, symbols: &[u32], copy: &mut Vec<u32>) -> Self {
+    /// The encoded parameter symbols of this list in `symbols`.
+    #[inline]
+    pub(super) fn items_slice(self, symbols: &[u32]) -> &[u32] {
         let start = self.start as usize;
-        let copied = Self {
-            start: copy.len() as u32,
-            ..self
-        };
-        copy.extend_from_slice(&symbols[start..start + self.len()]);
-        copied
+        &symbols[start..start + self.len as usize]
+    }
+
+    /// Whether every parameter in this list is a single binding identifier
+    /// without a default initializer or rest parameter.
+    #[inline]
+    pub(super) fn all_simple(self, symbols: &[u32]) -> bool {
+        !self.has_rest() && !self.items_slice(symbols).contains(&OPAQUE_PARAM)
+    }
+
+    /// The index of `symbol` among simple parameters, if present.
+    #[inline]
+    pub(super) fn position_of(self, symbols: &[u32], symbol: SymbolId) -> Option<usize> {
+        let raw = symbol.index() as u32;
+        self.items_slice(symbols).iter().position(|&s| s == raw)
     }
 
     /// The number of parameters, without the rest parameter.
@@ -341,12 +351,18 @@ pub(super) struct Calls<'a> {
     /// The calls of function expressions that the tree walk of
     /// `Declarations::scan` found.
     pub(super) iife: &'a [Iife],
-    /// The list that holds the parameters of `iife`.
+    /// The calls that function declarations move to, whose parameters live in
+    /// `symbols`.
+    pub(super) moved_declared: &'a [Iife],
+    /// The list that holds the parameters of `iife` and `moved_declared`.
     pub(super) symbols: &'a [u32],
-    /// The calls that functions move to.
+    /// The calls that function expressions or arrows move to.
     pub(super) moved: &'a [Iife],
     /// The list that holds the parameters of `moved`.
     pub(super) moved_symbols: &'a [u32],
+    /// When true, skip the full-arena function scan even if `keep_fargs` is
+    /// false (used in the preliminary loop that only needs IIFE trimming).
+    pub(super) iife_only: bool,
 }
 
 /// Decides the parameters that each function keeps, by function node, and
@@ -393,13 +409,16 @@ pub(super) fn trailing_parameters(
     let functions = [NodeKind::Function, NodeKind::ArrowFunctionExpression];
     match calls {
         Some(calls) => {
-            if !options.keep_fargs {
+            if !options.keep_fargs && !calls.iife_only {
                 // Visit functions first, then IIFE and moved calls.
                 context.visit_kinds(functions);
             }
             // Calls are visited after functions, so the decision of a call
             // replaces a decision made without the call.
             for &iife in calls.iife {
+                context.call(iife, calls.symbols);
+            }
+            for &iife in calls.moved_declared {
                 context.call(iife, calls.symbols);
             }
             for &iife in calls.moved {
@@ -564,9 +583,26 @@ impl Context<'_, '_> {
             None => (true, None),
         };
         // `arguments.callee.length` and `arguments[i]` observe parameters.
-        if self.own_arguments.contains(function) && ast.node_kind(function) == NodeKind::Function {
+        let is_arrow = match call {
+            Some(iife) => iife.arrow,
+            None => ast.node_kind(function) != NodeKind::Function,
+        };
+        if !is_arrow && self.own_arguments.contains(function) {
             return None;
         }
+        // Without dynamic lookup, no scope is visible to it. Because
+        // `DynamicScopes::visible` is upward-closed, a non-visible function
+        // scope implies none of its parameter scopes are visible either.
+        let check_dynamic = !self.dynamic.is_empty()
+            && match semantic.scope_of(function) {
+                Some(scope) => {
+                    if self.dynamic.is_visible(scope) {
+                        return None;
+                    }
+                    false
+                }
+                None => true,
+            };
         let undefined_start = self.undefined.len();
         let mut kept = Kept {
             items: list.len(),
@@ -574,7 +610,7 @@ impl Context<'_, '_> {
             dropped_mask: 0,
         };
         if let Some(rest) = list.rest()
-            && let Some(symbol) = self.visible(rest)
+            && let Some(symbol) = self.visible(rest, check_dynamic)
             && remove_unused
             && !(self.is_used)(symbol)
         {
@@ -585,7 +621,7 @@ impl Context<'_, '_> {
         if !kept.rest {
             while kept.items > 0 {
                 let index = kept.items - 1;
-                let Some(symbol) = self.visible(list.item(symbols, index)) else {
+                let Some(symbol) = self.visible(list.item(symbols, index), check_dynamic) else {
                     break;
                 };
                 if remove_unused && !(self.is_used)(symbol) {
@@ -644,7 +680,7 @@ impl Context<'_, '_> {
             let arg_len = iife.arguments as usize;
             let mut checked = false;
             for index in 0..kept.items.min(64) {
-                let Some(symbol) = self.visible(list.item(symbols, index)) else {
+                let Some(symbol) = self.visible(list.item(symbols, index), check_dynamic) else {
                     continue;
                 };
                 if (self.is_used)(symbol) {
@@ -682,8 +718,13 @@ impl Context<'_, '_> {
 
     /// The symbol of a parameter that binds a single name, unless dynamic
     /// lookup can see it.
-    fn visible(&self, symbol: Option<SymbolId>) -> Option<SymbolId> {
-        symbol.filter(|&symbol| !self.dynamic.contains(self.semantic, symbol))
+    #[inline]
+    fn visible(&self, symbol: Option<SymbolId>, check_dynamic: bool) -> Option<SymbolId> {
+        if check_dynamic {
+            symbol.filter(|&symbol| !self.dynamic.contains(self.semantic, symbol))
+        } else {
+            symbol
+        }
     }
 
     /// The extra length of the reads of `binding` that are shorthand

@@ -611,7 +611,7 @@ impl Reduction {
             .callee_calls
             .iter()
             .chain(&declarations.sequence_callee_calls)
-            .any(|call| callee_nodes.contains(call.callee) && call.arguments as usize > needed)
+            .any(|call| callee_nodes.contains(call.callee) && call.arguments() as usize > needed)
     }
 
     /// Whether `target_name` is shadowed by a surviving binding between

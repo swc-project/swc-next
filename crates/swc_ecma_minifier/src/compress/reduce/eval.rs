@@ -369,14 +369,17 @@ impl Reduction {
     }
 
     #[inline]
-    fn may_inline_record_member(&self, ast: &Ast<'_>, member: MemberExpression) -> bool {
+    pub(super) fn may_inline_record_member(&self, ast: &Ast<'_>, member: MemberExpression) -> bool {
         let object = skip_parentheses(ast, member.object(ast));
         matches!(ast.expr_data(object), ExprData::IdentifierReference(_))
             && self.record_candidate_reads.contains(object.node_id())
     }
 
     #[inline]
-    fn may_inline_identifier<const ALLOW_IIFE_PARAMS: bool, const INCLUDE_DORMANT: bool>(
+    pub(super) fn may_inline_identifier<
+        const ALLOW_IIFE_PARAMS: bool,
+        const INCLUDE_DORMANT: bool,
+    >(
         &self,
         context: &Context<'_, '_>,
         node: NodeId,
