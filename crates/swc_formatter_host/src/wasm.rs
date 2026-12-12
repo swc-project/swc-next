@@ -2,7 +2,7 @@
 //!
 //! [`WasmPlugin::new`] compiles a module and links its imports once using a
 //! shared Wasmtime engine. Each [`DocumentProducer::produce`] call gets a fresh
-//! instance.
+//! instance, including when a guest calls back into the same dispatcher.
 //! The returned Doc borrows only the source and session.
 //!
 //! ```no_run
@@ -39,6 +39,18 @@
 //! then calls [`Doc::decode`]. The parent can compose that Doc before printing.
 //! SWCE produces a [`SourceDiagnostic`] with a checked UTF-8 span.
 //!
+//! # Embedded documents
+//!
+//! SWC guests call [`FormatContext::embed_text_with`] on the active context.
+//! Applications route the language in their [`EmbeddedDispatcher`](crate::EmbeddedDispatcher).
+//! The request uses [`InputKind::Document`](crate::InputKind::Document).
+//! Use [`WasmPlugin::produce_embedded`] to let the parent retain the original
+//! source if a child plugin fails.
+//!
+//! * `swc.host_format(language_ptr, language_len, source_ptr, source_len) -> len`
+//!   returns the length of the child's SWCD. Zero means fallback. A provider
+//!   error aborts the call. Use `swc.host_write_buffer(ptr)` once to copy the bytes.
+//!
 //! # Limits
 //!
 //! This prototype handles whole UTF-8 documents. It has no WASI environment,
@@ -47,6 +59,7 @@
 //! a configurable [fuel budget](WasmPlugin::with_fuel). Use trusted plugins. These limits
 //! do not bound host-side Doc expansion, nested calls or printing.
 
+mod imports;
 mod instance;
 
 use std::{error::Error, sync::LazyLock};
@@ -57,7 +70,10 @@ use wasmtime::{Config, Engine, ExternType, InstancePre, Linker, Module, ValType}
 
 use self::instance::{Guest, State};
 pub use crate::protocol::SourceDiagnostic;
-use crate::{DocumentProducer, FormatContext, protocol::encode_print_options};
+use crate::{
+    DispatchOutcome, DocumentProducer, FallbackReason, FormatContext,
+    protocol::encode_print_options,
+};
 
 type Result<T, E = Box<dyn Error + Send + Sync>> = std::result::Result<T, E>;
 
@@ -118,7 +134,8 @@ impl WasmPlugin {
             .map_err(|error| format!("initializing Wasmtime: {error:#}"))?;
         let module = Module::from_binary(engine, bytes)?;
         let protocol = Protocol::detect(&module)?;
-        let linker = Linker::new(engine);
+        let mut linker = Linker::new(engine);
+        imports::link(&mut linker, protocol)?;
         Ok(Self {
             pre: linker.instantiate_pre(&module)?,
             protocol,
@@ -146,8 +163,27 @@ impl WasmPlugin {
         Ok(self)
     }
 
-    fn configured_guest(&self, context: FormatContext<'_, '_>) -> Result<Guest> {
-        let mut guest = Guest::instantiate(self)?;
+    /// Run a child plugin with the context supplied to an embedded dispatcher.
+    /// Any failure, including a guest trap, asks the parent to use its source
+    /// layout. A successful empty document still replaces the source.
+    /// Use [`FormatContext::produce`] to propagate errors instead.
+    pub fn produce_embedded<'a>(
+        &self,
+        context: FormatContext<'a, '_>,
+        source: &'a str,
+        path: &str,
+    ) -> DispatchOutcome<Doc<'a>> {
+        match context.produce(self, source, path) {
+            Ok(doc) => DispatchOutcome::Formatted(doc),
+            Err(_) => DispatchOutcome::Fallback(FallbackReason::Unsupported),
+        }
+    }
+
+    fn configured_guest<'a, 'services>(
+        &self,
+        context: FormatContext<'a, 'services>,
+    ) -> Result<Guest<'a, 'services>> {
+        let mut guest = Guest::instantiate(self, context)?;
         let layout = context.print_options();
         match self.protocol {
             Protocol::SwcV1 => guest.send(&encode_print_options(layout))?,

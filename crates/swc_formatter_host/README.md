@@ -25,7 +25,8 @@ The default `wasm` feature enables `wasm::WasmPlugin` with Wasmtime on native
 targets. Reuse the plugin across files to compile and link the module once.
 Each request gets a fresh instance.
 Pass a local module's bytes to `WasmPlugin::new`, then pass the plugin, source
-and file path to `FormatSession::produce`.
+and file path to `FormatSession::produce`. The same dispatcher can route nested
+documents to native producers and Wasm plugins.
 
 | Plugin | Result used by the Rust host |
 | --- | --- |
