@@ -231,12 +231,13 @@ fn decode_mangle_props(reader: &mut Reader<'_>) -> Option<JsManglePropsConfig> {
 
 fn decode_mangle(reader: &mut Reader<'_>) -> Option<JsMangleConfig> {
     let flags = u32::from(reader.read_u16()?);
-    if flags & !0x1ff != 0 {
+    if flags & !0x7ff != 0 {
         return None;
     }
     let keep_class_names = decode_opt_bool(flags)?;
     let keep_fn_names = decode_opt_bool(flags >> 2)?;
     let top_level = decode_opt_bool(flags >> 4)?;
+    let char_freq = decode_opt_bool(flags >> 9)?;
     let reserved = if flags & 0x100 != 0 {
         Some(decode_strings(reader)?)
     } else {
@@ -244,6 +245,7 @@ fn decode_mangle(reader: &mut Reader<'_>) -> Option<JsMangleConfig> {
     };
     let props = decode_bool_or(flags >> 6, || decode_mangle_props(reader))?;
     Some(JsMangleConfig {
+        char_freq,
         keep_class_names,
         keep_fn_names,
         props,
@@ -354,4 +356,58 @@ pub unsafe fn minify_to_node_output(
     let source = unsafe { std::str::from_utf8_unchecked(source) };
     let output = minify_js(source, options.unwrap_or_default().into());
     js_bridge::output_to_node(env, source, source_utf16_len, output)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pack_mangle_flags(mangle_flags: u16, tail: &[u8]) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&1u32.to_le_bytes()); // version
+        bytes.extend_from_slice(&0u32.to_le_bytes()); // generator
+        bytes.extend_from_slice(&0x20u32.to_le_bytes()); // flags: minifier present
+        bytes.push(3 << 2); // minifier: mangle = object
+        bytes.extend_from_slice(&mangle_flags.to_le_bytes());
+        bytes.extend_from_slice(tail);
+        bytes
+    }
+
+    fn decode_mangle_flags(mangle_flags: u16, tail: &[u8]) -> Option<JsMangleConfig> {
+        let bytes = pack_mangle_flags(mangle_flags, tail);
+        let options = decode_options(&bytes)??;
+        let minifier = options.minifier?;
+        match minifier.mangle? {
+            BoolOr::Options(mangle) => Some(mangle),
+            BoolOr::Bool(_) => None,
+        }
+    }
+
+    #[test]
+    fn decode_mangle_char_freq() {
+        let omitted = decode_mangle_flags(0, &[]).unwrap();
+        assert_eq!(omitted.char_freq, None);
+
+        let disabled = decode_mangle_flags(1 << 9, &[]).unwrap();
+        assert_eq!(disabled.char_freq, Some(false));
+
+        let enabled = decode_mangle_flags(2 << 9, &[]).unwrap();
+        assert_eq!(enabled.char_freq, Some(true));
+
+        let combined_flags = 2 | (1 << 2) | (2 << 4) | (2 << 6) | 0x100 | (1 << 9);
+        let mut tail = Vec::new();
+        tail.extend_from_slice(&1u32.to_le_bytes());
+        tail.extend_from_slice(&1u32.to_le_bytes());
+        tail.push(b'a');
+        let combined = decode_mangle_flags(combined_flags, &tail).unwrap();
+        assert_eq!(combined.keep_class_names, Some(true));
+        assert_eq!(combined.keep_fn_names, Some(false));
+        assert_eq!(combined.top_level, Some(true));
+        assert!(matches!(combined.props, Some(BoolOr::Bool(true))));
+        assert_eq!(combined.reserved.as_deref(), Some(&["a".to_owned()][..]));
+        assert_eq!(combined.char_freq, Some(false));
+
+        assert!(decode_options(&pack_mangle_flags(3 << 9, &[])).is_none());
+        assert!(decode_options(&pack_mangle_flags(1 << 11, &[])).is_none());
+    }
 }
