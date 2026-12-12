@@ -336,3 +336,161 @@ fn binding_property_slow(ast: &mut Ast<'_>, node: BindingProperty, key: Property
         node.set_computed(ast, false);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{minify_stable, no_mangle};
+    use crate::{CompressOptions, MinifierOptions};
+
+    #[test]
+    fn canonical_integer_property_keys() {
+        let no_mangle = no_mangle();
+        let no_properties = MinifierOptions {
+            compress: Some(CompressOptions {
+                properties: false,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+
+        let input = "function getStatus(handlers){return [{ \"404\": handlers[\"404\"] }, handlers[\"01\"]]}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "function getStatus(handlers){return[{404:handlers[404]},handlers[\"01\"]]}"
+        );
+
+        let input = "x = { \"0\": a[\"0\"], \"9007199254740991\": a[\"9007199254740991\"] };";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "x={0:a[0],9007199254740991:a[9007199254740991]};");
+
+        let output = minify_stable("x = { \"01\": a[\"-0\"], \"+1\": a[\"1.0\"] };", &no_mangle);
+        assert_eq!(output, "x={\"01\":a[\"-0\"],\"+1\":a[\"1.0\"]};");
+
+        let output = minify_stable("x = { \"1e3\": a[\"9007199254740992\"] };", &no_mangle);
+        assert_eq!(output, "x={\"1e3\":a[\"9007199254740992\"]};");
+
+        let output = minify_stable("x = 1[\"0\"];", &no_mangle);
+        assert_eq!(output, "x=1[0];");
+
+        let output = minify_stable("class C { \"404\"() {} static \"0\" = 1; }", &no_mangle);
+        assert_eq!(output, "class C{404(){}static 0=1}");
+
+        let output = minify_stable("const { \"404\": v } = o;", &no_mangle);
+        assert_eq!(output, "let{404:v}=o;");
+
+        let output = minify_stable("x = { \"404\": a[\"404\"] };", &no_properties);
+        assert_eq!(output, "x={\"404\":a[\"404\"]};");
+    }
+
+    #[test]
+    fn computed_property_keys() {
+        let no_mangle = no_mangle();
+        let no_properties = MinifierOptions {
+            compress: Some(CompressOptions {
+                properties: false,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+
+        let input = r#"function makeRecord(value){return{["name"]:value,["__proto__"]:value}}"#;
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "function makeRecord(value){return{name:value,[\"__proto__\"]:value}}"
+        );
+
+        let input = "x = { [\"na\" + \"me\"]: 1, [\"404\"]: 2, [\"a-b\"]: 3, [404]: 4 };";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "x={name:1,404:2,\"a-b\":3,404:4};");
+
+        let input = "x = { [\"__pro\" + \"to__\"]: a, get [\"__proto__\"]() { return 1; } };";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "x={[\"__proto__\"]:a,get __proto__(){return 1}};");
+
+        let input = "x = { [-1]: 1, [-0]: 2, [NaN]: 3, [Infinity]: 4 };";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "x={[-1]:1,[-0]:2,[0/0]:3,[1/0]:4};");
+
+        let input = "class C { [\"constructor\"]() {} static [\"prototype\"]() {} [\"#constructor\"]() {} static [\"#constructor\"]() {} [\"name\"]() {} static [\"404\"]() {} }";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "class C{[\"constructor\"](){}static[\"prototype\"](){}[\"#constructor\"](){}static[\"#constructor\"](){}name(){}static 404(){}}"
+        );
+
+        let input = "class C { [\"constructor\"] = 1; static [\"constructor\"] = 2; [\"#constructor\"] = 3; static [\"#constructor\"] = 4; static [\"prototype\"] = 5; [\"name\"] = 6; static [\"404\"] = 7; }";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(
+            output,
+            "class C{[\"constructor\"]=1;static [\"constructor\"]=2;[\"#constructor\"]=3;static [\"#constructor\"]=4;static [\"prototype\"]=5;name=6;static 404=7}"
+        );
+
+        let input = "const { [\"name\"]: a, [\"404\"]: b, [\"__proto__\"]: c } = o;";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "let{name:a,404:b,__proto__:c}=o;");
+
+        let output = minify_stable("x = { [\"name\"]: 1 };", &no_properties);
+        assert_eq!(output, "x={[\"name\"]:1};");
+    }
+
+    #[test]
+    fn object_shorthand() {
+        let default = MinifierOptions::default();
+        let no_mangle = no_mangle();
+        let es5 = MinifierOptions {
+            compress: Some(CompressOptions {
+                target: 5,
+                ..CompressOptions::default()
+            }),
+            mangle: None,
+        };
+        let mangle_only = MinifierOptions {
+            compress: None,
+            ..MinifierOptions::default()
+        };
+
+        let input = "function f(x){function id(x){return x}return {x:x,y:id(x)}}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return{x,y:x}}");
+
+        let input = "function f(x){return { [\"x\"]: x, \"y\": y };}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return{x,y}}");
+
+        let output = minify_stable("function f(x){let a = x; return { x: a };}", &no_mangle);
+        assert_eq!(output, "function f(x){return{x}}");
+
+        let input = "function f(x){let k = (0, \"x\"); return { [k]: x };}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return{x}}");
+
+        let input = "function f(x){function make(k, v){return { [k]: v };}return make(\"x\", x);}";
+        let output = minify_stable(input, &no_mangle);
+        assert_eq!(output, "function f(x){return{x}}");
+
+        let output = minify_stable("x = { __proto__: __proto__ };", &no_mangle);
+        assert_eq!(output, "x={__proto__:__proto__};");
+
+        let output = minify_stable("x = { __proto__ };", &no_mangle);
+        assert_eq!(output, "x={__proto__};");
+
+        let input = "function f(x){function id(x){return x}return {x:x,y:id(x)}}";
+        let output = minify_stable(input, &es5);
+        assert_eq!(output, "function f(x){return{x:x,y:x}}");
+
+        let output = minify_stable("x = { a };", &es5);
+        assert_eq!(output, "x={a};");
+
+        let output = minify_stable("function f(x){return { x: x };}", &default);
+        assert_eq!(output, "function f(n){return{x:n}}");
+
+        let output = minify_stable("function f(value){return { n: value };}", &default);
+        assert_eq!(output, "function f(n){return{n}}");
+
+        let input = "function f(value){return { n: value, value };}";
+        let output = minify_stable(input, &mangle_only);
+        assert_eq!(output, "function f(n){return{n:n,value:n}}");
+    }
+}
