@@ -9,8 +9,8 @@ use swc_next_markdown_parser::{
     Block, BlockKind, Definition, Dialect, Document, Inline, InlineExtension, InlineKind, Link,
     LinkTarget, ReferenceKind, SourceLine, Span, can_continue_link_definition,
     html_interrupts_paragraph, interrupts_paragraph, is_standalone_html_tag,
-    is_table_delimiter_row, link_suffix_fields, liquid_block_delimiter, starts_display_math,
-    starts_footnote_definition,
+    is_table_delimiter_row, link_suffix_fields, link_title_end, liquid_block_delimiter,
+    starts_display_math, starts_footnote_definition,
 };
 use swc_next_simd::{cmp::SimdPartialEq, u8x16};
 
@@ -554,7 +554,7 @@ impl<'a> Prose<'a> {
     }
 
     fn into_text(mut self) -> String {
-        self.finish(false);
+        self.finish(InlinePlacement::Body);
         if let [word] = self.words.as_slice()
             && word.start == 0
             && word.prefix == LinePrefix::None
@@ -578,7 +578,7 @@ impl<'a> Prose<'a> {
         result
     }
 
-    fn finish(&mut self, after_definition: bool) {
+    fn finish(&mut self, placement: InlinePlacement<'_>) {
         let wrap = self.wrap;
         if !self.current.is_empty() {
             self.words.push(self.current);
@@ -599,7 +599,18 @@ impl<'a> Prose<'a> {
         let first = previous_word.text(&self.buffer);
         let mut join_through =
             protect_line_start(first, &mut self.words[1..], &self.buffer, wrap, true);
-        if after_definition
+        // A title can span lines, but must end the line. Keep the next
+        // word on the same line as its closer, even in a tight list item.
+        if matches!(
+            placement,
+            InlinePlacement::AfterDefinition { blank: false, .. }
+        ) && wrap == ProseWrap::Always
+            && let Some(end) = link_title_end(&self.buffer)
+            && let Some(next) = self.words.iter_mut().find(|word| word.start == end + 1)
+        {
+            next.keep_with_previous = true;
+        }
+        if matches!(placement, InlinePlacement::AfterDefinition { .. })
             && self.words[1].before == Separation::Space
             && list_marker_can_interrupt(first) == Some(true)
         {
@@ -754,7 +765,7 @@ impl<'a> Formatter<'a, '_, '_> {
             emphasis.context(),
             &mut prose,
         );
-        prose.finish(matches!(placement, InlinePlacement::AfterDefinition { .. }));
+        prose.finish(placement);
         if let InlinePlacement::AfterDefinition { blank, .. } = placement {
             prose.write_definition_prefix(blank, writer);
         } else if at_document_start

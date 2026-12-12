@@ -77,6 +77,12 @@ pub(super) fn title_closer(opener: u8) -> Option<u8> {
     }
 }
 
+/// End offset of a possible reference title starting at byte zero.
+pub fn link_title_end(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    delimited_end(bytes, 1, title_closer(*bytes.first()?)?).ok()
+}
+
 /// Scan an angle destination or a title. An error at the end of the input
 /// allows a block definition to resume an unfinished title on the next line.
 pub(super) fn delimited_end(bytes: &[u8], mut pos: usize, close: u8) -> Result<usize, usize> {
