@@ -95,7 +95,7 @@ impl Reduction {
             };
         if fresh {
             let mut pending = Vec::new();
-            for &(node, _) in &declarations.branches {
+            for &(node, branch_start) in &declarations.branches {
                 match self.branch::<true>(
                     ast,
                     context,
@@ -108,7 +108,7 @@ impl Reduction {
                         if ast.node_kind(node) == NodeKind::LogicalExpression {
                             undecided_pending.insert(node);
                         }
-                        pending.push(node);
+                        pending.push((node, branch_start));
                     }
                     BranchDecision::Never => {
                         if ast.node_kind(node) == NodeKind::LogicalExpression {
@@ -116,14 +116,14 @@ impl Reduction {
                         }
                     }
                     BranchDecision::Decided { first, dead } => {
-                        decided.push((node, first, dead));
+                        decided.push((node, branch_start, first, dead));
                     }
                 }
             }
             self.pending_branches = pending;
         } else if !recheck_extents.is_empty() {
             let mut existing = IdSet::default();
-            for &node in &self.pending_branches {
+            for &(node, _) in &self.pending_branches {
                 existing.insert(node);
             }
             let mut pending = Vec::new();
@@ -148,7 +148,7 @@ impl Reduction {
                         if ast.node_kind(node) == NodeKind::LogicalExpression {
                             undecided_pending.insert(node);
                         }
-                        pending.push(node);
+                        pending.push((node, branch_start));
                     }
                     BranchDecision::Never => {
                         if ast.node_kind(node) == NodeKind::LogicalExpression {
@@ -156,14 +156,14 @@ impl Reduction {
                         }
                     }
                     BranchDecision::Decided { first, dead } => {
-                        decided.push((node, first, dead));
+                        decided.push((node, branch_start, first, dead));
                     }
                 }
             }
             self.pending_branches = pending;
         } else {
             let mut pending = std::mem::take(&mut self.pending_branches);
-            pending.retain(|&node| {
+            pending.retain(|&(node, branch_start)| {
                 match self.branch::<false>(
                     ast,
                     context,
@@ -185,7 +185,7 @@ impl Reduction {
                         false
                     }
                     BranchDecision::Decided { first, dead } => {
-                        decided.push((node, first, dead));
+                        decided.push((node, branch_start, first, dead));
                         false
                     }
                 }
@@ -194,7 +194,7 @@ impl Reduction {
         }
         let mut joined = false;
         let mut ready = std::mem::take(&mut self.ready);
-        for (node, first, dead) in decided {
+        for (node, branch_start, first, dead) in decided {
             // The removed statement, and the `if` statement whose kept
             // branch can join the top level.
             let (removed, statement) = match ast.kind_data(node) {
@@ -224,7 +224,7 @@ impl Reduction {
             }
             self.branches.insert(node, first);
             if self.branches_set.insert(node) && statement.is_some() {
-                self.decided_if_count += 1;
+                self.decided_if_starts.push(branch_start);
             }
             for skipped in dead.into_iter().flatten() {
                 self.remove_dead(ast, context, skipped, &mut ready);
@@ -257,7 +257,7 @@ impl Reduction {
         // A test that can never become constant is not inspected again.
         let test = |expr: Expr| {
             if FRESH {
-                match self.eval::<false, false>(ast, context, declarations, expr) {
+                match self.eval::<false, false, false>(ast, context, declarations, expr) {
                     Eval::Constant(value) => value.to_boolean().ok_or(BranchDecision::Never),
                     Eval::Pending => Err(BranchDecision::Pending),
                     Eval::Never => Err(BranchDecision::Never),
@@ -333,7 +333,7 @@ impl Reduction {
                     return BranchDecision::Pending;
                 }
                 let keep_left = if FRESH {
-                    match self.eval::<false, false>(ast, context, declarations, left) {
+                    match self.eval::<false, false, false>(ast, context, declarations, left) {
                         Eval::Constant(value) => {
                             let Some(keep) = keeps_left(logical.operator(ast), value) else {
                                 return BranchDecision::Never;
@@ -375,20 +375,26 @@ impl Reduction {
         declarations: &Declarations,
         ready: &mut Vec<SymbolId>,
     ) {
-        let lists = &declarations.statement_lists;
         // The AST and the semantic model stay fixed during reduction. Only a
         // newly decided `if` branch can change which statements always jump.
-        if self.unreachable_branches.replace(self.decided_if_count) == Some(self.decided_if_count) {
+        let decided_if_count = self.decided_if_starts.len();
+        if self.unreachable_branches.replace(decided_if_count) == Some(decided_if_count) {
+            return;
+        }
+        let has_always = !declarations.always_jump_lists.is_empty();
+        let has_cond = decided_if_count > 0 && !declarations.conditional_jump_lists.is_empty();
+        if !has_always && !has_cond {
             return;
         }
         let semantic = context.semantic;
         // Each unreachable statement, with the references in it.
         let mut candidates = Vec::new();
-        for info in lists {
-            let list = info.list;
+        let branches = &self.branches;
+        let branches_set = &self.branches_set;
+        let mut scan_list = |list: SubRange<Stmt>| {
             let len = list.len();
             if len <= 1 {
-                continue;
+                return;
             }
             let mut iter = list.iter();
             let mut found_jump = false;
@@ -396,13 +402,13 @@ impl Reduction {
             for _ in 0..len - 1 {
                 let id = iter.next().unwrap();
                 let statement = ast.get_node_in_sub_range(id);
-                if always_jumps(ast, &self.branches, &self.branches_set, statement) {
+                if always_jumps(ast, branches, branches_set, statement) {
                     found_jump = true;
                     break;
                 }
             }
             if !found_jump {
-                continue;
+                return;
             }
             for id in iter {
                 let statement = ast.get_node_in_sub_range(id);
@@ -419,6 +425,28 @@ impl Reduction {
                         .map(|&id| semantic.reference(id).node)
                         .collect::<Vec<_>>();
                     candidates.push((statement, nodes));
+                }
+            }
+        };
+        for &list in &declarations.always_jump_lists {
+            scan_list(list);
+        }
+        if has_cond {
+            if self.decided_if_starts.len() <= 8 {
+                let starts = &self.decided_if_starts;
+                for &(list, extent) in &declarations.conditional_jump_lists {
+                    if starts.iter().any(|&start| extent.contains_start(start)) {
+                        scan_list(list);
+                    }
+                }
+            } else {
+                let mut starts = self.decided_if_starts.clone();
+                starts.sort_unstable();
+                for &(list, extent) in &declarations.conditional_jump_lists {
+                    let idx = starts.partition_point(|&start| start < extent.start);
+                    if starts.get(idx).is_some_and(|&start| start < extent.end) {
+                        scan_list(list);
+                    }
                 }
             }
         }
