@@ -18,8 +18,8 @@
 use std::cell::RefCell;
 
 use swc_next_ecma_ast::{
-    Ast, Expr, ExprData, GetSpan, LogicalExpression, LogicalOperator, Span, UnaryExpression,
-    UnaryOperator,
+    Ast, BinaryOperator, Expr, ExprData, GetSpan, LogicalExpression, LogicalOperator, Span,
+    UnaryExpression, UnaryOperator,
 };
 
 use super::{
@@ -73,7 +73,7 @@ pub(super) struct Context {
 impl Context {
     /// The context of an expression that reads its context, at a position
     /// with `flags`.
-    #[inline]
+    #[inline(always)]
     pub(super) fn from_flags(flags: Flags) -> Self {
         let truthy = flags & TRUTHY != 0;
         let negated = flags & NEGATED != 0;
@@ -567,8 +567,21 @@ pub(super) fn negate(ast: &mut Ast<'_>, expr: Expr, truthy: bool) -> Expr {
 
 /// Whether negating `expr`, which only needs its truthiness, prints
 /// shorter than `expr`.
+#[inline]
 pub(super) fn negation_shortens(ast: &Ast<'_>, expr: Expr) -> bool {
-    negation_cost(ast, expr, true, None, None, 0) < 0
+    match ast.expr_data(expr) {
+        ExprData::UnaryExpression(unary) => unary.operator(ast) == UnaryOperator::LogicalNot,
+        ExprData::LogicalExpression(_)
+        | ExprData::SequenceExpression(_)
+        | ExprData::ParenthesizedExpression(_) => negation_cost(ast, expr, true, None, None, 0) < 0,
+        ExprData::BinaryExpression(binary) => {
+            matches!(
+                binary.operator(ast),
+                BinaryOperator::LessThanOrEqual | BinaryOperator::GreaterThanOrEqual
+            ) && negation_cost(ast, expr, true, None, None, 0) < 0
+        }
+        _ => false,
+    }
 }
 
 /// Builds `test && expr`, or `test || expr` when `when` is false, as a value
@@ -697,11 +710,25 @@ fn negation_cost(
     depth: u32,
 ) -> i32 {
     let expr = skip_parentheses(ast, expr);
-    if let Some((left, right, operator)) = logical_operands(ast, expr) {
-        return de_morgan_cost(ast, left, right, operator, truthy, old, new, depth)
-            .min(wrap_cost(ast, expr, old));
-    }
     match ast.expr_data(expr) {
+        ExprData::LogicalExpression(logical) => {
+            let operator = logical.operator(ast);
+            let wrap = 1 + 2 - 2 * i32::from(logical_parenthesized(operator, old));
+            if operator != LogicalOperator::NullishCoalescing {
+                return de_morgan_cost(
+                    ast,
+                    logical.left(ast),
+                    logical.right(ast),
+                    operator,
+                    truthy,
+                    old,
+                    new,
+                    depth,
+                )
+                .min(wrap);
+            }
+            wrap
+        }
         ExprData::UnaryExpression(unary)
             if unary.operator(ast) == UnaryOperator::LogicalNot
                 && (truthy || is_boolean(ast, unary.argument(ast))) =>
@@ -711,17 +738,29 @@ fn negation_cost(
                 + 2 * i32::from(parenthesized_in(ast, argument, new))
         }
         // `a < b` negates to `a >= b` for strings, one character longer.
-        ExprData::BinaryExpression(binary)
-            if let Some(negated) = negated_comparison(ast, binary) =>
-        {
-            negated.as_str().len() as i32 - binary.operator(ast).as_str().len() as i32
+        ExprData::BinaryExpression(binary) => {
+            if let Some(negated) = negated_comparison(ast, binary) {
+                negated.as_str().len() as i32 - binary.operator(ast).as_str().len() as i32
+            } else {
+                3
+            }
         }
         ExprData::SequenceExpression(sequence) => {
             let last = sequence.expressions(ast).iter().next_back().unwrap();
             let last = ast.get_node_in_sub_range(last);
             negation_cost(ast, last, truthy, None, None, depth + 1)
         }
-        _ => wrap_cost(ast, expr, old),
+        ExprData::ConditionalExpression(_)
+        | ExprData::AssignmentExpression(_)
+        | ExprData::ArrowFunctionExpression(_)
+        | ExprData::YieldExpression(_) => {
+            if old.is_some() {
+                1
+            } else {
+                3
+            }
+        }
+        _ => 1,
     }
 }
 

@@ -18,10 +18,24 @@ const MAX_DEPTH: u32 = 16;
 /// The type of the value of `expr`, when it is known to be a string, a
 /// boolean, or a number. An expression that can only produce such a value
 /// or throw, such as `+a`, has that type too.
+#[inline]
 pub(super) fn primitive_type(ast: &Ast<'_>, expr: Expr) -> Option<PrimitiveType> {
-    infer(ast, expr, 0)
+    match ast.expr_data(expr) {
+        ExprData::StringLiteral(_) | ExprData::TemplateLiteral(_) => Some(PrimitiveType::String),
+        ExprData::BooleanLiteral(_) => Some(PrimitiveType::Boolean),
+        ExprData::NumericLiteral(_) => Some(PrimitiveType::Number),
+        ExprData::UnaryExpression(_)
+        | ExprData::BinaryExpression(_)
+        | ExprData::LogicalExpression(_)
+        | ExprData::ConditionalExpression(_)
+        | ExprData::SequenceExpression(_)
+        | ExprData::AssignmentExpression(_)
+        | ExprData::ParenthesizedExpression(_) => infer(ast, expr, 0),
+        _ => None,
+    }
 }
 
+#[inline(never)]
 fn infer(ast: &Ast<'_>, expr: Expr, depth: u32) -> Option<PrimitiveType> {
     if depth > MAX_DEPTH {
         return None;

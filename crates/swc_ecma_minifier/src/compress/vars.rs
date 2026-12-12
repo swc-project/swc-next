@@ -17,32 +17,47 @@
 
 use rustc_hash::FxHashSet;
 use swc_next_ecma_ast::{
-    AssignmentOperator, Ast, BindingIdentifier, BindingPatternData, DeclData, Expr, ForStatement,
+    AssignmentOperator, Ast, BindingIdentifier, BindingPatternData, Expr, ForStatement,
     ForStatementInitData, ForStatementLeft, ForStatementLeftData, FunctionBody, GetSpan, NodeId,
-    Stmt, StmtData, VariableDeclaration, VariableDeclarator, VariableKind,
+    NodeKindData, Stmt, VariableDeclaration, VariableDeclarator, VariableKind,
 };
 
 use super::dead_code;
 
 /// The `var` names of an open function that move to one declaration.
-#[derive(Default)]
+///
+/// The actual `names` and `loop_heads` buffers live as flat stacks on
+/// `Compressor`, sliced from `names_start` and `loop_heads_start`, so entering
+/// and exiting a function performs no heap allocation or drop.
+#[derive(Clone, Copy)]
 pub(super) struct Scope {
-    /// Names to declare when the function body exits.
-    pub(super) names: Vec<BindingIdentifier>,
+    /// Start index in `Compressor::var_names` for this function.
+    pub(super) names_start: usize,
+    /// Start index in `Compressor::var_loop_heads` for this function.
+    pub(super) loop_heads_start: usize,
     /// The first `var` declaration of the function in source order, which
     /// keeps its names and declares `names`. `None` when it was removed.
     pub(super) target: Option<VariableDeclaration>,
     /// Whether the first declaration was found, so a later one does not
     /// replace a removed one.
     pub(super) found: bool,
-    /// `for (var a in b)` and `for (var a of b)` loops whose names are in
-    /// `names`. Their declarations are replaced with the names only when the
-    /// function keeps or gets a `var` declaration for other reasons.
-    pub(super) loop_heads: Vec<Stmt>,
     /// The outermost open statement or `catch` clause of the function that
     /// declares block-scoped names, tracked until the first `var` target is
     /// found. A declaration inside one is not a target.
     pub(super) lexical: Option<NodeId>,
+}
+
+impl Scope {
+    #[inline]
+    pub(super) fn new(names_start: usize, loop_heads_start: usize) -> Self {
+        Self {
+            names_start,
+            loop_heads_start,
+            target: None,
+            found: false,
+            lexical: None,
+        }
+    }
 }
 
 /// Whether replacing `declarators` with assignments and declaring their
@@ -182,12 +197,9 @@ pub(super) fn loop_head(ast: &Ast<'_>, left: ForStatementLeft) -> Option<Binding
 /// The `var` declaration that a statement directly holds, which can declare
 /// more names: a `var` statement or the initializer of a `for` loop.
 pub(super) fn holder(ast: &Ast<'_>, statement: Stmt) -> Option<VariableDeclaration> {
-    let declaration = match ast.stmt_data(statement) {
-        StmtData::Declaration(declaration) => match ast.decl_data(declaration) {
-            DeclData::VariableDeclaration(declaration) => declaration,
-            _ => return None,
-        },
-        StmtData::ForStatement(statement) => for_declaration(ast, statement)?,
+    let declaration = match ast.kind_data(statement.node_id()) {
+        NodeKindData::VariableDeclaration(declaration) => declaration,
+        NodeKindData::ForStatement(statement) => for_declaration(ast, statement)?,
         _ => return None,
     };
     (declaration.kind(ast) == VariableKind::Var && !declaration.declare(ast)).then_some(declaration)
@@ -209,9 +221,16 @@ fn for_declaration(ast: &Ast<'_>, statement: ForStatement) -> Option<VariableDec
 /// The `var` of a loop head is removed only when the names join a `var`
 /// declaration that the function has or needs for other names: a new
 /// `var` statement for loop heads alone is longer.
-pub(super) fn declare(ast: &mut Ast<'_>, body: FunctionBody, scope: &mut Scope) {
-    let names = &mut scope.names;
-    if names.is_empty() {
+pub(super) fn declare(
+    ast: &mut Ast<'_>,
+    body: FunctionBody,
+    scope: &mut Scope,
+    all_names: &mut Vec<BindingIdentifier>,
+    all_loop_heads: &mut Vec<Stmt>,
+) {
+    let names_start = scope.names_start;
+    let loop_heads_start = scope.loop_heads_start;
+    if all_names.len() == names_start {
         return;
     }
     let list = body.body(ast);
@@ -225,20 +244,30 @@ pub(super) fn declare(ast: &mut Ast<'_>, body: FunctionBody, scope: &mut Scope) 
             .find_map(|statement| holder(ast, *statement))
     });
     // Each loop head adds one name.
-    if target.is_none() && names.len() == scope.loop_heads.len() {
-        names.clear();
-        scope.loop_heads.clear();
+    if target.is_none()
+        && (all_names.len() - names_start) == (all_loop_heads.len() - loop_heads_start)
+    {
+        all_names.truncate(names_start);
+        all_loop_heads.truncate(loop_heads_start);
         return;
     }
-    for statement in scope.loop_heads.drain(..) {
+    for statement in all_loop_heads.drain(loop_heads_start..) {
         replace_loop_head(ast, statement);
     }
     // A binding can be both moved and in removed code. Distinct declarations
     // of a name are kept: analyses count them.
     let mut seen = FxHashSet::default();
-    names.retain(|binding| seen.insert(binding.node_id()));
-    let declarators = dead_code::declarators(ast, names);
-    names.clear();
+    let mut write = names_start;
+    for read in names_start..all_names.len() {
+        let binding = all_names[read];
+        if seen.insert(binding.node_id()) {
+            all_names[write] = binding;
+            write += 1;
+        }
+    }
+    all_names.truncate(write);
+    let declarators = dead_code::declarators(ast, &all_names[names_start..]);
+    all_names.truncate(names_start);
     match target {
         Some(target) => {
             let declarators: Vec<_> = target
@@ -268,9 +297,9 @@ pub(super) fn declare(ast: &mut Ast<'_>, body: FunctionBody, scope: &mut Scope) 
 /// Replaces the `var` declaration of a loop head that `loop_head` accepts
 /// with its name.
 fn replace_loop_head(ast: &mut Ast<'_>, statement: Stmt) {
-    let left = match ast.stmt_data(statement) {
-        StmtData::ForInStatement(statement) => statement.left(ast),
-        StmtData::ForOfStatement(statement) => statement.left(ast),
+    let left = match ast.kind_data(statement.node_id()) {
+        NodeKindData::ForInStatement(statement) => statement.left(ast),
+        NodeKindData::ForOfStatement(statement) => statement.left(ast),
         _ => unreachable!(),
     };
     let Some(binding) = loop_head(ast, left) else {
@@ -281,14 +310,17 @@ fn replace_loop_head(ast: &mut Ast<'_>, statement: Stmt) {
             binding.span(ast),
             binding.name(ast),
         );
-    match ast.stmt_data(statement) {
-        StmtData::ForInStatement(statement) => statement.set_left(ast, target),
-        StmtData::ForOfStatement(statement) => statement.set_left(ast, target),
+    match ast.kind_data(statement.node_id()) {
+        NodeKindData::ForInStatement(statement) => statement.set_left(ast, target),
+        NodeKindData::ForOfStatement(statement) => statement.set_left(ast, target),
         _ => unreachable!(),
     }
 }
 
+#[inline]
 pub(super) fn is_function(ast: &Ast<'_>, statement: Stmt) -> bool {
-    matches!(ast.stmt_data(statement), StmtData::Declaration(declaration)
-        if matches!(ast.decl_data(declaration), DeclData::Function(_)))
+    matches!(
+        ast.kind_data(statement.node_id()),
+        NodeKindData::Function(_)
+    )
 }

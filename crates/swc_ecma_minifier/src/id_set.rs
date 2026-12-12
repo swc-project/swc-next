@@ -92,6 +92,13 @@ impl<I: Idx> IdSet<I> {
         }
     }
 
+    /// Fast conservative check: returns `true` when no backing words have been
+    /// allocated yet (so the set is guaranteed empty).
+    #[inline]
+    pub(crate) fn is_known_empty(&self) -> bool {
+        self.words.is_empty()
+    }
+
     /// Adds all members present in both `a` and `b`.
     pub(crate) fn extend_intersection(&mut self, a: &Self, b: &Self) {
         let mut last = a.words.len().min(b.words.len());

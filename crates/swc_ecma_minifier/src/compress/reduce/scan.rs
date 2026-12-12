@@ -1120,12 +1120,14 @@ impl Scan<'_, '_> {
         let start = self.order.tick();
         let items = params.items(ast);
         let rest = params.rest(ast);
+        let mut complex = false;
         if !items.is_empty() {
             for id in items.iter() {
                 let item = ast.get_node_in_sub_range(id);
                 let parameter = match ast.formal_parameter_item_data(item) {
                     FormalParameterItemData::FormalParameter(parameter) => parameter,
                     FormalParameterItemData::TsParameterProperty(property) => {
+                        complex = true;
                         let decorators = property.decorators(ast);
                         if !decorators.is_empty() {
                             for decorator in decorators.iter() {
@@ -1135,12 +1137,15 @@ impl Scan<'_, '_> {
                         property.parameter(ast)
                     }
                 };
-                self.walk_formal_parameter(parameter);
+                if self.walk_formal_parameter(parameter) {
+                    complex = true;
+                }
             }
         }
         if let Some(rest) = rest {
             let decorators = rest.decorators(ast);
             if !decorators.is_empty() {
+                complex = true;
                 for decorator in decorators.iter() {
                     self.walk_decorator(ast.get_node_in_sub_range(decorator));
                 }
@@ -1149,17 +1154,24 @@ impl Scan<'_, '_> {
             if ast.node_kind(arg_id) == NodeKind::BindingIdentifier {
                 self.order.leaf(arg_id);
             } else {
+                complex = true;
                 self.walk_binding_pattern_id(arg_id);
             }
         }
-        self.order.finish(params.node_id(), start)
+        let id = params.node_id();
+        if complex {
+            self.declarations.complex_params.insert(id);
+        }
+        self.order.finish(id, start)
     }
 
     #[inline]
-    fn walk_formal_parameter(&mut self, parameter: FormalParameter) {
+    fn walk_formal_parameter(&mut self, parameter: FormalParameter) -> bool {
         let ast = self.ast;
+        let mut complex = false;
         let decorators = parameter.decorators(ast);
         if !decorators.is_empty() {
+            complex = true;
             for decorator in decorators.iter() {
                 self.walk_decorator(ast.get_node_in_sub_range(decorator));
             }
@@ -1168,11 +1180,14 @@ impl Scan<'_, '_> {
         if ast.node_kind(pattern_id) == NodeKind::BindingIdentifier {
             self.order.leaf(pattern_id);
         } else {
+            complex = true;
             self.walk_binding_pattern_id(pattern_id);
         }
         if let Some(initializer) = parameter.initializer(ast) {
+            complex = true;
             self.walk_expr_id(initializer.node_id());
         }
+        complex
     }
 
     fn walk_function(&mut self, function: Function) {
