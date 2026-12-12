@@ -733,6 +733,12 @@ fn prose_wrap_boundaries() {
         result
     };
 
+    let source = "a $$b\n$$ cc $e\n";
+    assert_eq!(wrap(source), source);
+
+    let source = "a $$b\n  $$ cc $e\n";
+    assert_eq!(wrap(source), source);
+
     let source = "one alpha\\ beta\n";
     assert_eq!(wrap(source), "one\nalpha\\ beta\n");
 

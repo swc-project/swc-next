@@ -640,6 +640,16 @@ impl<'a> Prose<'a> {
                     }
                 }
             }
+            // An inline span can itself contain the physical line break
+            // before a potential math opener. Keep its disambiguating dollar.
+            if wrap == ProseWrap::Always
+                && self.source.document.dialect() == Dialect::Markdown
+                && let Some((_, tail)) = previous_word.text(&self.buffer).rsplit_once(['\r', '\n'])
+                && starts_display_math(tail)
+            {
+                let through = words_through_delimiter(&self.words[index..], &self.buffer, '$');
+                join_through = join_through.max(index - 1 + through);
+            }
             if word.before == Separation::Space
                 && (join
                     || word.keep_with_previous
@@ -1437,7 +1447,11 @@ fn protect_line_start(
         }
         _ => return 0,
     };
-    // Another delimiter on this line rules out a math block or a backtick fence.
+    words_through_delimiter(following, buffer, fence)
+}
+
+// Another delimiter on this line rules out a math block or a backtick fence.
+fn words_through_delimiter(following: &[Word], buffer: &str, fence: char) -> usize {
     following
         .iter()
         .take_while(|word| word.before == Separation::Space)
