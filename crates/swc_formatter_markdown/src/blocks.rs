@@ -53,10 +53,14 @@ impl<'a> InlinePlacement<'a> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct BlockLayout {
     list: ListLayout,
     keep_quote_end: bool,
+}
+
+fn needs_block_layout(block: &Block) -> bool {
+    matches!(block.kind, BlockKind::List(_) | BlockKind::BlockQuote(_))
 }
 
 // Only an open paragraph can take a line without its quote prefix. Look
@@ -114,21 +118,20 @@ impl<'a> Formatter<'a, '_, '_> {
         // With no intervening blank, a marker-only line can be the sole
         // barrier to lazy continuation. Pass the boundary down the final
         // container chain so the quote prints it at its actual indentation.
-        let keep_quote_end = matches!(block.kind, BlockKind::List(_) | BlockKind::BlockQuote(_))
-            && match blocks.get(index + 1) {
-                Some(next) if matches!(next.kind, BlockKind::Blank) => false,
-                // A range edit doesn't own the following separator.
-                Some(next) => {
-                    (index + 1 == window.end
-                        || !self.needs_blank_line(&blocks[..=index], block, next, container, false))
-                        && self.can_continue_quote(next)
-                }
-                None => match container {
-                    Container::Quote { keep_quote_end, .. } => keep_quote_end,
-                    Container::Item(item) => item.keep_quote_end,
-                    _ => false,
-                },
-            };
+        let keep_quote_end = match blocks.get(index + 1) {
+            Some(next) if matches!(next.kind, BlockKind::Blank) => false,
+            // A range edit doesn't own the following separator.
+            Some(next) => {
+                (index + 1 == window.end
+                    || !self.needs_blank_line(&blocks[..=index], block, next, container, false))
+                    && self.can_continue_quote(next)
+            }
+            None => match container {
+                Container::Quote { keep_quote_end, .. } => keep_quote_end,
+                Container::Item(item) => item.keep_quote_end,
+                _ => false,
+            },
+        };
         let list = self.list_layout(blocks, window, previous, container, alternate, ignored);
         BlockLayout {
             list,
@@ -158,13 +161,6 @@ impl<'a> Formatter<'a, '_, '_> {
         let before = blocks[..index]
             .iter()
             .rfind(|block| !matches!(block.kind, BlockKind::Blank));
-        let alternate = before.is_some_and(|block| match &block.kind {
-            BlockKind::List(list) => list
-                .items
-                .first()
-                .is_some_and(|item| self.text(item.marker).ends_with(['*', ')'])),
-            _ => false,
-        });
 
         // A normalized divider must not close an untouched front-matter opener.
         let keep_front_matter_open = index != 0
@@ -178,14 +174,18 @@ impl<'a> Formatter<'a, '_, '_> {
         let container = Container::Document {
             keep_front_matter_open,
         };
-        let layout = self.block_layout(
-            blocks,
-            index..window.end,
-            before,
-            container,
-            alternate,
-            false,
-        );
+        let layout = if needs_block_layout(first) {
+            let alternate = before.is_some_and(|block| match &block.kind {
+                BlockKind::List(list) => list
+                    .items
+                    .first()
+                    .is_some_and(|item| self.text(item.marker).ends_with(['*', ')'])),
+                _ => false,
+            });
+            self.block_layout(blocks, window.clone(), before, container, alternate, false)
+        } else {
+            BlockLayout::default()
+        };
         if matches!(first.kind, BlockKind::ThematicBreak)
             && before.is_some_and(|before| {
                 matches!(before.kind, BlockKind::Paragraph(_))
@@ -195,7 +195,7 @@ impl<'a> Formatter<'a, '_, '_> {
             // The untouched paragraph would absorb dashes as a Setext underline.
             writer.text("***");
         } else {
-            self.present_block(first, container, before, layout, writer)?;
+            self.present_block(first, container, before, &layout, writer)?;
         }
         self.write_blocks(
             blocks,
@@ -224,6 +224,7 @@ impl<'a> Formatter<'a, '_, '_> {
         let mut quote_prefix = "";
         let mut ignore_next = false;
         let mut can_close_ignore = matches!(container, Container::Document { .. });
+        let plain_layout = BlockLayout::default();
 
         while let Some(block) = selected.get(index) {
             if matches!(block.kind, BlockKind::Blank) {
@@ -231,14 +232,18 @@ impl<'a> Formatter<'a, '_, '_> {
                 continue;
             }
 
-            let layout = self.block_layout(
-                blocks,
-                index..window.end,
-                previous,
-                container,
-                alternate_list,
-                ignore_next,
-            );
+            let layout = if needs_block_layout(block) {
+                &self.block_layout(
+                    blocks,
+                    index..window.end,
+                    previous,
+                    container,
+                    alternate_list,
+                    ignore_next,
+                )
+            } else {
+                &plain_layout
+            };
             alternate_list = layout.list.alternate_marker;
             if matches!(
                 container,
@@ -334,7 +339,7 @@ impl<'a> Formatter<'a, '_, '_> {
         block: &Block,
         container: Container,
         previous: Option<&Block>,
-        layout: BlockLayout,
+        layout: &BlockLayout,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
         match container {
@@ -362,7 +367,7 @@ impl<'a> Formatter<'a, '_, '_> {
         block: &Block,
         container: Container,
         previous: Option<&Block>,
-        layout: BlockLayout,
+        layout: &BlockLayout,
         alignment: &str,
         writer: &mut Writer<'a>,
     ) -> Result<(), EmbeddedError> {
@@ -452,7 +457,7 @@ impl<'a> Formatter<'a, '_, '_> {
                     writer.text(">");
                 }
             }
-            BlockKind::List(list) => self.list(list, layout, alignment.len(), writer)?,
+            BlockKind::List(list) => self.list(list, *layout, alignment.len(), writer)?,
             BlockKind::Fence(fence) => self.fence(block, fence, writer)?,
             BlockKind::IndentedCode(code) => {
                 let spelling = self.text(block.span);
