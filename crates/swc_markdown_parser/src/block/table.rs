@@ -87,7 +87,7 @@ fn table_alignments(delimiter: &str) -> impl Iterator<Item = Option<Alignment>> 
 }
 
 /// Whether a line has the cell structure of a GFM table delimiter row.
-/// A table also requires a matching header and a pipe in at least one of the two lines.
+/// A single column without pipes needs an alignment colon to distinguish it from Setext.
 pub fn is_table_delimiter_row(line: &str) -> bool {
     table_alignments(line).all(|cell| cell.is_some())
 }
@@ -99,7 +99,7 @@ pub(super) fn is_delimiter_start(first: Option<u8>) -> bool {
 pub(super) fn header(source: &str, header: SourceLine, delimiter: SourceLine) -> Option<Header> {
     let delimiter = visible(source, delimiter)?.content.text(source);
     let header = visible(source, header)?.content;
-    if !(delimiter.contains('|') || header.text(source).contains('|')) {
+    if !(delimiter.contains(['|', ':']) || header.text(source).contains('|')) {
         return None;
     }
     let alignments: SmallVec<[Alignment; 4]> =
